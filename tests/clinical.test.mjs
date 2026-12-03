@@ -1,0 +1,240 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const C = require("../lib/clinical.js");
+
+test("formatRut and normalizeRut handle Chilean RUTs cleanly", () => {
+  assert.equal(C.formatRut("123456785"), "12.345.678-5");
+  assert.equal(C.formatRut("22222222k"), "22.222.222-K");
+  assert.equal(C.formatRut("22.222.222-k"), "22.222.222-K");
+  assert.equal(C.normalizeRut("12.345.678-k"), "12345678K");
+  assert.equal(C.formatRut(""), "");
+});
+
+test("Rayen date parsing and formatting", () => {
+  assert.equal(C.isEmptyRayenDate("00010101 000000"), true);
+  assert.equal(C.parseRayenDate("00010101 000000"), null);
+
+  const d = C.parseRayenDate("20261117 171747");
+  assert.ok(d instanceof Date);
+  assert.equal(d.getFullYear(), 2026);
+  assert.equal(d.getMonth(), 10);
+  assert.equal(d.getDate(), 17);
+  assert.equal(d.getHours(), 17);
+  assert.equal(d.getMinutes(), 17);
+
+  assert.equal(C.formatDisplayDate("20261117 171747"), "17-11-2026");
+  assert.equal(C.formatDisplayDateTime("20261117 171747"), "17-11-2026 17:17");
+  assert.equal(
+    C.formatRayenDateParam(new Date(2026, 11, 3), false),
+    "20261203 000000"
+  );
+  assert.equal(
+    C.formatRayenDateParam(new Date(2026, 11, 3), true),
+    "20261203 235959"
+  );
+});
+
+test("formatRelativeDay distinguishes Hoy, Ayer, and earlier dates", () => {
+  const now = new Date(2026, 11, 3, 15, 0, 0);
+  assert.equal(C.formatRelativeDay("20261203 111700", now), "Hoy · 11:17");
+  assert.equal(C.formatRelativeDay("20261202 093000", now), "Ayer · 09:30");
+  assert.equal(C.formatRelativeDay("20261117 171747", now), "17-11-2026 · 17:17");
+});
+
+test("calculateAgeText computes accurate years and months", () => {
+  assert.equal(C.calculateAgeText("19600510 000000", "20261117 171747"), "66 años");
+  assert.equal(C.calculateAgeText("20260401 000000", "20261117 171747"), "7 meses");
+  assert.equal(C.calculateAgeText("", "20261117 171747", 40071400), "40 años");
+});
+
+test("normalizeAttention maps full HistorialAtencion item accurately", () => {
+  const raw = {
+    Id: 900001,
+    IdCita: 800001,
+    IdNodo: 1001,
+    Fecha: "20261117 171747",
+    RutPaciente: "111111111",
+    NombreCompleto: "Paciente Prueba Uno",
+    FechaNacimiento: "19600510 000000",
+    IdSexo: 1,
+    TipoDeAtencion: "Medicina Interna CAE - Consulta Repetida",
+    EstadoAtencion: 2,
+    IdEstadoPacienteCita: 5,
+    FuncionariosPrestadores: [
+      { Id: 100001, NombreCompleto: "Profesional Prueba", NombreInstrumento: "Médico" },
+    ],
+    Anamnesis: [
+      {
+        Id: 1,
+        MotivoConsulta: "Control patologías crónicas",
+        HistoriaEnfermedadActual: "HTA compensada. Se mantiene esquema actual.",
+      },
+    ],
+    Diagnosticos: [
+      {
+        Id: 10,
+        DescripcionClasificacion: "Hipertensión esencial (primaria)",
+        DescripcionDiagnostico: "HTA controlada",
+        IdEstadoDiagnostico: 2,
+        IdIncidencia: 2,
+        EsAuge: true,
+        EsENO: false,
+      },
+    ],
+    Recetas: [
+      {
+        Id: 500,
+        TipoReceta: "Crónica",
+        EstadoReceta: "Activa",
+        EsExterna: false,
+        EsIniciativaHearts: true,
+        FechaGeneracion: "20261117 171747",
+        FechaProximoDespacho: "20261217 000000",
+      },
+    ],
+    Prescripciones: [
+      {
+        Id: 501,
+        IdReceta: 500,
+        Descripcion: "Losartán 50 mg cada 12 horas",
+        Observacion: "Tomar con agua",
+        Suspendido: false,
+      },
+    ],
+    OrdenAtencionInterna: [
+      {
+        Id: 700,
+        IdUsuarioAps: 16599999,
+        Motivo: "Control en 3 meses con exámenes",
+        CuantosDiasMas: 90,
+        FechaSugerida: "20270215 000000",
+        PrioridadAlta: false,
+        EsBorrado: false,
+      },
+      {
+        Id: 701,
+        IdUsuarioAps: 16599999,
+        Motivo: "Borrada",
+        EsBorrado: true,
+      },
+    ],
+    EspecialidadesDerivadas: [
+      { Id: 1, Descripcion: "Cardiología", TieneContrarreferencias: true },
+    ],
+    OrdenAtencionPruebaDiagnostica: [
+      { Id: 2, Descripcion: "Ecocardiograma", Estado: "Solicitado" },
+    ],
+    Actividades: [{ Id: 3, Descripcion: "Consulta médica", Cantidad: 1 }],
+  };
+
+  const att = C.normalizeAttention(raw);
+  assert.equal(att.id, 900001);
+  assert.equal(att.idUsuario, 16599999);
+  assert.equal(att.rutFormatted, "11.111.111-1");
+  assert.equal(att.ageText, "66 años");
+  assert.equal(att.sexLabel, "Hombre");
+  assert.equal(att.flags.esAuge, true);
+  assert.equal(att.anamnesis[0].motivo, "Control patologías crónicas");
+  assert.equal(att.prescripciones[0].receta.tipo, "Crónica");
+  assert.equal(att.prescripciones[0].receta.esHearts, true);
+  assert.equal(att.ordenAtencionInterna.length, 1);
+  assert.equal(att.especialidadesDerivadas[0].tieneContrarreferencias, true);
+});
+
+test("mergeAttentionDetail enriches clinical content without duplicates", () => {
+  const base = C.normalizeAttention({
+    Id: 900002,
+    Fecha: "20261201 100000",
+    RutPaciente: "222222222",
+    NombreCompleto: "Paciente Prueba Dos",
+    Anamnesis: [{ MotivoConsulta: "Disnea", HistoriaEnfermedadActual: "Texto breve" }],
+    Diagnosticos: [{ DescripcionClasificacion: "Asma", DescripcionDiagnostico: "Asma leve" }],
+    Indicaciones: [],
+    ExamenesSolicitados: [{ Descripcion: "Hemograma" }],
+  });
+
+  const detail = {
+    Anamnesis: [
+      {
+        MotivoConsulta: "Disnea",
+        HistoriaEnfermedad: "Texto completo de historia de enfermedad con detalle clínico.",
+      },
+    ],
+    Indicaciones: [{ IndicacionesGenerales: "Control en 14 días, uso de inhalador SOS" }],
+    ExamenesSolicitados: [{ Descripcion: "Hemograma" }, { Descripcion: "Radiografía de tórax" }],
+    Alergias: [{ Fecha: "20200101 000000", Descripcion: "Penicilina", Observacion: "Rash" }],
+    FormulariosRealizados: [
+      {
+        NombreFormulario: "Signos Vitales",
+        FechaRegistro: "20261201 100500",
+        Categoria: {
+          SubCategorias: [
+            {
+              Nombre: "Antropometría",
+              Campos: [
+                { Etiqueta: "PA", Valor: "120/75", TipoDato: 1 },
+                { Etiqueta: "Fecha control", Valor: "20261215 000000", TipoDato: 4 },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  const merged = C.mergeAttentionDetail(base, detail, 555123);
+  assert.equal(merged.detailLoaded, true);
+  assert.equal(merged.idUsuario, 555123);
+  assert.equal(
+    merged.anamnesis[0].historia,
+    "Texto completo de historia de enfermedad con detalle clínico."
+  );
+  assert.equal(merged.indicaciones.length, 1);
+  assert.equal(merged.examenesSolicitados.length, 2);
+  assert.equal(merged.antecedentes.alergias.length, 1);
+  assert.equal(merged.formulariosRealizados.length, 1);
+  assert.equal(merged.formulariosRealizados[0].secciones[0].campos[1].valor, "15-12-2026");
+});
+
+test("filterAttentions and groupByPatient work with accents, RUTs, and summary generation", () => {
+  const a1 = C.normalizeAttention({
+    Id: 1,
+    Fecha: "20261203 110000",
+    RutPaciente: "123456785",
+    NombreCompleto: "María José Pérez",
+    Anamnesis: [{ MotivoConsulta: "Cefalea", HistoriaEnfermedadActual: "Migraña" }],
+    Diagnosticos: [{ DescripcionClasificacion: "Migraña sin aura" }],
+    FuncionariosPrestadores: [{ Id: 100001, NombreCompleto: "Profesional Prueba" }],
+  });
+  const a2 = C.normalizeAttention({
+    Id: 2,
+    Fecha: "20261110 090000",
+    RutPaciente: "123456785",
+    NombreCompleto: "María José Pérez",
+    Anamnesis: [],
+    Diagnosticos: [{ DescripcionClasificacion: "Control" }],
+    FuncionariosPrestadores: [{ Id: 999, NombreCompleto: "Otro Médico" }],
+  });
+
+  // Accent-insensitive search
+  assert.equal(C.filterAttentions([a1, a2], "maria migrana").length, 1);
+  // Formatted RUT search
+  assert.equal(C.filterAttentions([a1, a2], "12.345.678-5").length, 2);
+  // Only with anamnesis
+  assert.equal(C.filterAttentions([a1, a2], "", { onlyWithAnamnesis: true }).length, 1);
+  // Only mine fnpId
+  assert.equal(C.filterAttentions([a1, a2], "", { onlyMineFnpId: 100001 }).length, 1);
+
+  const groups = C.groupByPatient([a2, a1]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].attentions.length, 2);
+  assert.equal(groups[0].latestAttention.id, 1);
+
+  const summary = C.buildPlainTextSummary(a1);
+  assert.ok(summary.includes("12.345.678-5"));
+  assert.ok(summary.includes("ANAMNESIS:"));
+  assert.ok(summary.includes("Migraña"));
+});

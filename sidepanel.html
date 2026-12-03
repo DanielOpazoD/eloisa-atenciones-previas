@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Atenciones Previas — Eloísa</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <!-- Header -->
+      <header class="topbar">
+        <div class="topbar-brand">
+          <div class="brand-badge" aria-hidden="true">+</div>
+          <div class="brand-text">
+            <h1 class="brand-title">Atenciones Previas</h1>
+            <p id="sessionSubtitle" class="brand-subtitle">Conectando con Eloísa…</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button
+            id="btnHoverToggle"
+            class="icon-btn"
+            type="button"
+            title="Activar/desactivar vista previa al pasar el cursor (hover)"
+            aria-pressed="true"
+          >
+            <span class="btn-glyph" aria-hidden="true">👁</span>
+            <span class="btn-label">Hover</span>
+          </button>
+          <button
+            id="btnPrivacy"
+            class="icon-btn"
+            type="button"
+            title="Ocultar temporalmente datos sensibles (privacidad)"
+            aria-pressed="false"
+          >
+            <span class="btn-glyph" aria-hidden="true">🔒</span>
+          </button>
+          <button
+            id="btnRefresh"
+            class="icon-btn"
+            type="button"
+            title="Actualizar atenciones desde Eloísa"
+          >
+            <span class="btn-glyph" aria-hidden="true">↻</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Active patient detected in Eloísa tab -->
+      <div id="activePatientBar" class="context-bar hidden">
+        <span class="context-dot" aria-hidden="true"></span>
+        <span id="activePatientText" class="context-text"></span>
+        <button id="btnFilterActivePatient" class="context-btn" type="button">
+          Filtrar
+        </button>
+        <button
+          id="btnDismissActivePatient"
+          class="context-close"
+          type="button"
+          title="Ocultar aviso"
+        >
+          ×
+        </button>
+      </div>
+
+      <!-- Patient full-history drill-down bar -->
+      <div id="patientHistoryBar" class="drilldown-bar hidden">
+        <button id="btnBackToMine" class="back-btn" type="button">
+          ← Mis atenciones
+        </button>
+        <div class="drilldown-meta">
+          <div id="drilldownPatientName" class="drilldown-name phi"></div>
+          <div id="drilldownPatientSub" class="drilldown-sub phi"></div>
+        </div>
+        <div class="drilldown-controls">
+          <button
+            id="btnHistoryOnlyMine"
+            class="chip-btn"
+            type="button"
+            aria-pressed="false"
+            title="Mostrar solo las atenciones realizadas por ti"
+          >
+            Solo mías
+          </button>
+          <select
+            id="selectPatientRange"
+            class="compact-select"
+            aria-label="Rango de historial del paciente"
+          >
+            <option value="365">1 año</option>
+            <option value="730">2 años</option>
+            <option value="1825">5 años</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Main Filter Bar (My Attentions mode) -->
+      <section id="filtersSection" class="filters-bar">
+        <div class="search-row">
+          <div class="search-box">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input
+              id="searchInput"
+              type="search"
+              placeholder="Buscar paciente, RUN, diagnóstico, anamnesis, fármaco… (/)"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button
+              id="btnClearSearch"
+              class="search-clear hidden"
+              type="button"
+              title="Limpiar búsqueda"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div id="datePresetsRow" class="presets-row" role="group" aria-label="Rango de fechas">
+          <button class="preset-pill" data-days="0" type="button">Hoy</button>
+          <button class="preset-pill" data-days="7" type="button">7d</button>
+          <button class="preset-pill active" data-days="30" type="button">30d</button>
+          <button class="preset-pill" data-days="90" type="button">90d</button>
+          <button class="preset-pill" data-days="180" type="button">6m</button>
+          <button class="preset-pill" data-days="365" type="button">1 año</button>
+          <button id="btnToggleCustomDates" class="preset-pill" data-custom="true" type="button">
+            Fechas
+          </button>
+        </div>
+
+        <div id="customDateRow" class="custom-dates hidden">
+          <label class="date-field">
+            <span>Desde</span>
+            <input id="inputFromDate" type="date" />
+          </label>
+          <label class="date-field">
+            <span>Hasta</span>
+            <input id="inputToDate" type="date" />
+          </label>
+          <button id="btnApplyDates" class="primary-sm-btn" type="button">
+            Aplicar
+          </button>
+        </div>
+
+        <div class="toolbar-row">
+          <div id="viewModeGroup" class="segmented" role="group" aria-label="Modo de lista">
+            <button
+              id="btnViewChrono"
+              class="seg-btn active"
+              type="button"
+              aria-pressed="true"
+            >
+              Atenciones
+            </button>
+            <button
+              id="btnViewPatients"
+              class="seg-btn"
+              type="button"
+              aria-pressed="false"
+            >
+              Por paciente
+            </button>
+          </div>
+
+          <button
+            id="btnFilterAnamnesis"
+            class="chip-btn"
+            type="button"
+            aria-pressed="false"
+            title="Mostrar solo atenciones con anamnesis registrada"
+          >
+            Con anamnesis
+          </button>
+
+          <span id="resultCount" class="result-count"></span>
+        </div>
+      </section>
+
+      <!-- Auth / Error Gate -->
+      <section id="gateView" class="gate-view hidden">
+        <div class="gate-card">
+          <div id="gateIcon" class="gate-icon" aria-hidden="true">🩺</div>
+          <h2 id="gateTitle" class="gate-title">Inicia sesión en Eloísa</h2>
+          <p id="gateMessage" class="gate-message">
+            Abre <strong>clinicohangaroa.eloisa.cl/main</strong> e inicia sesión con tu cuenta
+            clínica para ver aquí tus atenciones previas.
+          </p>
+          <div class="gate-actions">
+            <button id="btnOpenEloisa" class="primary-btn" type="button">
+              Ir a Eloísa
+            </button>
+            <button id="btnRetryConnect" class="secondary-btn" type="button">
+              Reintentar
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Main Workspace: Master List + Clinical Content Viewer -->
+      <main id="workspace" class="workspace hidden">
+        <!-- List Pane -->
+        <section id="listPane" class="list-pane" aria-label="Lista de atenciones previas">
+          <div id="listLoading" class="loading-bar hidden">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="listLoadingText">Cargando tus atenciones…</span>
+          </div>
+          <div id="listError" class="inline-error hidden"></div>
+          <div id="attentionList" class="attention-list" role="listbox" tabindex="0"></div>
+        </section>
+
+        <!-- Resizable Split Handle -->
+        <div
+          id="splitHandle"
+          class="split-handle"
+          role="separator"
+          aria-orientation="horizontal"
+          title="Arrastra para ajustar el tamaño del visor"
+        >
+          <span class="split-grip" aria-hidden="true"></span>
+        </div>
+
+        <!-- Detail Viewer Pane -->
+        <section id="detailPane" class="detail-pane" aria-label="Contenido clínico de la atención">
+          <div id="detailEmpty" class="detail-empty">
+            <div class="detail-empty-icon" aria-hidden="true">📋</div>
+            <p class="detail-empty-title">Selecciona o pasa el cursor sobre una atención</p>
+            <p class="detail-empty-sub">
+              Verás al instante la anamnesis, diagnósticos, indicaciones, recetas y exámenes del
+              paciente. Haz clic para fijar la nota y copiar texto cómodamente.
+            </p>
+          </div>
+
+          <div id="detailContentWrap" class="detail-content-wrap hidden">
+            <!-- Reader Top Bar -->
+            <div class="reader-bar">
+              <div class="reader-status-group">
+                <span id="readerModePill" class="mode-pill"></span>
+                <button
+                  id="btnUnpin"
+                  class="mini-link-btn hidden"
+                  type="button"
+                  title="Soltar fijación para volver a navegar con hover (Esc)"
+                >
+                  Soltar
+                </button>
+              </div>
+              <div class="reader-nav-group">
+                <button
+                  id="btnPrevAtt"
+                  class="mini-icon-btn"
+                  type="button"
+                  title="Atención anterior (↑)"
+                >
+                  ↑
+                </button>
+                <button
+                  id="btnNextAtt"
+                  class="mini-icon-btn"
+                  type="button"
+                  title="Atención siguiente (↓)"
+                >
+                  ↓
+                </button>
+                <button
+                  id="btnToggleExpand"
+                  class="mini-icon-btn"
+                  type="button"
+                  title="Ampliar lector / volver a vista dividida"
+                >
+                  ⤢
+                </button>
+              </div>
+            </div>
+
+            <!-- Scrollable Clinical Note Body -->
+            <article id="detailBody" class="detail-body"></article>
+          </div>
+        </section>
+      </main>
+
+      <!-- Privacy Overlay Notice -->
+      <div id="privacyBanner" class="privacy-banner hidden">
+        <span>Modo privacidad activo — datos difuminados</span>
+        <button id="btnDisablePrivacy" type="button">Mostrar</button>
+      </div>
+
+      <!-- Toast Feedback -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    </div>
+
+    <script src="lib/clinical.js"></script>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

@@ -1,0 +1,542 @@
+(() => {
+  if (window.__ELOISA_ATENCIONES_PREVIAS_BRIDGE__) return;
+  window.__ELOISA_ATENCIONES_PREVIAS_BRIDGE__ = true;
+
+  const API_BASE = `${window.location.origin}/API/api/rayen`;
+  const PRODUCTO = "5";
+  const VERSION_PRODUCTO = "2";
+  const REQUEST_TIMEOUT_MS = 30000;
+
+  function safeJsonParse(value) {
+    if (value == null) return null;
+    if (typeof value === "object") return value;
+    if (typeof value !== "string") return null;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+
+  function readRayenSession() {
+    const raw = window.localStorage.getItem("userSession");
+    if (!raw) return null;
+    const data = safeJsonParse(raw);
+    if (!data || typeof data !== "object" || data.error) return null;
+
+    const accessToken = data.accessToken || data.access_token || "";
+    const nodo = safeJsonParse(data.nodo);
+    const fnp = safeJsonParse(data.funcionarioPrestador);
+    const perfil = safeJsonParse(data.perfil);
+    const roles = safeJsonParse(data.roles) || [];
+
+    const nodeId = Number(nodo?.id ?? nodo?.Id ?? -1);
+    const fnpId = Number(
+      fnp?.id ?? fnp?.Id ?? perfil?.idFuncionario ?? perfil?.IdFuncionario ?? -1
+    );
+
+    if (!accessToken || !(nodeId > 0) || !(fnpId > 0)) {
+      return null;
+    }
+
+    const nameParts = [data.nombre, data.apellidoPaterno, data.apellidoMaterno]
+      .map((s) => (typeof s === "string" ? s.trim() : ""))
+      .filter(Boolean);
+
+    const instruments = Array.isArray(fnp?.instrumentos || fnp?.Instrumentos)
+      ? (fnp.instrumentos || fnp.Instrumentos)
+          .map((item) => item?.Nombre || item?.nombre || "")
+          .filter(Boolean)
+      : [];
+
+    return {
+      accessToken,
+      nodeId,
+      nodeName: nodo?.razonSocial || nodo?.RazonSocial || "Hospital Hanga Roa",
+      fnpId,
+      doctorName: nameParts.join(" ") || data.userName || "Profesional",
+      instruments,
+      roles: Array.isArray(roles) ? roles : [],
+      url: window.location.href,
+    };
+  }
+
+  function sanitizeSession(session) {
+    if (!session) {
+      return {
+        loggedIn: false,
+        url: window.location.href,
+      };
+    }
+    return {
+      loggedIn: true,
+      nodeId: session.nodeId,
+      nodeName: session.nodeName,
+      fnpId: session.fnpId,
+      doctorName: session.doctorName,
+      instruments: session.instruments,
+      url: session.url,
+    };
+  }
+
+  function buildHeaders(session) {
+    return {
+      Accept: "application/json",
+      "Content-Type": "application/json; charset=utf-8",
+      VersionProducto: VERSION_PRODUCTO,
+      Producto: PRODUCTO,
+      NodeId: String(session.nodeId),
+      "X-Sec-Ch-Nuf": String(session.fnpId),
+      Authorization: `Bearer ${session.accessToken}`,
+    };
+  }
+
+  async function rayenFetch(session, path, options = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(),
+      options.timeoutMs || REQUEST_TIMEOUT_MS
+    );
+
+    try {
+      const response = await fetch(`${API_BASE}/${path}`, {
+        method: options.method || "GET",
+        headers: buildHeaders(session),
+        credentials: "same-origin",
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: controller.signal,
+      });
+
+      if (response.status === 401 || response.status === 410) {
+        return {
+          ok: false,
+          code: "SESSION_EXPIRED",
+          status: response.status,
+          error:
+            "Tu sesión en Eloísa expiró o requiere reingreso. Inicia sesión nuevamente en Eloísa.",
+        };
+      }
+
+      const rawText = await response.text();
+      const parsed = rawText ? safeJsonParse(rawText) : null;
+
+      if (!response.ok) {
+        const serverMsg =
+          parsed?.Message ||
+          parsed?.CustomMessage ||
+          parsed?.error_description ||
+          response.statusText ||
+          `HTTP ${response.status}`;
+        return {
+          ok: false,
+          code: "API_ERROR",
+          status: response.status,
+          error: `Error en Eloísa (${response.status}): ${serverMsg}`,
+        };
+      }
+
+      if (parsed && !Array.isArray(parsed) && (parsed.Message || parsed.error)) {
+        return {
+          ok: false,
+          code: "API_ERROR",
+          status: response.status,
+          error: parsed.Message || parsed.CustomMessage || String(parsed.error),
+        };
+      }
+
+      return { ok: true, status: response.status, data: parsed };
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        return {
+          ok: false,
+          code: "TIMEOUT",
+          error:
+            "La consulta tardó demasiado en responder. Intenta con un rango de fechas más acotado.",
+        };
+      }
+      return {
+        ok: false,
+        code: "NETWORK_ERROR",
+        error: `No fue posible comunicarse con Eloísa: ${
+          err && err.message ? err.message : String(err)
+        }`,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function buildHistorialPayload({
+    nodeId = 0,
+    fromDate,
+    toDate,
+    fnpId = null,
+    userId = null,
+    mode = "standard",
+  }) {
+    if (mode === "lightweight") {
+      const payload = {
+        FechaInicio: fromDate,
+        FechaTermino: toDate,
+        TraerActividades: true,
+        TraerDiagnosticos: true,
+        TraerPrescripciones: false,
+        TraerExamenesSolicitados: false,
+        TraerEspecialidadesDerivadas: false,
+        TraerExamenesFisicos: false,
+        TraerItemsExamenesSegmentarios: false,
+        TraerIndicaciones: false,
+        TraerPrescripcionesExtraConsultorio: false,
+        TraerOrdenesAtencionInterna: false,
+        TraerAnamnesis: false,
+        TraerFuncionariosPrestadores: true,
+        TraerRecetas: false,
+        TraerOrdenAtencionPruebaDiagnostica: false,
+        TraerEpisodioAtencion: false,
+        TraerEnmendaciones: false,
+        TraerLicenciasMedicasElectronicasOtorgadas: false,
+      };
+      if (nodeId > 0) payload.IdNodo = nodeId;
+      if (fnpId != null) payload.IdFuncionarioPrestador = fnpId;
+      if (userId > 0) payload.IdUsuario = userId;
+      return payload;
+    }
+
+    // Standard payload matching Eloísa's own HistorialAtencion call
+    const payload = {
+      FechaInicio: fromDate,
+      FechaTermino: toDate,
+      TraerOrdenAtencionPruebaDiagnostica: true,
+      TraerFuncionariosPrestadores: true,
+      TraerEspecialidadesDerivadas: true,
+      TraerExamenesSolicitados: true,
+      TraerPrescripciones: true,
+      TraerEnmendaciones: true,
+      TraerDiagnosticos: true,
+      TraerActividades: true,
+      TraerAnamnesis: true,
+      TraerRecetas: true,
+      TraerEpisodioAtencion: true,
+      TraerLicenciasMedicasElectronicasOtorgadas: true,
+      IdFuncionarioPrestador: fnpId,
+    };
+
+    if (nodeId > 0) {
+      payload.IdNodo = nodeId;
+    }
+    if (userId > 0) {
+      payload.IdUsuario = userId;
+    }
+    return payload;
+  }
+
+  async function resolveUserId(session, { idUsuario, attentionId, idCita }) {
+    if (Number(idUsuario) > 0) {
+      return Number(idUsuario);
+    }
+
+    const extractUserId = (obj) => {
+      if (!obj) return 0;
+      const item = Array.isArray(obj) ? obj[0] : obj;
+      if (!item || typeof item !== "object") return 0;
+      const candidate =
+        item.IdUsuarioAps ??
+        item.idUsuarioAps ??
+        item.IdUsuario ??
+        item.idUsuario ??
+        item.IdUsuarioAPS ??
+        0;
+      return Number(candidate) > 0 ? Number(candidate) : 0;
+    };
+
+    if (Number(attentionId) > 0) {
+      const resById = await rayenFetch(
+        session,
+        `FichaClinica/Atencion/Id=${encodeURIComponent(attentionId)}`,
+        { method: "GET", timeoutMs: 12000 }
+      );
+      if (resById.ok) {
+        const uid = extractUserId(resById.data);
+        if (uid > 0) return uid;
+      }
+    }
+
+    if (Number(idCita) > 0) {
+      const resByCita = await rayenFetch(
+        session,
+        `FichaClinica/Atencion/idCita=${encodeURIComponent(idCita)}`,
+        { method: "GET", timeoutMs: 12000 }
+      );
+      if (resByCita.ok) {
+        const uid = extractUserId(resByCita.data);
+        if (uid > 0) return uid;
+      }
+    }
+
+    return 0;
+  }
+
+  function readActivePatientFromDom() {
+    try {
+      // 1) "Agregar documento" search input (#patientRut)
+      const rutInput = document.querySelector("#patientRut");
+      if (rutInput && rutInput.value && rutInput.value.trim().length >= 7) {
+        const rut = rutInput.value.trim();
+        let name = "";
+        const rows = document.querySelectorAll("table tr");
+        for (const tr of rows) {
+          const cells = tr.querySelectorAll("td, th");
+          if (cells.length >= 2) {
+            const label = (cells[0].textContent || "").trim().toLowerCase();
+            if (label === "nombre legal" || label === "nombre") {
+              name = (cells[1].textContent || "").trim();
+              break;
+            }
+          }
+        }
+        return { rutRaw: rut.replace(/[^0-9kK]/g, "").toUpperCase(), name };
+      }
+
+      // 2) "Pacientes citados" info banner: "... y su run es 123456785"
+      const bodyText = document.body ? document.body.innerText : "";
+      const runMatch = bodyText.match(/su\s+run\s+es\s+([0-9.\-kK]{7,13})/i);
+      if (runMatch && runMatch[1]) {
+        const selectedRow = document.querySelector(
+          "tr.selected, tr.table-active, tr[style*='background']"
+        );
+        let name = "";
+        if (selectedRow) {
+          const tds = selectedRow.querySelectorAll("td");
+          if (tds.length >= 3) name = (tds[2].textContent || "").trim();
+        }
+        return {
+          rutRaw: runMatch[1].replace(/[^0-9kK]/g, "").toUpperCase(),
+          name,
+        };
+      }
+
+      // 3) "Historia clínica de <Nombre>" header in Ficha Clínica
+      const hcMatch = bodyText.match(/Historia\s+cl[ií]nica\s+de\s+([^\n▾]+)/i);
+      if (hcMatch && hcMatch[1]) {
+        return { rutRaw: "", name: hcMatch[1].trim() };
+      }
+    } catch {
+      // Non-critical helper
+    }
+    return null;
+  }
+
+  async function handleAction(message) {
+    if (!message || !message.action) {
+      return { ok: false, error: "Acción inválida." };
+    }
+
+    if (message.action === "PING") {
+      return { ok: true };
+    }
+
+    const session = readRayenSession();
+
+    if (message.action === "GET_SESSION") {
+      return {
+        ok: true,
+        session: sanitizeSession(session),
+        activePatient: session ? readActivePatientFromDom() : null,
+      };
+    }
+
+    if (!session) {
+      return {
+        ok: false,
+        code: "NOT_LOGGED_IN",
+        error: "Inicia sesión en Eloísa para ver tus atenciones previas.",
+        session: sanitizeSession(null),
+      };
+    }
+
+    if (message.action === "GET_ACTIVE_PATIENT") {
+      return {
+        ok: true,
+        activePatient: readActivePatientFromDom(),
+        session: sanitizeSession(session),
+      };
+    }
+
+    if (message.action === "FETCH_MY_ATTENTIONS") {
+      const { fromDate, toDate } = message;
+      const standardBody = buildHistorialPayload({
+        nodeId: session.nodeId,
+        fromDate,
+        toDate,
+        fnpId: session.fnpId,
+        userId: null,
+        mode: "standard",
+      });
+
+      let res = await rayenFetch(session, "FichaClinica/HistorialAtencion", {
+        method: "POST",
+        body: standardBody,
+        timeoutMs: 35000,
+      });
+
+      let usedLightweightFallback = false;
+      if (!res.ok && res.code !== "SESSION_EXPIRED") {
+        // Automatic fallback to Eloísa's lightweight multi-patient query if the full query fails/times out.
+        const lightBody = buildHistorialPayload({
+          nodeId: session.nodeId,
+          fromDate,
+          toDate,
+          fnpId: session.fnpId,
+          userId: null,
+          mode: "lightweight",
+        });
+        const fallbackRes = await rayenFetch(
+          session,
+          "FichaClinica/HistorialAtencion",
+          {
+            method: "POST",
+            body: lightBody,
+            timeoutMs: 25000,
+          }
+        );
+        if (fallbackRes.ok) {
+          res = fallbackRes;
+          usedLightweightFallback = true;
+        }
+      }
+
+      if (!res.ok) {
+        return { ...res, session: sanitizeSession(session) };
+      }
+
+      const list = Array.isArray(res.data) ? res.data : [];
+      return {
+        ok: true,
+        attentions: list,
+        lightweight: usedLightweightFallback,
+        session: sanitizeSession(session),
+        activePatient: readActivePatientFromDom(),
+      };
+    }
+
+    if (message.action === "FETCH_ATTENTION_DETAIL") {
+      const { attentionId, idCita, idUsuario } = message;
+      const resolvedUserId = await resolveUserId(session, {
+        idUsuario,
+        attentionId,
+        idCita,
+      });
+
+      const res = await rayenFetch(
+        session,
+        "FichaClinica/HistorialAtencionDetalle",
+        {
+          method: "POST",
+          body: {
+            Id: Number(attentionId),
+            IdUsuario: resolvedUserId,
+          },
+          timeoutMs: 20000,
+        }
+      );
+
+      if (!res.ok) {
+        return {
+          ...res,
+          idUsuario: resolvedUserId,
+        };
+      }
+
+      return {
+        ok: true,
+        detail: res.data || null,
+        idUsuario: resolvedUserId,
+      };
+    }
+
+    if (message.action === "FETCH_PATIENT_HISTORY") {
+      const { idUsuario, attentionId, idCita, fromDate, toDate } = message;
+      const resolvedUserId = await resolveUserId(session, {
+        idUsuario,
+        attentionId,
+        idCita,
+      });
+
+      if (!resolvedUserId) {
+        return {
+          ok: false,
+          code: "USER_ID_NOT_FOUND",
+          error:
+            "No fue posible identificar el ID interno del paciente para cargar su historial completo.",
+        };
+      }
+
+      const body = buildHistorialPayload({
+        nodeId: 0, // Omit IdNodo so encounters across other establishments are also included
+        fromDate,
+        toDate,
+        fnpId: null,
+        userId: resolvedUserId,
+        mode: "standard",
+      });
+
+      const res = await rayenFetch(session, "FichaClinica/HistorialAtencion", {
+        method: "POST",
+        body,
+        timeoutMs: 30000,
+      });
+
+      if (!res.ok) {
+        return res;
+      }
+
+      return {
+        ok: true,
+        idUsuario: resolvedUserId,
+        attentions: Array.isArray(res.data) ? res.data : [],
+      };
+    }
+
+    return { ok: false, error: `Acción desconocida: ${message.action}` };
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || !message.action) return false;
+    handleAction(message)
+      .then((res) => sendResponse(res))
+      .catch((err) =>
+        sendResponse({
+          ok: false,
+          code: "CONTENT_ERROR",
+          error: String(err && err.message ? err.message : err),
+        })
+      );
+    return true;
+  });
+
+  // Notify side panel whenever login/logout state changes in Eloísa.
+  let lastSessionFingerprint = "";
+  function checkSessionChange() {
+    const session = readRayenSession();
+    const fp = session
+      ? `${session.nodeId}:${session.fnpId}:${Boolean(session.accessToken)}`
+      : "LOGGED_OUT";
+    if (fp !== lastSessionFingerprint) {
+      lastSessionFingerprint = fp;
+      chrome.runtime
+        .sendMessage({
+          type: "ELOISA_SESSION_CHANGED",
+          session: sanitizeSession(session),
+        })
+        .catch(() => {});
+    }
+  }
+
+  checkSessionChange();
+  window.addEventListener("storage", (event) => {
+    if (!event.key || event.key === "userSession") {
+      checkSessionChange();
+    }
+  });
+  setInterval(checkSessionChange, 3000);
+})();

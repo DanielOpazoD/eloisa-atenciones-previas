@@ -1,0 +1,21 @@
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Clinical captures / sensitive files (NEVER commit)
+*.har
+*.pdf
+*.csv
+*.xlsx
+.env
+.env.*
+
+# Build / packaging artifacts
+*.zip
+*.crx
+*.pem
+node_modules/
+*.log
