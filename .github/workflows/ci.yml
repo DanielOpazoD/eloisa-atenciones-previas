@@ -20,7 +20,8 @@ jobs:
         run: |
           node --check background.js
           node --check content.js
+          node --check lib/lru.js
           node --check lib/clinical.js
           node --check sidepanel.js
       - name: Run unit tests
-        run: node --test tests/clinical.test.mjs
+        run: node --test tests/*.test.mjs

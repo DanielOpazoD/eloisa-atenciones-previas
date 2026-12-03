@@ -238,3 +238,43 @@ test("filterAttentions and groupByPatient work with accents, RUTs, and summary g
   assert.ok(summary.includes("ANAMNESIS:"));
   assert.ok(summary.includes("Migraña"));
 });
+
+test("handles amended encounters, suspended prescriptions, and detail Prescripciones fallback", () => {
+  const base = C.normalizeAttention({
+    Id: 5001,
+    Fecha: "20261202 091500",
+    RutPaciente: "333333333",
+    NombreCompleto: "Paciente Enmendado",
+    Enmendacion: [
+      {
+        FuncionarioEnmendacion: "Dr. Test",
+        FechaEnmendacion: "20261202 100000",
+        MotivoEnmendacion: "Error de registro",
+        JustificacionEnmendacion: "Corregido en nueva atención",
+      },
+    ],
+    Prescripciones: [],
+  });
+
+  assert.equal(base.flags.enmendada, true);
+  assert.equal(base.enmendaciones.length, 1);
+
+  const merged = C.mergeAttentionDetail(base, {
+    Prescripciones: [
+      {
+        Id: 1,
+        Descripcion: "Metformina 850 mg",
+        Observacion: "Suspendida por intolerancia",
+        Suspendido: true,
+      },
+    ],
+    ObservacionPostCierre: "Se avisa resultado de examen por teléfono.",
+  });
+
+  assert.equal(merged.prescripciones.length, 1);
+  assert.equal(merged.prescripciones[0].suspendido, true);
+  assert.equal(merged.observacionPostCierre, "Se avisa resultado de examen por teléfono.");
+  const summary = C.buildPlainTextSummary(merged);
+  assert.ok(summary.includes("[SUSPENDIDO]"));
+  assert.ok(summary.includes("OBSERVACIÓN POST-CIERRE"));
+});

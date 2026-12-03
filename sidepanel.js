@@ -1,8 +1,14 @@
 (() => {
   const C = window.EloisaClinical;
+  const { LruCache, RequestGate } = window.EloisaReliability;
 
   const PREFS_KEY = "eloisa_ap_prefs_v1";
   const HOVER_DELAY_MS = 160;
+  const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
+  const ELOISA_SERVER_CAP = 600;
+
+  const myGate = new RequestGate();
+  const patientGate = new RequestGate();
 
   const state = {
     session: null,
@@ -17,6 +23,7 @@
     customFrom: "",
     customTo: "",
     myAttentions: [],
+    myRawCount: 0,
     myLoading: false,
     myError: "",
 
@@ -25,6 +32,7 @@
     patientHistoryRangeDays: 365,
     patientHistoryOnlyMine: false,
     patientAttentions: [],
+    patientRawCount: 0,
     patientLoading: false,
     patientError: "",
 
@@ -42,14 +50,15 @@
     privacyMode: false,
     splitRatio: 0.44,
 
-    // In-memory detail cache (never written to disk)
-    detailCache: new Map(), // attentionId -> { detail, idUsuario }
+    // Bounded in-memory LRU detail cache (never written to disk)
+    detailCache: new LruCache(80), // attentionId -> { detail, idUsuario }
     detailInFlight: new Map(), // attentionId -> Promise
   };
 
   let hoverTimer = null;
   let toastTimer = null;
   let activePatientPollTimer = null;
+  let inactivityTimer = null;
   let lastRenderedDetailId = null;
 
   const $ = (id) => document.getElementById(id);
@@ -99,6 +108,7 @@
     listPane: $("listPane"),
     listLoading: $("listLoading"),
     listLoadingText: $("listLoadingText"),
+    listCapWarning: $("listCapWarning"),
     listError: $("listError"),
     attentionList: $("attentionList"),
     splitHandle: $("splitHandle"),
@@ -229,8 +239,12 @@
   }
 
   function clearClinicalMemory() {
+    myGate.invalidate();
+    patientGate.invalidate();
     state.myAttentions = [];
+    state.myRawCount = 0;
     state.patientAttentions = [];
+    state.patientRawCount = 0;
     state.patientContext = null;
     state.mode = "mine";
     state.pinnedId = null;
@@ -486,7 +500,7 @@
   }
 
   async function loadMyAttentions() {
-    if (state.myLoading) return;
+    const reqToken = myGate.next();
     state.myLoading = true;
     state.myError = "";
     dom.btnRefresh.classList.add("spinning");
@@ -521,7 +535,11 @@
         toDate,
       });
 
+      // Discard stale out-of-order responses cleanly
+      if (!myGate.isCurrent(reqToken)) return;
+
       if (!res || !res.ok) {
+        if (res && res.code === "ABORTED") return;
         if (
           res &&
           (res.code === "NO_ELOISA_TAB" ||
@@ -537,8 +555,10 @@
 
       state.session = res.session;
       state.activePatientOnScreen = res.activePatient || null;
+      const rawList = Array.isArray(res.attentions) ? res.attentions : [];
+      state.myRawCount = rawList.length;
 
-      const normalized = (res.attentions || [])
+      const normalized = rawList
         .map(C.normalizeAttention)
         .filter(Boolean)
         .sort((a, b) => b.fechaTs - a.fechaTs);
@@ -555,19 +575,23 @@
       showWorkspace();
       updateHeaderUI();
     } catch (err) {
+      if (!myGate.isCurrent(reqToken)) return;
       state.myError = `Error inesperado: ${err && err.message ? err.message : err}`;
     } finally {
-      state.myLoading = false;
-      dom.btnRefresh.classList.remove("spinning");
-      if (state.session?.loggedIn) {
-        renderList();
-        renderDetail();
+      if (myGate.isCurrent(reqToken)) {
+        state.myLoading = false;
+        dom.btnRefresh.classList.remove("spinning");
+        if (state.session?.loggedIn) {
+          renderList();
+          renderDetail();
+        }
       }
     }
   }
 
   async function openPatientFullHistory(att) {
     if (!att) return;
+    patientGate.invalidate();
     state.mode = "patientHistory";
     state.patientContext = {
       idUsuario: att.idUsuario || 0,
@@ -580,6 +604,8 @@
       sexLabel: att.sexLabel,
     };
     state.patientHistoryOnlyMine = false;
+    state.patientAttentions = [];
+    state.patientRawCount = 0;
     state.searchQuery = "";
     dom.searchInput.value = "";
     dom.btnClearSearch.classList.add("hidden");
@@ -591,6 +617,7 @@
 
   async function loadPatientHistory() {
     if (!state.patientContext) return;
+    const reqToken = patientGate.next();
     state.patientLoading = true;
     state.patientError = "";
     renderList();
@@ -607,7 +634,13 @@
         toDate: range.toDate,
       });
 
+      // Never render a stale patient's history into the newly selected patient
+      if (!patientGate.isCurrent(reqToken) || state.mode !== "patientHistory") {
+        return;
+      }
+
       if (!res || !res.ok) {
+        if (res && res.code === "ABORTED") return;
         if (res && res.code === "SESSION_EXPIRED") {
           handleSessionLost(res.error);
           return;
@@ -617,11 +650,14 @@
         return;
       }
 
-      if (res.idUsuario) {
+      if (res.idUsuario && state.patientContext) {
         state.patientContext.idUsuario = res.idUsuario;
       }
 
-      const normalized = (res.attentions || [])
+      const rawList = Array.isArray(res.attentions) ? res.attentions : [];
+      state.patientRawCount = rawList.length;
+
+      const normalized = rawList
         .map(C.normalizeAttention)
         .filter(Boolean)
         .map((att) => {
@@ -645,11 +681,14 @@
       const current = findAttentionById(state.pinnedId);
       if (current) ensureAttentionDetail(current);
     } catch (err) {
+      if (!patientGate.isCurrent(reqToken)) return;
       state.patientError = String(err && err.message ? err.message : err);
     } finally {
-      state.patientLoading = false;
-      renderList();
-      renderDetail();
+      if (patientGate.isCurrent(reqToken)) {
+        state.patientLoading = false;
+        renderList();
+        renderDetail();
+      }
     }
   }
 
@@ -838,11 +877,19 @@
     const isHistory = state.mode === "patientHistory";
     const loading = isHistory ? state.patientLoading : state.myLoading;
     const error = isHistory ? state.patientError : state.myError;
+    const rawCount = isHistory ? state.patientRawCount : state.myRawCount;
 
     dom.listLoading.classList.toggle("hidden", !loading);
     dom.listLoadingText.textContent = isHistory
       ? "Cargando historial completo del paciente…"
       : "Cargando tus atenciones previas…";
+
+    const hitCap = !loading && !error && rawCount >= ELOISA_SERVER_CAP;
+    dom.listCapWarning.classList.toggle("hidden", !hitCap);
+    if (hitCap) {
+      dom.listCapWarning.textContent =
+        "Eloísa devolvió el tope de 600 atenciones. Acota el rango de fechas para no perder registros anteriores.";
+    }
 
     dom.listError.classList.toggle("hidden", !error);
     dom.listError.textContent = error || "";
@@ -1548,11 +1595,13 @@
     dom.btnPrivacy.addEventListener("click", () => {
       state.privacyMode = !state.privacyMode;
       updateHeaderUI();
+      if (!state.privacyMode) resetInactivityTimer();
     });
 
     dom.btnDisablePrivacy.addEventListener("click", () => {
       state.privacyMode = false;
       updateHeaderUI();
+      resetInactivityTimer();
     });
 
     dom.btnRefresh.addEventListener("click", () => {
@@ -1799,33 +1848,73 @@
     });
   }
 
+  async function syncActivePatientOnce() {
+    if (
+      document.visibilityState !== "visible" ||
+      !state.session?.loggedIn ||
+      state.mode !== "mine"
+    ) {
+      return;
+    }
+    try {
+      const res = await callEloisaBridge({ action: "GET_ACTIVE_PATIENT" });
+      if (res && res.ok) {
+        const prevKey = `${state.activePatientOnScreen?.rutRaw || ""}|${
+          state.activePatientOnScreen?.name || ""
+        }`;
+        const nextAp = res.activePatient || null;
+        const nextKey = `${nextAp?.rutRaw || ""}|${nextAp?.name || ""}`;
+        if (nextKey !== prevKey) {
+          state.activePatientOnScreen = nextAp;
+          state.activePatientDismissed = false;
+          updateHeaderUI();
+        }
+      }
+    } catch {
+      // Non-critical background sync
+    }
+  }
+
   function startActivePatientSync() {
     clearInterval(activePatientPollTimer);
-    activePatientPollTimer = setInterval(async () => {
-      if (!state.session?.loggedIn || state.mode !== "mine") return;
-      try {
-        const res = await callEloisaBridge({ action: "GET_ACTIVE_PATIENT" });
-        if (res && res.ok) {
-          const prevKey = `${state.activePatientOnScreen?.rutRaw || ""}|${
-            state.activePatientOnScreen?.name || ""
-          }`;
-          const nextAp = res.activePatient || null;
-          const nextKey = `${nextAp?.rutRaw || ""}|${nextAp?.name || ""}`;
-          if (nextKey !== prevKey) {
-            state.activePatientOnScreen = nextAp;
-            state.activePatientDismissed = false;
-            updateHeaderUI();
-          }
-        }
-      } catch {
-        // Non-critical background sync
+    activePatientPollTimer = setInterval(syncActivePatientOnce, 8000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        syncActivePatientOnce();
       }
-    }, 4000);
+    });
+    window.addEventListener("focus", syncActivePatientOnce);
+  }
+
+  function resetInactivityTimer() {
+    clearTimeout(inactivityTimer);
+    if (!state.session?.loggedIn || state.privacyMode) return;
+    inactivityTimer = setTimeout(() => {
+      if (state.session?.loggedIn && !state.privacyMode) {
+        state.privacyMode = true;
+        updateHeaderUI();
+      }
+    }, INACTIVITY_PRIVACY_MS);
+  }
+
+  function setupAutoPrivacy() {
+    let lastTouch = 0;
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastTouch < 2000) return;
+      lastTouch = now;
+      resetInactivityTimer();
+    };
+    for (const evt of ["pointerdown", "keydown", "wheel", "mousemove"]) {
+      document.addEventListener(evt, onActivity, { passive: true });
+    }
+    resetInactivityTimer();
   }
 
   async function boot() {
     await loadPreferences();
     bindEvents();
+    setupAutoPrivacy();
     updateHeaderUI();
     await initializeConnection();
     startActivePatientSync();

@@ -6,6 +6,15 @@
   const PRODUCTO = "5";
   const VERSION_PRODUCTO = "2";
   const REQUEST_TIMEOUT_MS = 30000;
+  const activeControllers = new Map();
+
+  function abortInFlight(key) {
+    const prev = activeControllers.get(key);
+    if (prev) {
+      prev.abort();
+      activeControllers.delete(key);
+    }
+  }
 
   function safeJsonParse(value) {
     if (value == null) return null;
@@ -93,10 +102,16 @@
 
   async function rayenFetch(session, path, options = {}) {
     const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(),
-      options.timeoutMs || REQUEST_TIMEOUT_MS
-    );
+    let timedOut = false;
+    if (options.abortKey) {
+      abortInFlight(options.abortKey);
+      activeControllers.set(options.abortKey, controller);
+    }
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, options.timeoutMs || REQUEST_TIMEOUT_MS);
 
     try {
       const response = await fetch(`${API_BASE}/${path}`, {
@@ -147,6 +162,13 @@
       return { ok: true, status: response.status, data: parsed };
     } catch (err) {
       if (err && err.name === "AbortError") {
+        if (!timedOut) {
+          return {
+            ok: false,
+            code: "ABORTED",
+            error: "Consulta reemplazada por una solicitud más reciente.",
+          };
+        }
         return {
           ok: false,
           code: "TIMEOUT",
@@ -163,6 +185,12 @@
       };
     } finally {
       clearTimeout(timer);
+      if (
+        options.abortKey &&
+        activeControllers.get(options.abortKey) === controller
+      ) {
+        activeControllers.delete(options.abortKey);
+      }
     }
   }
 
@@ -278,14 +306,14 @@
 
   function readActivePatientFromDom() {
     try {
-      // 1) "Agregar documento" search input (#patientRut)
+      // 1) "Agregar documento" search input (#patientRut) — zero full-page reflow
       const rutInput = document.querySelector("#patientRut");
       if (rutInput && rutInput.value && rutInput.value.trim().length >= 7) {
         const rut = rutInput.value.trim();
         let name = "";
         const rows = document.querySelectorAll("table tr");
-        for (const tr of rows) {
-          const cells = tr.querySelectorAll("td, th");
+        for (let i = 0; i < Math.min(rows.length, 20); i += 1) {
+          const cells = rows[i].querySelectorAll("td, th");
           if (cells.length >= 2) {
             const label = (cells[0].textContent || "").trim().toLowerCase();
             if (label === "nombre legal" || label === "nombre") {
@@ -297,28 +325,41 @@
         return { rutRaw: rut.replace(/[^0-9kK]/g, "").toUpperCase(), name };
       }
 
-      // 2) "Pacientes citados" info banner: "... y su run es 123456785"
-      const bodyText = document.body ? document.body.innerText : "";
-      const runMatch = bodyText.match(/su\s+run\s+es\s+([0-9.\-kK]{7,13})/i);
-      if (runMatch && runMatch[1]) {
-        const selectedRow = document.querySelector(
-          "tr.selected, tr.table-active, tr[style*='background']"
-        );
-        let name = "";
-        if (selectedRow) {
-          const tds = selectedRow.querySelectorAll("td");
-          if (tds.length >= 3) name = (tds[2].textContent || "").trim();
+      // 2) "Pacientes citados" info banner: "... y su run es 123456785" (targeted selector only)
+      const alerts = document.querySelectorAll(
+        ".alert, .alert-info, [role='alert'], .card-body > div"
+      );
+      for (let i = 0; i < Math.min(alerts.length, 15); i += 1) {
+        const text = alerts[i].textContent || "";
+        if (text.length > 260) continue;
+        const runMatch = text.match(/su\s+run\s+es\s+([0-9.\-kK]{7,13})/i);
+        if (runMatch && runMatch[1]) {
+          const selectedRow = document.querySelector(
+            "tr.selected, tr.table-active, tr[style*='background']"
+          );
+          let name = "";
+          if (selectedRow) {
+            const tds = selectedRow.querySelectorAll("td");
+            if (tds.length >= 3) name = (tds[2].textContent || "").trim();
+          }
+          return {
+            rutRaw: runMatch[1].replace(/[^0-9kK]/g, "").toUpperCase(),
+            name,
+          };
         }
-        return {
-          rutRaw: runMatch[1].replace(/[^0-9kK]/g, "").toUpperCase(),
-          name,
-        };
       }
 
-      // 3) "Historia clínica de <Nombre>" header in Ficha Clínica
-      const hcMatch = bodyText.match(/Historia\s+cl[ií]nica\s+de\s+([^\n▾]+)/i);
-      if (hcMatch && hcMatch[1]) {
-        return { rutRaw: "", name: hcMatch[1].trim() };
+      // 3) "Historia clínica de <Nombre>" header in Ficha Clínica (targeted navbar/header scan)
+      const headers = document.querySelectorAll(
+        "nav button, nav a, .navbar button, .navbar span, [class*='header'] button, [class*='header'] span"
+      );
+      for (let i = 0; i < Math.min(headers.length, 40); i += 1) {
+        const text = (headers[i].textContent || "").trim();
+        if (!text || text.length > 140) continue;
+        const hcMatch = text.match(/Historia\s+cl[ií]nica\s+de\s+([^\n▾]+)/i);
+        if (hcMatch && hcMatch[1]) {
+          return { rutRaw: "", name: hcMatch[1].trim() };
+        }
       }
     } catch {
       // Non-critical helper
@@ -377,10 +418,11 @@
         method: "POST",
         body: standardBody,
         timeoutMs: 35000,
+        abortKey: "myAttentions",
       });
 
       let usedLightweightFallback = false;
-      if (!res.ok && res.code !== "SESSION_EXPIRED") {
+      if (!res.ok && res.code !== "SESSION_EXPIRED" && res.code !== "ABORTED") {
         // Automatic fallback to Eloísa's lightweight multi-patient query if the full query fails/times out.
         const lightBody = buildHistorialPayload({
           nodeId: session.nodeId,
@@ -397,6 +439,7 @@
             method: "POST",
             body: lightBody,
             timeoutMs: 25000,
+            abortKey: "myAttentions",
           }
         );
         if (fallbackRes.ok) {
@@ -484,6 +527,7 @@
         method: "POST",
         body,
         timeoutMs: 30000,
+        abortKey: "patientHistory",
       });
 
       if (!res.ok) {
@@ -514,7 +558,7 @@
     return true;
   });
 
-  // Notify side panel whenever login/logout state changes in Eloísa.
+  // Notify side panel whenever login/logout state changes in Eloísa (event-driven, zero background polling).
   let lastSessionFingerprint = "";
   function checkSessionChange() {
     const session = readRayenSession();
@@ -538,5 +582,10 @@
       checkSessionChange();
     }
   });
-  setInterval(checkSessionChange, 3000);
+  window.addEventListener("focus", checkSessionChange);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      checkSessionChange();
+    }
+  });
 })();
