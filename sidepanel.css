@@ -1349,6 +1349,13 @@ details.section-card[open] summary.section-header::after {
   cursor: pointer;
 }
 
+.search-hit {
+  background: #fef08a;
+  color: inherit;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
 /* Toast */
 .toast {
   position: fixed;
