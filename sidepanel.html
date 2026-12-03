@@ -208,6 +208,7 @@
             <span class="spinner" aria-hidden="true"></span>
             <span id="listLoadingText">Cargando tus atenciones…</span>
           </div>
+          <div id="listCapWarning" class="cap-warning hidden"></div>
           <div id="listError" class="inline-error hidden"></div>
           <div id="attentionList" class="attention-list" role="listbox" tabindex="0"></div>
         </section>
@@ -292,6 +293,7 @@
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     </div>
 
+    <script src="lib/lru.js"></script>
     <script src="lib/clinical.js"></script>
     <script src="sidepanel.js"></script>
   </body>
