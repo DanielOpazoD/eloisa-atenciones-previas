@@ -97,15 +97,15 @@
         </div>
       </div>
 
-      <!-- Main Filter Bar (My Attentions mode) -->
+      <!-- Main Filter Bar (Minimal single-row control bar + collapsible options drawer) -->
       <section id="filtersSection" class="filters-bar">
-        <div class="search-row">
+        <div class="control-row">
           <div class="search-box">
             <span class="search-icon" aria-hidden="true">⌕</span>
             <input
               id="searchInput"
               type="search"
-              placeholder="Buscar paciente, RUN, diagnóstico, anamnesis, fármaco… (/)"
+              placeholder="Buscar paciente, RUN, dx, fármaco… (/)"
               autocomplete="off"
               spellcheck="false"
             />
@@ -118,65 +118,81 @@
               ×
             </button>
           </div>
-        </div>
 
-        <div id="datePresetsRow" class="presets-row" role="group" aria-label="Rango de fechas">
-          <button class="preset-pill" data-days="0" type="button">Hoy</button>
-          <button class="preset-pill" data-days="7" type="button">7d</button>
-          <button class="preset-pill active" data-days="30" type="button">30d</button>
-          <button class="preset-pill" data-days="90" type="button">90d</button>
-          <button class="preset-pill" data-days="180" type="button">6m</button>
-          <button class="preset-pill" data-days="365" type="button">1 año</button>
-          <button id="btnToggleCustomDates" class="preset-pill" data-custom="true" type="button">
-            Fechas
-          </button>
-        </div>
-
-        <div id="customDateRow" class="custom-dates hidden">
-          <label class="date-field">
-            <span>Desde</span>
-            <input id="inputFromDate" type="date" />
-          </label>
-          <label class="date-field">
-            <span>Hasta</span>
-            <input id="inputToDate" type="date" />
-          </label>
-          <button id="btnApplyDates" class="primary-sm-btn" type="button">
-            Aplicar
-          </button>
-        </div>
-
-        <div class="toolbar-row">
-          <div id="viewModeGroup" class="segmented" role="group" aria-label="Modo de lista">
-            <button
-              id="btnViewChrono"
-              class="seg-btn active"
-              type="button"
-              aria-pressed="true"
-            >
-              Atenciones
-            </button>
-            <button
-              id="btnViewPatients"
-              class="seg-btn"
-              type="button"
-              aria-pressed="false"
-            >
-              Por paciente
-            </button>
-          </div>
+          <select
+            id="selectDatePreset"
+            class="range-select"
+            aria-label="Rango de fechas"
+            title="Rango de fechas de mis atenciones"
+          >
+            <option value="0">Hoy</option>
+            <option value="7">7 días</option>
+            <option value="30" selected>30 días</option>
+            <option value="90">90 días</option>
+            <option value="180">6 meses</option>
+            <option value="365">1 año</option>
+            <option value="-1">Fechas…</option>
+          </select>
 
           <button
-            id="btnFilterAnamnesis"
-            class="chip-btn"
+            id="btnToggleOptions"
+            class="filter-toggle-btn"
             type="button"
-            aria-pressed="false"
-            title="Mostrar solo atenciones con anamnesis registrada"
+            aria-expanded="false"
+            title="Opciones de vista y filtros"
           >
-            Con anamnesis
+            <span aria-hidden="true">☰</span>
+            <span id="filterActiveDot" class="active-dot hidden" aria-hidden="true"></span>
           </button>
 
           <span id="resultCount" class="result-count"></span>
+        </div>
+
+        <div id="optionsDrawer" class="options-drawer hidden">
+          <div class="toolbar-row">
+            <div id="viewModeGroup" class="segmented" role="group" aria-label="Modo de lista">
+              <button
+                id="btnViewChrono"
+                class="seg-btn active"
+                type="button"
+                aria-pressed="true"
+              >
+                Atenciones
+              </button>
+              <button
+                id="btnViewPatients"
+                class="seg-btn"
+                type="button"
+                aria-pressed="false"
+              >
+                Por paciente
+              </button>
+            </div>
+
+            <button
+              id="btnFilterAnamnesis"
+              class="chip-btn"
+              type="button"
+              aria-pressed="false"
+              title="Mostrar solo atenciones con anamnesis registrada"
+            >
+              Solo con anamnesis
+            </button>
+          </div>
+
+          <div id="customDateRow" class="custom-dates hidden">
+            <label class="date-field">
+              <span>Desde</span>
+              <input id="inputFromDate" type="date" />
+            </label>
+            <label class="date-field">
+              <span>Hasta</span>
+              <input id="inputToDate" type="date" />
+            </label>
+            <button id="btnApplyDates" class="primary-sm-btn" type="button">
+              Aplicar
+            </button>
+          </div>
         </div>
       </section>
 

@@ -42,8 +42,10 @@ const dom = {
   filtersSection: $("filtersSection"),
   searchInput: $("searchInput"),
   btnClearSearch: $("btnClearSearch"),
-  datePresetsRow: $("datePresetsRow"),
-  btnToggleCustomDates: $("btnToggleCustomDates"),
+  selectDatePreset: $("selectDatePreset"),
+  btnToggleOptions: $("btnToggleOptions"),
+  filterActiveDot: $("filterActiveDot"),
+  optionsDrawer: $("optionsDrawer"),
   customDateRow: $("customDateRow"),
   inputFromDate: $("inputFromDate"),
   inputToDate: $("inputToDate"),
@@ -192,9 +194,15 @@ function updateHeaderUI() {
 
   const isHistory = state.mode === "patientHistory";
   dom.patientHistoryBar.classList.toggle("hidden", !isHistory);
-  dom.datePresetsRow.classList.toggle("hidden", isHistory);
+  dom.selectDatePreset.classList.toggle("hidden", isHistory);
   if (isHistory) dom.customDateRow.classList.add("hidden");
   dom.viewModeGroup.classList.toggle("hidden", isHistory);
+
+  const hasActiveFilter =
+    (!isHistory && state.viewMode === "patients") ||
+    state.onlyWithAnamnesis ||
+    (!isHistory && state.datePresetDays === -1);
+  dom.filterActiveDot.classList.toggle("hidden", !hasActiveFilter);
 
   if (isHistory && state.patientContext) {
     dom.drilldownPatientName.textContent = state.patientContext.patientName;
@@ -206,13 +214,7 @@ function updateHeaderUI() {
       .join(" · ");
   }
 
-  dom.datePresetsRow.querySelectorAll(".preset-pill").forEach((btn) => {
-    if (btn.dataset.custom) {
-      btn.classList.toggle("active", state.datePresetDays === -1);
-    } else {
-      btn.classList.toggle("active", Number(btn.dataset.days) === state.datePresetDays);
-    }
-  });
+  dom.selectDatePreset.value = String(state.datePresetDays);
 
   applySplitRatio();
 }
@@ -767,18 +769,25 @@ function bindEvents() {
     dom.searchInput.focus();
   });
 
-  dom.datePresetsRow.addEventListener("click", (e) => {
-    const btn = e.target.closest(".preset-pill");
-    if (!btn) return;
-    if (btn.dataset.custom) {
-      dom.customDateRow.classList.toggle("hidden");
+  dom.selectDatePreset.addEventListener("change", () => {
+    const val = Number(dom.selectDatePreset.value);
+    if (val === -1) {
+      dom.optionsDrawer.classList.remove("hidden");
+      dom.btnToggleOptions.setAttribute("aria-expanded", "true");
+      dom.customDateRow.classList.remove("hidden");
       return;
     }
-    state.datePresetDays = Number(btn.dataset.days);
+    state.datePresetDays = val;
     dom.customDateRow.classList.add("hidden");
     savePreferences();
     updateHeaderUI();
     loadMyAttentions();
+  });
+
+  dom.btnToggleOptions.addEventListener("click", () => {
+    const opening = dom.optionsDrawer.classList.contains("hidden");
+    dom.optionsDrawer.classList.toggle("hidden", !opening);
+    dom.btnToggleOptions.setAttribute("aria-expanded", String(opening));
   });
 
   dom.btnApplyDates.addEventListener("click", () => {
@@ -789,6 +798,8 @@ function bindEvents() {
     state.datePresetDays = -1;
     state.customFrom = fromVal;
     state.customTo = toVal;
+    dom.optionsDrawer.classList.add("hidden");
+    dom.btnToggleOptions.setAttribute("aria-expanded", "false");
     updateHeaderUI();
     loadMyAttentions();
   });
@@ -867,6 +878,11 @@ function bindEvents() {
     }
 
     if (e.key === "Escape") {
+      if (!dom.optionsDrawer.classList.contains("hidden")) {
+        dom.optionsDrawer.classList.add("hidden");
+        dom.btnToggleOptions.setAttribute("aria-expanded", "false");
+        return;
+      }
       if (state.privacyMode) {
         state.privacyMode = false;
         updateHeaderUI();
