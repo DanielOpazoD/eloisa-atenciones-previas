@@ -22,6 +22,11 @@ jobs:
           node --check content.js
           node --check lib/lru.js
           node --check lib/clinical.js
-          node --check sidepanel.js
+          node --check ui/dom.js
+          node --check ui/bridge.js
+          node --check ui/store.js
+          node --check ui/list-view.js
+          node --check ui/detail-view.js
+          node --input-type=module --check < sidepanel.js
       - name: Run unit tests
         run: node --test tests/*.test.mjs
