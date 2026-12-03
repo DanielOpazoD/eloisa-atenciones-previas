@@ -278,3 +278,18 @@ test("handles amended encounters, suspended prescriptions, and detail Prescripci
   assert.ok(summary.includes("[SUSPENDIDO]"));
   assert.ok(summary.includes("OBSERVACIÓN POST-CIERRE"));
 });
+
+test("extractPlanFromText extracts Plan/ and Conducta: blocks cleanly", () => {
+  const note1 =
+    "Paciente en control de HTA.\nExámenes normales.\n\nPlan/\n- Mantener losartán 50 mg\n- Control en 3 meses";
+  assert.equal(
+    C.extractPlanFromText(note1),
+    "- Mantener losartán 50 mg\n- Control en 3 meses"
+  );
+
+  const note2 = "Dolor torácico atípico.\nConducta: Solicitar ECG y troponinas.";
+  assert.equal(C.extractPlanFromText(note2), "Solicitar ECG y troponinas.");
+
+  const note3 = "Control sano sin novedades.";
+  assert.equal(C.extractPlanFromText(note3), "");
+});

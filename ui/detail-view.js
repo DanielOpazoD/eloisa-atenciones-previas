@@ -497,12 +497,28 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
     );
   }
 
+  const extractedPlan = clinical.extractAttentionPlan(att);
+  const planSection = extractedPlan
+    ? makeSection(
+        "Plan / Conducta detectado",
+        [
+          el(
+            "p",
+            { className: "clinical-prose phi" },
+            buildHighlightedNodes(extractedPlan, query)
+          ),
+        ],
+        { variant: "plan-highlight" }
+      )
+    : null;
+
   const sections = [
     renderAmendedSection(att),
-    renderAnamnesisSection(att, query),
     renderDiagnosesSection(att, query),
-    renderIndicationsSection(att, query),
+    planSection,
+    renderAnamnesisSection(att, query),
     renderPrescriptionsSection(att, query),
+    renderIndicationsSection(att, query),
     renderExamsSection(att, query),
     renderReferralsSection(att),
     renderPhysicalExamSection(att),
