@@ -58,6 +58,7 @@
         "https://clinicohangaroa.eloisa.cl/*"
       ],
       "js": [
+        "lib/rayen-contracts.js",
         "content.js"
       ],
       "run_at": "document_idle"

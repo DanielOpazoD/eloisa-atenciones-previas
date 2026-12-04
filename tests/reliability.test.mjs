@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { LruCache, RequestGate } = require("../lib/lru.js");
+const Contracts = require("../lib/rayen-contracts.js");
 
 test("LruCache evicts least-recently used entries when full", () => {
   const cache = new LruCache(3);
@@ -58,4 +59,58 @@ test("RequestGate invalidates out-of-order async requests cleanly", async () => 
   const t3 = gate.next();
   gate.invalidate();
   assert.equal(gate.isCurrent(t3), false);
+});
+
+test("LruCache fires onEvict on overflow, overwrite, delete, and clear", () => {
+  const evicted = [];
+  const cache = new LruCache(2, {
+    onEvict: (val, key) => evicted.push(`${key}:${val}`),
+  });
+
+  cache.set("a", "url-a");
+  cache.set("b", "url-b");
+  cache.set("a", "url-a2"); // overwrite
+  cache.set("c", "url-c"); // evicts "b"
+  cache.delete("a"); // explicit delete
+  cache.clear(); // evicts "c"
+
+  assert.deepEqual(evicted, ["a:url-a", "b:url-b", "a:url-a2", "c:url-c"]);
+});
+
+test("EloisaContracts provides canonical Rayen API & domain helpers", () => {
+  assert.equal(Contracts.computeIsOpenAttention({ estadoAtencion: 1, idEstadoPacienteCita: 4 }), true);
+  assert.equal(Contracts.computeIsOpenAttention({ estadoAtencion: 1, idEstadoPacienteCita: 5 }), false);
+  assert.equal(Contracts.computeIsOpenAttention({ estadoAtencion: 2, idEstadoPacienteCita: 5 }), false);
+  assert.equal(Contracts.computeIsOpenAttention({ estadoAtencion: 4, idEstadoPacienteCita: 11 }), false);
+
+  assert.equal(Contracts.extractUserIdFromRecord({ IdUsuarioAps: 777 }), 777);
+  assert.equal(Contracts.extractUserIdFromRecord([{ idUsuario: 888 }]), 888);
+  assert.equal(Contracts.extractUserIdFromRecord(null), 0);
+
+  const win = Contracts.buildDayWindowAroundRayenDate("20261203 005200", 1);
+  assert.deepEqual(win, {
+    fromDate: "20261202 000000",
+    toDate: "20261204 235959",
+  });
+
+  const std = Contracts.buildHistorialPayload({
+    nodeId: 10,
+    fnpId: 20,
+    fromDate: "20261101 000000",
+    toDate: "20261201 235959",
+    mode: "standard",
+  });
+  assert.equal(std.TraerRecetas, true);
+  assert.equal(std.TraerOrdenesAtencionInterna, true);
+  assert.equal(std.IdNodo, 10);
+
+  const light = Contracts.buildHistorialPayload({
+    nodeId: 10,
+    fnpId: 20,
+    fromDate: "20261101 000000",
+    toDate: "20261201 235959",
+    mode: "lightweight",
+  });
+  assert.equal(light.TraerRecetas, false);
+  assert.equal(light.TraerDiagnosticos, true);
 });

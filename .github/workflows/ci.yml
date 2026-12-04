@@ -21,6 +21,7 @@ jobs:
           node --check background.js
           node --check content.js
           node --check lib/lru.js
+          node --check lib/rayen-contracts.js
           node --check lib/clinical.js
           node --check ui/dom.js
           node --check ui/bridge.js
@@ -28,5 +29,11 @@ jobs:
           node --check ui/list-view.js
           node --check ui/detail-view.js
           node --input-type=module --check < sidepanel.js
+      - name: Security & XSS hygiene gate
+        run: |
+          if git grep -nE '(\.innerHTML\s*=|\.outerHTML\s*=|document\.write\s*\(|\beval\s*\(|new\s+Function\s*\()' -- '*.js' 'lib/*.js' 'ui/*.js'; then
+            echo "Unsafe DOM/eval API detected!"
+            exit 1
+          fi
       - name: Run unit tests
         run: node --test tests/*.test.mjs
