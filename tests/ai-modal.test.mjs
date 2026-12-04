@@ -1,0 +1,258 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { installFakeDom, createFakeElement, collectText } from "./helpers/fake-dom.mjs";
+import * as clinical from "../lib/clinical/index.js";
+import {
+  createAiAssistantModal,
+  renderSafeMarkdownNodes,
+  AI_CONFIG_META_KEY,
+  AI_KEY_STORAGE_KEY,
+} from "../ui/ai-assistant-modal.js";
+
+function makeSyntheticAttention() {
+  return clinical.normalizeAttention({
+    Id: 9101,
+    IdCita: 9201,
+    IdUsuario: 88001,
+    Fecha: "20261125 110000",
+    NombreCompleto: "LORENA PATRICIA CONTRERAS VILLALOBOS",
+    RutPaciente: "153456782",
+    FechaNacimiento: "19790822",
+    IdSexo: 2,
+    TipoDeAtencion: "Control Medicina Interna",
+    FuncionariosPrestadores: [
+      { Id: 1, NombreCompleto: "DR PABLO ESPINOZA", Instrumento: "Médico Cirujano" },
+    ],
+    Diagnosticos: [{ Id: 1, DescripcionDiagnostico: "Hipotiroidismo primario (Confirmada)" }],
+    Anamnesis: [
+      {
+        Id: 1,
+        MotivoConsulta: "Control tiroideo de Lorena Contreras",
+        HistoriaEnfermedadActual:
+          "Paciente Lorena Contreras (15.345.678-2, tel +56 9 7654 3210) eutiroidea con levotiroxina 75 mcg/d.",
+      },
+    ],
+    Prescripciones: [
+      {
+        Id: 1,
+        IdReceta: 510,
+        Descripcion: "Levotiroxina Sodica 75 mcg Comprimidos: 1 comprimido cada 24 horas",
+        Suspendido: false,
+      },
+    ],
+    Alergias: [{ Id: 1, Descripcion: "Sin alergias conocidas" }],
+  });
+}
+
+test("renderSafeMarkdownNodes builds headings, lists, and bold inline text strictly via DOM nodes", () => {
+  const env = installFakeDom();
+  try {
+    const nodes = renderSafeMarkdownNodes(
+      "## Resumen clínico\n- **Diagnóstico:** Hipotiroidismo\n- <script>alert(1)</script>\n\n1. Mantener **levotiroxina**\n\nControl en 6 meses."
+    );
+    assert.equal(nodes.length, 4);
+    assert.equal(nodes[0].tagName, "H4");
+    assert.equal(nodes[1].tagName, "UL");
+    assert.equal(nodes[2].tagName, "OL");
+    assert.equal(nodes[3].tagName, "P");
+    // Script tag stays inert plain text, never executed or parsed as HTML
+    assert.ok(collectText(nodes[1]).includes("<script>alert(1)</script>"));
+    assert.equal(nodes[1].querySelector("script"), null);
+  } finally {
+    env.restore();
+  }
+});
+
+test("ai-assistant-modal renders zero-PHI preview, copies anonymized case offline, and executes direct API safely", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+
+    const localStore = new Map();
+    const sessionStore = new Map();
+    const copied = [];
+    const aiCalls = [];
+    const toasts = [];
+    let permissionRequested = [];
+
+    const modal = createAiAssistantModal({
+      modalEl,
+      clinical,
+      callAiCompletion: async (payload) => {
+        aiCalls.push(payload);
+        return {
+          ok: true,
+          provider: payload.provider,
+          model: payload.model,
+          text: "## Resumen\n- **Hipotiroidismo** estable con levotiroxina 75 mcg/d.",
+          usage: { inputTokens: 210, outputTokens: 48 },
+          latencyMs: 920,
+        };
+      },
+      testAiConnection: async () => ({ ok: true, text: "OK", model: "claude-sonnet-4-5", latencyMs: 400 }),
+      hasAiHostPermission: async () => false,
+      requestAiHostPermission: async (origin) => {
+        permissionRequested.push(origin);
+        return true;
+      },
+      loadStoredValue: async (k) => localStore.get(k),
+      saveStoredValue: (k, v) => localStore.set(k, v),
+      removeStoredValue: async (k) => localStore.delete(k),
+      loadSessionValue: async (k) => sessionStore.get(k),
+      saveSessionValue: async (k, v) => {
+        sessionStore.set(k, v);
+        return true;
+      },
+      removeSessionValue: async (k) => sessionStore.delete(k),
+      copyText: async (text) => {
+        copied.push(text);
+        return true;
+      },
+      showToast: (msg) => toasts.push(msg),
+    });
+
+    const att = makeSyntheticAttention();
+    await modal.open(att, { loggedIn: true, doctorName: "PABLO ESPINOZA", nodeName: "Hospital Prueba" });
+    assert.equal(modal.isOpen(), true);
+
+    // 1. Privacy banner confirms safe de-identification and preview contains ZERO PHI
+    const privacy = modalEl.querySelector('[data-ai-privacy-state="safe"]');
+    assert.ok(privacy, "Safe privacy banner must render");
+    const preview = modalEl.querySelector('[data-ai-preview="markdown"]');
+    assert.ok(preview && preview.textContent.includes("Hipotiroidismo primario"));
+    for (const forbidden of ["LORENA", "Lorena", "CONTRERAS", "Contreras", "VILLALOBOS", "15.345.678-2", "7654 3210", "ESPINOZA"]) {
+      assert.ok(!preview.textContent.includes(forbidden), `PHI leaked in preview: ${forbidden}`);
+    }
+
+    // 2. Zero-cost offline copy works with NO API key configured
+    modalEl.querySelector('[data-ai-action="copy-case"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(copied.length, 1);
+    assert.ok(!copied[0].includes("CONTRERAS"));
+    assert.ok(copied[0].includes("Levotiroxina Sodica 75 mcg: 1 comp/d"));
+
+    // 3. Configure API key in RAM-only session mode and save
+    const keyInput = modalEl.querySelector('[data-ai-input="apiKey"]');
+    keyInput.value = "sk-ant-demo-key-98765";
+    keyInput.dispatch("input", { target: keyInput });
+    modalEl.querySelector('[data-ai-action="save-config"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Verify key lives ONLY in sessionStore (RAM), NEVER in localStore!
+    assert.equal(localStore.has(AI_KEY_STORAGE_KEY), false);
+    assert.equal(sessionStore.get(AI_KEY_STORAGE_KEY).anthropic, "sk-ant-demo-key-98765");
+    assert.equal(localStore.get(AI_CONFIG_META_KEY).provider, "anthropic");
+
+    // 4. Execute AI completion -> requests optional host permission and dispatches zero-PHI prompt
+    modalEl.querySelector('[data-ai-action="run"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+
+    assert.deepEqual(permissionRequested, ["https://api.anthropic.com/*"]);
+    assert.equal(aiCalls.length, 1);
+    assert.ok(!aiCalls[0].userPrompt.includes("CONTRERAS"));
+    assert.ok(!aiCalls[0].userPrompt.includes("15.345.678-2"));
+    assert.ok(aiCalls[0].userPrompt.includes("Hipotiroidismo primario"));
+
+    // 5. Response renders cleanly via safe DOM nodes
+    const responseBox = modalEl.querySelector('[data-ai-response="ok"]');
+    assert.ok(responseBox && collectText(responseBox).includes("estable con levotiroxina 75 mcg/d"));
+
+    modal.close();
+    assert.equal(modal.isOpen(), false);
+  } finally {
+    env.restore();
+  }
+});
+
+test("ai-assistant-modal switches storage mode cleanly, clears keys from both stores, and loads longitudinal scope", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const localStore = new Map();
+    const sessionStore = new Map();
+    let bridgeHistoryCalls = 0;
+
+    const modal = createAiAssistantModal({
+      modalEl,
+      clinical,
+      callBridge: async (payload) => {
+        if (payload.action === clinical.ACTIONS.FETCH_PATIENT_HISTORY) {
+          bridgeHistoryCalls += 1;
+          return {
+            ok: true,
+            items: [
+              {
+                Id: 9101,
+                IdUsuario: 88001,
+                Fecha: "20261125 110000",
+                NombreCompleto: "LORENA PATRICIA CONTRERAS VILLALOBOS",
+                RutPaciente: "153456782",
+                FechaNacimiento: "19790822",
+                IdSexo: 2,
+                TipoDeAtencion: "Control Medicina Interna",
+                Diagnosticos: [{ Id: 1, DescripcionDiagnostico: "Hipotiroidismo primario" }],
+              },
+              {
+                Id: 9050,
+                IdUsuario: 88001,
+                Fecha: "20260910 093000",
+                NombreCompleto: "LORENA PATRICIA CONTRERAS VILLALOBOS",
+                RutPaciente: "153456782",
+                FechaNacimiento: "19790822",
+                IdSexo: 2,
+                TipoDeAtencion: "Control Crónico",
+                Diagnosticos: [{ Id: 1, DescripcionDiagnostico: "Hipotiroidismo primario" }],
+              },
+            ],
+          };
+        }
+        return { ok: false };
+      },
+      callAiCompletion: async () => ({ ok: true, text: "OK" }),
+      testAiConnection: async () => ({ ok: true, text: "OK" }),
+      loadStoredValue: async (k) => localStore.get(k),
+      saveStoredValue: (k, v) => localStore.set(k, v),
+      removeStoredValue: async (k) => localStore.delete(k),
+      loadSessionValue: async (k) => sessionStore.get(k),
+      saveSessionValue: async (k, v) => {
+        sessionStore.set(k, v);
+        return true;
+      },
+      removeSessionValue: async (k) => sessionStore.delete(k),
+    });
+
+    await modal.open(makeSyntheticAttention(), { loggedIn: true });
+
+    // Switch to longitudinal scope -> fetches history via bridge
+    modalEl.querySelector('[data-ai-scope="longitudinal"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(bridgeHistoryCalls, 1);
+    assert.equal(modal.getLastBundle().caseJson.scope, "longitudinal");
+    assert.equal(modal.getLastBundle().caseJson.includedEncounters, 2);
+
+    // Save key in local mode -> moves cleanly to localStore and ensures sessionStore is empty
+    const storageSelect = modalEl.querySelector('[data-ai-input="storageMode"]');
+    storageSelect.value = "local";
+    storageSelect.dispatch("change", { target: storageSelect });
+    const keyInput = modalEl.querySelector('[data-ai-input="apiKey"]');
+    keyInput.value = "sk-ant-local-12345";
+    keyInput.dispatch("input", { target: keyInput });
+    modalEl.querySelector('[data-ai-action="save-config"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.equal(localStore.get(AI_KEY_STORAGE_KEY).anthropic, "sk-ant-local-12345");
+    assert.equal(sessionStore.has(AI_KEY_STORAGE_KEY), false);
+
+    // Clear key -> wipes BOTH stores
+    modalEl.querySelector('[data-ai-action="clear-key"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(localStore.has(AI_KEY_STORAGE_KEY), false);
+    assert.equal(sessionStore.has(AI_KEY_STORAGE_KEY), false);
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
