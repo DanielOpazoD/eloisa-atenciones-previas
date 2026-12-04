@@ -13,6 +13,11 @@
   "host_permissions": [
     "https://clinicohangaroa.eloisa.cl/*"
   ],
+  "optional_host_permissions": [
+    "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
+    "https://api.deepseek.com/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },

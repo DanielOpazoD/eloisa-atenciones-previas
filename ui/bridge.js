@@ -47,6 +47,16 @@ export function saveStoredValue(key, value) {
   }
 }
 
+export async function removeStoredValue(key) {
+  try {
+    if (chrome.storage?.local?.remove) {
+      await chrome.storage.local.remove(key);
+    }
+  } catch {
+    // Ignore cleanup failures
+  }
+}
+
 export async function loadSessionValue(key) {
   try {
     if (!chrome.storage?.session?.get) return undefined;
@@ -75,6 +85,50 @@ export async function clearSessionStorage() {
   } catch {
     // Ignore cleanup failures
   }
+}
+
+export async function removeSessionValue(key) {
+  try {
+    if (chrome.storage?.session?.remove) {
+      await chrome.storage.session.remove(key);
+    }
+  } catch {
+    // Ignore cleanup failures
+  }
+}
+
+export async function hasAiHostPermission(originPattern) {
+  if (!originPattern) return false;
+  try {
+    if (!chrome.permissions?.contains) return true;
+    return Boolean(await chrome.permissions.contains({ origins: [originPattern] }));
+  } catch {
+    return false;
+  }
+}
+
+export async function requestAiHostPermission(originPattern) {
+  if (!originPattern) return false;
+  try {
+    if (!chrome.permissions?.request) return true;
+    return Boolean(await chrome.permissions.request({ origins: [originPattern] }));
+  } catch {
+    return false;
+  }
+}
+
+export async function callAiCompletion(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.AI_COMPLETE,
+    payload,
+  });
+}
+
+export async function testAiConnection(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.AI_TEST_CONNECTION,
+    payload,
+  });
 }
 
 export function subscribeSessionBroadcast(handler) {
