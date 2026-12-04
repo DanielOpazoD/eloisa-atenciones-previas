@@ -307,3 +307,118 @@ test("FETCH_DOCUMENT_PDF builds exact ReportePDF URL and handles JSON or empty e
   assert.equal(emptyErr.ok, false);
   assert.equal(emptyErr.code, "EMPTY_PDF");
 });
+
+test("rayenFetch auto-recovers from HTTP 412/401 via Eloísa refreshToken without exposing tokens", async () => {
+  const storeMap = new Map([
+    [
+      "userSession",
+      JSON.stringify({
+        accessToken: "expired-jwt",
+        refreshToken: "valid-refresh-tok",
+        nombre: "Profesional",
+        apellidoPaterno: "Prueba",
+        nodo: JSON.stringify({ id: 5576, razonSocial: "Hospital Hanga Roa" }),
+        funcionarioPrestador: JSON.stringify({ id: 100001 }),
+      }),
+    ],
+  ]);
+  const storage = {
+    getItem: (k) => storeMap.get(k) ?? null,
+    setItem: (k, v) => storeMap.set(k, v),
+  };
+
+  const calls = [];
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage,
+    sessionStore: null,
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url, init) => {
+      calls.push({ url, auth: init?.headers?.Authorization || "", body: init?.body || "" });
+      if (url.endsWith("/API/tokenAcceso")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              access_token: "fresh-jwt-2",
+              refresh_token: "fresh-refresh-2",
+              expires_in: 1800,
+            }),
+        };
+      }
+      if (init?.headers?.Authorization === "Bearer expired-jwt") {
+        return { ok: false, status: 412, statusText: "Precondition Failed", text: async () => "" };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify([{ Id: 77, Fecha: "20261204 100000" }]),
+      };
+    },
+  });
+
+  // sanitizeSession must NEVER expose accessToken or refreshToken
+  const sessRes = await bridge.handleAction({ action: "GET_SESSION" });
+  assert.equal(sessRes.session.loggedIn, true);
+  assert.equal("accessToken" in sessRes.session, false);
+  assert.equal("refreshToken" in sessRes.session, false);
+
+  const res = await bridge.handleAction({
+    action: "FETCH_MY_ATTENTIONS",
+    fromDate: "20261201 000000",
+    toDate: "20261204 235959",
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.attentions.length, 1);
+  assert.equal(res.attentions[0].Id, 77);
+  // First call failed with 412 -> tokenAcceso refresh -> retried with fresh-jwt-2
+  assert.equal(calls.length, 3);
+  assert.ok(calls[1].url.endsWith("/API/tokenAcceso"));
+  assert.equal(calls[2].auth, "Bearer fresh-jwt-2");
+
+  // Updated userSession persisted back to storage preserving funcionarioPrestador & nodo
+  const saved = JSON.parse(storeMap.get("userSession"));
+  assert.equal(saved.accessToken, "fresh-jwt-2");
+  assert.equal(saved.refreshToken, "fresh-refresh-2");
+  assert.equal(JSON.parse(saved.funcionarioPrestador).id, 100001);
+});
+
+test("rayenFetch treats HTTP 410 as revoked SESSION_EXPIRED without attempting refresh", async () => {
+  let refreshCalled = false;
+  const storeMap = new Map([
+    [
+      "userSession",
+      JSON.stringify({
+        accessToken: "revoked-jwt",
+        refreshToken: "should-not-use",
+        nodo: JSON.stringify({ id: 5576 }),
+        funcionarioPrestador: JSON.stringify({ id: 100001 }),
+      }),
+    ],
+  ]);
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage: { getItem: (k) => storeMap.get(k) ?? null, setItem: (k, v) => storeMap.set(k, v) },
+    sessionStore: null,
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url) => {
+      if (url.includes("token")) {
+        refreshCalled = true;
+      }
+      return { ok: false, status: 410, statusText: "Gone", text: async () => "" };
+    },
+  });
+
+  const res = await bridge.handleAction({
+    action: "FETCH_MY_ATTENTIONS",
+    fromDate: "20261201 000000",
+    toDate: "20261204 235959",
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "SESSION_EXPIRED");
+  assert.equal(refreshCalled, false);
+});

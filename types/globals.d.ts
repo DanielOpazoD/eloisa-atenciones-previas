@@ -25,12 +25,23 @@ declare const chrome: {
       id?: number;
       windowId?: number;
       active?: boolean;
+      discarded?: boolean;
+      status?: string;
       url?: string;
       lastAccessed?: number;
     }>>;
     sendMessage(tabId: number, message: any): Promise<any>;
     update(tabId: number, props: { active?: boolean }): Promise<any>;
     create(props: { url: string; active?: boolean }): Promise<{ id?: number }>;
+    onUpdated?: {
+      addListener(
+        callback: (
+          tabId: number,
+          changeInfo: { status?: string; url?: string },
+          tab: { id?: number; url?: string }
+        ) => void
+      ): void;
+    };
   };
   windows: {
     getLastFocused(): Promise<{ id?: number } | null>;

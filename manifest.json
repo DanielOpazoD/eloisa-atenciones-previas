@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Eloísa — Atenciones Previas (Panel Lateral)",
   "short_name": "Atenciones Previas",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Panel lateral para revisar rápidamente las atenciones previas y el contenido clínico de los pacientes que has atendido en Eloísa.",
   "permissions": [
     "sidePanel",
