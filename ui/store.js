@@ -50,8 +50,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     privacyMode: false,
     splitRatio: 0.36,
 
-    // Bounded in-memory LRU detail cache (never persisted to disk)
+    // Bounded in-memory LRU caches (never persisted to disk)
     detailCache: new LruCache(80),
+    fullAttCache: new LruCache(160),
     detailInFlight: new Map(),
   };
 
@@ -68,6 +69,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.pinnedId = null;
     state.previewedId = null;
     state.detailCache.clear();
+    state.fullAttCache.clear();
     state.detailInFlight.clear();
     state.activePatientOnScreen = null;
   }

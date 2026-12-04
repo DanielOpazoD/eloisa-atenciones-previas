@@ -860,11 +860,16 @@ body {
 .att-meta-left {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.att-meta-sep {
+  color: var(--slate-300);
+  flex-shrink: 0;
 }
 
 .att-doc-icons {
@@ -879,12 +884,12 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 16px;
-  min-width: 20px;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-size: 9.5px;
-  font-weight: 700;
+  height: 15px;
+  min-width: 18px;
+  padding: 0 3.5px;
+  border-radius: 3px;
+  font-size: 8.5px;
+  font-weight: 750;
   line-height: 1;
   letter-spacing: -0.02em;
   border: 1px solid transparent;
@@ -1303,6 +1308,19 @@ body {
   border-color: var(--slate-200);
   color: var(--slate-400);
   font-weight: 500;
+}
+
+.doc-status-chip.loading {
+  background: var(--teal-50);
+  border-color: var(--teal-100);
+  color: var(--teal-700);
+  font-weight: 500;
+}
+
+.spinner-xs {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
 }
 
 .doc-chip-code {

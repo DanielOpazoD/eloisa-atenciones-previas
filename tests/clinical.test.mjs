@@ -500,3 +500,145 @@ test("getEmittedDocuments and buildReportParams build exact Eloisa ReportePDF co
     "Nombre=OrdenAtencionInterna;IdNodo=5576;IdOrdenAtencion=401"
   );
 });
+
+test("formatShortPatientName keeps 1 surname and handles compound surnames safely", () => {
+  assert.equal(C.formatShortPatientName("Paciente"), "Paciente");
+  assert.equal(C.formatShortPatientName("Juan Pérez"), "Juan Pérez");
+  assert.equal(C.formatShortPatientName("Juan Pérez González"), "Juan Pérez");
+  assert.equal(C.formatShortPatientName("María José Pérez González"), "María José Pérez");
+  assert.equal(C.formatShortPatientName("Juan Pérez De La Cruz"), "Juan Pérez");
+  assert.equal(C.formatShortPatientName("María José Rojas Del Río"), "María José Rojas");
+  assert.equal(C.formatShortPatientName("Ana López San Martín"), "Ana López");
+  assert.equal(C.formatShortPatientName("Juan De La Cruz"), "Juan De La Cruz");
+  assert.equal(
+    C.formatShortPatientName("Ana María De La Fuente Rojas"),
+    "Ana María De La Fuente"
+  );
+  assert.equal(C.formatShortPatientName(""), "");
+});
+
+test("formatCompactAge compacts Spanish age labels cleanly", () => {
+  assert.equal(C.formatCompactAge("53 años"), "53a");
+  assert.equal(C.formatCompactAge("1 año"), "1a");
+  assert.equal(C.formatCompactAge("1 año 4 m"), "1a 4m");
+  assert.equal(C.formatCompactAge("7 meses"), "7m");
+  assert.equal(C.formatCompactAge("12 días"), "12d");
+  assert.equal(C.formatCompactAge(""), "");
+});
+
+test("mergeFullAttention hydrates missing Recetas/Prescripciones while preserving Detail fields", () => {
+  // Simulates bulk HistorialAtencion (without IdUsuario): diagnoses + anamnesis present, Recetas/Prescripciones omitted
+  const bulk = C.normalizeAttention({
+    Id: 910001,
+    IdCita: 810001,
+    Fecha: "20261203 144300",
+    RutPaciente: "123456785",
+    NombreCompleto: "Ana Sofía López Martínez",
+    Diagnosticos: [{ DescripcionClasificacion: "Hipertensión esencial", DescripcionDiagnostico: "Hipertensión arterial" }],
+    Anamnesis: [{ MotivoConsulta: "Receta fármacos crónicos", HistoriaEnfermedadActual: "Receta fármacos crónicos" }],
+    Recetas: [],
+    Prescripciones: [],
+    OrdenAtencionInterna: [],
+    EspecialidadesDerivadas: [],
+  });
+  assert.equal(bulk.docsHydrated, false);
+  assert.equal(C.getEmittedDocuments(bulk).length, 0);
+
+  // First merge HistorialAtencionDetalle (contains forms & ID-less referral)
+  const withDetail = C.mergeAttentionDetail(
+    bulk,
+    {
+      Indicaciones: [{ IndicacionesGenerales: "Control presión arterial domiciliaria" }],
+      DerivacionesSolicitadas: [{ Solicitud: "Cardiología" }],
+      FormulariosRealizados: [
+        {
+          NombreFormulario: "Signos Vitales",
+          Categoria: { SubCategorias: [{ Nombre: "PA", Campos: [{ Etiqueta: "PA", Valor: "128/78" }] }] },
+        },
+      ],
+    },
+    998877
+  );
+  assert.equal(withDetail.detailLoaded, true);
+  assert.equal(withDetail.formulariosRealizados.length, 1);
+
+  // Now merge per-patient HistorialAtencion (fetched WITH IdUsuario)
+  const hydrated = C.mergeFullAttention(
+    withDetail,
+    {
+      Id: 910001,
+      IdCita: 810001,
+      Fecha: "20261203 144300",
+      RutPaciente: "123456785",
+      NombreCompleto: "Ana Sofía López Martínez",
+      Recetas: [
+        {
+          Id: 500001,
+          TipoReceta: "Crónica",
+          EstadoReceta: "Pendiente",
+          EsExterna: false,
+          FechaProximoDespacho: "20270102 000000",
+        },
+      ],
+      Prescripciones: [
+        {
+          Id: 1,
+          IdReceta: 500001,
+          Descripcion: "Enalapril 10 mg Comprimidos",
+          Suspendido: false,
+        },
+        {
+          Id: 2,
+          IdReceta: 500001,
+          Descripcion: "Omeprazol 20 mg Capsulas",
+          Suspendido: false,
+        },
+      ],
+      OrdenAtencionInterna: [
+        { Id: 4100, Motivo: "Control crónico", CuantosDiasMas: 90, EsBorrado: false },
+      ],
+      EspecialidadesDerivadas: [
+        { Id: 5200, Descripcion: "Cardiología", TieneContrarreferencias: false },
+      ],
+    },
+    998877
+  );
+
+  assert.equal(hydrated.docsHydrated, true);
+  assert.equal(hydrated.detailLoaded, true);
+  assert.equal(hydrated.formulariosRealizados.length, 1);
+  assert.equal(hydrated.indicaciones.length, 1);
+  assert.equal(hydrated.recetas.length, 1);
+  assert.equal(hydrated.prescripciones.length, 2);
+  assert.equal(hydrated.prescripciones[0].receta.tipo, "Crónica");
+  assert.equal(hydrated.ordenAtencionInterna.length, 1);
+  // Real IdSolicitud from fullAttention wins over ID-less detail row without duplicating
+  assert.equal(hydrated.especialidadesDerivadas.length, 1);
+  assert.equal(hydrated.especialidadesDerivadas[0].id, 5200);
+
+  const docs = C.getEmittedDocuments(hydrated);
+  assert.deepEqual(
+    docs.map((d) => d.kind),
+    ["receta", "orden", "interconsulta"]
+  );
+  // Drug names are now searchable in searchIndex
+  assert.equal(C.filterAttentions([hydrated], "enalapril").length, 1);
+});
+
+test("normalizeAttention synthesizes Receta from Prescripciones.IdReceta when Recetas header is absent", () => {
+  const att = C.normalizeAttention({
+    Id: 910002,
+    Fecha: "20261203 150000",
+    RutPaciente: "222222222",
+    NombreCompleto: "Paciente Sin Cabecera Receta",
+    Recetas: [],
+    Prescripciones: [
+      { Id: 11, IdReceta: 777111, Descripcion: "Paracetamol 500 mg", EsExterna: true },
+    ],
+  });
+  assert.equal(att.recetas.length, 1);
+  assert.equal(att.recetas[0].id, 777111);
+  assert.equal(att.recetas[0].esExterna, true);
+  assert.equal(C.getEmittedDocuments(att).length, 1);
+  assert.equal(C.getEmittedDocuments(att)[0].kind, "receta");
+});

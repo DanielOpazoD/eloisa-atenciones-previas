@@ -1,7 +1,11 @@
 import { el, debounce, copyTextToClipboard } from "./ui/dom.js";
 import { callEloisaBridge, openOrFocusEloisaTab } from "./ui/bridge.js";
 import { createStore, PREFS_KEY } from "./ui/store.js";
-import { renderAttentionList, syncListSelectionClasses } from "./ui/list-view.js";
+import {
+  renderAttentionList,
+  syncListSelectionClasses,
+  updateRowDocIcons,
+} from "./ui/list-view.js";
 import { renderDetailView } from "./ui/detail-view.js";
 
 const C = window.EloisaClinical;
@@ -9,11 +13,17 @@ const { LruCache, RequestGate } = window.EloisaReliability;
 
 const HOVER_DELAY_MS = 160;
 const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
+const MAX_HYDRATE_CONCURRENCY = 3;
 
 const store = createStore({ LruCache, RequestGate, clinical: C });
 const { state, myGate, patientGate } = store;
 const pdfGate = new RequestGate();
+const hydrateGate = new RequestGate();
 const pdfBlobCache = new Map(); // cacheKey -> { blobUrl, fileName }
+const hydratingAttIds = new Set();
+let activeHydrateToken = 0;
+let hydrationQueue = [];
+let activeHydrationWorkers = 0;
 let activePdfState = { docs: [], index: 0, blobUrl: "", fileName: "" };
 
 let hoverTimer = null;
@@ -238,6 +248,17 @@ function updateHeaderUI() {
   applySplitRatio();
 }
 
+function handleListDocIconClick(att, docs) {
+  if (!att || !docs || !docs.length) return;
+  clearTimeout(hoverTimer);
+  state.pinnedId = att.id;
+  state.previewedId = null;
+  syncListSelectionClasses(dom.attentionList, state);
+  renderDetail();
+  ensureAttentionDetail(att);
+  openPdfModalWithDocs(docs, 0);
+}
+
 function renderList() {
   renderAttentionList({
     dom,
@@ -248,6 +269,7 @@ function renderList() {
       onExpand: expandAttention,
       onHover: scheduleHoverPreview,
       onLeave: cancelHoverPreview,
+      onOpenDocGroup: handleListDocIconClick,
       onTogglePatientGroup: (key) => {
         if (state.expandedPatients.has(key)) state.expandedPatients.delete(key);
         else state.expandedPatients.add(key);
@@ -435,15 +457,280 @@ async function openPdfModalWithDocs(docs, index = 0) {
   dom.btnPdfNewTab.disabled = false;
 }
 
-async function ensureAttentionDetail(att) {
-  if (!att || !att.id || att.detailLoaded || att.flags.esIntegracion || att.flags.esVacuna) {
+function applyCachedDataToAttention(att) {
+  let out = att;
+  if (state.fullAttCache.has(out.id)) {
+    const fullCached = state.fullAttCache.get(out.id);
+    out = C.mergeFullAttention(out, fullCached.fullAttention, fullCached.idUsuario || 0);
+  }
+  if (state.detailCache.has(out.id)) {
+    const detCached = state.detailCache.get(out.id);
+    out = C.mergeAttentionDetail(out, detCached.detail, detCached.idUsuario || 0);
+  }
+  return out;
+}
+
+function cancelBackgroundHydration() {
+  activeHydrateToken = hydrateGate.next();
+  hydrationQueue = [];
+  hydratingAttIds.clear();
+}
+
+function computePatientWindowRange(attentions) {
+  const validTs = attentions.map((a) => a.fechaTs).filter((t) => t > 0);
+  if (!validTs.length) return { fromDate: "", toDate: "" };
+  const minDate = new Date(Math.min(...validTs));
+  minDate.setDate(minDate.getDate() - 1);
+  const maxDate = new Date(Math.max(...validTs));
+  maxDate.setDate(maxDate.getDate() + 1);
+  return {
+    fromDate: C.formatRayenDateParam(minDate, false),
+    toDate: C.formatRayenDateParam(maxDate, true),
+  };
+}
+
+async function runHydrationWorker(token) {
+  activeHydrationWorkers += 1;
+  try {
+    while (
+      hydrationQueue.length > 0 &&
+      hydrateGate.isCurrent(token) &&
+      state.mode === "mine" &&
+      state.session?.loggedIn
+    ) {
+      const job = hydrationQueue.shift();
+      if (!job || !job.attIds.length) continue;
+
+      try {
+        const res = await callEloisaBridge({
+          action: "HYDRATE_PATIENT_ATTENTIONS",
+          idUsuario: job.idUsuario || 0,
+          attentionId: job.repAttId,
+          idCita: job.repIdCita,
+          fromDate: job.fromDate,
+          toDate: job.toDate,
+          fechaRaw: job.repFechaRaw,
+        });
+
+        if (!hydrateGate.isCurrent(token)) break;
+
+        if (!res || !res.ok) {
+          if (res && res.code === "SESSION_EXPIRED") {
+            handleSessionLost(res.error);
+            break;
+          }
+          continue;
+        }
+
+        const resolvedUid = Number(res.idUsuario || job.idUsuario || 0);
+        const returned = Array.isArray(res.attentions) ? res.attentions : [];
+        const matchedIds = new Set();
+
+        for (const rawItem of returned) {
+          const itemId = Number(rawItem?.Id ?? rawItem?.id ?? 0);
+          if (!(itemId > 0)) continue;
+          const existing = store.findAttentionById(itemId);
+          if (!existing) continue;
+
+          matchedIds.add(itemId);
+          state.fullAttCache.set(itemId, {
+            fullAttention: rawItem,
+            idUsuario: resolvedUid || existing.idUsuario || 0,
+          });
+          const merged = C.mergeFullAttention(existing, rawItem, resolvedUid);
+          store.replaceAttention(merged);
+          updateRowDocIcons(dom.attentionList, merged, {
+            clinical: C,
+            onOpenDocGroup: handleListDocIconClick,
+          });
+          if (store.getDisplayedAttentionId() === merged.id) {
+            renderDetail();
+          }
+        }
+
+        // Mark remaining job targets as hydrated so we don't re-request them repeatedly
+        for (const id of job.attIds) {
+          if (matchedIds.has(id)) continue;
+          const existing = store.findAttentionById(id);
+          if (existing && !existing.docsHydrated) {
+            const updated = {
+              ...existing,
+              idUsuario: resolvedUid || existing.idUsuario || 0,
+              docsHydrated: true,
+            };
+            store.replaceAttention(updated);
+            if (store.getDisplayedAttentionId() === updated.id) {
+              renderDetail();
+            }
+          }
+        }
+      } catch {
+        // Non-critical background enrichment
+      } finally {
+        for (const id of job.attIds) {
+          hydratingAttIds.delete(id);
+        }
+      }
+    }
+  } finally {
+    activeHydrationWorkers -= 1;
+  }
+}
+
+async function enqueueHydrationForAttentions(targets) {
+  if (state.mode !== "mine" || !state.session?.loggedIn) return;
+  const token = activeHydrateToken;
+  if (!hydrateGate.isCurrent(token)) return;
+
+  const eligible = targets.filter(
+    (att) =>
+      att &&
+      att.id > 0 &&
+      !att.docsHydrated &&
+      !att.flags.esIntegracion &&
+      !att.flags.esVacuna &&
+      !hydratingAttIds.has(att.id)
+  );
+  if (!eligible.length) return;
+
+  for (const att of eligible) {
+    hydratingAttIds.add(att.id);
+  }
+
+  // Batch-resolve missing IdUsuario in ONE HTTP call via Atencion/?paramsFiltro=IdsCita=...
+  const needUid = eligible.filter((a) => !(a.idUsuario > 0) && a.idCita > 0);
+  if (needUid.length > 0) {
+    try {
+      const batchRes = await callEloisaBridge({
+        action: "BATCH_RESOLVE_USER_IDS",
+        items: needUid.map((a) => ({ attentionId: a.id, idCita: a.idCita })),
+      });
+      if (!hydrateGate.isCurrent(token)) {
+        for (const att of eligible) hydratingAttIds.delete(att.id);
+        return;
+      }
+      if (batchRes && batchRes.ok) {
+        const byAtt = batchRes.byAttentionId || {};
+        const byCita = batchRes.byCitaId || {};
+        for (const att of eligible) {
+          const uid = Number(byAtt[att.id] || byCita[att.idCita] || 0);
+          if (uid > 0 && !(att.idUsuario > 0)) {
+            att.idUsuario = uid;
+          }
+        }
+      } else if (batchRes && batchRes.code === "SESSION_EXPIRED") {
+        for (const att of eligible) hydratingAttIds.delete(att.id);
+        handleSessionLost(batchRes.error);
+        return;
+      }
+    } catch {
+      // Fallback: HYDRATE_PATIENT_ATTENTIONS will resolve individually
+    }
+  }
+
+  if (!hydrateGate.isCurrent(token)) {
+    for (const att of eligible) hydratingAttIds.delete(att.id);
     return;
   }
 
-  if (state.detailCache.has(att.id)) {
-    const cached = state.detailCache.get(att.id);
-    const merged = C.mergeAttentionDetail(att, cached.detail, cached.idUsuario);
+  // Group eligible attentions by patient IdUsuario so multi-visit patients take 1 request
+  const byPatient = new Map();
+  for (const att of eligible) {
+    const key = att.idUsuario > 0 ? `U:${att.idUsuario}` : `A:${att.id}`;
+    if (!byPatient.has(key)) byPatient.set(key, []);
+    byPatient.get(key).push(att);
+  }
+
+  for (const group of byPatient.values()) {
+    const rep = group[0];
+    const win = computePatientWindowRange(group);
+    hydrationQueue.push({
+      idUsuario: rep.idUsuario || 0,
+      repAttId: rep.id,
+      repIdCita: rep.idCita || 0,
+      repFechaRaw: rep.fechaRaw || "",
+      fromDate: win.fromDate,
+      toDate: win.toDate,
+      attIds: group.map((a) => a.id),
+    });
+  }
+
+  const workersToSpawn = Math.min(
+    MAX_HYDRATE_CONCURRENCY - activeHydrationWorkers,
+    hydrationQueue.length
+  );
+  for (let i = 0; i < workersToSpawn; i += 1) {
+    runHydrationWorker(token);
+  }
+}
+
+function hydrateVisibleAttentions(maxItems = 25) {
+  if (state.mode !== "mine" || !state.session?.loggedIn) return;
+  const visible = store.getVisibleAttentions();
+  if (!visible.length) return;
+
+  // Prioritize cards currently near the scroll viewport when scrolled down
+  const listRect = dom.attentionList.getBoundingClientRect();
+  const nearViewportIds = [];
+  if (listRect.height > 0) {
+    const cards = dom.attentionList.querySelectorAll(".att-card[data-id]");
+    for (const card of cards) {
+      const r = card.getBoundingClientRect();
+      if (r.bottom >= listRect.top - 120 && r.top <= listRect.bottom + 240) {
+        nearViewportIds.push(Number(card.dataset.id));
+      }
+    }
+  }
+
+  const picked = [];
+  const seen = new Set();
+  const addIfEligible = (att) => {
+    if (
+      picked.length >= maxItems ||
+      !att ||
+      seen.has(att.id) ||
+      att.docsHydrated ||
+      att.flags.esIntegracion ||
+      att.flags.esVacuna ||
+      hydratingAttIds.has(att.id)
+    ) {
+      return;
+    }
+    seen.add(att.id);
+    picked.push(att);
+  };
+
+  for (const id of nearViewportIds) {
+    addIfEligible(store.findAttentionById(id));
+  }
+  for (const att of visible) {
+    addIfEligible(att);
+    if (picked.length >= maxItems) break;
+  }
+
+  if (picked.length > 0) {
+    enqueueHydrationForAttentions(picked);
+  }
+}
+
+async function ensureAttentionDetail(att) {
+  if (
+    !att ||
+    !att.id ||
+    (att.detailLoaded && att.docsHydrated) ||
+    att.flags.esIntegracion ||
+    att.flags.esVacuna
+  ) {
+    return;
+  }
+
+  if (state.detailCache.has(att.id) && (att.docsHydrated || state.fullAttCache.has(att.id))) {
+    const merged = applyCachedDataToAttention(att);
     store.replaceAttention(merged);
+    updateRowDocIcons(dom.attentionList, merged, {
+      clinical: C,
+      onOpenDocGroup: handleListDocIconClick,
+    });
     if (store.getDisplayedAttentionId() === att.id) renderDetail();
     return;
   }
@@ -463,6 +750,8 @@ async function ensureAttentionDetail(att) {
         attentionId: att.id,
         idCita: att.idCita,
         idUsuario: att.idUsuario,
+        fechaRaw: att.fechaRaw,
+        skipFullHydrate: Boolean(att.docsHydrated),
       });
 
       const current = store.findAttentionById(att.id) || att;
@@ -479,17 +768,39 @@ async function ensureAttentionDetail(att) {
         return;
       }
 
-      state.detailCache.set(current.id, {
-        detail: res.detail,
-        idUsuario: res.idUsuario || current.idUsuario || 0,
-      });
+      const resolvedUid = res.idUsuario || current.idUsuario || 0;
+      let merged = current;
 
-      const prevDocCount = C.getEmittedDocuments(current).length;
-      const merged = C.mergeAttentionDetail(current, res.detail, res.idUsuario || 0);
-      store.replaceAttention(merged);
-      if (C.getEmittedDocuments(merged).length !== prevDocCount) {
-        renderList();
+      if (res.fullAttention) {
+        state.fullAttCache.set(current.id, {
+          fullAttention: res.fullAttention,
+          idUsuario: resolvedUid,
+        });
+        merged = C.mergeFullAttention(merged, res.fullAttention, resolvedUid);
+      } else if (!current.docsHydrated) {
+        merged = { ...merged, idUsuario: resolvedUid || merged.idUsuario, docsHydrated: true };
       }
+
+      if (res.detail) {
+        state.detailCache.set(current.id, {
+          detail: res.detail,
+          idUsuario: resolvedUid,
+        });
+        merged = C.mergeAttentionDetail(merged, res.detail, resolvedUid);
+      } else {
+        merged = {
+          ...merged,
+          detailLoaded: true,
+          detailLoading: false,
+          detailError: "",
+        };
+      }
+
+      store.replaceAttention(merged);
+      updateRowDocIcons(dom.attentionList, merged, {
+        clinical: C,
+        onOpenDocGroup: handleListDocIconClick,
+      });
       if (store.getDisplayedAttentionId() === merged.id) renderDetail();
     } catch (err) {
       const current = store.findAttentionById(att.id) || att;
@@ -507,6 +818,7 @@ async function ensureAttentionDetail(att) {
 }
 
 function handleSessionLost(message) {
+  cancelBackgroundHydration();
   clearPdfCache();
   store.clearClinicalMemory();
   state.session = null;
@@ -522,6 +834,7 @@ function handleSessionLost(message) {
 }
 
 async function loadMyAttentions() {
+  cancelBackgroundHydration();
   const reqToken = myGate.next();
   state.myLoading = true;
   state.myError = "";
@@ -584,13 +897,7 @@ async function loadMyAttentions() {
       .filter(Boolean)
       .sort((a, b) => b.fechaTs - a.fechaTs);
 
-    state.myAttentions = normalized.map((att) => {
-      if (state.detailCache.has(att.id)) {
-        const cached = state.detailCache.get(att.id);
-        return C.mergeAttentionDetail(att, cached.detail, cached.idUsuario);
-      }
-      return att;
-    });
+    state.myAttentions = normalized.map(applyCachedDataToAttention);
 
     showWorkspace();
     updateHeaderUI();
@@ -604,6 +911,7 @@ async function loadMyAttentions() {
       if (state.session?.loggedIn) {
         renderList();
         renderDetail();
+        hydrateVisibleAttentions(25);
       }
     }
   }
@@ -611,6 +919,7 @@ async function loadMyAttentions() {
 
 async function openPatientFullHistory(att) {
   if (!att) return;
+  cancelBackgroundHydration();
   patientGate.invalidate();
   state.mode = "patientHistory";
   state.patientContext = {
@@ -678,16 +987,29 @@ async function loadPatientHistory() {
     state.patientRawCount = rawList.length;
 
     const normalized = rawList
-      .map(C.normalizeAttention)
-      .filter(Boolean)
-      .map((att) => {
+      .map((raw) => {
+        const att = C.normalizeAttention(raw);
+        if (!att) return null;
         if (!att.idUsuario && res.idUsuario) att.idUsuario = res.idUsuario;
+        att.docsHydrated = true;
+
+        // Cache full per-patient record & cross-hydrate matching encounter in "Mis atenciones"
+        state.fullAttCache.set(att.id, {
+          fullAttention: raw,
+          idUsuario: att.idUsuario || res.idUsuario || 0,
+        });
+        const inMine = state.myAttentions.find((a) => a.id === att.id);
+        if (inMine && !inMine.docsHydrated) {
+          store.replaceAttention(C.mergeFullAttention(inMine, raw, att.idUsuario || 0));
+        }
+
         if (state.detailCache.has(att.id)) {
           const cached = state.detailCache.get(att.id);
           return C.mergeAttentionDetail(att, cached.detail, cached.idUsuario);
         }
         return att;
       })
+      .filter(Boolean)
       .sort((a, b) => b.fechaTs - a.fechaTs);
 
     state.patientAttentions = normalized;
@@ -916,6 +1238,7 @@ function bindEvents() {
 
   dom.btnBackToMine.addEventListener("click", () => {
     patientGate.invalidate();
+    cancelBackgroundHydration();
     state.mode = "mine";
     state.patientHistoryView = "individual";
     state.patientContext = null;
@@ -927,6 +1250,7 @@ function bindEvents() {
     updateHeaderUI();
     renderList();
     renderDetail();
+    hydrateVisibleAttentions(25);
   });
 
   dom.btnHistoryTimeline.addEventListener("click", () => {
@@ -952,7 +1276,13 @@ function bindEvents() {
   const applySearch = debounce(() => {
     renderList();
     renderDetail();
+    hydrateVisibleAttentions(20);
   }, 110);
+
+  const onListScrollHydrate = debounce(() => {
+    hydrateVisibleAttentions(20);
+  }, 240);
+  dom.attentionList.addEventListener("scroll", onListScrollHydrate, { passive: true });
 
   dom.searchInput.addEventListener("input", () => {
     state.searchQuery = dom.searchInput.value;
@@ -966,6 +1296,7 @@ function bindEvents() {
     dom.btnClearSearch.classList.add("hidden");
     renderList();
     renderDetail();
+    hydrateVisibleAttentions(20);
     dom.searchInput.focus();
   });
 
