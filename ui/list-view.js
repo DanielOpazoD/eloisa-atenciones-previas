@@ -1,7 +1,7 @@
 /**
  * Ultra-dense, scannable master list of previous attentions.
- * Main view shows: Nombre + 1 apellido, Fecha/Hora (+ candado si abierta),
- * RUT · Edad compacta, and tiny clickable Rx / OA / IC / Ex PDF icons.
+ * Main view shows: Nombre + 1 apellido (+ candado abierto si no cerrada),
+ * Fecha/Hora, RUT · Edad compacta, and tiny clickable Rx / OA / IC / Ex PDF icons.
  */
 import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
@@ -12,6 +12,18 @@ const DOC_KIND_META = [
   { kind: "interconsulta", code: "IC", name: "Interconsulta", cls: "doc-icon-ic" },
   { kind: "examen", code: "Ex", name: "Exámenes", cls: "doc-icon-ex" },
 ];
+
+function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
+  return el(
+    "span",
+    {
+      className: "open-lock-icon",
+      title,
+      "aria-label": title,
+    },
+    [svgIcon("unlock", 11)]
+  );
+}
 
 export function buildDocMiniButtons(att, { clinical, onOpenDocGroup }) {
   const docs = clinical.getEmittedDocuments(att);
@@ -27,13 +39,12 @@ export function buildDocMiniButtons(att, { clinical, onOpenDocGroup }) {
   for (const meta of DOC_KIND_META) {
     const group = byKind.get(meta.kind);
     if (!group || !group.length) continue;
-    const text = group.length > 1 ? `${meta.code}${group.length}` : meta.code;
     const summary = group.map((g) => g.label).join(" | ");
     buttons.push(
       el("button", {
         className: `doc-icon-btn ${meta.cls}`,
         type: "button",
-        text,
+        text: meta.code,
         title: `${meta.name} (clic para ver/imprimir PDF): ${summary}`,
         "aria-label": `Imprimir ${meta.name}`,
         onClick: (e) => {
@@ -46,15 +57,24 @@ export function buildDocMiniButtons(att, { clinical, onOpenDocGroup }) {
   return buttons;
 }
 
-export function updateRowDocIcons(listEl, att, { clinical, onOpenDocGroup }) {
+export function updateRowIndicators(listEl, att, { clinical, onOpenDocGroup }) {
   if (!listEl || !att) return;
-  const slots = listEl.querySelectorAll(`[data-doc-slot="${att.id}"]`);
-  if (!slots.length) return;
-  for (const slot of slots) {
+  const docSlots = listEl.querySelectorAll(`[data-doc-slot="${att.id}"]`);
+  for (const slot of docSlots) {
     const buttons = buildDocMiniButtons(att, { clinical, onOpenDocGroup });
     slot.replaceChildren(...buttons);
   }
+  const lockSlots = listEl.querySelectorAll(`[data-lock-slot="${att.id}"]`);
+  for (const slot of lockSlots) {
+    if (att.flags?.abierta) {
+      slot.replaceChildren(buildOpenLockNode());
+    } else {
+      slot.replaceChildren();
+    }
+  }
 }
+
+export const updateRowDocIcons = updateRowIndicators;
 
 function buildCompactRow(
   att,
@@ -136,19 +156,15 @@ function buildCompactRow(
     },
     [
       el("div", { className: "att-top" }, [
-        topLeftNode,
-        el("span", { className: "att-top-right" }, [
-          att.flags.abierta &&
-            el(
-              "span",
-              {
-                className: "open-lock-icon",
-                title: "Atención abierta (aún no cerrada)",
-              },
-              [svgIcon("unlock", 11)]
-            ),
-          el("span", { className: "att-date", text: dateLabel }),
+        el("div", { className: "att-name-wrap" }, [
+          topLeftNode,
+          el(
+            "span",
+            { className: "att-lock-slot", dataset: { lockSlot: att.id } },
+            att.flags.abierta ? [buildOpenLockNode()] : []
+          ),
         ]),
+        el("span", { className: "att-date", text: dateLabel }),
       ]),
       el("div", { className: "att-meta" }, [
         el("div", { className: "att-meta-left" }, leftMetaNodes),
@@ -168,17 +184,21 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
   const loading = isHistory ? state.patientLoading : state.myLoading;
   const error = isHistory ? state.patientError : state.myError;
   const rawCount = isHistory ? state.patientRawCount : state.myRawCount;
+  const flaggedCap = isHistory ? state.patientHitCap : state.myHitCap;
 
   dom.listLoading.classList.toggle("hidden", !loading);
   dom.listLoadingText.textContent = isHistory
     ? "Cargando historial del paciente…"
     : "Cargando tus atenciones…";
 
-  const hitCap = !loading && !error && rawCount >= ELOISA_SERVER_CAP;
+  const hitCap =
+    !loading &&
+    !error &&
+    (flaggedCap === true || (flaggedCap == null && rawCount >= ELOISA_SERVER_CAP));
   dom.listCapWarning.classList.toggle("hidden", !hitCap);
   if (hitCap) {
     dom.listCapWarning.textContent =
-      "Tope de 600 atenciones de Eloísa alcanzado. Acota el rango de fechas para ver anteriores.";
+      "Tope de 600 atenciones por tramo en Eloísa alcanzado. Acota el rango de fechas para ver todas.";
   }
 
   dom.listError.classList.toggle("hidden", !error);
@@ -225,6 +245,7 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
         state.expandedPatients.has(group.key) || groups.length <= 3;
       const shortGroupName = clinical.formatShortPatientName(group.patientName);
       const compactAge = clinical.formatCompactAge(group.ageText);
+      const hasOpen = group.attentions.some((a) => a.flags.abierta);
 
       const header = el(
         "button",
@@ -240,26 +261,18 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
         [
           el("div", { className: "patient-group-main" }, [
             el("div", { className: "att-top" }, [
-              el(
-                "span",
-                { className: "att-patient phi", title: group.patientName },
-                buildHighlightedNodes(shortGroupName, state.searchQuery)
-              ),
-              el("span", { className: "att-top-right" }, [
-                group.attentions.some((a) => a.flags.abierta) &&
-                  el(
-                    "span",
-                    {
-                      className: "open-lock-icon",
-                      title: "Tiene al menos una atención abierta",
-                    },
-                    [svgIcon("unlock", 11)]
-                  ),
-                el("span", {
-                  className: "patient-group-count",
-                  text: `${group.attentions.length}`,
-                }),
+              el("div", { className: "att-name-wrap" }, [
+                el(
+                  "span",
+                  { className: "att-patient phi", title: group.patientName },
+                  buildHighlightedNodes(shortGroupName, state.searchQuery)
+                ),
+                hasOpen && buildOpenLockNode("Tiene al menos una atención abierta"),
               ]),
+              el("span", {
+                className: "patient-group-count",
+                text: `${group.attentions.length}`,
+              }),
             ]),
             el("div", { className: "att-meta" }, [
               el("div", { className: "att-meta-left" }, [

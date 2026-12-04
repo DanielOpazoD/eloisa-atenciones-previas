@@ -4,7 +4,7 @@ import { createStore, PREFS_KEY } from "./ui/store.js";
 import {
   renderAttentionList,
   syncListSelectionClasses,
-  updateRowDocIcons,
+  updateRowIndicators,
 } from "./ui/list-view.js";
 import { renderDetailView } from "./ui/detail-view.js";
 
@@ -539,7 +539,7 @@ async function runHydrationWorker(token) {
           });
           const merged = C.mergeFullAttention(existing, rawItem, resolvedUid);
           store.replaceAttention(merged);
-          updateRowDocIcons(dom.attentionList, merged, {
+          updateRowIndicators(dom.attentionList, merged, {
             clinical: C,
             onOpenDocGroup: handleListDocIconClick,
           });
@@ -597,13 +597,15 @@ async function enqueueHydrationForAttentions(targets) {
     hydratingAttIds.add(att.id);
   }
 
-  // Batch-resolve missing IdUsuario in ONE HTTP call via Atencion/?paramsFiltro=IdsCita=...
-  const needUid = eligible.filter((a) => !(a.idUsuario > 0) && a.idCita > 0);
-  if (needUid.length > 0) {
+  // Batch-resolve missing IdUsuario & EstadoAtencion in ONE HTTP call via Atencion/?paramsFiltro=IdsCita=...
+  const needBatch = eligible.filter(
+    (a) => a.idCita > 0 && (!(a.idUsuario > 0) || !(a.estadoAtencion > 0))
+  );
+  if (needBatch.length > 0) {
     try {
       const batchRes = await callEloisaBridge({
         action: "BATCH_RESOLVE_USER_IDS",
-        items: needUid.map((a) => ({ attentionId: a.id, idCita: a.idCita })),
+        items: needBatch.map((a) => ({ attentionId: a.id, idCita: a.idCita })),
       });
       if (!hydrateGate.isCurrent(token)) {
         for (const att of eligible) hydratingAttIds.delete(att.id);
@@ -612,10 +614,42 @@ async function enqueueHydrationForAttentions(targets) {
       if (batchRes && batchRes.ok) {
         const byAtt = batchRes.byAttentionId || {};
         const byCita = batchRes.byCitaId || {};
+        const estByAtt = batchRes.estadoByAttentionId || {};
+        const estByCita = batchRes.estadoByCitaId || {};
         for (const att of eligible) {
           const uid = Number(byAtt[att.id] || byCita[att.idCita] || 0);
           if (uid > 0 && !(att.idUsuario > 0)) {
             att.idUsuario = uid;
+          }
+          const estado = Number(estByAtt[att.id] || estByCita[att.idCita] || 0);
+          if (estado > 0) {
+            const nextAbierta =
+              (estado === 1 || att.idEstadoPacienteCita === 4) &&
+              att.idEstadoPacienteCita !== 5 &&
+              att.idEstadoPacienteCita !== 6 &&
+              att.idEstadoPacienteCita !== 11;
+            if (att.estadoAtencion !== estado || att.flags.abierta !== nextAbierta) {
+              const updated = {
+                ...att,
+                estadoAtencion: estado,
+                flags: {
+                  ...att.flags,
+                  abierta: nextAbierta,
+                  incompleta: nextAbierta,
+                },
+              };
+              att.estadoAtencion = estado;
+              att.flags.abierta = nextAbierta;
+              att.flags.incompleta = nextAbierta;
+              store.replaceAttention(updated);
+              updateRowIndicators(dom.attentionList, updated, {
+                clinical: C,
+                onOpenDocGroup: handleListDocIconClick,
+              });
+              if (store.getDisplayedAttentionId() === updated.id) {
+                renderDetail();
+              }
+            }
           }
         }
       } else if (batchRes && batchRes.code === "SESSION_EXPIRED") {
@@ -727,7 +761,7 @@ async function ensureAttentionDetail(att) {
   if (state.detailCache.has(att.id) && (att.docsHydrated || state.fullAttCache.has(att.id))) {
     const merged = applyCachedDataToAttention(att);
     store.replaceAttention(merged);
-    updateRowDocIcons(dom.attentionList, merged, {
+    updateRowIndicators(dom.attentionList, merged, {
       clinical: C,
       onOpenDocGroup: handleListDocIconClick,
     });
@@ -797,7 +831,7 @@ async function ensureAttentionDetail(att) {
       }
 
       store.replaceAttention(merged);
-      updateRowDocIcons(dom.attentionList, merged, {
+      updateRowIndicators(dom.attentionList, merged, {
         clinical: C,
         onOpenDocGroup: handleListDocIconClick,
       });
@@ -891,6 +925,7 @@ async function loadMyAttentions() {
     state.activePatientOnScreen = res.activePatient || null;
     const rawList = Array.isArray(res.attentions) ? res.attentions : [];
     state.myRawCount = rawList.length;
+    state.myHitCap = Boolean(res.hitCap);
 
     const normalized = rawList
       .map(C.normalizeAttention)
@@ -985,6 +1020,7 @@ async function loadPatientHistory() {
 
     const rawList = Array.isArray(res.attentions) ? res.attentions : [];
     state.patientRawCount = rawList.length;
+    state.patientHitCap = Boolean(res.hitCap);
 
     const normalized = rawList
       .map((raw) => {

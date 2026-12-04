@@ -23,6 +23,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     customTo: "",
     myAttentions: [],
     myRawCount: 0,
+    myHitCap: false,
     myLoading: false,
     myError: "",
 
@@ -33,6 +34,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     patientHistoryView: "individual", // "individual" | "timeline"
     patientAttentions: [],
     patientRawCount: 0,
+    patientHitCap: false,
     patientLoading: false,
     patientError: "",
 
@@ -61,8 +63,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     patientGate.invalidate();
     state.myAttentions = [];
     state.myRawCount = 0;
+    state.myHitCap = false;
     state.patientAttentions = [];
     state.patientRawCount = 0;
+    state.patientHitCap = false;
     state.patientContext = null;
     state.mode = "mine";
     state.patientHistoryView = "individual";

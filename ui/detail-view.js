@@ -63,18 +63,6 @@ function renderPatientBanner(
   if (otherProviders) metaParts.push(el("span", { text: `· ${otherProviders}` }));
 
   const encBadges = [];
-  if (att.flags.abierta) {
-    encBadges.push(
-      el(
-        "span",
-        {
-          className: "badge badge-amber open-lock-badge",
-          title: "Esta atención sigue abierta (no completada)",
-        },
-        [svgIcon("unlock", 10), el("span", { text: "Abierta" })]
-      )
-    );
-  }
   if (att.flags.esUrgencia) encBadges.push(el("span", { className: "badge badge-red", text: "Urgencia" }));
   if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
   if (att.flags.enmendada) encBadges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));
@@ -139,6 +127,16 @@ function renderPatientBanner(
     el("div", { className: "patient-banner-top" }, [
       el("div", { className: "patient-name-wrap" }, [
         el("h2", { className: "patient-banner-name phi", text: att.patientName }),
+        att.flags.abierta &&
+          el(
+            "span",
+            {
+              className: "open-lock-icon",
+              title: "Atención abierta (aún no cerrada)",
+              "aria-label": "Atención abierta",
+            },
+            [svgIcon("unlock", 11)]
+          ),
         isMine &&
           el(
             "span",
@@ -191,7 +189,6 @@ function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGrou
     if (!group.length && !def.alwaysShow) continue;
 
     if (group.length > 0) {
-      const countTxt = group.length > 1 ? ` (${group.length})` : "";
       statusChips.push(
         el(
           "button",
@@ -204,7 +201,7 @@ function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGrou
           },
           [
             el("span", { className: "doc-chip-code", text: def.code }),
-            el("span", { text: `${def.name}${countTxt}` }),
+            el("span", { text: def.name }),
             svgIcon("printer", 11),
           ]
         )
@@ -334,52 +331,20 @@ function renderDiagnosesSection(att, query, { clinical, onCopy }) {
   });
 }
 
-function renderIndicationsSection(att, query) {
-  if (
-    !att.indicaciones.length &&
-    !att.ordenAtencionInterna.length &&
-    !att.ordenesAtencion.length
-  ) {
-    return null;
-  }
-  const list = [];
-  for (const ind of att.indicaciones) {
-    list.push(
-      el("li", { className: "item-row" }, [
-        el("div", { className: "item-main phi" }, buildHighlightedNodes(ind.text, query)),
-        ind.extra && el("div", { className: "item-sub phi", text: ind.extra }),
-      ])
-    );
-  }
-  for (const o of att.ordenAtencionInterna) {
-    const timing = [
-      o.cuantosDiasMas ? `Control en ${o.cuantosDiasMas} días` : "",
-      o.fechaSugerida ? `Sugerido: ${o.fechaSugerida}` : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    list.push(
-      el("li", { className: "item-row" }, [
-        el("div", {
-          className: "item-main phi",
-          text: `Orden de atención interna${o.motivo ? `: ${o.motivo}` : ""}`,
-        }),
-        timing && el("div", { className: "item-sub", text: timing }),
-        o.prioridadAlta &&
-          el("div", { className: "item-badges" }, [
-            el("span", { className: "badge badge-red", text: "Prioridad alta" }),
-          ]),
-      ])
-    );
-  }
-  for (const oa of att.ordenesAtencion) {
-    list.push(
-      el("li", { className: "item-row" }, [
-        el("div", { className: "item-main phi", text: oa.text }),
-        oa.extra && el("div", { className: "item-sub phi", text: oa.extra }),
-      ])
-    );
-  }
+function renderIndicationsSection(att, query, { clinical }) {
+  const items = clinical.getCleanIndicationsAndControls(att);
+  if (!items.length) return null;
+
+  const list = items.map((it) =>
+    el("li", { className: "item-row" }, [
+      el("div", { className: "item-main phi" }, buildHighlightedNodes(it.main, query)),
+      it.sub && el("div", { className: "item-sub phi", text: it.sub }),
+      it.prioridadAlta &&
+        el("div", { className: "item-badges" }, [
+          el("span", { className: "badge badge-red", text: "Prioridad alta" }),
+        ]),
+    ])
+  );
   return makeSection("Indicaciones y controles", [el("ul", { className: "item-list" }, list)]);
 }
 
@@ -396,15 +361,14 @@ function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
     if (p.receta?.esHearts) badges.push(el("span", { className: "badge badge-red", text: "HEARTS" }));
     if (p.suspendido) badges.push(el("span", { className: "badge badge-red", text: "Suspendido" }));
 
+    const cleanLine = clinical.formatSimplifiedPrescription(p);
     list.push(
       el("li", { className: "item-row" }, [
         el(
           "div",
           { className: `item-main phi ${p.suspendido ? "suspended" : ""}`.trim() },
-          buildHighlightedNodes(p.descripcion, query)
+          buildHighlightedNodes(cleanLine, query)
         ),
-        p.observacion &&
-          el("div", { className: "item-sub phi" }, buildHighlightedNodes(p.observacion, query)),
         badges.length > 0 && el("div", { className: "item-badges" }, badges),
       ])
     );
@@ -480,20 +444,6 @@ function renderExamsSection(att, query) {
     );
   }
   return makeSection("Exámenes y pruebas diagnósticas", [el("ul", { className: "item-list" }, list)]);
-}
-
-function renderReferralsSection(att) {
-  if (!att.especialidadesDerivadas.length) return null;
-  const list = att.especialidadesDerivadas.map((d) =>
-    el("li", { className: "item-row" }, [
-      el("div", { className: "item-main phi", text: d.descripcion }),
-      d.tieneContrarreferencias &&
-        el("div", { className: "item-badges" }, [
-          el("span", { className: "badge badge-blue", text: "Con contrarreferencia" }),
-        ]),
-    ])
-  );
-  return makeSection("Derivaciones / Interconsultas", [el("ul", { className: "item-list" }, list)]);
 }
 
 function renderPhysicalExamSection(att) {
@@ -673,7 +623,7 @@ export function renderTimelineView({ dom, store, clinical, callbacks }) {
       .join(" · ");
     const activeRx = att.prescripciones
       .filter((p) => !p.suspendido)
-      .map((p) => p.descripcion);
+      .map((p) => clinical.formatSimplifiedPrescription(p));
     const docs = clinical.getEmittedDocuments(att);
 
     return el("div", { className: "timeline-entry" }, [
@@ -809,9 +759,8 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
     renderDiagnosesSection(att, query, copyCtx),
     renderAnamnesisSection(att, query, copyCtx),
     renderPrescriptionsSection(att, query, copyCtx),
-    renderIndicationsSection(att, query),
+    renderIndicationsSection(att, query, copyCtx),
     renderExamsSection(att, query),
-    renderReferralsSection(att),
     renderPhysicalExamSection(att),
     renderUrgencySection(att),
     att.observacionPostCierre
