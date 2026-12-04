@@ -67,6 +67,7 @@ export function bindKeyboardShortcuts({
   dom,
   getState,
   pdfViewer,
+  detailView,
   onStepSelection,
   onResetPrivacy,
   onExitTimeline,
@@ -88,6 +89,9 @@ export function bindKeyboardShortcuts({
     if (e.key === "Escape") {
       if (pdfViewer.isOpen()) {
         pdfViewer.close();
+        return;
+      }
+      if (detailView && detailView.closeMenus()) {
         return;
       }
       if (!dom.optionsDrawer.classList.contains("hidden")) {

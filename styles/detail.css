@@ -38,42 +38,6 @@
   overflow: hidden;
 }
 
-.reader-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
-  padding: 4px 8px;
-  background: var(--white);
-  border-bottom: 1px solid var(--slate-200);
-  flex-shrink: 0;
-}
-
-.reader-status-group {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.mode-pill {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.mode-pill.pinned {
-  background: var(--teal-100);
-  color: var(--teal-700);
-}
-
-.mode-pill.preview {
-  background: var(--amber-100);
-  color: var(--amber-800);
-}
-
 .mini-link-btn {
   border: 0;
   background: transparent;
@@ -86,36 +50,6 @@
 
 .mini-link-btn:hover {
   color: var(--slate-900);
-}
-
-.reader-nav-group {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.mini-icon-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  border: 1px solid var(--slate-300);
-  background: var(--white);
-  color: var(--slate-700);
-  font-size: 11px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.mini-icon-btn:hover:not(:disabled) {
-  border-color: var(--teal-500);
-  color: var(--teal-700);
-}
-
-.mini-icon-btn:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
 }
 
 /* CRITICAL: display: block guarantees natural flow & real vertical scrolling without flex-shrink clipping */
@@ -195,11 +129,92 @@
   flex: 1;
 }
 
+.rut-copy-btn {
+  border: 0;
+  background: transparent;
+  padding: 0 3px;
+  margin: 0 -3px;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--teal-700);
+  cursor: pointer;
+  text-decoration: underline dotted rgba(0, 105, 92, 0.45);
+  text-underline-offset: 2px;
+}
+
+.rut-copy-btn:hover,
+.rut-copy-btn:focus-visible {
+  background: var(--teal-100);
+  color: var(--teal-700);
+  text-decoration: underline solid var(--teal-700);
+  outline: none;
+}
+
 .patient-banner-actions {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
+}
+
+.print-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.print-menu-trigger {
+  padding: 0 5px;
+  gap: 2px;
+}
+
+.print-menu-trigger[aria-expanded="true"] {
+  border-color: var(--teal-600);
+  background: var(--teal-600);
+  color: var(--white);
+}
+
+.print-caret {
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.print-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 225px;
+  background: var(--white);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 25;
+}
+
+.print-menu-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--slate-800);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 6px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.print-menu-item:hover,
+.print-menu-item:focus-visible {
+  background: var(--teal-50);
+  color: var(--teal-700);
+  outline: none;
 }
 
 .icon-act-btn {

@@ -46,7 +46,7 @@ function makeSection(
 
 function renderPatientBanner(
   att,
-  { state, clinical, onCopy, onOpenHistory, onGoToEloisaWithRut, onOpenDoc }
+  { state, clinical, onCopy, onOpenHistory, onPrintOption, registerOpenMenu }
 ) {
   const isMine = clinical.isOwnAttention(att, state.session?.fnpId);
   const otherProviders = isMine
@@ -56,7 +56,21 @@ function renderPatientBanner(
         .join(", ");
 
   const metaParts = [];
-  if (att.rutFormatted) metaParts.push(el("span", { className: "phi", text: att.rutFormatted }));
+  const rutConDv = att.rutRaw || clinical.normalizeRut(att.rutFormatted);
+  if (att.rutFormatted || rutConDv) {
+    metaParts.push(
+      el("button", {
+        className: "rut-copy-btn phi",
+        type: "button",
+        text: att.rutFormatted || rutConDv,
+        title: `Clic para copiar RUT sin puntos ni guion (${rutConDv})`,
+        onClick: (e) => {
+          e.stopPropagation();
+          onCopy(rutConDv, `RUT copiado (${rutConDv})`);
+        },
+      })
+    );
+  }
   if (att.ageText) metaParts.push(el("span", { text: `· ${att.ageText}` }));
   if (att.sexLabel) metaParts.push(el("span", { text: `· ${att.sexLabel[0]}` }));
   if (att.tipoDeAtencion) metaParts.push(el("span", { text: `· ${att.tipoDeAtencion}` }));
@@ -67,49 +81,69 @@ function renderPatientBanner(
   if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
   if (att.flags.enmendada) encBadges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));
 
-  const actions = [
-    att.rutFormatted &&
+  let printMenuWrap = null;
+  if (onPrintOption) {
+    let menuEl = null;
+    let triggerBtn = null;
+
+    const closeThisMenu = () => {
+      if (menuEl) menuEl.classList.add("hidden");
+      if (triggerBtn) triggerBtn.setAttribute("aria-expanded", "false");
+    };
+
+    const makeMenuItem = (label, mode) =>
       el("button", {
-        className: "icon-act-btn text-pill",
+        className: "print-menu-item",
         type: "button",
-        text: "RUN",
-        title: "Copiar RUN",
-        onClick: () => onCopy(att.rutFormatted, "RUN copiado"),
-      }),
-    att.rutFormatted &&
-      onGoToEloisaWithRut &&
-      el(
-        "button",
-        {
-          className: "icon-act-btn",
-          type: "button",
-          title: "Copiar RUN e ir a Eloísa",
-          onClick: () => onGoToEloisaWithRut(att.rutFormatted),
+        role: "menuitem",
+        text: label,
+        onClick: (e) => {
+          e.stopPropagation();
+          closeThisMenu();
+          if (registerOpenMenu) registerOpenMenu(null);
+          onPrintOption(att, mode);
         },
-        [svgIcon("external", 12)]
-      ),
-    onOpenDoc &&
-      el(
-        "button",
-        {
-          className: "icon-act-btn",
-          type: "button",
-          title: "Imprimir PDF de esta atención",
-          onClick: () =>
-            onOpenDoc(
-              {
-                kind: "atencion",
-                id: att.id,
-                attId: att.id,
-                label: `Atención ${att.fechaDisplay}`,
-                patientName: att.patientName,
-                fileName: `Atencion_${att.id}.pdf`,
-              },
-              "preview"
-            ),
+      });
+
+    menuEl = el(
+      "div",
+      { className: "print-menu hidden", role: "menu", "aria-label": "Opciones de impresión" },
+      [
+        makeMenuItem("Imprimir atención actual", "current"),
+        makeMenuItem("Imprimir todas las atenciones médicas", "medical"),
+        makeMenuItem("Imprimir toda la ficha clínica", "full"),
+      ]
+    );
+
+    triggerBtn = el(
+      "button",
+      {
+        className: "icon-act-btn print-menu-trigger",
+        type: "button",
+        title: "Opciones de impresión",
+        "aria-haspopup": "menu",
+        "aria-expanded": "false",
+        onClick: (e) => {
+          e.stopPropagation();
+          const opening = menuEl.classList.contains("hidden");
+          if (opening) {
+            menuEl.classList.remove("hidden");
+            triggerBtn.setAttribute("aria-expanded", "true");
+            if (registerOpenMenu) registerOpenMenu({ wrap: printMenuWrap, close: closeThisMenu });
+          } else {
+            closeThisMenu();
+            if (registerOpenMenu) registerOpenMenu(null);
+          }
         },
-        [svgIcon("printer", 13)]
-      ),
+      },
+      [svgIcon("printer", 13), el("span", { className: "print-caret", text: "▾" })]
+    );
+
+    printMenuWrap = el("div", { className: "print-menu-wrap" }, [triggerBtn, menuEl]);
+  }
+
+  const actions = [
+    printMenuWrap,
     state.mode !== "patientHistory" &&
       el(
         "button",
@@ -355,8 +389,9 @@ function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
   const list = [];
   for (const p of att.prescripciones) {
     const badges = [];
+    const safeEstado = clinical.sanitizeRecetaEstado(p.receta?.estado);
     if (p.receta?.tipo) badges.push(el("span", { className: "badge badge-teal", text: p.receta.tipo }));
-    if (p.receta?.estado) badges.push(el("span", { className: "badge badge-slate", text: p.receta.estado }));
+    if (safeEstado) badges.push(el("span", { className: "badge badge-slate", text: safeEstado }));
     if (p.esExterna) badges.push(el("span", { className: "badge badge-blue", text: "Externa" }));
     if (p.receta?.esHearts) badges.push(el("span", { className: "badge badge-red", text: "HEARTS" }));
     if (p.suspendido) badges.push(el("span", { className: "badge badge-red", text: "Suspendido" }));
@@ -386,11 +421,12 @@ function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
   }
   if (!att.prescripciones.length && att.recetas.length) {
     for (const r of att.recetas) {
+      const safeEstado = clinical.sanitizeRecetaEstado(r.estado);
       list.push(
         el("li", { className: "item-row" }, [
           el("div", {
             className: "item-main",
-            text: `${r.tipo || "Receta"}${r.estado ? ` (${r.estado})` : ""}`,
+            text: `${r.tipo || "Receta"}${safeEstado ? ` (${safeEstado})` : ""}`,
           }),
           r.fechaProximoDespacho &&
             el("div", { className: "item-sub", text: `Próximo despacho: ${r.fechaProximoDespacho}` }),
@@ -411,7 +447,7 @@ function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
   );
 }
 
-function renderExamsSection(att, query) {
+function renderExamsSection(att, query, clinical) {
   if (!att.examenesSolicitados.length && !att.ordenesLaboratorio.length && !att.pruebasDiagnosticas.length) {
     return null;
   }
@@ -433,12 +469,13 @@ function renderExamsSection(att, query) {
     );
   }
   for (const pd of att.pruebasDiagnosticas) {
+    const safeEstado = clinical.sanitizeRecetaEstado(pd.estado);
     list.push(
       el("li", { className: "item-row" }, [
         el("div", { className: "item-main phi" }, buildHighlightedNodes(pd.descripcion, query)),
-        pd.estado &&
+        safeEstado &&
           el("div", { className: "item-badges" }, [
-            el("span", { className: "badge badge-slate", text: pd.estado }),
+            el("span", { className: "badge badge-slate", text: safeEstado }),
           ]),
       ])
     );
@@ -569,19 +606,38 @@ function renderAntecedentesSection(att, clinical) {
 export function createDetailView({ dom, store, clinical, callbacks }) {
   /** @type {number|"TIMELINE"|null} */
   let lastRenderedDetailId = null;
+  /** @type {{ wrap: HTMLElement, close: () => void }|null} */
+  let openPrintMenu = null;
+
+  function closeMenus() {
+    if (!openPrintMenu) return false;
+    openPrintMenu.close();
+    openPrintMenu = null;
+    return true;
+  }
+
+  function registerOpenMenu(next) {
+    if (openPrintMenu && openPrintMenu !== next) {
+      openPrintMenu.close();
+    }
+    openPrintMenu = next;
+  }
+
+  document.addEventListener("pointerdown", (e) => {
+    if (!openPrintMenu) return;
+    const target = /** @type {Node|null} */ (e.target);
+    if (target && openPrintMenu.wrap && openPrintMenu.wrap.contains(target)) return;
+    closeMenus();
+  });
 
   function renderTimelineView() {
+    closeMenus();
     const { state } = store;
     const visible = store.getVisibleAttentions();
     const query = state.searchQuery;
 
     dom.detailEmpty.classList.add("hidden");
     dom.detailContentWrap.classList.remove("hidden");
-    dom.readerModePill.textContent = `📜 Cronología continua (${visible.length} at.)`;
-    dom.readerModePill.className = "mode-pill pinned";
-    dom.btnUnpin.classList.add("hidden");
-    dom.btnPrevAtt.disabled = true;
-    dom.btnNextAtt.disabled = true;
 
     if (!visible.length) {
       dom.detailBody.replaceChildren(
@@ -691,6 +747,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
   }
 
   function render() {
+    closeMenus();
     const { state } = store;
 
     if (state.mode === "patientHistory" && state.patientHistoryView === "timeline") {
@@ -711,16 +768,6 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     dom.detailEmpty.classList.add("hidden");
     dom.detailContentWrap.classList.remove("hidden");
 
-    const isPinned = state.pinnedId === att.id;
-    dom.readerModePill.textContent = isPinned ? "📌 Fijada" : "👁 Hover · Clic fijar";
-    dom.readerModePill.className = `mode-pill ${isPinned ? "pinned" : "preview"}`;
-    dom.btnUnpin.classList.toggle("hidden", !isPinned || !state.hoverPreviewEnabled);
-
-    const visible = store.getVisibleAttentions();
-    const idx = visible.findIndex((a) => a.id === att.id);
-    dom.btnPrevAtt.disabled = idx <= 0;
-    dom.btnNextAtt.disabled = idx === -1 || idx >= visible.length - 1;
-
     const query = state.searchQuery;
     const copyCtx = { clinical, onCopy: callbacks.onCopy };
 
@@ -730,8 +777,8 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
         clinical,
         onCopy: callbacks.onCopy,
         onOpenHistory: callbacks.onOpenHistory,
-        onGoToEloisaWithRut: callbacks.onGoToEloisaWithRut,
-        onOpenDoc: callbacks.onOpenDoc,
+        onPrintOption: callbacks.onPrintOption,
+        registerOpenMenu,
       }),
     ];
 
@@ -762,7 +809,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
       renderAnamnesisSection(att, query, copyCtx),
       renderPrescriptionsSection(att, query, copyCtx),
       renderIndicationsSection(att, query, copyCtx),
-      renderExamsSection(att, query),
+      renderExamsSection(att, query, clinical),
       renderPhysicalExamSection(att),
       renderUrgencySection(att),
       att.observacionPostCierre
@@ -809,5 +856,5 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     dom.detailBody.scrollTop = savedScrollTop;
   }
 
-  return { render };
+  return { render, closeMenus };
 }

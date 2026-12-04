@@ -4,7 +4,7 @@
  * and all browser extension APIs flow through `ui/bridge.js`.
  */
 import * as C from "./lib/clinical/index.js";
-import { debounce, copyTextToClipboard } from "./ui/dom.js";
+import { el, debounce, copyTextToClipboard } from "./ui/dom.js";
 import {
   callEloisaBridge,
   openOrFocusEloisaTab,
@@ -16,6 +16,7 @@ import { createStore, PREFS_KEY } from "./ui/store.js";
 import { createListView } from "./ui/list-view.js";
 import { createDetailView } from "./ui/detail-view.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
+import { buildPrintableHtmlString } from "./ui/print-document.js";
 import { createHydrator } from "./ui/hydrator.js";
 import {
   setupInactivityPrivacy,
@@ -46,6 +47,8 @@ const dom = {
   app: $("app"),
   sessionSubtitle: $("sessionSubtitle"),
   btnHoverToggle: $("btnHoverToggle"),
+  btnToggleExpand: $("btnToggleExpand"),
+  expandGlyph: $("expandGlyph"),
   btnPrivacy: $("btnPrivacy"),
   btnRefresh: $("btnRefresh"),
 
@@ -68,6 +71,7 @@ const dom = {
   selectDatePreset: $("selectDatePreset"),
   btnToggleOptions: $("btnToggleOptions"),
   filterActiveDot: $("filterActiveDot"),
+  activeFiltersStrip: $("activeFiltersStrip"),
   optionsDrawer: $("optionsDrawer"),
   customDateRow: $("customDateRow"),
   inputFromDate: $("inputFromDate"),
@@ -76,7 +80,10 @@ const dom = {
   viewModeGroup: $("viewModeGroup"),
   btnViewChrono: $("btnViewChrono"),
   btnViewPatients: $("btnViewPatients"),
-  btnFilterAnamnesis: $("btnFilterAnamnesis"),
+  btnClearFilters: $("btnClearFilters"),
+  selectAttentionType: $("selectAttentionType"),
+  selectIcFilter: $("selectIcFilter"),
+  icHydrationHint: $("icHydrationHint"),
   resultCount: $("resultCount"),
 
   gateView: $("gateView"),
@@ -98,11 +105,6 @@ const dom = {
   detailPane: $("detailPane"),
   detailEmpty: $("detailEmpty"),
   detailContentWrap: $("detailContentWrap"),
-  readerModePill: $("readerModePill"),
-  btnUnpin: $("btnUnpin"),
-  btnPrevAtt: $("btnPrevAtt"),
-  btnNextAtt: $("btnNextAtt"),
-  btnToggleExpand: $("btnToggleExpand"),
   detailBody: $("detailBody"),
 
   privacyBanner: $("privacyBanner"),
@@ -156,6 +158,119 @@ const listView = createListView({
   },
 });
 
+function handlePrintOption(att, mode) {
+  if (!att) return;
+  if (mode === "current") {
+    pdfViewer.openDocs(
+      [
+        {
+          kind: "atencion",
+          id: att.id,
+          attId: att.id,
+          label: `Atención ${att.fechaDisplay}`,
+          patientName: att.patientName,
+          fileName: `Atencion_${att.id}.pdf`,
+        },
+      ],
+      0
+    );
+    return;
+  }
+
+  const isMedicalOnly = mode === "medical";
+  const scopeLabel = isMedicalOnly
+    ? "Todas las atenciones médicas"
+    : "Ficha clínica completa";
+  const nameSlug = C.sanitizeFilePart(att.patientName || "paciente");
+  const fileName = isMedicalOnly
+    ? `Atenciones_Medicas_${nameSlug}.html`
+    : `Ficha_Clinica_${nameSlug}.html`;
+
+  pdfViewer.openAsyncHtmlReport({
+    title: `${scopeLabel} · ${att.patientName}`,
+    loadingMessage: isMedicalOnly
+      ? "Obteniendo todas las atenciones médicas del paciente desde Eloísa…"
+      : "Obteniendo toda la ficha clínica del paciente desde Eloísa…",
+    loadReport: async () => {
+      const range = store.computeDateRange(5840);
+      const res = await callEloisaBridge({
+        action: ACTIONS.FETCH_PATIENT_HISTORY,
+        idUsuario: att.idUsuario || state.patientContext?.idUsuario || 0,
+        attentionId: att.id,
+        idCita: att.idCita,
+        fromDate: range.fromDate,
+        toDate: range.toDate,
+        abortKey: "printHistory",
+      });
+
+      if (!res || !res.ok) {
+        if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
+          handleSessionLost(res.error);
+        }
+        return {
+          ok: false,
+          error:
+            (res && res.error) ||
+            "No se pudo obtener el historial clínico del paciente desde Eloísa.",
+        };
+      }
+
+      const rawList = Array.isArray(res.attentions) ? res.attentions : [];
+      const allNormalized = rawList
+        .map((raw) => {
+          const norm = C.normalizeAttention(raw);
+          if (!norm) return null;
+          if (state.detailCache.has(norm.id)) {
+            const cached = state.detailCache.get(norm.id);
+            return C.mergeAttentionDetail(norm, cached.detail, cached.idUsuario);
+          }
+          return norm;
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.fechaTs - a.fechaTs);
+
+      const selected = isMedicalOnly
+        ? allNormalized.filter((a) => C.isMedicalAttention(a))
+        : allNormalized;
+
+      if (!selected.length) {
+        return {
+          ok: false,
+          error: isMedicalOnly
+            ? "No se encontraron atenciones médicas registradas para este paciente."
+            : "No se encontraron atenciones registradas en la ficha clínica.",
+        };
+      }
+
+      const generatedAt = C.formatDisplayDateTime(new Date());
+      const html = buildPrintableHtmlString({
+        title: scopeLabel,
+        subtitle: isMedicalOnly
+          ? `Filtrado por atenciones médicas (${selected.length} de ${allNormalized.length} atenciones totales)`
+          : `Historial clínico completo (${selected.length} atenciones registradas)`,
+        patient: {
+          patientName: att.patientName,
+          rutFormatted: att.rutFormatted,
+          ageText: att.ageText,
+          sexLabel: att.sexLabel,
+        },
+        attentions: selected,
+        clinical: C,
+        nodeName: state.session?.nodeName || "Hospital Hanga Roa",
+        doctorName: state.session?.doctorName || "",
+        generatedAt,
+      });
+
+      return {
+        ok: true,
+        title: `${scopeLabel} (${selected.length}) · ${att.patientName}`,
+        fileName,
+        html,
+      };
+    },
+  });
+}
+
 const detailView = createDetailView({
   dom,
   store,
@@ -163,16 +278,12 @@ const detailView = createDetailView({
   callbacks: {
     onCopy: copyWithToast,
     onOpenHistory: openPatientFullHistory,
+    onPrintOption: handlePrintOption,
     onOpenDoc: (doc, actionMode) => {
       if (actionMode === "download") pdfViewer.downloadDoc(doc);
       else pdfViewer.openDocs([doc], 0);
     },
     onOpenDocGroup: (docs) => pdfViewer.openDocs(docs, 0),
-    onGoToEloisaWithRut: async (rut) => {
-      await copyTextToClipboard(rut);
-      await openOrFocusEloisaTab().catch(() => {});
-      showToast("RUN copiado · Pestaña de Eloísa enfocada");
-    },
     onSelectFromTimeline: (att) => {
       store.selectFromTimeline(att.id);
       ensureAttentionDetail(att);
@@ -194,6 +305,30 @@ function getViewportAttentionIds() {
   return ids;
 }
 
+const refreshFiltersAfterHydration = debounce(() => {
+  syncClinicalFilterControls();
+  if (state.icFilter) {
+    listView.render();
+  }
+}, 240);
+
+function updateHydrationHint(progress) {
+  const drawerOpen = !dom.optionsDrawer.classList.contains("hidden");
+  const showHint =
+    state.mode === "mine" &&
+    progress &&
+    progress.pending > 0 &&
+    progress.active &&
+    (drawerOpen || Boolean(state.icFilter));
+
+  if (showHint) {
+    dom.icHydrationHint.textContent = `Verificando IC y documentos emitidos (${progress.hydrated}/${progress.total})…`;
+    dom.icHydrationHint.classList.remove("hidden");
+  } else {
+    dom.icHydrationHint.classList.add("hidden");
+  }
+}
+
 const hydrator = createHydrator({
   store,
   callBridge: callEloisaBridge,
@@ -205,7 +340,9 @@ const hydrator = createHydrator({
     if (store.getDisplayedAttentionId() === att.id) {
       detailView.render();
     }
+    refreshFiltersAfterHydration();
   },
+  onProgress: updateHydrationHint,
   onSessionExpired: (msg) => handleSessionLost(msg),
   maxConcurrency: 3,
 });
@@ -228,6 +365,131 @@ function applySplitRatio() {
   }
 }
 
+function describeAttentionTypeFilter(value, facets) {
+  if (!value) return "";
+  if (value === "__TLM_ALL__") return "Telemedicina (todas)";
+  const tele = facets.teleSpecialties.find((f) => f.value === value);
+  if (tele) return tele.label;
+  const exact = facets.exactTypes.find((f) => f.value === value);
+  if (exact) return exact.label;
+  return value.replace(/^(?:tlm|type):/, "");
+}
+
+function describeIcFilter(value, facets) {
+  if (!value) return "";
+  if (value === "__ANY__") return "Con IC emitida";
+  const spec = facets.icSpecialties.find((f) => f.value === value);
+  if (spec) return `IC: ${spec.label}`;
+  return `IC: ${value.replace(/^ic:/, "")}`;
+}
+
+function syncClinicalFilterControls() {
+  const facets = store.getFilterFacets();
+
+  // Populate Tipo / Especialidad select
+  const typeChildren = [el("option", { value: "", text: "Todas las atenciones" })];
+  const typeValues = new Set([""]);
+
+  if (facets.tlmTotal > 0) {
+    const teleOpts = [
+      el("option", {
+        value: "__TLM_ALL__",
+        text: `Todas Telemedicina (${facets.tlmTotal})`,
+      }),
+    ];
+    typeValues.add("__TLM_ALL__");
+    for (const item of facets.teleSpecialties) {
+      typeValues.add(item.value);
+      teleOpts.push(
+        el("option", { value: item.value, text: `${item.label} (${item.count})` })
+      );
+    }
+    typeChildren.push(el("optgroup", { label: "Telemedicina / TLM" }, teleOpts));
+  }
+
+  if (facets.exactTypes.length > 0) {
+    const exactOpts = facets.exactTypes.map((item) => {
+      typeValues.add(item.value);
+      return el("option", { value: item.value, text: `${item.label} (${item.count})` });
+    });
+    typeChildren.push(el("optgroup", { label: "Tipo exacto de atención" }, exactOpts));
+  }
+
+  if (state.attentionTypeFilter && !typeValues.has(state.attentionTypeFilter)) {
+    typeChildren.push(
+      el("option", {
+        value: state.attentionTypeFilter,
+        text: `${describeAttentionTypeFilter(state.attentionTypeFilter, facets)} (0)`,
+      })
+    );
+  }
+  dom.selectAttentionType.replaceChildren(...typeChildren);
+  dom.selectAttentionType.value = state.attentionTypeFilter;
+
+  // Populate Interconsultas (IC) select
+  const icChildren = [
+    el("option", { value: "", text: "Sin filtro IC" }),
+    el("option", {
+      value: "__ANY__",
+      text: `Con cualquier IC emitida (${facets.icTotal})`,
+    }),
+  ];
+  const icValues = new Set(["", "__ANY__"]);
+
+  if (facets.icSpecialties.length > 0) {
+    const icOpts = facets.icSpecialties.map((item) => {
+      icValues.add(item.value);
+      return el("option", { value: item.value, text: `IC · ${item.label} (${item.count})` });
+    });
+    icChildren.push(el("optgroup", { label: "IC por especialidad" }, icOpts));
+  }
+
+  if (state.icFilter && !icValues.has(state.icFilter)) {
+    icChildren.push(
+      el("option", {
+        value: state.icFilter,
+        text: `${describeIcFilter(state.icFilter, facets)} (0)`,
+      })
+    );
+  }
+  dom.selectIcFilter.replaceChildren(...icChildren);
+  dom.selectIcFilter.value = state.icFilter;
+
+  // Active clinical filter chips below search bar
+  const hasClinicalFilter = Boolean(state.attentionTypeFilter || state.icFilter);
+  dom.btnClearFilters.classList.toggle("hidden", !hasClinicalFilter);
+
+  const pills = [];
+  if (state.attentionTypeFilter) {
+    pills.push(
+      el("button", {
+        className: "active-filter-pill",
+        type: "button",
+        title: "Quitar filtro de tipo/especialidad",
+        onClick: () => store.setAttentionTypeFilter(""),
+      }, [
+        el("span", { text: describeAttentionTypeFilter(state.attentionTypeFilter, facets) }),
+        el("span", { className: "pill-x", text: "×" }),
+      ])
+    );
+  }
+  if (state.icFilter) {
+    pills.push(
+      el("button", {
+        className: "active-filter-pill ic-pill",
+        type: "button",
+        title: "Quitar filtro de interconsultas",
+        onClick: () => store.setIcFilter(""),
+      }, [
+        el("span", { text: describeIcFilter(state.icFilter, facets) }),
+        el("span", { className: "pill-x", text: "×" }),
+      ])
+    );
+  }
+  dom.activeFiltersStrip.replaceChildren(...pills);
+  dom.activeFiltersStrip.classList.toggle("hidden", pills.length === 0);
+}
+
 function updateHeaderUI() {
   dom.sessionSubtitle.textContent =
     state.session && state.session.loggedIn
@@ -248,7 +510,6 @@ function updateHeaderUI() {
   dom.btnViewPatients.classList.toggle("active", state.viewMode === "patients");
   dom.btnViewPatients.setAttribute("aria-pressed", String(state.viewMode === "patients"));
 
-  dom.btnFilterAnamnesis.setAttribute("aria-pressed", String(state.onlyWithAnamnesis));
   dom.btnHistoryOnlyMine.setAttribute("aria-pressed", String(state.patientHistoryOnlyMine));
   const isTimeline = state.mode === "patientHistory" && state.patientHistoryView === "timeline";
   dom.btnHistoryTimeline.setAttribute("aria-pressed", String(isTimeline));
@@ -256,7 +517,10 @@ function updateHeaderUI() {
   const expandReader = state.readerExpanded || isTimeline;
   dom.workspace.classList.toggle("reader-expanded", expandReader);
   dom.btnToggleExpand.classList.toggle("hidden", isTimeline);
-  dom.btnToggleExpand.textContent = state.readerExpanded ? "⤡" : "⤢";
+  dom.btnToggleExpand.setAttribute("aria-pressed", String(state.readerExpanded));
+  if (dom.expandGlyph) {
+    dom.expandGlyph.textContent = state.readerExpanded ? "⤡" : "⤢";
+  }
   dom.btnToggleExpand.title = state.readerExpanded
     ? "Volver a vista dividida"
     : "Ampliar visor clínico a pantalla completa";
@@ -285,9 +549,13 @@ function updateHeaderUI() {
   if (isHistory) dom.customDateRow.classList.add("hidden");
   dom.viewModeGroup.classList.toggle("hidden", isHistory);
 
+  syncClinicalFilterControls();
+  updateHydrationHint(hydrator.getHydrationProgress());
+
   const hasActiveFilter =
     (!isHistory && state.viewMode === "patients") ||
-    state.onlyWithAnamnesis ||
+    Boolean(state.attentionTypeFilter) ||
+    Boolean(state.icFilter) ||
     (!isHistory && state.datePresetDays === -1);
   dom.filterActiveDot.classList.toggle("hidden", !hasActiveFilter);
 
@@ -498,7 +766,11 @@ async function loadMyAttentions() {
       dom.btnRefresh.classList.remove("spinning");
       store.finishLoadMyAttentions();
       if (state.session?.loggedIn) {
-        hydrator.hydrateVisible(25);
+        if (state.icFilter || !dom.optionsDrawer.classList.contains("hidden")) {
+          hydrator.hydrateAllRemaining();
+        } else {
+          hydrator.hydrateVisible(25);
+        }
       }
     }
   }
@@ -763,6 +1035,10 @@ function bindEvents() {
     const opening = dom.optionsDrawer.classList.contains("hidden");
     dom.optionsDrawer.classList.toggle("hidden", !opening);
     dom.btnToggleOptions.setAttribute("aria-expanded", String(opening));
+    if (opening && state.mode === "mine" && state.session?.loggedIn) {
+      hydrator.hydrateAllRemaining();
+    }
+    updateHydrationHint(hydrator.getHydrationProgress());
   });
 
   dom.btnApplyDates.addEventListener("click", () => {
@@ -778,10 +1054,22 @@ function bindEvents() {
 
   dom.btnViewChrono.addEventListener("click", () => store.setViewMode("chrono"));
   dom.btnViewPatients.addEventListener("click", () => store.setViewMode("patients"));
-  dom.btnFilterAnamnesis.addEventListener("click", () => store.toggleOnlyWithAnamnesis());
-  dom.btnUnpin.addEventListener("click", () => store.unpin());
-  dom.btnPrevAtt.addEventListener("click", () => stepSelection(-1));
-  dom.btnNextAtt.addEventListener("click", () => stepSelection(1));
+  dom.selectAttentionType.addEventListener("change", () => {
+    store.setAttentionTypeFilter(dom.selectAttentionType.value);
+    hydrator.hydrateVisible(20);
+  });
+  dom.selectIcFilter.addEventListener("change", () => {
+    const val = dom.selectIcFilter.value;
+    store.setIcFilter(val);
+    if (val && state.mode === "mine" && state.session?.loggedIn) {
+      hydrator.hydrateAllRemaining();
+    }
+    updateHydrationHint(hydrator.getHydrationProgress());
+  });
+  dom.btnClearFilters.addEventListener("click", () => {
+    store.clearClinicalFilters();
+    hydrator.hydrateVisible(20);
+  });
   dom.btnToggleExpand.addEventListener("click", () => store.toggleReaderExpanded());
 
   pdfViewer.bindEvents();
@@ -795,6 +1083,7 @@ function bindEvents() {
     dom,
     getState: () => state,
     pdfViewer,
+    detailView,
     onStepSelection: stepSelection,
     onResetPrivacy: () => {
       store.setPrivacyMode(false);

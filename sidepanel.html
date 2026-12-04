@@ -30,6 +30,15 @@
             <span class="btn-label">Hover</span>
           </button>
           <button
+            id="btnToggleExpand"
+            class="icon-btn"
+            type="button"
+            title="Ampliar visor clínico a pantalla completa"
+            aria-pressed="false"
+          >
+            <span id="expandGlyph" class="btn-glyph" aria-hidden="true">⤢</span>
+          </button>
+          <button
             id="btnPrivacy"
             class="icon-btn"
             type="button"
@@ -157,6 +166,8 @@
           <span id="resultCount" class="result-count"></span>
         </div>
 
+        <div id="activeFiltersStrip" class="active-filters-strip hidden"></div>
+
         <div id="optionsDrawer" class="options-drawer hidden">
           <div class="toolbar-row">
             <div id="viewModeGroup" class="segmented" role="group" aria-label="Modo de lista">
@@ -179,15 +190,40 @@
             </div>
 
             <button
-              id="btnFilterAnamnesis"
-              class="chip-btn"
+              id="btnClearFilters"
+              class="chip-btn clear-filters-btn hidden"
               type="button"
-              aria-pressed="false"
-              title="Mostrar solo atenciones con anamnesis registrada"
+              title="Quitar todos los filtros clínicos activos"
             >
-              Solo con anamnesis
+              Limpiar filtros
             </button>
           </div>
+
+          <div class="clinical-filters-grid">
+            <label class="filter-field">
+              <span>Tipo / Especialidad</span>
+              <select
+                id="selectAttentionType"
+                class="filter-select"
+                aria-label="Filtrar por tipo o especialidad de atención"
+              >
+                <option value="">Todas las atenciones</option>
+              </select>
+            </label>
+
+            <label class="filter-field">
+              <span>Interconsultas (IC)</span>
+              <select
+                id="selectIcFilter"
+                class="filter-select"
+                aria-label="Filtrar por interconsultas emitidas"
+              >
+                <option value="">Sin filtro IC</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="icHydrationHint" class="filter-hint hidden"></div>
 
           <div id="customDateRow" class="custom-dates hidden">
             <label class="date-field">
@@ -261,47 +297,6 @@
           </div>
 
           <div id="detailContentWrap" class="detail-content-wrap hidden">
-            <!-- Reader Top Bar -->
-            <div class="reader-bar">
-              <div class="reader-status-group">
-                <span id="readerModePill" class="mode-pill"></span>
-                <button
-                  id="btnUnpin"
-                  class="mini-link-btn hidden"
-                  type="button"
-                  title="Soltar fijación para volver a navegar con hover (Esc)"
-                >
-                  Soltar
-                </button>
-              </div>
-              <div class="reader-nav-group">
-                <button
-                  id="btnPrevAtt"
-                  class="mini-icon-btn"
-                  type="button"
-                  title="Atención anterior (↑)"
-                >
-                  ↑
-                </button>
-                <button
-                  id="btnNextAtt"
-                  class="mini-icon-btn"
-                  type="button"
-                  title="Atención siguiente (↓)"
-                >
-                  ↓
-                </button>
-                <button
-                  id="btnToggleExpand"
-                  class="mini-icon-btn"
-                  type="button"
-                  title="Ampliar lector / volver a vista dividida"
-                >
-                  ⤢
-                </button>
-              </div>
-            </div>
-
             <!-- Scrollable Clinical Note Body -->
             <article id="detailBody" class="detail-body"></article>
           </div>

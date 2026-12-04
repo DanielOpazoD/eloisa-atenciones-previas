@@ -12,6 +12,7 @@
  *   RequestGate: any,
  *   getViewportAttentionIds?: () => number[],
  *   onRowUpdated?: (att: any, opts?: any) => void,
+ *   onProgress?: (progress: { hydrated: number, total: number, pending: number, active: boolean }) => void,
  *   onSessionExpired?: (msg: string) => void,
  *   maxConcurrency?: number,
  * }} opts
@@ -23,6 +24,7 @@ export function createHydrator({
   RequestGate,
   getViewportAttentionIds = () => [],
   onRowUpdated = (_att, _opts) => {},
+  onProgress = (_progress) => {},
   onSessionExpired = (_msg) => {},
   maxConcurrency = 3,
 }) {
@@ -34,10 +36,32 @@ export function createHydrator({
   let queue = [];
   let activeWorkers = 0;
 
+  function getHydrationProgress() {
+    const source = state.mode === "mine" ? state.myAttentions : state.patientAttentions;
+    let total = 0;
+    let hydrated = 0;
+    for (const att of source) {
+      if (!att || att.flags?.esIntegracion || att.flags?.esVacuna) continue;
+      total += 1;
+      if (att.docsHydrated) hydrated += 1;
+    }
+    return {
+      hydrated,
+      total,
+      pending: Math.max(0, total - hydrated),
+      active: activeWorkers > 0 || queue.length > 0 || hydratingAttIds.size > 0,
+    };
+  }
+
+  function notifyProgress() {
+    onProgress(getHydrationProgress());
+  }
+
   function cancel() {
     activeToken = hydrateGate.next();
     queue = [];
     hydratingAttIds.clear();
+    notifyProgress();
   }
 
   function computePatientWindowRange(attentions) {
@@ -110,10 +134,12 @@ export function createHydrator({
           for (const id of job.attIds) {
             hydratingAttIds.delete(id);
           }
+          notifyProgress();
         }
       }
     } finally {
       activeWorkers -= 1;
+      notifyProgress();
     }
   }
 
@@ -136,6 +162,7 @@ export function createHydrator({
     for (const att of eligible) {
       hydratingAttIds.add(att.id);
     }
+    notifyProgress();
 
     const needBatch = eligible.filter(
       (a) => a.idCita > 0 && (!(a.idUsuario > 0) || !(a.estadoAtencion > 0))
@@ -254,10 +281,30 @@ export function createHydrator({
     return enqueueTargets(picked);
   }
 
+  function hydrateAllRemaining() {
+    if (state.mode !== "mine" || !state.session?.loggedIn) return Promise.resolve();
+    const remaining = state.myAttentions.filter(
+      (att) =>
+        att &&
+        att.id > 0 &&
+        !att.docsHydrated &&
+        !att.flags?.esIntegracion &&
+        !att.flags?.esVacuna &&
+        !hydratingAttIds.has(att.id)
+    );
+    if (!remaining.length) {
+      notifyProgress();
+      return Promise.resolve();
+    }
+    return enqueueTargets(remaining);
+  }
+
   return {
     cancel,
     hydrateVisible,
+    hydrateAllRemaining,
     enqueueTargets,
+    getHydrationProgress,
     getStats: () => ({ activeWorkers, queueLength: queue.length, inFlight: hydratingAttIds.size }),
   };
 }

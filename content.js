@@ -764,6 +764,7 @@
 
       [ACTIONS.FETCH_PATIENT_HISTORY]: async (session, message) => {
         const { idUsuario, attentionId, idCita, fromDate, toDate } = message;
+        const historyAbortKey = message.abortKey || "patientHistory";
         const resolvedUserId = await resolveUserId(session, {
           idUsuario,
           attentionId,
@@ -792,7 +793,7 @@
           method: "POST",
           body,
           timeoutMs: 30000,
-          abortKey: "patientHistory",
+          abortKey: historyAbortKey,
         });
 
         if (!res.ok) {
@@ -803,7 +804,7 @@
               userId: resolvedUserId,
               fromDate,
               toDate,
-              abortKey: "patientHistory",
+              abortKey: historyAbortKey,
               allowLightweightFallback: false,
             });
             if (!chunkRes.ok) return chunkRes;

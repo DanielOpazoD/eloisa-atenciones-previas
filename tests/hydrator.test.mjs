@@ -157,3 +157,52 @@ test("hydrator halts and notifies onSessionExpired on SESSION_EXPIRED", async ()
   await hydrator.hydrateVisible(10);
   assert.equal(expiredMsg, "Sesión vencida");
 });
+
+test("hydrator.hydrateAllRemaining hydrates remaining encounters and reports progress", async () => {
+  const store = createStore({ LruCache, RequestGate, clinical });
+  store.state.session = { loggedIn: true, fnpId: 100001 };
+  store.state.mode = "mine";
+  store.state.myAttentions = [makeBulkAtt(31, 131), makeBulkAtt(32, 132), makeBulkAtt(33, 133)];
+
+  const progressEvents = [];
+  const hydrator = createHydrator({
+    store,
+    clinical,
+    RequestGate,
+    onProgress: (p) => progressEvents.push(p),
+    callBridge: async (msg) => {
+      if (msg.action === "BATCH_RESOLVE_USER_IDS") {
+        return {
+          ok: true,
+          byAttentionId: { 31: 631, 32: 632, 33: 633 },
+          byCitaId: {},
+          estadoByAttentionId: {},
+          estadoByCitaId: {},
+        };
+      }
+      if (msg.action === "HYDRATE_PATIENT_ATTENTIONS") {
+        return {
+          ok: true,
+          idUsuario: msg.idUsuario,
+          attentions: [
+            {
+              Id: msg.attentionId,
+              EspecialidadesDerivadas:
+                msg.attentionId === 32 ? [{ Id: 88, Descripcion: "Reumatología" }] : [],
+            },
+          ],
+        };
+      }
+      return { ok: false };
+    },
+  });
+
+  await hydrator.hydrateAllRemaining();
+  const finalProgress = hydrator.getHydrationProgress();
+  assert.equal(finalProgress.total, 3);
+  assert.equal(finalProgress.hydrated, 3);
+  assert.equal(finalProgress.pending, 0);
+  assert.equal(finalProgress.active, false);
+  assert.ok(progressEvents.length >= 2);
+  assert.equal(store.findAttentionById(32).especialidadesDerivadas.length, 1);
+});

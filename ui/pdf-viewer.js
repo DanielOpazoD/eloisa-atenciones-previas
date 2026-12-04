@@ -47,7 +47,21 @@ export function createPdfViewer({
   const pdfBlobCache = new LruCache(25, {
     onEvict: (entry) => revokeBlobUrlSafe(entry?.blobUrl),
   });
-  let activePdfState = { docs: [], index: 0, blobUrl: "", fileName: "" };
+  let activePdfState = {
+    docs: [],
+    index: 0,
+    blobUrl: "",
+    fileName: "",
+    isHtmlReport: false,
+    ephemeralBlobUrl: "",
+  };
+
+  function revokeEphemeral() {
+    if (activePdfState.ephemeralBlobUrl) {
+      revokeBlobUrlSafe(activePdfState.ephemeralBlobUrl);
+      activePdfState.ephemeralBlobUrl = "";
+    }
+  }
 
   function isOpen() {
     return !dom.pdfModal.classList.contains("hidden");
@@ -55,12 +69,22 @@ export function createPdfViewer({
 
   function close() {
     pdfGate.invalidate();
+    revokeEphemeral();
     dom.pdfModal.classList.add("hidden");
     dom.pdfFrame.src = "about:blank";
     dom.pdfFrame.classList.add("hidden");
+    dom.pdfFrame.classList.remove("is-html-report");
     dom.pdfError.classList.add("hidden");
     dom.pdfLoading.classList.add("hidden");
-    activePdfState = { docs: [], index: 0, blobUrl: "", fileName: "" };
+    dom.btnPdfDownload.textContent = "⬇ PDF";
+    activePdfState = {
+      docs: [],
+      index: 0,
+      blobUrl: "",
+      fileName: "",
+      isHtmlReport: false,
+      ephemeralBlobUrl: "",
+    };
   }
 
   function clearCache() {
@@ -132,14 +156,26 @@ export function createPdfViewer({
     const doc = docs[safeIdx];
     const token = pdfGate.next();
 
-    activePdfState = { docs, index: safeIdx, blobUrl: "", fileName: doc.fileName };
+    revokeEphemeral();
+    activePdfState = {
+      docs,
+      index: safeIdx,
+      blobUrl: "",
+      fileName: doc.fileName,
+      isHtmlReport: false,
+      ephemeralBlobUrl: "",
+    };
     dom.pdfModalTitle.textContent = [doc.label, doc.patientName].filter(Boolean).join(" · ");
+    dom.btnPdfDownload.textContent = "⬇ PDF";
     renderTabs();
 
     dom.pdfModal.classList.remove("hidden");
     dom.pdfLoading.classList.remove("hidden");
+    const loadingText = dom.pdfLoading.querySelector("span:last-child");
+    if (loadingText) loadingText.textContent = "Obteniendo PDF desde Eloísa…";
     dom.pdfError.classList.add("hidden");
     dom.pdfFrame.classList.add("hidden");
+    dom.pdfFrame.classList.remove("is-html-report");
     dom.btnPdfPrint.disabled = true;
     dom.btnPdfDownload.disabled = true;
     dom.btnPdfNewTab.disabled = true;
@@ -171,6 +207,85 @@ export function createPdfViewer({
     dom.btnPdfNewTab.disabled = false;
   }
 
+  /**
+   * Opens the print preview modal in an async loading state and resolves a custom
+   * printable HTML clinical report (e.g. all medical attentions or full record).
+   */
+  async function openAsyncHtmlReport({ title, loadingMessage, loadReport }) {
+    const token = pdfGate.next();
+    revokeEphemeral();
+    activePdfState = {
+      docs: [],
+      index: 0,
+      blobUrl: "",
+      fileName: "ficha_clinica.html",
+      isHtmlReport: true,
+      ephemeralBlobUrl: "",
+    };
+
+    dom.pdfModalTitle.textContent = title || "Ficha clínica";
+    dom.pdfDocTabs.classList.add("hidden");
+    dom.pdfDocTabs.replaceChildren();
+    dom.btnPdfDownload.textContent = "⬇ HTML";
+
+    dom.pdfModal.classList.remove("hidden");
+    dom.pdfLoading.classList.remove("hidden");
+    const loadingText = dom.pdfLoading.querySelector("span:last-child");
+    if (loadingText) {
+      loadingText.textContent = loadingMessage || "Preparando documento para impresión…";
+    }
+    dom.pdfError.classList.add("hidden");
+    dom.pdfFrame.classList.add("hidden");
+    dom.pdfFrame.classList.add("is-html-report");
+    dom.btnPdfPrint.disabled = true;
+    dom.btnPdfDownload.disabled = true;
+    dom.btnPdfNewTab.disabled = true;
+
+    try {
+      const result = await loadReport();
+      if (!pdfGate.isCurrent(token)) return;
+      dom.pdfLoading.classList.add("hidden");
+
+      if (!result || !result.ok) {
+        dom.pdfError.replaceChildren(
+          el("span", {
+            text: (result && result.error) || "No se pudo preparar la impresión.",
+          }),
+          el("button", {
+            className: "pdf-retry-btn",
+            type: "button",
+            text: "Reintentar",
+            onClick: () => openAsyncHtmlReport({ title, loadingMessage, loadReport }),
+          })
+        );
+        dom.pdfError.classList.remove("hidden");
+        return;
+      }
+
+      const blob = new Blob([result.html], { type: "text/html;charset=utf-8" });
+      const blobUrl = URL.createObjectURL(blob);
+      activePdfState.blobUrl = blobUrl;
+      activePdfState.ephemeralBlobUrl = blobUrl;
+      activePdfState.fileName = result.fileName || "ficha_clinica.html";
+      if (result.title) dom.pdfModalTitle.textContent = result.title;
+
+      dom.pdfFrame.src = blobUrl;
+      dom.pdfFrame.classList.remove("hidden");
+      dom.btnPdfPrint.disabled = false;
+      dom.btnPdfDownload.disabled = false;
+      dom.btnPdfNewTab.disabled = false;
+    } catch (err) {
+      if (!pdfGate.isCurrent(token)) return;
+      dom.pdfLoading.classList.add("hidden");
+      dom.pdfError.replaceChildren(
+        el("span", {
+          text: `Error al generar impresión: ${err && err.message ? err.message : err}`,
+        })
+      );
+      dom.pdfError.classList.remove("hidden");
+    }
+  }
+
   function bindEvents() {
     dom.btnPdfClose.addEventListener("click", close);
 
@@ -187,7 +302,11 @@ export function createPdfViewer({
     dom.btnPdfDownload.addEventListener("click", () => {
       if (!activePdfState.blobUrl) return;
       triggerBlobDownload(activePdfState.blobUrl, activePdfState.fileName);
-      showToast(`PDF descargado: ${activePdfState.fileName}`);
+      showToast(
+        activePdfState.isHtmlReport
+          ? `Ficha descargada: ${activePdfState.fileName}`
+          : `PDF descargado: ${activePdfState.fileName}`
+      );
     });
 
     dom.btnPdfNewTab.addEventListener("click", () => {
@@ -201,6 +320,7 @@ export function createPdfViewer({
   return {
     isOpen,
     openDocs,
+    openAsyncHtmlReport,
     downloadDoc,
     close,
     clearCache,

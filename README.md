@@ -2,18 +2,20 @@
 
 Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo de Chrome** minimalista para revisar las **atenciones previas y el contenido clínico completo** de los pacientes que has atendido.
 
-## Funcionalidades principales (`v2.1.0`)
+## Funcionalidades principales (`v2.2.0`)
 
 - **Compatible con Eloísa a cualquier ancho (`eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para trabajar junto al Panel Lateral sin cortes.
 - **Lista principal ultra-compacta con iconos PDF, candado y renderizado progresivo:** cada fila muestra **Nombre + 1 apellido** (nombre legal completo en tooltip y cabecera clínica), **candado abierto (`🔓`)** justo al lado del nombre si la atención no ha sido cerrada, **Fecha y Hora**, **RUN · Edad compacta (`53a`)** e **iconos pequeños clicables (`Rx`, `OA`, `IC`, `Ex`)** sin contadores para abrir e imprimir el PDF asociado al episodio. Renderiza en bloques progresivos de 80 filas al hacer scroll para mantener fluidez incluso con 500–1.000 atenciones.
 - **Soporte para rangos mayores a 100 días (`6 meses`, `1 año` o fechas personalizadas):** divide automáticamente las consultas en tramos contiguos de 90 días (en lotes paralelos) para evitar el error `400` de Eloísa (*«Rango de fechas supera los 100 días»*) sin perder ni duplicar atenciones.
-- **Hidratación completa de recetas y documentos en «Mis atenciones»:** resuelve en lote los `IdUsuario` y el estado abierto/cerrado mediante `Atencion/?paramsFiltro=IdsCita=...` e hidrata progresivamente `HistorialAtencion` por paciente (en segundo plano con concurrencia acotada máx. 3 y en paralelo al abrir cualquier detalle), garantizando que recetas, prescripciones, órdenes de atención e interconsultas aparezcan siempre igual que en «Historial».
-- **Visor clínico compacto y sin repeticiones:**
-  - Encabezado de 2 líneas (con candado abierto junto al nombre si sigue abierta e icono sutil cuando la atención fue realizada por ti; botones compactos `RUN`, ir a Eloísa, impresora PDF e icono de historial).
+- **Hidratación completa de recetas y documentos en «Mis atenciones»:** resuelve en lote los `IdUsuario` y el estado abierto/cerrado mediante `Atencion/?paramsFiltro=IdsCita=...` e hidrata progresivamente `HistorialAtencion` por paciente (en segundo plano con concurrencia acotada máx. 3 y en paralelo al abrir cualquier detalle o activar filtros de IC), garantizando que recetas, prescripciones, órdenes de atención e interconsultas aparezcan siempre igual que en «Historial».
+- **Visor clínico ultra-limpio y sin barras innecesarias:**
+  - Botón **Ampliar visor clínico (`⤢`/`⤡`)** integrado directamente en la barra superior (sin barra intermedia de *Fijada* ni botones `↑`/`↓` redundantes; los atajos de teclado `↑`/`↓` y `Esc` siguen activos).
+  - Encabezado de 2 líneas con candado abierto junto al nombre si sigue abierta, icono sutil cuando la atención fue realizada por ti, **RUT clicable directo** que copia el formato **`RUTCONDV` sin puntos ni guion** (puros dígitos + DV), menú desplegable de impresión e icono de historial.
+  - **Menú de impresión clínica (`🖨 ▾`)**: permite elegir entre **Imprimir atención actual** (PDF oficial `ImpresionAtencion` de Eloísa), **Imprimir todas las atenciones médicas** (filtrado inteligente por instrumento médico en formato A4 limpio) o **Imprimir toda la ficha clínica** (consolidado completo con antecedentes y evoluciones listo para imprimir o guardar como PDF).
   - Barra visible en la misma pantalla indicando al instante si existe **Receta (`Rx`)**, **Orden de atención (`OA`)**, **Interconsulta (`IC`)** y **Exámenes (`Ex`)**, cada una con impresión en pantalla, descarga directa de PDF vía `ReportePDF` y botón *Reintentar* ante errores de red.
-  - **Recetas simplificadas en 1 línea clara por fármaco** (sin texto redundante ni «de la Receta Nº …», priorizando la indicación posológica del clínico), **Indicaciones y controles deduplicados** (sin repetir 3 veces la misma orden interna), **Diagnósticos limpios en 1 línea**, motivo de consulta inline (`MC: texto`), y sin bloques voluminosos de *Derivaciones / Interconsultas* ni *Actividades registradas*.
+  - **Recetas simplificadas en 1 línea clara por fármaco** (sin texto redundante, sin «de la Receta Nº …», y sin etiquetas ruidosas de `Pendiente` ni `Por Despachar` en ninguna parte de la extensión), **Indicaciones y controles deduplicados**, **Diagnósticos limpios en 1 línea**, motivo de consulta inline (`MC: texto`), y sin bloques voluminosos de *Derivaciones / Interconsultas* ni *Actividades registradas*.
 - **Detección automática de sesión sin polling pesado**: reutiliza la sesión activa de `clinicohangaroa.eloisa.cl` (token confinado exclusivamente en `content.js`). Al cerrar sesión en Eloísa, limpia los datos clínicos de memoria automáticamente.
-- **Interfaz minimalista de una sola barra**: buscador instantáneo (`/`), selector compacto de rango (`Hoy`, `7d`, `30d`, `90d`, `6m`, `1 año` o fechas personalizadas) y panel desplegable discreto para alternar *Atenciones / Por paciente* y *Solo con anamnesis*.
+- **Navegación y filtros clínicos dinámicos (`☰`)**: buscador instantáneo (`/`), selector compacto de rango (`Hoy`, `7d`, `30d`, `90d`, `6m`, `1 año` o fechas personalizadas) y panel desplegable para alternar *Atenciones / Por paciente*, filtrar por **Tipo / Especialidad** (con agrupación automática de Telemedicina: *Telereumatología*, *Telegastroenterología*, *Telenefrología*, etc., además de cada tipo exacto) y filtrar por **Interconsultas emitidas (IC)** (*cualquier IC emitida* o una especialidad específica) con píldoras removibles de filtros activos.
 - **Clic para fijar + vista previa al pasar el cursor (hover)**:
   - Con `👁 Hover` activo, pasar el cursor sobre cualquier atención previsualiza su contenido de inmediato.
   - Al hacer **clic**, queda fijada para leer y copiar con calma (`Esc` o nuevo clic para soltar; doble clic para ampliar a pantalla completa).
@@ -52,7 +54,8 @@ Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa
 │   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, debounce y resaltado
 │   ├── store.js             # Estado canónico inmutable del panel lateral (testeable en Node)
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
-│   ├── pdf-viewer.js        # Modal PDF, pestañas, impresión/descarga y caché LRU de Blobs
+│   ├── pdf-viewer.js        # Modal PDF/impresión, pestañas, descarga y caché LRU de Blobs
+│   ├── print-document.js    # Constructor imprimible XSS-safe para atenciones médicas / ficha completa
 │   ├── shortcuts.js         # Atajos de teclado, divisor redimensionable y auto-privacidad
 │   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo (bloques de 80)
 │   └── detail-view.js       # Visor clínico modular + cronología longitudinal

@@ -297,8 +297,11 @@ export function createListView({ dom, store, clinical, callbacks }) {
     dom.attentionList.replaceChildren();
 
     if (!visible.length && !loading) {
+      const hasClinicalFilter = Boolean(state.attentionTypeFilter || state.icFilter);
       const emptyMsg = state.searchQuery
         ? `Sin resultados para "${state.searchQuery}".`
+        : hasClinicalFilter
+        ? "Sin atenciones que coincidan con los filtros activos."
         : "No hay atenciones en este rango de fechas.";
       dom.attentionList.appendChild(el("div", { className: "list-empty", text: emptyMsg }));
       return;
