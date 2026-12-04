@@ -36,7 +36,7 @@ jobs:
             echo "Direct chrome.* call outside ui/bridge.js detected!"
             exit 1
           fi
-          if git grep -nE '(^|[^a-zA-Z0-9_])state\.[a-zA-Z0-9_]+[[:space:]]*=[^=]' -- sidepanel.js 'ui/*.js' ':!ui/store.js'; then
+          if git grep -nE '(^|[^a-zA-Z0-9_])state\.[a-zA-Z0-9_]+([[:space:]]*=[^=]|\.(set|delete|add|clear|push|splice)[[:space:]]*\()' -- sidepanel.js 'ui/*.js' ':!ui/store.js'; then
             echo "Direct state.* mutation outside ui/store.js detected!"
             exit 1
           fi

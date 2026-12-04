@@ -4,7 +4,7 @@
  * and all browser extension APIs flow through `ui/bridge.js`.
  */
 import * as C from "./lib/clinical/index.js";
-import { el, debounce, copyTextToClipboard } from "./ui/dom.js";
+import { debounce, copyTextToClipboard } from "./ui/dom.js";
 import {
   callEloisaBridge,
   openOrFocusEloisaTab,
@@ -15,8 +15,9 @@ import {
 import { createStore, PREFS_KEY } from "./ui/store.js";
 import { createListView } from "./ui/list-view.js";
 import { createDetailView } from "./ui/detail-view.js";
+import { createFilterBar } from "./ui/filter-bar.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
-import { buildPrintableHtmlString } from "./ui/print-document.js";
+import { createPrintController } from "./ui/print-document.js";
 import { createHydrator } from "./ui/hydrator.js";
 import {
   setupInactivityPrivacy,
@@ -32,6 +33,9 @@ const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
 
 const store = createStore({ LruCache, RequestGate, clinical: C });
 const { state, myGate, patientGate } = store;
+
+/** Local request deduplication map for detail fetches (not UI state). */
+const detailInFlight = new Map();
 
 /** @type {ReturnType<typeof setTimeout>|null} */
 let hoverTimer = null;
@@ -158,118 +162,15 @@ const listView = createListView({
   },
 });
 
-function handlePrintOption(att, mode) {
-  if (!att) return;
-  if (mode === "current") {
-    pdfViewer.openDocs(
-      [
-        {
-          kind: "atencion",
-          id: att.id,
-          attId: att.id,
-          label: `Atención ${att.fechaDisplay}`,
-          patientName: att.patientName,
-          fileName: `Atencion_${att.id}.pdf`,
-        },
-      ],
-      0
-    );
-    return;
-  }
+const filterBar = createFilterBar({ dom, store });
 
-  const isMedicalOnly = mode === "medical";
-  const scopeLabel = isMedicalOnly
-    ? "Todas las atenciones médicas"
-    : "Ficha clínica completa";
-  const nameSlug = C.sanitizeFilePart(att.patientName || "paciente");
-  const fileName = isMedicalOnly
-    ? `Atenciones_Medicas_${nameSlug}.html`
-    : `Ficha_Clinica_${nameSlug}.html`;
-
-  pdfViewer.openAsyncHtmlReport({
-    title: `${scopeLabel} · ${att.patientName}`,
-    loadingMessage: isMedicalOnly
-      ? "Obteniendo todas las atenciones médicas del paciente desde Eloísa…"
-      : "Obteniendo toda la ficha clínica del paciente desde Eloísa…",
-    loadReport: async () => {
-      const range = store.computeDateRange(5840);
-      const res = await callEloisaBridge({
-        action: ACTIONS.FETCH_PATIENT_HISTORY,
-        idUsuario: att.idUsuario || state.patientContext?.idUsuario || 0,
-        attentionId: att.id,
-        idCita: att.idCita,
-        fromDate: range.fromDate,
-        toDate: range.toDate,
-        abortKey: "printHistory",
-      });
-
-      if (!res || !res.ok) {
-        if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
-          handleSessionLost(res.error);
-        }
-        return {
-          ok: false,
-          error:
-            (res && res.error) ||
-            "No se pudo obtener el historial clínico del paciente desde Eloísa.",
-        };
-      }
-
-      const rawList = Array.isArray(res.attentions) ? res.attentions : [];
-      const allNormalized = rawList
-        .map((raw) => {
-          const norm = C.normalizeAttention(raw);
-          if (!norm) return null;
-          if (state.detailCache.has(norm.id)) {
-            const cached = state.detailCache.get(norm.id);
-            return C.mergeAttentionDetail(norm, cached.detail, cached.idUsuario);
-          }
-          return norm;
-        })
-        .filter(Boolean)
-        .sort((a, b) => b.fechaTs - a.fechaTs);
-
-      const selected = isMedicalOnly
-        ? allNormalized.filter((a) => C.isMedicalAttention(a))
-        : allNormalized;
-
-      if (!selected.length) {
-        return {
-          ok: false,
-          error: isMedicalOnly
-            ? "No se encontraron atenciones médicas registradas para este paciente."
-            : "No se encontraron atenciones registradas en la ficha clínica.",
-        };
-      }
-
-      const generatedAt = C.formatDisplayDateTime(new Date());
-      const html = buildPrintableHtmlString({
-        title: scopeLabel,
-        subtitle: isMedicalOnly
-          ? `Filtrado por atenciones médicas (${selected.length} de ${allNormalized.length} atenciones totales)`
-          : `Historial clínico completo (${selected.length} atenciones registradas)`,
-        patient: {
-          patientName: att.patientName,
-          rutFormatted: att.rutFormatted,
-          ageText: att.ageText,
-          sexLabel: att.sexLabel,
-        },
-        attentions: selected,
-        clinical: C,
-        nodeName: state.session?.nodeName || "Hospital Hanga Roa",
-        doctorName: state.session?.doctorName || "",
-        generatedAt,
-      });
-
-      return {
-        ok: true,
-        title: `${scopeLabel} (${selected.length}) · ${att.patientName}`,
-        fileName,
-        html,
-      };
-    },
-  });
-}
+const printController = createPrintController({
+  store,
+  pdfViewer,
+  callBridge: callEloisaBridge,
+  clinical: C,
+  onSessionExpired: (msg) => handleSessionLost(msg),
+});
 
 const detailView = createDetailView({
   dom,
@@ -278,7 +179,7 @@ const detailView = createDetailView({
   callbacks: {
     onCopy: copyWithToast,
     onOpenHistory: openPatientFullHistory,
-    onPrintOption: handlePrintOption,
+    onPrintOption: printController.handlePrintOption,
     onOpenDoc: (doc, actionMode) => {
       if (actionMode === "download") pdfViewer.downloadDoc(doc);
       else pdfViewer.openDocs([doc], 0);
@@ -306,28 +207,11 @@ function getViewportAttentionIds() {
 }
 
 const refreshFiltersAfterHydration = debounce(() => {
-  syncClinicalFilterControls();
+  filterBar.sync();
   if (state.icFilter) {
     listView.render();
   }
 }, 240);
-
-function updateHydrationHint(progress) {
-  const drawerOpen = !dom.optionsDrawer.classList.contains("hidden");
-  const showHint =
-    state.mode === "mine" &&
-    progress &&
-    progress.pending > 0 &&
-    progress.active &&
-    (drawerOpen || Boolean(state.icFilter));
-
-  if (showHint) {
-    dom.icHydrationHint.textContent = `Verificando IC y documentos emitidos (${progress.hydrated}/${progress.total})…`;
-    dom.icHydrationHint.classList.remove("hidden");
-  } else {
-    dom.icHydrationHint.classList.add("hidden");
-  }
-}
 
 const hydrator = createHydrator({
   store,
@@ -338,11 +222,11 @@ const hydrator = createHydrator({
   onRowUpdated: (att) => {
     listView.updateRow(att);
     if (store.getDisplayedAttentionId() === att.id) {
-      detailView.render();
+      detailView.render({ deferIfMenuOpen: true });
     }
     refreshFiltersAfterHydration();
   },
-  onProgress: updateHydrationHint,
+  onProgress: (progress) => filterBar.updateHydrationHint(progress),
   onSessionExpired: (msg) => handleSessionLost(msg),
   maxConcurrency: 3,
 });
@@ -363,131 +247,6 @@ function applySplitRatio() {
     dom.listPane.style.width = "";
     dom.listPane.style.height = `${Math.round(state.splitRatio * 100)}%`;
   }
-}
-
-function describeAttentionTypeFilter(value, facets) {
-  if (!value) return "";
-  if (value === "__TLM_ALL__") return "Telemedicina (todas)";
-  const tele = facets.teleSpecialties.find((f) => f.value === value);
-  if (tele) return tele.label;
-  const exact = facets.exactTypes.find((f) => f.value === value);
-  if (exact) return exact.label;
-  return value.replace(/^(?:tlm|type):/, "");
-}
-
-function describeIcFilter(value, facets) {
-  if (!value) return "";
-  if (value === "__ANY__") return "Con IC emitida";
-  const spec = facets.icSpecialties.find((f) => f.value === value);
-  if (spec) return `IC: ${spec.label}`;
-  return `IC: ${value.replace(/^ic:/, "")}`;
-}
-
-function syncClinicalFilterControls() {
-  const facets = store.getFilterFacets();
-
-  // Populate Tipo / Especialidad select
-  const typeChildren = [el("option", { value: "", text: "Todas las atenciones" })];
-  const typeValues = new Set([""]);
-
-  if (facets.tlmTotal > 0) {
-    const teleOpts = [
-      el("option", {
-        value: "__TLM_ALL__",
-        text: `Todas Telemedicina (${facets.tlmTotal})`,
-      }),
-    ];
-    typeValues.add("__TLM_ALL__");
-    for (const item of facets.teleSpecialties) {
-      typeValues.add(item.value);
-      teleOpts.push(
-        el("option", { value: item.value, text: `${item.label} (${item.count})` })
-      );
-    }
-    typeChildren.push(el("optgroup", { label: "Telemedicina / TLM" }, teleOpts));
-  }
-
-  if (facets.exactTypes.length > 0) {
-    const exactOpts = facets.exactTypes.map((item) => {
-      typeValues.add(item.value);
-      return el("option", { value: item.value, text: `${item.label} (${item.count})` });
-    });
-    typeChildren.push(el("optgroup", { label: "Tipo exacto de atención" }, exactOpts));
-  }
-
-  if (state.attentionTypeFilter && !typeValues.has(state.attentionTypeFilter)) {
-    typeChildren.push(
-      el("option", {
-        value: state.attentionTypeFilter,
-        text: `${describeAttentionTypeFilter(state.attentionTypeFilter, facets)} (0)`,
-      })
-    );
-  }
-  dom.selectAttentionType.replaceChildren(...typeChildren);
-  dom.selectAttentionType.value = state.attentionTypeFilter;
-
-  // Populate Interconsultas (IC) select
-  const icChildren = [
-    el("option", { value: "", text: "Sin filtro IC" }),
-    el("option", {
-      value: "__ANY__",
-      text: `Con cualquier IC emitida (${facets.icTotal})`,
-    }),
-  ];
-  const icValues = new Set(["", "__ANY__"]);
-
-  if (facets.icSpecialties.length > 0) {
-    const icOpts = facets.icSpecialties.map((item) => {
-      icValues.add(item.value);
-      return el("option", { value: item.value, text: `IC · ${item.label} (${item.count})` });
-    });
-    icChildren.push(el("optgroup", { label: "IC por especialidad" }, icOpts));
-  }
-
-  if (state.icFilter && !icValues.has(state.icFilter)) {
-    icChildren.push(
-      el("option", {
-        value: state.icFilter,
-        text: `${describeIcFilter(state.icFilter, facets)} (0)`,
-      })
-    );
-  }
-  dom.selectIcFilter.replaceChildren(...icChildren);
-  dom.selectIcFilter.value = state.icFilter;
-
-  // Active clinical filter chips below search bar
-  const hasClinicalFilter = Boolean(state.attentionTypeFilter || state.icFilter);
-  dom.btnClearFilters.classList.toggle("hidden", !hasClinicalFilter);
-
-  const pills = [];
-  if (state.attentionTypeFilter) {
-    pills.push(
-      el("button", {
-        className: "active-filter-pill",
-        type: "button",
-        title: "Quitar filtro de tipo/especialidad",
-        onClick: () => store.setAttentionTypeFilter(""),
-      }, [
-        el("span", { text: describeAttentionTypeFilter(state.attentionTypeFilter, facets) }),
-        el("span", { className: "pill-x", text: "×" }),
-      ])
-    );
-  }
-  if (state.icFilter) {
-    pills.push(
-      el("button", {
-        className: "active-filter-pill ic-pill",
-        type: "button",
-        title: "Quitar filtro de interconsultas",
-        onClick: () => store.setIcFilter(""),
-      }, [
-        el("span", { text: describeIcFilter(state.icFilter, facets) }),
-        el("span", { className: "pill-x", text: "×" }),
-      ])
-    );
-  }
-  dom.activeFiltersStrip.replaceChildren(...pills);
-  dom.activeFiltersStrip.classList.toggle("hidden", pills.length === 0);
 }
 
 function updateHeaderUI() {
@@ -549,8 +308,8 @@ function updateHeaderUI() {
   if (isHistory) dom.customDateRow.classList.add("hidden");
   dom.viewModeGroup.classList.toggle("hidden", isHistory);
 
-  syncClinicalFilterControls();
-  updateHydrationHint(hydrator.getHydrationProgress());
+  filterBar.sync();
+  filterBar.updateHydrationHint(hydrator.getHydrationProgress());
 
   const hasActiveFilter =
     (!isHistory && state.viewMode === "patients") ||
@@ -630,12 +389,14 @@ async function ensureAttentionDetail(att) {
     return;
   }
 
-  if (state.detailInFlight.has(att.id)) {
-    return state.detailInFlight.get(att.id);
+  if (detailInFlight.has(att.id)) {
+    return detailInFlight.get(att.id);
   }
 
   store.setDetailLoadingState(att.id, { loading: true, error: "" });
-  if (store.getDisplayedAttentionId() === att.id) detailView.render();
+  if (store.getDisplayedAttentionId() === att.id) {
+    detailView.render({ deferIfMenuOpen: true });
+  }
 
   const promise = (async () => {
     try {
@@ -658,7 +419,9 @@ async function ensureAttentionDetail(att) {
           loading: false,
           error: (res && res.error) || "No se pudo cargar el detalle complementario.",
         });
-        if (store.getDisplayedAttentionId() === current.id) detailView.render();
+        if (store.getDisplayedAttentionId() === current.id) {
+          detailView.render({ deferIfMenuOpen: true });
+        }
         return;
       }
 
@@ -669,25 +432,30 @@ async function ensureAttentionDetail(att) {
       });
       if (merged) {
         listView.updateRow(merged);
-        if (store.getDisplayedAttentionId() === merged.id) detailView.render();
+        if (store.getDisplayedAttentionId() === merged.id) {
+          detailView.render({ deferIfMenuOpen: true });
+        }
       }
     } catch (err) {
       store.setDetailLoadingState(att.id, {
         loading: false,
         error: String(err && err.message ? err.message : err),
       });
-      if (store.getDisplayedAttentionId() === att.id) detailView.render();
+      if (store.getDisplayedAttentionId() === att.id) {
+        detailView.render({ deferIfMenuOpen: true });
+      }
     } finally {
-      state.detailInFlight.delete(att.id);
+      detailInFlight.delete(att.id);
     }
   })();
 
-  state.detailInFlight.set(att.id, promise);
+  detailInFlight.set(att.id, promise);
   return promise;
 }
 
 function handleSessionLost(message) {
   hydrator.cancel();
+  detailInFlight.clear();
   pdfViewer.clearCache();
   store.resetForLoggedOut();
   showGate({
@@ -766,7 +534,7 @@ async function loadMyAttentions() {
       dom.btnRefresh.classList.remove("spinning");
       store.finishLoadMyAttentions();
       if (state.session?.loggedIn) {
-        if (state.icFilter || !dom.optionsDrawer.classList.contains("hidden")) {
+        if (state.icFilter) {
           hydrator.hydrateAllRemaining();
         } else {
           hydrator.hydrateVisible(25);
@@ -1035,10 +803,7 @@ function bindEvents() {
     const opening = dom.optionsDrawer.classList.contains("hidden");
     dom.optionsDrawer.classList.toggle("hidden", !opening);
     dom.btnToggleOptions.setAttribute("aria-expanded", String(opening));
-    if (opening && state.mode === "mine" && state.session?.loggedIn) {
-      hydrator.hydrateAllRemaining();
-    }
-    updateHydrationHint(hydrator.getHydrationProgress());
+    filterBar.updateHydrationHint(hydrator.getHydrationProgress());
   });
 
   dom.btnApplyDates.addEventListener("click", () => {
@@ -1058,13 +823,19 @@ function bindEvents() {
     store.setAttentionTypeFilter(dom.selectAttentionType.value);
     hydrator.hydrateVisible(20);
   });
+  const triggerLazyIcHydration = () => {
+    if (state.mode === "mine" && state.session?.loggedIn) {
+      hydrator.hydrateAllRemaining();
+      filterBar.updateHydrationHint(hydrator.getHydrationProgress());
+    }
+  };
+  dom.selectIcFilter.addEventListener("pointerdown", triggerLazyIcHydration);
+  dom.selectIcFilter.addEventListener("focus", triggerLazyIcHydration);
   dom.selectIcFilter.addEventListener("change", () => {
     const val = dom.selectIcFilter.value;
     store.setIcFilter(val);
-    if (val && state.mode === "mine" && state.session?.loggedIn) {
-      hydrator.hydrateAllRemaining();
-    }
-    updateHydrationHint(hydrator.getHydrationProgress());
+    if (val) triggerLazyIcHydration();
+    else filterBar.updateHydrationHint(hydrator.getHydrationProgress());
   });
   dom.btnClearFilters.addEventListener("click", () => {
     store.clearClinicalFilters();
@@ -1073,6 +844,7 @@ function bindEvents() {
   dom.btnToggleExpand.addEventListener("click", () => store.toggleReaderExpanded());
 
   pdfViewer.bindEvents();
+  window.addEventListener("pagehide", () => detailView.destroy());
   bindSplitResize({
     dom,
     onDragRatio: (ratio) => store.setSplitRatio(ratio),
@@ -1101,6 +873,7 @@ function bindEvents() {
         state.session &&
         (state.session.fnpId !== s.fnpId || state.session.nodeId !== s.nodeId);
       if (wasLoggedOut || userChanged) {
+        detailInFlight.clear();
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);
