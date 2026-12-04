@@ -642,3 +642,122 @@ test("normalizeAttention synthesizes Receta from Prescripciones.IdReceta when Re
   assert.equal(C.getEmittedDocuments(att).length, 1);
   assert.equal(C.getEmittedDocuments(att)[0].kind, "receta");
 });
+
+test("splitRayenDateRange chunks ranges > 90 days contiguously without gaps or overlap", () => {
+  // <= 90 days stays single chunk
+  const shortChunks = C.splitRayenDateRange("20261101 000000", "20261203 235959", 90);
+  assert.equal(shortChunks.length, 1);
+  assert.equal(shortChunks[0].fromDate, "20261101 000000");
+  assert.equal(shortChunks[0].toDate, "20261203 235959");
+
+  // 181 days (6 months) splits into 3 contiguous chunks <= 90 days newest-first
+  const sixMonth = C.splitRayenDateRange("20260606 000000", "20261203 235959", 90);
+  assert.equal(sixMonth.length, 3);
+  assert.equal(sixMonth[0].toDate, "20261203 235959");
+  assert.equal(sixMonth[sixMonth.length - 1].fromDate, "20260606 000000");
+  for (let i = 0; i < sixMonth.length; i += 1) {
+    const f = C.parseRayenDate(sixMonth[i].fromDate);
+    const t = C.parseRayenDate(sixMonth[i].toDate);
+    const days = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - f) / 86400000) + 1;
+    assert.ok(days >= 1 && days <= 90, `Chunk ${i} span ${days} out of bounds`);
+    if (i > 0) {
+      const prevFrom = C.parseRayenDate(sixMonth[i - 1].fromDate);
+      const currToDay = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+      assert.equal(Math.round((prevFrom - currToDay) / 86400000), 1);
+    }
+  }
+});
+
+test("formatSimplifiedPrescription produces crisp single-line regimens without Rayen boilerplate", () => {
+  assert.equal(
+    C.formatSimplifiedPrescription({
+      descripcion:
+        "Levotiroxina Sodico 100 mcg Comprimidos : 9 Comprimidos cada 7 días por 12 meses de la Receta Nº 500101",
+      observacion:
+        "Levotiroxina 100 mcg: 2 comprimidos Lunes y Jueves, resto de los dias 1 comprimido = 9 comprimidos a la semana (900 mcg).",
+    }),
+    "Levotiroxina Sodico 100 mcg Comprimidos: 2 comprimidos Lunes y Jueves, resto de los dias 1 comprimido = 9 comprimidos a la semana (900 mcg)."
+  );
+
+  assert.equal(
+    C.formatSimplifiedPrescription({
+      descripcion:
+        "Metotrexato 2,5 mg Comprimidos : 6 Comprimidos cada 7 días por 30 días de la Receta Nº 500102",
+      observacion: "3 comprimidos AM y 3 comprimidos PM 1 vez a la semana por 30 dias.",
+    }),
+    "Metotrexato 2,5 mg Comprimidos: 3 comprimidos AM y 3 comprimidos PM 1 vez a la semana"
+  );
+
+  assert.equal(
+    C.formatSimplifiedPrescription({
+      descripcion:
+        "Calcio Carbonato 500 mg/Vitamina D 400 U.I, Comprimidos: 1 Comprimido cada 12 horas por 30 días de la Receta Nº 500102",
+      observacion: "",
+    }),
+    "Calcio Carbonato 500 mg/Vitamina D 400 U.I, Comprimidos: 1 comprimido cada 12 horas"
+  );
+
+  assert.equal(
+    C.formatSimplifiedPrescription({
+      descripcion:
+        "Clobetasol Propionato 0,05% Crema Topica , Pomo 25 gramos: 1 Pomo cada 30 días por 12 meses de la Receta Nº 500101",
+      observacion: "1 aplicación cada 12 horas en manos/dedos SOS x 3-5 dias",
+    }),
+    "Clobetasol Propionato 0,05% Crema Topica, Pomo 25 gramos: 1 aplicación cada 12 horas en manos/dedos SOS x 3-5 dias"
+  );
+
+  assert.equal(
+    C.formatSimplifiedPrescription({
+      descripcion:
+        "Acido Folico 5 mg Comprimidos: 1 Comprimido cada 7 días por 30 días de la Receta Nº 500102",
+      observacion: "Acido fólico 5mg: 1 comprimido 1 vez a la semana dia después de metotrexato",
+    }),
+    "Acido Folico 5 mg Comprimidos: 1 comprimido 1 vez a la semana dia después de metotrexato"
+  );
+});
+
+test("getCleanIndicationsAndControls eliminates triple-repeated internal control orders", () => {
+  const att = C.normalizeAttention({
+    Id: 920001,
+    Fecha: "20261020 120000",
+    RutPaciente: "444444444",
+    NombreCompleto: "Paciente Controles",
+    OrdenAtencionInterna: [
+      {
+        Id: 4001,
+        IdAtencion: 920001,
+        Motivo: "Control en Diciembre con examenes de sangre (tomar 1-2 dias antes)",
+        CuantosDiasMas: 45,
+        FechaSugerida: "20261204 000000",
+        EsBorrado: false,
+      },
+      // Mismatched IdAtencion from another encounter must be ignored
+      {
+        Id: 4002,
+        IdAtencion: 888888,
+        Motivo: "Orden de otro episodio",
+        CuantosDiasMas: 30,
+        EsBorrado: false,
+      },
+    ],
+    Indicaciones: [
+      { IndicacionesGenerales: "Control en Diciembre con examenes de sangre (tomar 1-2 dias antes)" },
+      { IndicacionesGenerales: "Régimen hiposódico estricto y registro PA domiciliaria" },
+    ],
+    OrdenesAtencion: [
+      {
+        Descripcion:
+          "Próximo control en 45 Dias, fecha sugerida 04-12-2026, con : Médico, motivo : Control en Diciembre con examenes de sangre (tomar 1-2 dias antes)",
+      },
+    ],
+  });
+
+  assert.equal(att.ordenAtencionInterna.length, 1);
+  const clean = C.getCleanIndicationsAndControls(att);
+  assert.equal(clean.length, 2);
+  assert.equal(clean[0].kind, "control");
+  assert.equal(clean[0].main, "Control en Diciembre con examenes de sangre (tomar 1-2 dias antes)");
+  assert.equal(clean[0].sub, "Control en 45 días · Sugerido: 04-12-2026");
+  assert.equal(clean[1].kind, "indicacion");
+  assert.equal(clean[1].main, "Régimen hiposódico estricto y registro PA domiciliaria");
+});

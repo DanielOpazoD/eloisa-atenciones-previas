@@ -120,9 +120,25 @@
   async function rayenFetch(session, path, options = {}) {
     const controller = new AbortController();
     let timedOut = false;
+    let externalAborted = false;
     if (options.abortKey) {
       abortInFlight(options.abortKey);
       activeControllers.set(options.abortKey, controller);
+    }
+
+    const onExternalAbort = () => {
+      externalAborted = true;
+      controller.abort();
+    };
+    if (options.signal) {
+      if (options.signal.aborted) {
+        return {
+          ok: false,
+          code: "ABORTED",
+          error: "Consulta reemplazada por una solicitud más reciente.",
+        };
+      }
+      options.signal.addEventListener("abort", onExternalAbort, { once: true });
     }
 
     const timer = setTimeout(() => {
@@ -179,7 +195,7 @@
       return { ok: true, status: response.status, data: parsed };
     } catch (err) {
       if (err && err.name === "AbortError") {
-        if (!timedOut) {
+        if (!timedOut || externalAborted) {
           return {
             ok: false,
             code: "ABORTED",
@@ -202,6 +218,9 @@
       };
     } finally {
       clearTimeout(timer);
+      if (options.signal) {
+        options.signal.removeEventListener("abort", onExternalAbort);
+      }
       if (
         options.abortKey &&
         activeControllers.get(options.abortKey) === controller
@@ -295,6 +314,185 @@
     const m = String(date.getMonth() + 1).padStart(2, "0");
     const d = String(date.getDate()).padStart(2, "0");
     return `${y}${m}${d} ${endOfDay ? "235959" : "000000"}`;
+  }
+
+  function parseRayenDay(str) {
+    const m = String(str || "").trim().match(/^(\d{4})(\d{2})(\d{2})/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+
+  /**
+   * Splits ranges > 90 days into contiguous <= 90-day chunks (newest first)
+   * because Eloísa rejects multi-patient HistorialAtencion queries > 100 days (HTTP 400).
+   */
+  function splitRayenDateRange(fromStr, toStr, maxDays = 90) {
+    const startDay = parseRayenDay(fromStr);
+    const endDay = parseRayenDay(toStr);
+    if (!startDay || !endDay || startDay > endDay) {
+      return [{ fromDate: fromStr, toDate: toStr }];
+    }
+    const totalDays = Math.round((endDay - startDay) / 86400000) + 1;
+    if (totalDays <= maxDays) {
+      return [{ fromDate: fromStr, toDate: toStr }];
+    }
+
+    const chunks = [];
+    let cursorEnd = endDay;
+    while (cursorEnd >= startDay && chunks.length < 24) {
+      let cursorStart = new Date(
+        cursorEnd.getFullYear(),
+        cursorEnd.getMonth(),
+        cursorEnd.getDate() - (maxDays - 1)
+      );
+      if (cursorStart < startDay) cursorStart = startDay;
+      chunks.push({
+        fromDate: formatRayenDay(cursorStart, false),
+        toDate: formatRayenDay(cursorEnd, true),
+      });
+      if (cursorStart <= startDay) break;
+      cursorEnd = new Date(
+        cursorStart.getFullYear(),
+        cursorStart.getMonth(),
+        cursorStart.getDate() - 1
+      );
+    }
+    return chunks;
+  }
+
+  async function fetchHistorialChunk(
+    session,
+    { nodeId, fnpId, userId, fromDate, toDate, signal, allowLightweightFallback }
+  ) {
+    const standardBody = buildHistorialPayload({
+      nodeId,
+      fromDate,
+      toDate,
+      fnpId,
+      userId,
+      mode: "standard",
+    });
+
+    let res = await rayenFetch(session, "FichaClinica/HistorialAtencion", {
+      method: "POST",
+      body: standardBody,
+      timeoutMs: 35000,
+      signal,
+    });
+
+    let usedLightweightFallback = false;
+    if (
+      allowLightweightFallback &&
+      !res.ok &&
+      res.code !== "SESSION_EXPIRED" &&
+      res.code !== "ABORTED"
+    ) {
+      const lightBody = buildHistorialPayload({
+        nodeId,
+        fromDate,
+        toDate,
+        fnpId,
+        userId,
+        mode: "lightweight",
+      });
+      const fallbackRes = await rayenFetch(session, "FichaClinica/HistorialAtencion", {
+        method: "POST",
+        body: lightBody,
+        timeoutMs: 25000,
+        signal,
+      });
+      if (fallbackRes.ok) {
+        res = fallbackRes;
+        usedLightweightFallback = true;
+      }
+    }
+
+    return { res, usedLightweightFallback };
+  }
+
+  async function fetchChunkedHistorial(
+    session,
+    { nodeId, fnpId, userId, fromDate, toDate, abortKey, allowLightweightFallback = true }
+  ) {
+    abortInFlight(abortKey);
+    const groupController = new AbortController();
+    activeControllers.set(abortKey, groupController);
+
+    try {
+      const chunks = splitRayenDateRange(fromDate, toDate, 90);
+      const mergedById = new Map();
+      const extraNoId = [];
+      let anyLightweight = false;
+      let anyHitCap = false;
+      let firstError = null;
+      let succeededChunks = 0;
+
+      // Process up to 2 chunks in parallel (6 months = 1 wave, 1 year = 2 waves)
+      for (let i = 0; i < chunks.length; i += 2) {
+        if (groupController.signal.aborted) {
+          return {
+            ok: false,
+            code: "ABORTED",
+            error: "Consulta reemplazada por una solicitud más reciente.",
+          };
+        }
+
+        const batch = chunks.slice(i, i + 2);
+        const results = await Promise.all(
+          batch.map((ch) =>
+            fetchHistorialChunk(session, {
+              nodeId,
+              fnpId,
+              userId,
+              fromDate: ch.fromDate,
+              toDate: ch.toDate,
+              signal: groupController.signal,
+              allowLightweightFallback,
+            })
+          )
+        );
+
+        for (const { res, usedLightweightFallback } of results) {
+          if (!res.ok) {
+            if (res.code === "SESSION_EXPIRED" || res.code === "ABORTED") {
+              groupController.abort();
+              return res;
+            }
+            if (!firstError) firstError = res;
+            continue;
+          }
+          succeededChunks += 1;
+          if (usedLightweightFallback) anyLightweight = true;
+          const rows = Array.isArray(res.data) ? res.data : [];
+          if (rows.length >= 600) anyHitCap = true;
+          for (const item of rows) {
+            const id = Number(item?.Id ?? item?.id ?? 0);
+            if (id > 0) {
+              if (!mergedById.has(id)) mergedById.set(id, item);
+            } else {
+              extraNoId.push(item);
+            }
+          }
+        }
+      }
+
+      if (succeededChunks === 0 && firstError) {
+        return firstError;
+      }
+
+      const list = [...mergedById.values(), ...extraNoId];
+      return {
+        ok: true,
+        attentions: list,
+        lightweight: anyLightweight,
+        hitCap: anyHitCap,
+        chunked: chunks.length > 1,
+      };
+    } finally {
+      if (activeControllers.get(abortKey) === groupController) {
+        activeControllers.delete(abortKey);
+      }
+    }
   }
 
   function buildDayWindowAroundRayenDate(fechaRaw, padDays = 1) {
@@ -645,58 +843,26 @@
 
     if (message.action === "FETCH_MY_ATTENTIONS") {
       const { fromDate, toDate } = message;
-      const standardBody = buildHistorialPayload({
+      const chunkRes = await fetchChunkedHistorial(session, {
         nodeId: session.nodeId,
-        fromDate,
-        toDate,
         fnpId: session.fnpId,
         userId: null,
-        mode: "standard",
-      });
-
-      let res = await rayenFetch(session, "FichaClinica/HistorialAtencion", {
-        method: "POST",
-        body: standardBody,
-        timeoutMs: 35000,
+        fromDate,
+        toDate,
         abortKey: "myAttentions",
+        allowLightweightFallback: true,
       });
 
-      let usedLightweightFallback = false;
-      if (!res.ok && res.code !== "SESSION_EXPIRED" && res.code !== "ABORTED") {
-        // Automatic fallback to Eloísa's lightweight multi-patient query if the full query fails/times out.
-        const lightBody = buildHistorialPayload({
-          nodeId: session.nodeId,
-          fromDate,
-          toDate,
-          fnpId: session.fnpId,
-          userId: null,
-          mode: "lightweight",
-        });
-        const fallbackRes = await rayenFetch(
-          session,
-          "FichaClinica/HistorialAtencion",
-          {
-            method: "POST",
-            body: lightBody,
-            timeoutMs: 25000,
-            abortKey: "myAttentions",
-          }
-        );
-        if (fallbackRes.ok) {
-          res = fallbackRes;
-          usedLightweightFallback = true;
-        }
+      if (!chunkRes.ok) {
+        return { ...chunkRes, session: sanitizeSession(session) };
       }
 
-      if (!res.ok) {
-        return { ...res, session: sanitizeSession(session) };
-      }
-
-      const list = Array.isArray(res.data) ? res.data : [];
       return {
         ok: true,
-        attentions: list,
-        lightweight: usedLightweightFallback,
+        attentions: chunkRes.attentions,
+        lightweight: chunkRes.lightweight,
+        hitCap: chunkRes.hitCap,
+        chunked: chunkRes.chunked,
         session: sanitizeSession(session),
         activePatient: readActivePatientFromDom(),
       };
@@ -787,6 +953,8 @@
 
       const byAttentionId = {};
       const byCitaId = {};
+      const estadoByAttentionId = {};
+      const estadoByCitaId = {};
 
       for (let i = 0; i < uniqueCitas.length; i += 40) {
         const chunk = uniqueCitas.slice(i, i + 40);
@@ -803,16 +971,24 @@
         }
         const rows = Array.isArray(res.data) ? res.data : [];
         for (const row of rows) {
-          const uid = extractUserIdFromRecord(row);
-          if (!(uid > 0)) continue;
           const attId = Number(row?.Id ?? row?.id ?? 0);
           const citaId = Number(row?.IdCita ?? row?.idCita ?? 0);
-          if (attId > 0) byAttentionId[attId] = uid;
-          if (citaId > 0) byCitaId[citaId] = uid;
+          const uid = extractUserIdFromRecord(row);
+          if (uid > 0) {
+            if (attId > 0) byAttentionId[attId] = uid;
+            if (citaId > 0) byCitaId[citaId] = uid;
+          }
+          const estado = Number(
+            row?.Estado ?? row?.EstadoAtencion ?? row?.IdEstadoAtencion ?? 0
+          );
+          if (estado > 0) {
+            if (attId > 0) estadoByAttentionId[attId] = estado;
+            if (citaId > 0) estadoByCitaId[citaId] = estado;
+          }
         }
       }
 
-      return { ok: true, byAttentionId, byCitaId };
+      return { ok: true, byAttentionId, byCitaId, estadoByAttentionId, estadoByCitaId };
     }
 
     if (message.action === "HYDRATE_PATIENT_ATTENTIONS") {
@@ -888,13 +1064,36 @@
       });
 
       if (!res.ok) {
+        if (
+          res.status === 400 &&
+          /100|rango|supera/i.test(String(res.error || ""))
+        ) {
+          const chunkRes = await fetchChunkedHistorial(session, {
+            nodeId: 0,
+            fnpId: null,
+            userId: resolvedUserId,
+            fromDate,
+            toDate,
+            abortKey: "patientHistory",
+            allowLightweightFallback: false,
+          });
+          if (!chunkRes.ok) return chunkRes;
+          return {
+            ok: true,
+            idUsuario: resolvedUserId,
+            attentions: chunkRes.attentions,
+            hitCap: chunkRes.hitCap,
+          };
+        }
         return res;
       }
 
+      const list = Array.isArray(res.data) ? res.data : [];
       return {
         ok: true,
         idUsuario: resolvedUserId,
-        attentions: Array.isArray(res.data) ? res.data : [],
+        attentions: list,
+        hitCap: list.length >= 600,
       };
     }
 

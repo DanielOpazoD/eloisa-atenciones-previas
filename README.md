@@ -2,15 +2,16 @@
 
 Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo de Chrome** minimalista para revisar las **atenciones previas y el contenido clínico completo** de los pacientes que has atendido.
 
-## Funcionalidades principales (`v1.8.0`)
+## Funcionalidades principales (`v1.9.0`)
 
 - **Compatible con Eloísa a cualquier ancho (`eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para trabajar junto al Panel Lateral sin cortes.
-- **Lista principal ultra-compacta con iconos PDF e indicador de apertura:** cada fila muestra **Nombre + 1 apellido** (nombre legal completo en tooltip y cabecera clínica), **Fecha y Hora**, **candado abierto (`🔓`)** si la atención sigue sin cerrar, **RUN · Edad compacta (`53a`)** e **iconos pequeños clicables (`Rx`, `OA`, `IC`, `Ex`)** para previsualizar e imprimir el PDF asociado en un clic.
-- **Hidratación completa de recetas y documentos en «Mis atenciones»:** resuelve en lote los `IdUsuario` mediante `Atencion/?paramsFiltro=IdsCita=...` e hidrata progresivamente `HistorialAtencion` por paciente (en segundo plano para filas visibles y en paralelo al abrir cualquier detalle), garantizando que recetas, prescripciones, órdenes de atención e interconsultas aparezcan siempre igual que en «Historial».
-- **Visor clínico compacto con barra de prestaciones PDF:**
-  - Encabezado de 2 líneas (con icono sutil cuando la atención fue realizada por ti, sin repetir tu nombre; botones compactos `RUN`, ir a Eloísa, impresora PDF e icono de historial).
+- **Lista principal ultra-compacta con iconos PDF y candado junto al nombre:** cada fila muestra **Nombre + 1 apellido** (nombre legal completo en tooltip y cabecera clínica), **candado abierto (`🔓`)** justo al lado del nombre si la atención no ha sido cerrada, **Fecha y Hora**, **RUN · Edad compacta (`53a`)** e **iconos pequeños clicables (`Rx`, `OA`, `IC`, `Ex`)** sin contadores para abrir e imprimir el PDF asociado al episodio.
+- **Soporte para rangos mayores a 100 días (`6 meses`, `1 año` o fechas personalizadas):** divide automáticamente las consultas en tramos contiguos de 90 días (en lotes paralelos) para evitar el error `400` de Eloísa (*«Rango de fechas supera los 100 días»*) sin perder ni duplicar atenciones.
+- **Hidratación completa de recetas y documentos en «Mis atenciones»:** resuelve en lote los `IdUsuario` y el estado abierto/cerrado mediante `Atencion/?paramsFiltro=IdsCita=...` e hidrata progresivamente `HistorialAtencion` por paciente (en segundo plano para filas visibles y en paralelo al abrir cualquier detalle), garantizando que recetas, prescripciones, órdenes de atención e interconsultas aparezcan siempre igual que en «Historial».
+- **Visor clínico compacto y sin repeticiones:**
+  - Encabezado de 2 líneas (con candado abierto junto al nombre si sigue abierta e icono sutil cuando la atención fue realizada por ti; botones compactos `RUN`, ir a Eloísa, impresora PDF e icono de historial).
   - Barra visible en la misma pantalla indicando al instante si existe **Receta (`Rx`)**, **Orden de atención (`OA`)**, **Interconsulta (`IC`)** y **Exámenes (`Ex`)**, cada una con impresión en pantalla y descarga directa de PDF vía `ReportePDF`.
-  - Diagnósticos limpios en una sola línea (sin Confirmado/Sospecha/GES ni repeticiones), motivo de consulta inline (`MC: texto`) y sin cuadro de actividades registradas.
+  - **Recetas simplificadas en 1 línea clara por fármaco** (sin texto redundante ni «de la Receta Nº …», priorizando la indicación posológica del clínico), **Indicaciones y controles deduplicados** (sin repetir 3 veces la misma orden interna), **Diagnósticos limpios en 1 línea**, motivo de consulta inline (`MC: texto`), y sin bloques voluminosos de *Derivaciones / Interconsultas* ni *Actividades registradas*.
 - **Detección automática de sesión sin polling pesado**: reutiliza la sesión activa de `clinicohangaroa.eloisa.cl` (token confinado exclusivamente en `content.js`). Al cerrar sesión en Eloísa, limpia los datos clínicos de memoria automáticamente.
 - **Interfaz minimalista de una sola barra**: buscador instantáneo (`/`), selector compacto de rango (`Hoy`, `7d`, `30d`, `90d`, `6m`, `1 año` o fechas personalizadas) y panel desplegable discreto para alternar *Atenciones / Por paciente* y *Solo con anamnesis*.
 - **Clic para fijar + vista previa al pasar el cursor (hover)**:
