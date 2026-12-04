@@ -308,6 +308,36 @@
         </section>
       </main>
 
+      <!-- PDF Preview & Print Modal -->
+      <div id="pdfModal" class="pdf-modal hidden" role="dialog" aria-modal="true" aria-label="Visor e impresión de PDF">
+        <div class="pdf-modal-bar">
+          <div class="pdf-modal-title-wrap">
+            <span id="pdfModalTitle" class="pdf-modal-title phi">Documento PDF</span>
+          </div>
+          <div class="pdf-modal-actions">
+            <button id="btnPdfPrint" class="pdf-btn primary" type="button" title="Imprimir este PDF">
+              🖨 Imprimir
+            </button>
+            <button id="btnPdfDownload" class="pdf-btn" type="button" title="Descargar PDF">
+              ⬇ PDF
+            </button>
+            <button id="btnPdfNewTab" class="pdf-btn" type="button" title="Abrir PDF en una pestaña completa">
+              ↗
+            </button>
+            <button id="btnPdfClose" class="pdf-btn close" type="button" title="Cerrar (Esc)">
+              ✕
+            </button>
+          </div>
+        </div>
+        <div id="pdfDocTabs" class="pdf-doc-tabs hidden"></div>
+        <div id="pdfLoading" class="pdf-status hidden">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Obteniendo PDF desde Eloísa…</span>
+        </div>
+        <div id="pdfError" class="inline-error hidden"></div>
+        <iframe id="pdfFrame" class="pdf-frame hidden" title="Vista previa PDF"></iframe>
+      </div>
+
       <!-- Privacy Overlay Notice -->
       <div id="privacyBanner" class="privacy-banner hidden">
         <span>Modo privacidad activo — datos difuminados</span>

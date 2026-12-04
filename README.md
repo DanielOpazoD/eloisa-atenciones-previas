@@ -2,11 +2,12 @@
 
 Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo de Chrome** minimalista para revisar las **atenciones previas y el contenido clínico completo** de los pacientes que has atendido.
 
-## Funcionalidades principales (`v1.5.0`)
+## Funcionalidades principales (`v1.6.0`)
 
-- **Compatible con Eloísa a cualquier ancho (`eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para que puedas trabajar en Eloísa con el Panel Lateral abierto al costado sin que aparezca el aviso *"la dimensión actual de su pantalla no se encuentra soportada"*.
-- **Lista lateral ultra-compacta:** muestra estrictamente **Nombre y apellidos, RUN, Edad, Fecha y Hora** en filas densas (~36 px) para ver muchos pacientes a la vez.
-- **Visor clínico compacto con scroll fluido:** encabezado en una línea, secciones sin recortes y desplazamiento vertical suave por toda la atención.
+- **Compatible con Eloísa a cualquier ancho (`eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para trabajar junto al Panel Lateral sin cortes.
+- **Lista lateral ultra-compacta con iconos clicables de documentos:** cada fila muestra **Nombre y apellidos, RUN, Edad, Fecha y Hora**, más iconos pequeños por prestación emitida (**`Rx`** Receta, **`OA`** Orden de atención, **`IC`** Interconsulta, **`Ex`** Examen/Prueba) que abren el PDF listo para imprimir en pantalla al apretarlos.
+- **Documentos emitidos visibles, imprimibles y descargables en PDF:** en cada atención aparecen sus recetas, órdenes de atención, interconsultas, exámenes y PDF completo de atención con botones **Imprimir** (visor integrado + `🖨`) y **Descargar PDF (`⬇`)** usando el endpoint oficial `ReportePDF` de Eloísa.
+- **Lectura clínica limpia sin ruido:** diagnósticos simplificados en una sola línea (sin repetir ni añadir Confirmado/Sospecha), motivo de consulta inline (`MC: texto`) y visor con scroll fluido sin recortes.
 - **Detección automática de sesión sin polling pesado**: reutiliza la sesión activa de `clinicohangaroa.eloisa.cl` (token confinado exclusivamente en `content.js`). Al cerrar sesión en Eloísa, limpia los datos clínicos de memoria automáticamente.
 - **Interfaz minimalista de una sola barra**: buscador instantáneo (`/`), selector compacto de rango (`Hoy`, `7d`, `30d`, `90d`, `6m`, `1 año` o fechas personalizadas) y panel desplegable discreto para alternar *Atenciones / Por paciente* y *Solo con anamnesis*.
 - **Clic para fijar + vista previa al pasar el cursor (hover)**:

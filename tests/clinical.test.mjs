@@ -338,3 +338,119 @@ test("getFollowUpSignals, buildSectionPlainText, and buildTimelineTextSummary wo
   assert.ok(timeline.includes("Dislipidemia"));
   assert.ok(timeline.includes("Atorvastatina 20 mg noche"));
 });
+
+test("diagnoses are simplified without Confirmada/Sospecha or duplication", () => {
+  const base = C.normalizeAttention({
+    Id: 8001,
+    Fecha: "20261203 100000",
+    RutPaciente: "555555555",
+    NombreCompleto: "Paciente Dx",
+    Diagnosticos: [
+      {
+        Id: 1,
+        DescripcionClasificacion: "Diabetes mellitus no insulinodependiente- (Confirmada)",
+        DescripcionDiagnostico: "Diabetes mellitus tipo 2",
+        IdEstadoDiagnostico: 2,
+        IdIncidencia: 2,
+        EsAuge: true,
+      },
+      {
+        Id: 2,
+        DescripcionClasificacion: "Hipertensión esencial (primaria)- (Sospecha)",
+        DescripcionDiagnostico: "",
+        IdEstadoDiagnostico: 1,
+      },
+    ],
+  });
+
+  assert.equal(base.diagnosticos.length, 2);
+  assert.equal(C.getPrimaryDiagnosisLabel(base.diagnosticos[0]), "Diabetes mellitus tipo 2");
+  assert.equal(
+    C.getPrimaryDiagnosisLabel(base.diagnosticos[1]),
+    "Hipertensión esencial (primaria)"
+  );
+
+  // Merging detail with Rayen's repeated DiagnosticoEstado must not duplicate or re-add status
+  const merged = C.mergeAttentionDetail(base, {
+    Diagnosticos: [
+      {
+        DiagnosticoEstado: "Diabetes mellitus no insulinodependiente (Confirmada)",
+        Diagnostico: "Diabetes mellitus tipo 2",
+        Incidencia: "Repetida",
+      },
+    ],
+  });
+  assert.equal(merged.diagnosticos.length, 2);
+  const dxCopy = C.buildSectionPlainText(merged, "diagnosticos");
+  assert.ok(dxCopy.includes("Diabetes mellitus tipo 2 (GES)"));
+  assert.ok(!dxCopy.includes("Confirmada"));
+  assert.ok(!dxCopy.includes("Sospecha"));
+  assert.ok(!dxCopy.includes("Repetida"));
+});
+
+test("getEmittedDocuments and buildReportParams build exact Eloisa ReportePDF contracts", () => {
+  const att = C.normalizeAttention({
+    Id: 9901,
+    IdCita: 8801,
+    Fecha: "20261201 143000",
+    RutPaciente: "666666666",
+    NombreCompleto: "Paciente Docs",
+    Recetas: [
+      { Id: 301, TipoReceta: "Crónica", EstadoReceta: "Activa", EsExterna: false },
+    ],
+    OrdenAtencionInterna: [
+      { Id: 401, IdUsuarioAps: 7777, Motivo: "Control 3m", FechaSugerida: "20270301 000000", EsBorrado: false },
+    ],
+    EspecialidadesDerivadas: [
+      { Id: 501, Descripcion: "Cardiología", TieneContrarreferencias: true },
+    ],
+    OrdenAtencionPruebaDiagnostica: [
+      { Id: 601, Descripcion: "Holter PA", Estado: "Solicitado" },
+    ],
+  });
+
+  const docs = C.getEmittedDocuments(att);
+  assert.deepEqual(
+    docs.map((d) => d.kind),
+    ["receta", "orden", "interconsulta", "examen"]
+  );
+
+  const ctx = { nodeId: 5576, fnpId: 12345, idUsuario: 7777 };
+
+  const rxParams = C.buildReportParams(docs[0], ctx);
+  assert.deepEqual(rxParams, {
+    Nombre: "RecetaEmitida",
+    IdNodo: 5576,
+    IdAtencion: 9901,
+    IdReceta: 301,
+    IdFuncionarioPrestador: 12345,
+    EsExterna: 2,
+  });
+
+  const oaParams = C.buildReportParams(docs[1], ctx);
+  assert.deepEqual(oaParams, {
+    Nombre: "OrdenAtencionInterna",
+    IdNodo: 5576,
+    IdOrdenAtencion: 401,
+  });
+
+  const icParams = C.buildReportParams(docs[2], ctx);
+  assert.deepEqual(icParams, {
+    Nombre: "SolicitudInterconsulta",
+    IdNodo: 5576,
+    IdNodoQueSolicitaInforme: 5576,
+    IdSolicitud: 501,
+  });
+
+  const exParams = C.buildReportParams(docs[3], ctx);
+  assert.deepEqual(exParams, {
+    Nombre: "OrdenAtencionPruebaDiagnostica",
+    IdNodo: 5576,
+    IdOrdenAtencionPruebaDiagnostica: 601,
+  });
+
+  assert.equal(
+    C.serializeReportParams(oaParams),
+    "Nombre=OrdenAtencionInterna;IdNodo=5576;IdOrdenAtencion=401"
+  );
+});

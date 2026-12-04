@@ -5,9 +5,52 @@
 import { el, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
 
+function buildDocIconButtons(att, { clinical, onOpenDocGroup }) {
+  const docs = clinical.getEmittedDocuments(att);
+  if (!docs.length) return null;
+
+  const byKind = new Map();
+  for (const d of docs) {
+    if (!byKind.has(d.kind)) byKind.set(d.kind, []);
+    byKind.get(d.kind).push(d);
+  }
+
+  const meta = {
+    receta: { code: "Rx", cls: "doc-icon-rx", title: "Imprimir / ver Receta PDF" },
+    orden: { code: "OA", cls: "doc-icon-oa", title: "Imprimir / ver Orden de atención PDF" },
+    interconsulta: { code: "IC", cls: "doc-icon-ic", title: "Imprimir / ver Interconsulta PDF" },
+    examen: { code: "Ex", cls: "doc-icon-ex", title: "Imprimir / ver Orden de examen PDF" },
+  };
+
+  const buttons = [];
+  for (const kind of ["receta", "orden", "interconsulta", "examen"]) {
+    const group = byKind.get(kind);
+    if (!group || !group.length) continue;
+    const cfg = meta[kind];
+    const label = group.length > 1 ? `${cfg.code}${group.length}` : cfg.code;
+    const tooltip = `${cfg.title}: ${group.map((g) => g.label).join(" | ")}`;
+
+    buttons.push(
+      el("button", {
+        className: `doc-icon-btn ${cfg.cls}`,
+        type: "button",
+        text: label,
+        title: tooltip,
+        onClick: (e) => {
+          e.stopPropagation();
+          onOpenDocGroup(att, group);
+        },
+      })
+    );
+  }
+
+  if (!buttons.length) return null;
+  return el("span", { className: "att-doc-icons" }, buttons);
+}
+
 function buildCompactRow(
   att,
-  { state, clinical, compactPatient, onPin, onExpand, onHover, onLeave }
+  { state, clinical, compactPatient, onPin, onExpand, onHover, onLeave, onOpenDocGroup }
 ) {
   const isPinned = state.pinnedId === att.id;
   const isPreviewed = state.pinnedId == null && state.previewedId === att.id;
@@ -15,7 +58,7 @@ function buildCompactRow(
   const dateLabel = clinical.formatCompactDateTime(att.fechaRaw);
 
   let topLeftNode;
-  let bottomNodes = [];
+  const leftMetaNodes = [];
 
   if (compactPatient) {
     // Inside a single patient's history or grouped patient sub-list
@@ -26,33 +69,34 @@ function buildCompactRow(
     );
     const provider = att.funcionarios[0]?.nombre || "";
     if (provider) {
-      bottomNodes.push(el("span", { className: "att-sub-item", text: provider }));
+      leftMetaNodes.push(el("span", { className: "att-sub-item", text: provider }));
     }
-    if (att.diagnosticos[0]?.clasificacion) {
-      bottomNodes.push(
-        el(
-          "span",
-          { className: "att-sub-item phi" },
-          buildHighlightedNodes(att.diagnosticos[0].clasificacion, query)
-        )
-      );
+    if (att.diagnosticos[0]) {
+      const dxLabel = clinical.getPrimaryDiagnosisLabel(att.diagnosticos[0]);
+      if (dxLabel) {
+        leftMetaNodes.push(
+          el("span", { className: "att-sub-item phi" }, buildHighlightedNodes(dxLabel, query))
+        );
+      }
     }
   } else {
-    // Strictly: Nombre Apellidos + Fecha Hora on line 1; RUT · Edad on line 2
+    // Strictly: Nombre Apellidos + Fecha Hora on line 1; RUT · Edad + mini doc icons on line 2
     topLeftNode = el(
       "span",
       { className: "att-patient phi" },
       buildHighlightedNodes(att.patientName, query)
     );
     if (att.rutFormatted) {
-      bottomNodes.push(
+      leftMetaNodes.push(
         el("span", { className: "att-rut phi" }, buildHighlightedNodes(att.rutFormatted, query))
       );
     }
     if (att.ageText) {
-      bottomNodes.push(el("span", { className: "att-age", text: att.ageText }));
+      leftMetaNodes.push(el("span", { className: "att-age", text: `· ${att.ageText}` }));
     }
   }
+
+  const docIcons = buildDocIconButtons(att, { clinical, onOpenDocGroup });
 
   return el(
     "div",
@@ -78,7 +122,11 @@ function buildCompactRow(
         topLeftNode,
         el("span", { className: "att-date", text: dateLabel }),
       ]),
-      bottomNodes.length > 0 && el("div", { className: "att-meta" }, bottomNodes),
+      (leftMetaNodes.length > 0 || docIcons) &&
+        el("div", { className: "att-meta" }, [
+          el("span", { className: "att-meta-left" }, leftMetaNodes),
+          docIcons,
+        ]),
     ]
   );
 }
@@ -137,6 +185,7 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
     onExpand: callbacks.onExpand,
     onHover: callbacks.onHover,
     onLeave: callbacks.onLeave,
+    onOpenDocGroup: callbacks.onOpenDocGroup,
   };
 
   if (!isHistory && state.viewMode === "patients") {
