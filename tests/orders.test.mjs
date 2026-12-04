@@ -506,13 +506,22 @@ test("lab-order-modal prefills patient data, selects exams, saves groups, and pr
     modalEl.classList.add("hidden");
 
     const openedHtml = [];
+    let resolveNextHtml = null;
+    const waitNextHtml = () => new Promise((r) => { resolveNextHtml = r; });
     let storedGroups = [{ name: "Básico", keys: ["bioquimica|GLICEMIA", "bioquimica|CREATININA"] }];
 
     const labModal = createLabOrderModal({
       modalEl,
       clinical,
       pdfViewer: {
-        openHtmlString: (payload) => openedHtml.push(payload),
+        openHtmlString: (payload) => {
+          openedHtml.push(payload);
+          if (resolveNextHtml) {
+            const fn = resolveNextHtml;
+            resolveNextHtml = null;
+            fn(payload);
+          }
+        },
       },
       loadLogoDataUrl: async () => "data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E",
       loadStoredGroups: async () => storedGroups,
@@ -539,9 +548,9 @@ test("lab-order-modal prefills patient data, selects exams, saves groups, and pr
     assert.equal(modalEl.querySelector(".order-count-pill").textContent, "1 examen");
 
     const printBtn = modalEl.querySelector(".pdf-btn.primary");
-    await printBtn.click();
-    // Flush microtasks for async print handler
-    await new Promise((r) => setTimeout(r, 10));
+    const printedPromise = waitNextHtml();
+    printBtn.click();
+    await printedPromise;
 
     assert.equal(openedHtml.length, 1);
     assert.ok(openedHtml[0].html.includes("HEMOGRAMA"));
@@ -564,12 +573,21 @@ test("imaging-order-modal autofills all 3 forms, preserves per-tab marks, and ge
     const modalEl = createFakeElement("div");
     modalEl.classList.add("hidden");
     const openedPdfs = [];
+    let resolveNextPdf = null;
+    const waitNextPdf = () => new Promise((r) => { resolveNextPdf = r; });
 
     const imagingModal = createImagingOrderModal({
       modalEl,
       clinical,
       pdfViewer: {
-        openPdfBlob: (payload) => openedPdfs.push(payload),
+        openPdfBlob: (payload) => {
+          openedPdfs.push(payload);
+          if (resolveNextPdf) {
+            const fn = resolveNextPdf;
+            resolveNextPdf = null;
+            fn(payload);
+          }
+        },
       },
       getAssetUrl: (p) => p,
       loadPdfLib: async () => PDFLib,
@@ -621,8 +639,9 @@ test("imaging-order-modal autofills all 3 forms, preserves per-tab marks, and ge
 
     // Generate single PDF (Solicitud)
     const printBtn = modalEl.querySelector(".pdf-btn.primary");
+    const singleDone = waitNextPdf();
     printBtn.click();
-    await new Promise((r) => setTimeout(r, 60));
+    await singleDone;
 
     assert.equal(openedPdfs.length, 1);
     assert.equal(Buffer.from(openedPdfs[0].bytes.slice(0, 5)).toString("ascii"), "%PDF-");
@@ -630,8 +649,9 @@ test("imaging-order-modal autofills all 3 forms, preserves per-tab marks, and ge
 
     // Generate combined 3-in-1 PDF
     const printAllBtn = modalEl.querySelectorAll(".order-modal-actions .pdf-btn")[0];
+    const combinedDone = waitNextPdf();
     printAllBtn.click();
-    await new Promise((r) => setTimeout(r, 120));
+    await combinedDone;
 
     assert.equal(openedPdfs.length, 2);
     const mergedDoc = await PDFLib.PDFDocument.load(openedPdfs[1].bytes);
