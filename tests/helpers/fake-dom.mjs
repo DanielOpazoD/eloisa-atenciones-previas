@@ -99,6 +99,7 @@ function queryAll(root, selector) {
 export function createFakeElement(tag) {
   const listeners = new Map();
   let _className = "";
+  let _textContent = "";
   const classList = createClassList();
 
   const node = {
@@ -114,7 +115,13 @@ export function createFakeElement(tag) {
       for (const p of parts) classList.add(p);
     },
     classList,
-    textContent: "",
+    get textContent() {
+      return _textContent;
+    },
+    set textContent(val) {
+      _textContent = val == null ? "" : String(val);
+      this.children = [];
+    },
     value: "",
     checked: false,
     src: "",

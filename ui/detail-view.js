@@ -7,7 +7,14 @@ import { buildTimelineNodes } from "./timeline-view.js";
 function makeSection(
   title,
   contentNodes,
-  { variant = "", collapsible = false, open = false, onCopyAction = null, copyLabel = "Copiar" } = {}
+  {
+    variant = "",
+    collapsible = false,
+    open = false,
+    onCopyAction = null,
+    copyLabel = "Copiar",
+    headerActions = [],
+  } = {}
 ) {
   if (collapsible) {
     return el(
@@ -23,9 +30,9 @@ function makeSection(
     );
   }
 
-  const headerChildren = [el("span", { text: title })];
+  const actionNodes = [...(headerActions || []).filter(Boolean)];
   if (onCopyAction) {
-    headerChildren.push(
+    actionNodes.push(
       el("button", {
         className: "section-copy-btn",
         type: "button",
@@ -39,13 +46,20 @@ function makeSection(
     );
   }
 
+  const headerChildren = [el("span", { text: title })];
+  if (actionNodes.length === 1) {
+    headerChildren.push(actionNodes[0]);
+  } else if (actionNodes.length > 1) {
+    headerChildren.push(el("div", { className: "section-header-actions" }, actionNodes));
+  }
+
   return el("section", { className: `section-card ${variant}`.trim() }, [
     el("div", { className: "section-header" }, headerChildren),
     el("div", { className: "section-content" }, contentNodes),
   ]);
 }
 
-function buildActionsMenuWrap(att, { onClinicalAction, registerOpenMenu }) {
+function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, registerOpenMenu }) {
   if (!onClinicalAction || !att) return null;
 
   const makeActionItem = ({ icon, label, sub, action }) => ({
@@ -61,34 +75,51 @@ function buildActionsMenuWrap(att, { onClinicalAction, registerOpenMenu }) {
     onSelect: () => onClinicalAction(att, action),
   });
 
+  const canEditAnamnesis =
+    typeof clinical?.canEditAttentionAnamnesis === "function" &&
+    clinical.canEditAttentionAnamnesis(att, state?.session);
+
+  const items = [
+    makeActionItem({
+      icon: "flask",
+      label: "Orden de laboratorio",
+      sub: "Autocompletada · exámenes HHR",
+      action: "lab",
+    }),
+    makeActionItem({
+      icon: "scan",
+      label: "Orden de imágenes",
+      sub: "Solicitud · Contraste · Consentimiento",
+      action: "imaging",
+    }),
+    makeActionItem({
+      icon: "spark",
+      label: "Asistente IA (sin ID)",
+      sub: "Resumen · Evolución · Fármacos · API",
+      action: "ai",
+    }),
+  ];
+
+  if (canEditAnamnesis) {
+    items.push(
+      makeActionItem({
+        icon: "edit",
+        label: "Editar anamnesis (Eloísa)",
+        sub: "Guardar directo · atención abierta",
+        action: "edit-anamnesis",
+      })
+    );
+  }
+
   return createDropdownMenu({
     wrapClass: "print-menu-wrap actions-menu-wrap",
     triggerClass: "icon-act-btn primary print-menu-trigger actions-menu-trigger",
     menuClass: "print-menu actions-menu",
-    triggerTitle: "Acciones: Laboratorio, Imágenes o Asistente IA sin ID",
+    triggerTitle: "Acciones: Laboratorio, Imágenes, Asistente IA o Editar anamnesis",
     triggerAriaLabel: "Acciones clínicas",
     menuAriaLabel: "Acciones clínicas",
     triggerChildren: [svgIcon("actions", 13), el("span", { className: "print-caret", text: "▾" })],
-    items: [
-      makeActionItem({
-        icon: "flask",
-        label: "Orden de laboratorio",
-        sub: "Autocompletada · exámenes HHR",
-        action: "lab",
-      }),
-      makeActionItem({
-        icon: "scan",
-        label: "Orden de imágenes",
-        sub: "Solicitud · Contraste · Consentimiento",
-        action: "imaging",
-      }),
-      makeActionItem({
-        icon: "spark",
-        label: "Asistente IA (sin ID)",
-        sub: "Resumen · Evolución · Fármacos · API",
-        action: "ai",
-      }),
-    ],
+    items,
     registerOpenMenu,
   });
 }
@@ -183,7 +214,12 @@ function renderPatientBanner(
       })
     : null;
 
-  const actionsMenuWrap = buildActionsMenuWrap(att, { onClinicalAction, registerOpenMenu });
+  const actionsMenuWrap = buildActionsMenuWrap(att, {
+    state,
+    clinical,
+    onClinicalAction,
+    registerOpenMenu,
+  });
 
   const actions = [
     actionsMenuWrap,
@@ -234,7 +270,10 @@ function renderPatientBanner(
   ]);
 }
 
-function renderScheduledAppointmentSection(att, { onOpenHistory, onClinicalAction }) {
+function renderScheduledAppointmentSection(
+  att,
+  { state, clinical, onOpenHistory, onClinicalAction }
+) {
   if (!att?.isScheduledOnly) return null;
 
   const details = [
@@ -263,12 +302,28 @@ function renderScheduledAppointmentSection(att, { onOpenHistory, onClinicalActio
     ])
   );
 
+  const canEdit =
+    onClinicalAction &&
+    typeof clinical?.canEditAttentionAnamnesis === "function" &&
+    clinical.canEditAttentionAnamnesis(att, state?.session);
+
   const actionButtons = [
-    onOpenHistory &&
+    canEdit &&
       el(
         "button",
         {
           className: "primary-sm-btn scheduled-action-btn",
+          type: "button",
+          dataset: { detailAction: "edit-anamnesis" },
+          onClick: () => onClinicalAction(att, "edit-anamnesis"),
+        },
+        [svgIcon("edit", 12), el("span", { text: "Redactar anamnesis" })]
+      ),
+    onOpenHistory &&
+      el(
+        "button",
+        {
+          className: `${canEdit ? "chip-btn" : "primary-sm-btn"} scheduled-action-btn`,
           type: "button",
           onClick: () => onOpenHistory(att),
         },
@@ -428,8 +483,35 @@ function renderAmendedSection(att) {
   return makeSection("Atención enmendada", items, { variant: "warning" });
 }
 
-function renderAnamnesisSection(att, query, { clinical, onCopy }) {
-  if (!att.anamnesis.length) return null;
+function renderAnamnesisSection(att, query, { state, clinical, onCopy, onClinicalAction }) {
+  const canEdit =
+    Boolean(onClinicalAction) &&
+    !att?.isScheduledOnly &&
+    typeof clinical?.canEditAttentionAnamnesis === "function" &&
+    clinical.canEditAttentionAnamnesis(att, state?.session);
+
+  if (!att.anamnesis.length) {
+    if (!canEdit) return null;
+    return makeSection("Anamnesis / Evolución", [
+      el("div", { className: "anam-empty-edit" }, [
+        el("span", {
+          className: "item-sub",
+          text: "Atención abierta sin anamnesis guardada aún.",
+        }),
+        el(
+          "button",
+          {
+            className: "primary-sm-btn",
+            type: "button",
+            dataset: { detailAction: "edit-anamnesis" },
+            onClick: () => onClinicalAction(att, "edit-anamnesis"),
+          },
+          [svgIcon("edit", 11), el("span", { text: "Redactar en Eloísa" })]
+        ),
+      ]),
+    ]);
+  }
+
   const nodes = [];
   for (const a of att.anamnesis) {
     if (a.motivo) {
@@ -450,8 +532,25 @@ function renderAnamnesisSection(att, query, { clinical, onCopy }) {
     }
   }
   const text = clinical.buildSectionPlainText(att, "anamnesis");
+  const headerActions = canEdit
+    ? [
+        el("button", {
+          className: "section-copy-btn section-edit-btn",
+          type: "button",
+          text: "✎ Editar",
+          title: "Editar y guardar anamnesis directo en Eloísa",
+          dataset: { detailAction: "edit-anamnesis" },
+          onClick: (e) => {
+            e.stopPropagation();
+            onClinicalAction(att, "edit-anamnesis");
+          },
+        }),
+      ]
+    : [];
+
   return makeSection("Anamnesis / Evolución", nodes, {
     onCopyAction: text ? () => onCopy(text, "Anamnesis copiada") : null,
+    headerActions,
   });
 }
 
@@ -796,6 +895,8 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
 
     const actionsMenuNode = visible.length
       ? buildActionsMenuWrap(visible[0], {
+          state,
+          clinical,
           onClinicalAction: callbacks.onClinicalAction,
           registerOpenMenu,
         })
@@ -842,7 +943,12 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     dom.detailContentWrap.classList.remove("hidden");
 
     const query = state.searchQuery;
-    const copyCtx = { clinical, onCopy: callbacks.onCopy };
+    const copyCtx = {
+      state,
+      clinical,
+      onCopy: callbacks.onCopy,
+      onClinicalAction: callbacks.onClinicalAction,
+    };
 
     const nodes = [
       renderPatientBanner(att, {
@@ -874,6 +980,8 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
 
     const sections = [
       renderScheduledAppointmentSection(att, {
+        state,
+        clinical,
         onOpenHistory: callbacks.onOpenHistory,
         onClinicalAction: callbacks.onClinicalAction,
       }),

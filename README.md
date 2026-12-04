@@ -2,7 +2,15 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v3.1.0`)
+## Funcionalidades principales (`v4.0.0`)
+
+- **Búsqueda dirigida global por RUN/RUT en todo Eloísa (`Enter ↵`):**
+  - Escribe el RUN de **cualquier paciente registrado en Eloísa** (hayas tenido atenciones previas con él o nunca antes) en el buscador superior y presiona **`Enter`** o pulsa **Buscar RUN en todo Eloísa**.
+  - Consulta `Inscripcion/UsuarioApsRut/<RUTCONDV>/<IdNodo>` con fallback cross-nodo (`/0`), valida el dígito verificador con aviso no bloqueante y abre al instante su historial longitudinal completo.
+
+- **Editor y guardado directo de Anamnesis en Eloísa (`v4.0`) + puente 1-clic desde Asistente IA:**
+  - Disponible exclusivamente en tus **propias atenciones abiertas (`Estado === 1` o citaciones `Iniciado`)**, desde el encabezado de *Anamnesis / Evolución* (`✎ Editar`), el menú `📋+ ▾` o el botón **`✎ Llevar a Anamnesis`** tras generar un borrador en **Asistente IA (sin ID)**.
+  - Lee primero el texto vigente y el token optimista `TimeStamp` desde `GET FichaClinica/Atencion/...`, guarda con `PUT FichaClinica/Anamnesis/<IdAtencion>` (`Ctrl/Cmd+S`) con bloqueo *single-flight* sin cerrar la atención, nunca sobreescribe silenciosamente texto ya escrito en Eloísa al traer un borrador de IA (*Agregar al final* / *Reemplazar texto*), y protege tu borrador ante conflictos de concurrencia (`409`).
 
 - **Pacientes citados de hoy y filtro por estado (`☰` → *Estado de cita / atención*):**
   - Reconoce automáticamente todos los pacientes citados del día y del rango activo combinando `Citas/ListaPacientesCitados` + lectura en vivo de la tabla *Pacientes citados* de Eloísa, mostrando todos los estados: **Agendado**, **En espera**, **Iniciado**, **Completado**, **Inasistente**, **Pendiente** y **Cancelado**.
@@ -57,19 +65,21 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │       ├── deidentify.js    # Motor de desidentificación clínica (doble capa + verificador fail-closed)
 │       ├── ai-context.js    # Empaquetador ClinicalCaseV1, presupuesto de tokens y 5 presets clínicos
 │       ├── ai-providers.js  # Accessor ESM de proveedores IA
+│       ├── write-contracts.js # Elegibilidad de escritura, normalización de borradores IA y contratos v4.0
 │       └── types.js         # Contratos JSDoc canónicos verificados con tsc --noEmit
 ├── ui/
 │   ├── bridge.js            # Frontera ÚNICA para APIs chrome.* (runtime, storage, tabs, permissions)
 │   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, createDropdownMenu, debounce
 │   ├── store.js             # Estado canónico reactivo con slices sucios
 │   ├── session-cache.js     # Caché RAM de sesión (TTL 4h, aislamiento por profesional, cero disco)
-│   ├── data-loader.js       # Orquestación SWR caché/red, historial paciente y deduplicación en vuelo
-│   ├── filter-bar.js        # Filtros clínicos dinámicos (Telemedicina/tipo, IC, píldoras y progreso)
+│   ├── data-loader.js       # Orquestación SWR caché/red, búsqueda global por RUN, historial paciente y deduplicación
+│   ├── filter-bar.js        # Filtros clínicos dinámicos (Estado, Telemedicina/tipo, IC, píldoras y progreso)
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
 │   ├── pdf-viewer.js        # Modal PDF/impresión (Chrome + Opera /OpenAction), pestañas y caché LRU
 │   ├── print-document.js    # Constructor XSS-safe + controlador de impresión (atención / médicas / ficha)
 │   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
-│   ├── ai-assistant-modal.js # Modal Asistente IA sin ID (copiar offline + API Claude/OpenAI/DeepSeek)
+│   ├── ai-assistant-modal.js # Modal Asistente IA sin ID + puente 1-clic hacia editor de Anamnesis
+│   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
 │   ├── timeline-view.js     # Cronología longitudinal continua
 │   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable
 │   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo
