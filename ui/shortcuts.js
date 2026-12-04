@@ -38,6 +38,7 @@ export function bindKeyboardShortcuts({
   dom,
   getState,
   pdfViewer,
+  orderModals = [],
   detailView,
   onStepSelection,
   onExitTimeline,
@@ -47,8 +48,9 @@ export function bindKeyboardShortcuts({
     const target = /** @type {HTMLElement|null} */ (e.target);
     const tag = (target && target.tagName) || "";
     const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    const anyOrderModalOpen = orderModals.some((m) => m && m.isOpen());
 
-    if (e.key === "/" && !isTyping) {
+    if (e.key === "/" && !isTyping && !anyOrderModalOpen && !pdfViewer.isOpen()) {
       e.preventDefault();
       dom.searchInput.focus();
       dom.searchInput.select();
@@ -59,6 +61,12 @@ export function bindKeyboardShortcuts({
       if (pdfViewer.isOpen()) {
         pdfViewer.close();
         return;
+      }
+      for (const modal of orderModals) {
+        if (modal && modal.isOpen()) {
+          modal.close();
+          return;
+        }
       }
       if (detailView && detailView.closeMenus()) {
         return;
@@ -79,7 +87,7 @@ export function bindKeyboardShortcuts({
       }
     }
 
-    if (!isTyping && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    if (!isTyping && !anyOrderModalOpen && !pdfViewer.isOpen() && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       onStepSelection(e.key === "ArrowDown" ? 1 : -1);
     }

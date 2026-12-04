@@ -44,9 +44,96 @@ function makeSection(
   ]);
 }
 
+function buildActionsMenuWrap(att, { onClinicalAction, registerOpenMenu }) {
+  if (!onClinicalAction || !att) return null;
+  let menuEl = null;
+  let triggerBtn = null;
+  let wrapEl = null;
+
+  const closeThisMenu = () => {
+    if (menuEl) menuEl.classList.add("hidden");
+    if (triggerBtn) triggerBtn.setAttribute("aria-expanded", "false");
+  };
+
+  const makeActionItem = ({ icon, label, sub, action }) =>
+    el(
+      "button",
+      {
+        className: "print-menu-item actions-menu-item",
+        type: "button",
+        role: "menuitem",
+        dataset: { clinicalAction: action },
+        onClick: (e) => {
+          e.stopPropagation();
+          closeThisMenu();
+          if (registerOpenMenu) registerOpenMenu(null);
+          onClinicalAction(att, action);
+        },
+      },
+      [
+        el("span", { className: "actions-menu-icon" }, [svgIcon(icon, 14)]),
+        el("span", { className: "actions-menu-copy" }, [
+          el("span", { className: "actions-menu-label", text: label }),
+          sub && el("span", { className: "actions-menu-sub", text: sub }),
+        ]),
+      ]
+    );
+
+  menuEl = el(
+    "div",
+    {
+      className: "print-menu actions-menu hidden",
+      role: "menu",
+      "aria-label": "Acciones clínicas",
+    },
+    [
+      makeActionItem({
+        icon: "flask",
+        label: "Orden de laboratorio",
+        sub: "Autocompletada · exámenes HHR",
+        action: "lab",
+      }),
+      makeActionItem({
+        icon: "scan",
+        label: "Orden de imágenes",
+        sub: "Solicitud · Contraste · Consentimiento",
+        action: "imaging",
+      }),
+    ]
+  );
+
+  triggerBtn = el(
+    "button",
+    {
+      className: "icon-act-btn primary print-menu-trigger actions-menu-trigger",
+      type: "button",
+      title: "Acciones: Orden de laboratorio u Orden de imágenes",
+      "aria-label": "Acciones clínicas",
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      onClick: (e) => {
+        e.stopPropagation();
+        const opening = menuEl.classList.contains("hidden");
+        if (opening) {
+          menuEl.classList.remove("hidden");
+          triggerBtn.setAttribute("aria-expanded", "true");
+          if (registerOpenMenu) registerOpenMenu({ wrap: wrapEl, close: closeThisMenu });
+        } else {
+          closeThisMenu();
+          if (registerOpenMenu) registerOpenMenu(null);
+        }
+      },
+    },
+    [svgIcon("actions", 13), el("span", { className: "print-caret", text: "▾" })]
+  );
+
+  wrapEl = el("div", { className: "print-menu-wrap actions-menu-wrap" }, [triggerBtn, menuEl]);
+  return wrapEl;
+}
+
 function renderPatientBanner(
   att,
-  { state, clinical, onCopy, onOpenHistory, onPrintOption, registerOpenMenu }
+  { state, clinical, onCopy, onOpenHistory, onPrintOption, onClinicalAction, registerOpenMenu }
 ) {
   const isMine = clinical.isOwnAttention(att, state.session?.fnpId);
   const otherProviders = isMine
@@ -142,7 +229,10 @@ function renderPatientBanner(
     printMenuWrap = el("div", { className: "print-menu-wrap" }, [triggerBtn, menuEl]);
   }
 
+  const actionsMenuWrap = buildActionsMenuWrap(att, { onClinicalAction, registerOpenMenu });
+
   const actions = [
+    actionsMenuWrap,
     printMenuWrap,
     state.mode !== "patientHistory" &&
       el(
@@ -700,6 +790,11 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
       return;
     }
 
+    const timelineActionsMenu = buildActionsMenuWrap(visible[0], {
+      onClinicalAction: callbacks.onClinicalAction,
+      registerOpenMenu,
+    });
+
     const header = el("div", { className: "timeline-header" }, [
       el("div", { className: "timeline-title" }, [
         el("strong", {
@@ -711,16 +806,19 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
           text: ` · ${visible.length} atenci${visible.length === 1 ? "ón" : "ones"} en orden cronológico inverso`,
         }),
       ]),
-      el("button", {
-        className: "action-chip",
-        type: "button",
-        text: "Copiar últimas 5",
-        onClick: () =>
-          callbacks.onCopy(
-            clinical.buildTimelineTextSummary(visible, 5),
-            "Cronología clínica copiada"
-          ),
-      }),
+      el("div", { className: "timeline-header-actions" }, [
+        timelineActionsMenu,
+        el("button", {
+          className: "action-chip",
+          type: "button",
+          text: "Copiar últimas 5",
+          onClick: () =>
+            callbacks.onCopy(
+              clinical.buildTimelineTextSummary(visible, 5),
+              "Cronología clínica copiada"
+            ),
+        }),
+      ]),
     ]);
 
     const entries = visible.map((att) => {
@@ -834,6 +932,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
         onCopy: callbacks.onCopy,
         onOpenHistory: callbacks.onOpenHistory,
         onPrintOption: callbacks.onPrintOption,
+        onClinicalAction: callbacks.onClinicalAction,
         registerOpenMenu,
       }),
     ];

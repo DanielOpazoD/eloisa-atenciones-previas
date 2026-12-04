@@ -8,6 +8,7 @@ Thumbs.db
 # Clinical captures / sensitive files (NEVER commit)
 *.har
 *.pdf
+!forms/*.pdf
 *.csv
 *.xlsx
 .env

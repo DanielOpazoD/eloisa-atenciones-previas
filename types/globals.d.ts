@@ -6,6 +6,7 @@
 
 declare const chrome: {
   runtime: {
+    getURL?(path: string): string;
     sendMessage(message: any): Promise<any>;
     onMessage: {
       addListener(
@@ -93,6 +94,7 @@ interface Window {
     };
   };
   __ELOISA_ATENCIONES_PREVIAS_BRIDGE__?: boolean;
+  PDFLib?: any;
 }
 
 declare var EloisaContracts: any;

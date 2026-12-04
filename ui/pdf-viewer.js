@@ -286,6 +286,73 @@ export function createPdfViewer({
     }
   }
 
+  /**
+   * Synchronously opens a generated HTML document (e.g. Hospital Hanga Roa Lab Order)
+   * inside the preview/print modal using an ephemeral Blob URL auto-revoked on close.
+   */
+  function openHtmlString({ html, title, fileName }) {
+    pdfGate.next();
+    revokeEphemeral();
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const blobUrl = URL.createObjectURL(blob);
+    activePdfState = {
+      docs: [],
+      index: 0,
+      blobUrl,
+      fileName: fileName || "orden_laboratorio.html",
+      isHtmlReport: true,
+      ephemeralBlobUrl: blobUrl,
+    };
+
+    dom.pdfModalTitle.textContent = title || "Orden de laboratorio";
+    dom.pdfDocTabs.classList.add("hidden");
+    dom.pdfDocTabs.replaceChildren();
+    dom.btnPdfDownload.textContent = "⬇ HTML";
+    dom.pdfLoading.classList.add("hidden");
+    dom.pdfError.classList.add("hidden");
+    dom.pdfFrame.classList.add("is-html-report");
+    dom.pdfFrame.src = blobUrl;
+    dom.pdfFrame.classList.remove("hidden");
+    dom.btnPdfPrint.disabled = false;
+    dom.btnPdfDownload.disabled = false;
+    dom.btnPdfNewTab.disabled = false;
+    dom.pdfModal.classList.remove("hidden");
+  }
+
+  /**
+   * Synchronously opens generated PDF bytes (e.g. filled Imaging forms via pdf-lib)
+   * inside the preview/print modal using an ephemeral Blob URL auto-revoked on close.
+   */
+  function openPdfBlob({ bytes, title, fileName }) {
+    pdfGate.next();
+    revokeEphemeral();
+    const blob =
+      bytes instanceof Blob ? bytes : new Blob([bytes], { type: "application/pdf" });
+    const blobUrl = URL.createObjectURL(blob);
+    activePdfState = {
+      docs: [],
+      index: 0,
+      blobUrl,
+      fileName: fileName || "orden_imagenes.pdf",
+      isHtmlReport: false,
+      ephemeralBlobUrl: blobUrl,
+    };
+
+    dom.pdfModalTitle.textContent = title || "Orden de imágenes";
+    dom.pdfDocTabs.classList.add("hidden");
+    dom.pdfDocTabs.replaceChildren();
+    dom.btnPdfDownload.textContent = "⬇ PDF";
+    dom.pdfLoading.classList.add("hidden");
+    dom.pdfError.classList.add("hidden");
+    dom.pdfFrame.classList.remove("is-html-report");
+    dom.pdfFrame.src = blobUrl;
+    dom.pdfFrame.classList.remove("hidden");
+    dom.btnPdfPrint.disabled = false;
+    dom.btnPdfDownload.disabled = false;
+    dom.btnPdfNewTab.disabled = false;
+    dom.pdfModal.classList.remove("hidden");
+  }
+
   function bindEvents() {
     dom.btnPdfClose.addEventListener("click", close);
 
@@ -304,7 +371,7 @@ export function createPdfViewer({
       triggerBlobDownload(activePdfState.blobUrl, activePdfState.fileName);
       showToast(
         activePdfState.isHtmlReport
-          ? `Ficha descargada: ${activePdfState.fileName}`
+          ? `Documento descargado: ${activePdfState.fileName}`
           : `PDF descargado: ${activePdfState.fileName}`
       );
     });
@@ -321,6 +388,8 @@ export function createPdfViewer({
     isOpen,
     openDocs,
     openAsyncHtmlReport,
+    openHtmlString,
+    openPdfBlob,
     downloadDoc,
     close,
     clearCache,

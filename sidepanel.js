@@ -14,12 +14,17 @@ import {
   saveSessionValue,
   clearSessionStorage,
   subscribeSessionBroadcast,
+  getExtensionAssetUrl,
+  loadPdfLib,
+  loadHhrLogoDataUrl,
 } from "./ui/bridge.js";
 import { createStore, PREFS_KEY } from "./ui/store.js";
 import { createListView } from "./ui/list-view.js";
 import { createDetailView } from "./ui/detail-view.js";
 import { createFilterBar } from "./ui/filter-bar.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
+import { createLabOrderModal } from "./ui/lab-order-modal.js";
+import { createImagingOrderModal } from "./ui/imaging-order-modal.js";
 import { createPrintController } from "./ui/print-document.js";
 import { createSessionCache } from "./ui/session-cache.js";
 import { createHydrator } from "./ui/hydrator.js";
@@ -118,6 +123,9 @@ const dom = {
 
   toast: $("toast"),
 
+  labOrderModal: $("labOrderModal"),
+  imagingOrderModal: $("imagingOrderModal"),
+
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
   pdfDocTabs: $("pdfDocTabs"),
@@ -151,6 +159,36 @@ const pdfViewer = createPdfViewer({
   showToast,
 });
 
+const labOrderModal = createLabOrderModal({
+  modalEl: dom.labOrderModal,
+  clinical: C,
+  pdfViewer,
+  loadLogoDataUrl: loadHhrLogoDataUrl,
+  loadStoredGroups: () => loadStoredValue(C.LAB_GROUPS_STORAGE_KEY),
+  saveStoredGroups: (groups) => saveStoredValue(C.LAB_GROUPS_STORAGE_KEY, groups),
+  showToast,
+});
+
+const imagingOrderModal = createImagingOrderModal({
+  modalEl: dom.imagingOrderModal,
+  clinical: C,
+  pdfViewer,
+  getAssetUrl: getExtensionAssetUrl,
+  loadPdfLib,
+  showToast,
+});
+
+function handleClinicalAction(att, action) {
+  if (!att) return;
+  if (action === "lab") {
+    imagingOrderModal.close();
+    labOrderModal.open(att, state.session);
+  } else if (action === "imaging") {
+    labOrderModal.close();
+    imagingOrderModal.open(att, state.session);
+  }
+}
+
 const listView = createListView({
   dom,
   store,
@@ -181,6 +219,7 @@ const detailView = createDetailView({
     onCopy: copyWithToast,
     onOpenHistory: openPatientFullHistory,
     onPrintOption: printController.handlePrintOption,
+    onClinicalAction: handleClinicalAction,
     onOpenDoc: (doc, actionMode) => {
       if (actionMode === "download") pdfViewer.downloadDoc(doc);
       else pdfViewer.openDocs([doc], 0);
@@ -468,6 +507,8 @@ function handleSessionLost(message) {
   detailInFlight.clear();
   activeMyRange = null;
   sessionCache.purge().catch(() => {});
+  labOrderModal.close();
+  imagingOrderModal.close();
   pdfViewer.clearCache();
   store.resetForLoggedOut();
   showGate({
@@ -965,6 +1006,7 @@ function bindEvents() {
     dom,
     getState: () => state,
     pdfViewer,
+    orderModals: [labOrderModal, imagingOrderModal],
     detailView,
     onStepSelection: stepSelection,
     onExitTimeline: () => store.setPatientHistoryView("individual"),
@@ -981,6 +1023,8 @@ function bindEvents() {
         detailInFlight.clear();
         activeMyRange = null;
         if (userChanged) sessionCache.purge().catch(() => {});
+        labOrderModal.close();
+        imagingOrderModal.close();
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);
