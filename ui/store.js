@@ -1,5 +1,6 @@
 /**
  * Pure side-panel state store (testable in Node without Chrome/DOM APIs).
+ * All encounter mutations flow through immutable store actions.
  */
 
 export const PREFS_KEY = "eloisa_ap_prefs_v1";
@@ -117,6 +118,104 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     patch(state.patientAttentions);
   }
 
+  function applyCachedDataToAttention(att) {
+    if (!att) return null;
+    let out = att;
+    if (state.fullAttCache.has(out.id)) {
+      const fullCached = state.fullAttCache.get(out.id);
+      out = clinical.mergeFullAttention(
+        out,
+        fullCached.fullAttention,
+        fullCached.idUsuario || 0
+      );
+    }
+    if (state.detailCache.has(out.id)) {
+      const detCached = state.detailCache.get(out.id);
+      out = clinical.mergeAttentionDetail(out, detCached.detail, detCached.idUsuario || 0);
+    }
+    return out;
+  }
+
+  /**
+   * Immutably updates resolved userId and/or open-attention state for an encounter.
+   */
+  function patchAttentionMeta(attId, { idUsuario = 0, estadoAtencion = 0 } = {}) {
+    const existing = findAttentionById(attId);
+    if (!existing) return { updated: null, visualChanged: false };
+
+    const nextUid = idUsuario > 0 && !(existing.idUsuario > 0) ? idUsuario : existing.idUsuario;
+    const hasEstado = estadoAtencion > 0;
+    const nextEstado = hasEstado ? estadoAtencion : existing.estadoAtencion;
+    const nextAbierta = hasEstado
+      ? clinical.computeIsOpenAttention({
+          estadoAtencion: nextEstado,
+          idEstadoPacienteCita: existing.idEstadoPacienteCita,
+        })
+      : existing.flags.abierta;
+
+    const visualChanged = existing.flags.abierta !== nextAbierta;
+    if (
+      nextUid === existing.idUsuario &&
+      nextEstado === existing.estadoAtencion &&
+      !visualChanged
+    ) {
+      return { updated: existing, visualChanged: false };
+    }
+
+    const updated = {
+      ...existing,
+      idUsuario: nextUid,
+      estadoAtencion: nextEstado,
+      flags: {
+        ...existing.flags,
+        abierta: nextAbierta,
+        incompleta: nextAbierta,
+      },
+    };
+    replaceAttention(updated);
+    return { updated, visualChanged };
+  }
+
+  /**
+   * Immutably hydrates an encounter with a full per-patient HistorialAtencion record.
+   */
+  function applyFullAttention(attId, rawFull, resolvedUid = 0) {
+    const existing = findAttentionById(attId);
+    if (!existing) return null;
+    const uid = resolvedUid > 0 ? resolvedUid : existing.idUsuario || 0;
+    state.fullAttCache.set(attId, { fullAttention: rawFull, idUsuario: uid });
+    const merged = clinical.mergeFullAttention(existing, rawFull, uid);
+    replaceAttention(merged);
+    return merged;
+  }
+
+  function markDocsHydrated(attId, resolvedUid = 0) {
+    const existing = findAttentionById(attId);
+    if (!existing) return null;
+    if (existing.docsHydrated && !(resolvedUid > 0 && !(existing.idUsuario > 0))) {
+      return existing;
+    }
+    const updated = {
+      ...existing,
+      idUsuario: resolvedUid > 0 ? resolvedUid : existing.idUsuario,
+      docsHydrated: true,
+    };
+    replaceAttention(updated);
+    return updated;
+  }
+
+  function setDetailLoadingState(attId, { loading, error = "" }) {
+    const existing = findAttentionById(attId);
+    if (!existing) return null;
+    const updated = {
+      ...existing,
+      detailLoading: Boolean(loading),
+      detailError: error,
+    };
+    replaceAttention(updated);
+    return updated;
+  }
+
   function computeDateRange(days, now = new Date()) {
     const to = new Date(now.getTime());
     const from = new Date(to.getFullYear(), to.getMonth(), to.getDate());
@@ -170,6 +269,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     getDisplayedAttentionId,
     findAttentionById,
     replaceAttention,
+    applyCachedDataToAttention,
+    patchAttentionMeta,
+    applyFullAttention,
+    markDocsHydrated,
+    setDetailLoadingState,
     computeDateRange,
     applyPreferences,
     serializePreferences,

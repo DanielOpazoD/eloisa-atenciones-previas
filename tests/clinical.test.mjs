@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-
-const require = createRequire(import.meta.url);
-const C = require("../lib/clinical.js");
+import * as C from "../lib/clinical/index.js";
 
 test("formatRut and normalizeRut handle Chilean RUTs cleanly", () => {
   assert.equal(C.formatRut("123456785"), "12.345.678-5");
