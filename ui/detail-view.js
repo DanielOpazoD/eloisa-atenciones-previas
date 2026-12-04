@@ -1,7 +1,7 @@
 /**
  * Modular clinical content renderer for a single encounter (small, focused section builders).
  */
-import { el, buildHighlightedNodes } from "./dom.js";
+import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 
 function makeSection(
   title,
@@ -48,29 +48,29 @@ function renderPatientBanner(
   att,
   { state, clinical, onCopy, onOpenHistory, onGoToEloisaWithRut, onOpenDoc }
 ) {
-  const metaBadges = [];
-  if (att.rutFormatted) {
-    metaBadges.push(el("span", { className: "phi", text: `RUN ${att.rutFormatted}` }));
-  }
-  if (att.ageText) metaBadges.push(el("span", { text: `· ${att.ageText}` }));
-  if (att.sexLabel) metaBadges.push(el("span", { text: `· ${att.sexLabel}` }));
+  const isMine = clinical.isOwnAttention(att, state.session?.fnpId);
+  const otherProviders = isMine
+    ? ""
+    : att.funcionarios
+        .map((f) => (f.instrumento ? `${f.nombre} (${f.instrumento})` : f.nombre))
+        .join(", ");
+
+  const metaParts = [];
+  if (att.rutFormatted) metaParts.push(el("span", { className: "phi", text: att.rutFormatted }));
+  if (att.ageText) metaParts.push(el("span", { text: `· ${att.ageText}` }));
+  if (att.sexLabel) metaParts.push(el("span", { text: `· ${att.sexLabel[0]}` }));
+  if (att.tipoDeAtencion) metaParts.push(el("span", { text: `· ${att.tipoDeAtencion}` }));
+  if (otherProviders) metaParts.push(el("span", { text: `· ${otherProviders}` }));
 
   const encBadges = [];
   if (att.flags.esUrgencia) encBadges.push(el("span", { className: "badge badge-red", text: "Urgencia" }));
-  if (att.flags.esAuge) encBadges.push(el("span", { className: "badge badge-blue", text: "GES" }));
   if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
-  if (att.flags.esEspontanea) encBadges.push(el("span", { className: "badge badge-slate", text: "Espontánea" }));
-  if (att.flags.esGrupal) encBadges.push(el("span", { className: "badge badge-slate", text: "Grupal" }));
   if (att.flags.enmendada) encBadges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));
-
-  const prestadoresText = att.funcionarios
-    .map((f) => (f.instrumento ? `${f.nombre} (${f.instrumento})` : f.nombre))
-    .join(", ");
 
   const actions = [
     att.rutFormatted &&
       el("button", {
-        className: "action-chip secondary",
+        className: "icon-act-btn text-pill",
         type: "button",
         text: "RUN",
         title: "Copiar RUN",
@@ -78,71 +78,126 @@ function renderPatientBanner(
       }),
     att.rutFormatted &&
       onGoToEloisaWithRut &&
-      el("button", {
-        className: "action-chip secondary",
-        type: "button",
-        text: "Eloísa",
-        title: "Copia el RUN y enfoca Eloísa",
-        onClick: () => onGoToEloisaWithRut(att.rutFormatted),
-      }),
-    el("button", {
-      className: "action-chip",
-      type: "button",
-      text: "Copiar todo",
-      title: "Copiar resumen clínico completo",
-      onClick: () =>
-        onCopy(
-          clinical.buildPlainTextSummary(att),
-          "Resumen clínico copiado al portapapeles"
-        ),
-    }),
+      el(
+        "button",
+        {
+          className: "icon-act-btn",
+          type: "button",
+          title: "Copiar RUN e ir a Eloísa",
+          onClick: () => onGoToEloisaWithRut(att.rutFormatted),
+        },
+        [svgIcon("external", 12)]
+      ),
     onOpenDoc &&
-      el("button", {
-        className: "action-chip secondary",
-        type: "button",
-        text: "PDF",
-        title: "Ver / imprimir PDF completo de esta atención",
-        onClick: () =>
-          onOpenDoc(
-            {
-              kind: "atencion",
-              id: att.id,
-              attId: att.id,
-              label: `Atención ${att.fechaDisplay}`,
-              patientName: att.patientName,
-              fileName: `Atencion_${att.id}.pdf`,
-            },
-            "preview"
-          ),
-      }),
+      el(
+        "button",
+        {
+          className: "icon-act-btn",
+          type: "button",
+          title: "Imprimir PDF de esta atención",
+          onClick: () =>
+            onOpenDoc(
+              {
+                kind: "atencion",
+                id: att.id,
+                attId: att.id,
+                label: `Atención ${att.fechaDisplay}`,
+                patientName: att.patientName,
+                fileName: `Atencion_${att.id}.pdf`,
+              },
+              "preview"
+            ),
+        },
+        [svgIcon("printer", 13)]
+      ),
     state.mode !== "patientHistory" &&
-      el("button", {
-        className: "action-chip secondary",
-        type: "button",
-        text: "Historial",
-        title: "Ver historial completo del paciente",
-        onClick: () => onOpenHistory(att),
-      }),
+      el(
+        "button",
+        {
+          className: "icon-act-btn",
+          type: "button",
+          title: "Historial completo del paciente",
+          onClick: () => onOpenHistory(att),
+        },
+        [svgIcon("history", 13)]
+      ),
   ].filter(Boolean);
 
   return el("div", { className: "patient-banner" }, [
     el("div", { className: "patient-banner-top" }, [
-      el("h2", { className: "patient-banner-name phi", text: att.patientName }),
+      el("div", { className: "patient-name-wrap" }, [
+        el("h2", { className: "patient-banner-name phi", text: att.patientName }),
+        isMine &&
+          el(
+            "span",
+            {
+              className: "mine-indicator",
+              title: "Atención realizada por ti",
+            },
+            [svgIcon("mine", 12)]
+          ),
+      ]),
       el("span", { className: "badge badge-teal", text: att.fechaDisplay }),
     ]),
-    el("div", { className: "patient-banner-meta" }, [
-      ...metaBadges,
-      att.tipoDeAtencion && el("span", { text: `· ${att.tipoDeAtencion}` }),
-      prestadoresText && el("span", { text: `· ${prestadoresText}` }),
+    el("div", { className: "patient-banner-bottom" }, [
+      el("div", { className: "patient-banner-meta" }, [...metaParts, ...encBadges]),
+      el("div", { className: "patient-banner-actions" }, actions),
     ]),
-    encBadges.length > 0 && el("div", { className: "item-badges" }, encBadges),
-    el("div", { className: "patient-banner-actions" }, actions),
   ]);
 }
 
-function renderEmittedDocumentsSection(att, { clinical, onOpenDoc }) {
+function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGroup }) {
   const docs = clinical.getEmittedDocuments(att);
-  if (!docs.length) return null;
+  const byKind = new Map();
+  for (const d of docs) {
+    if (!byKind.has(d.kind)) byKind.set(d.kind, []);
+    byKind.get(d.kind).push(d);
+  }
+
+  const kindDefs = [
+    { kind: "receta", code: "Rx", name: "Receta", cls: "doc-icon-rx", alwaysShow: true },
+    { kind: "orden", code: "OA", name: "Orden atención", cls: "doc-icon-oa", alwaysShow: true },
+    { kind: "interconsulta", code: "IC", name: "Interconsulta", cls: "doc-icon-ic", alwaysShow: true },
+    { kind: "examen", code: "Ex", name: "Exámenes", cls: "doc-icon-ex", alwaysShow: false },
+  ];
+
+  const statusChips = [];
+  for (const def of kindDefs) {
+    const group = byKind.get(def.kind) || [];
+    if (!group.length && !def.alwaysShow) continue;
+
+    if (group.length > 0) {
+      const countTxt = group.length > 1 ? ` (${group.length})` : "";
+      statusChips.push(
+        el(
+          "button",
+          {
+            className: `doc-status-chip active ${def.cls}`,
+            type: "button",
+            title: `Imprimir ${def.name}: ${group.map((g) => g.label).join(" | ")}`,
+            onClick: () =>
+              onOpenDocGroup ? onOpenDocGroup(group) : onOpenDoc(group[0], "preview"),
+          },
+          [
+            el("span", { className: "doc-chip-code", text: def.code }),
+            el("span", { text: `${def.name}${countTxt}` }),
+            svgIcon("printer", 11),
+          ]
+        )
+      );
+    } else {
+      statusChips.push(
+        el(
+          "span",
+          {
+            className: "doc-status-chip empty",
+            title: `Sin ${def.name.toLowerCase()} en esta atención`,
+          },
+          [el("span", { text: `Sin ${def.name.toLowerCase()}` })]
+        )
+      );
+    }
+  }
 
   const clsByKind = {
     receta: "doc-icon-rx",
@@ -151,38 +206,47 @@ function renderEmittedDocumentsSection(att, { clinical, onOpenDoc }) {
     examen: "doc-icon-ex",
   };
 
-  const rows = docs.map((doc) =>
-    el("li", { className: "doc-row" }, [
-      el("span", {
-        className: `doc-pill ${clsByKind[doc.kind] || "doc-icon-ex"}`,
-        text: doc.code,
-      }),
-      el("div", { className: "doc-row-text" }, [
-        el("div", { className: "doc-row-label phi", text: doc.label }),
-        doc.sublabel && el("div", { className: "doc-row-sub", text: doc.sublabel }),
-      ]),
-      el("div", { className: "doc-row-actions" }, [
-        el("button", {
-          className: "doc-act-btn primary",
-          type: "button",
-          text: "Imprimir",
-          title: `Ver e imprimir ${doc.label}`,
-          onClick: () => onOpenDoc(doc, "preview"),
-        }),
-        el("button", {
-          className: "doc-act-btn",
-          type: "button",
-          text: "⬇",
-          title: `Descargar ${doc.fileName}`,
-          onClick: () => onOpenDoc(doc, "download"),
-        }),
-      ]),
-    ])
-  );
+  const bodyNodes = [el("div", { className: "doc-status-strip" }, statusChips)];
 
-  return makeSection(`Documentos emitidos (${docs.length})`, [
-    el("ul", { className: "doc-list" }, rows),
-  ]);
+  if (docs.length > 0) {
+    const rows = docs.map((doc) =>
+      el("li", { className: "doc-row" }, [
+        el("span", {
+          className: `doc-pill ${clsByKind[doc.kind] || "doc-icon-ex"}`,
+          text: doc.code,
+        }),
+        el("div", { className: "doc-row-text" }, [
+          el("div", { className: "doc-row-label phi", text: doc.label }),
+          doc.sublabel && el("div", { className: "doc-row-sub", text: doc.sublabel }),
+        ]),
+        el("div", { className: "doc-row-actions" }, [
+          el(
+            "button",
+            {
+              className: "icon-act-btn primary",
+              type: "button",
+              title: `Imprimir ${doc.label}`,
+              onClick: () => onOpenDoc(doc, "preview"),
+            },
+            [svgIcon("printer", 12)]
+          ),
+          el(
+            "button",
+            {
+              className: "icon-act-btn",
+              type: "button",
+              title: `Descargar ${doc.fileName}`,
+              onClick: () => onOpenDoc(doc, "download"),
+            },
+            [svgIcon("download", 12)]
+          ),
+        ]),
+      ])
+    );
+    bodyNodes.push(el("ul", { className: "doc-list" }, rows));
+  }
+
+  return el("section", { className: "docs-bar" }, bodyNodes);
 }
 
 function renderAmendedSection(att) {
@@ -233,7 +297,6 @@ function renderDiagnosesSection(att, query, { clinical, onCopy }) {
   const items = att.diagnosticos.map((d) => {
     const label = clinical.getPrimaryDiagnosisLabel(d);
     const inlineFlags = [];
-    if (d.esAuge) inlineFlags.push(el("span", { className: "badge badge-blue", text: "GES" }));
     if (d.esENO) inlineFlags.push(el("span", { className: "badge badge-amber", text: "ENO" }));
 
     return el("li", { className: "dx-row" }, [
@@ -487,25 +550,6 @@ function renderFormsSection(att) {
   );
 }
 
-function renderActivitiesSection(att) {
-  if (!att.actividades.length) return null;
-  const items = att.actividades.map((a) =>
-    el("li", { className: "item-row" }, [
-      el("div", {
-        className: "item-main",
-        text: `${a.cantidad > 1 ? `${a.cantidad}× ` : ""}${a.descripcion}`,
-      }),
-      a.detalle.length > 0 &&
-        el("div", { className: "item-sub phi", text: a.detalle.join(" · ") }),
-    ])
-  );
-  return makeSection(
-    "Actividades registradas",
-    [el("ul", { className: "item-list" }, items)],
-    { collapsible: true, open: false }
-  );
-}
-
 function renderAntecedentesSection(att, clinical) {
   if (!clinical.hasAnyAntecedentes(att.antecedentes)) return null;
   const blocks = [];
@@ -733,7 +777,11 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
 
   const sections = [
     renderAmendedSection(att),
-    renderEmittedDocumentsSection(att, { clinical, onOpenDoc: callbacks.onOpenDoc }),
+    renderEmittedDocumentsSection(att, {
+      clinical,
+      onOpenDoc: callbacks.onOpenDoc,
+      onOpenDocGroup: callbacks.onOpenDocGroup,
+    }),
     renderDiagnosesSection(att, query, copyCtx),
     renderAnamnesisSection(att, query, copyCtx),
     renderPrescriptionsSection(att, query, copyCtx),
@@ -765,7 +813,6 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
         ])
       : null,
     renderFormsSection(att),
-    renderActivitiesSection(att),
     renderAntecedentesSection(att, clinical),
   ].filter(Boolean);
 

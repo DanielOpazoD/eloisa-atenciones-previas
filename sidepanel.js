@@ -248,15 +248,6 @@ function renderList() {
       onExpand: expandAttention,
       onHover: scheduleHoverPreview,
       onLeave: cancelHoverPreview,
-      onOpenDocGroup: (att, docs) => {
-        if (att) {
-          state.pinnedId = att.id;
-          state.previewedId = null;
-          syncListSelectionClasses(dom.attentionList, state);
-          renderDetail();
-        }
-        openPdfModalWithDocs(docs, 0);
-      },
       onTogglePatientGroup: (key) => {
         if (state.expandedPatients.has(key)) state.expandedPatients.delete(key);
         else state.expandedPatients.add(key);
@@ -280,6 +271,9 @@ function renderDetail() {
         } else {
           openPdfModalWithDocs([doc], 0);
         }
+      },
+      onOpenDocGroup: (docs) => {
+        openPdfModalWithDocs(docs, 0);
       },
       onGoToEloisaWithRut: async (rut) => {
         await copyTextToClipboard(rut);
