@@ -1,0 +1,410 @@
+/**
+ * Purely injectable encounter data loader:
+ * - SWR RAM session-cache hit (<50ms) + 7-day incremental revalidation
+ * - Full my-attentions fetch
+ * - Per-patient full-history fetch
+ * - Deduplicated attention detail fetch
+ * Zero direct Chrome/DOM dependencies — 100% unit-testable in Node.
+ */
+import { debounce } from "./dom.js";
+
+const DEFAULT_REVALIDATE_RECENT_DAYS = 7;
+
+/**
+ * @param {{
+ *   store: any,
+ *   clinical: any,
+ *   callBridge: (msg: any) => Promise<any>,
+ *   sessionCache: any,
+ *   hydrator: any,
+ *   showWorkspace: () => void,
+ *   showToast: (msg: string) => void,
+ *   onSessionLost: (msg?: string) => void,
+ *   onRowUpdated: (att: any) => void,
+ *   onRenderDetail: (opts?: { deferIfMenuOpen?: boolean }) => void,
+ *   setRefreshing: (spinning: boolean) => void,
+ *   syncCustomDateInputs: (fromInput: string, toInput: string) => void,
+ *   revalidateRecentDays?: number,
+ * }} opts
+ */
+export function createDataLoader({
+  store,
+  clinical,
+  callBridge,
+  sessionCache,
+  hydrator,
+  showWorkspace,
+  showToast,
+  onSessionLost,
+  onRowUpdated,
+  onRenderDetail,
+  setRefreshing,
+  syncCustomDateInputs,
+  revalidateRecentDays = DEFAULT_REVALIDATE_RECENT_DAYS,
+}) {
+  const { state, myGate, patientGate } = store;
+  const { ACTIONS, ERROR_CODES } = clinical;
+
+  /** Local request deduplication map for detail fetches (not UI state). */
+  const detailInFlight = new Map();
+  /** @type {{ datePresetDays: number, fromDate: string, toDate: string }|null} */
+  let activeMyRange = null;
+
+  function resetTransientState() {
+    detailInFlight.clear();
+    activeMyRange = null;
+  }
+
+  function persistActiveMySessionCache() {
+    if (
+      !state.session?.loggedIn ||
+      state.myLoading ||
+      !activeMyRange ||
+      !state.myAttentions.length
+    ) {
+      return;
+    }
+    sessionCache
+      .writeRange({
+        session: state.session,
+        datePresetDays: activeMyRange.datePresetDays,
+        fromDate: activeMyRange.fromDate,
+        toDate: activeMyRange.toDate,
+        attentions: state.myAttentions,
+        rawCount: state.myRawCount,
+        hitCap: state.myHitCap,
+      })
+      .catch(() => {});
+  }
+
+  const scheduleSessionCacheSync = debounce(persistActiveMySessionCache, 1200);
+
+  function resolveCurrentMyDateRange() {
+    if (state.datePresetDays === -1 && state.customFrom && state.customTo) {
+      const f = clinical.parseInputDate(state.customFrom);
+      const t = clinical.parseInputDate(state.customTo);
+      if (f && t) {
+        return {
+          fromDate: clinical.formatRayenDateParam(f, false),
+          toDate: clinical.formatRayenDateParam(t, true),
+        };
+      }
+    }
+    const range = store.computeDateRange(
+      state.datePresetDays >= 0 ? state.datePresetDays : 30
+    );
+    store.setCustomDateInputs(range.fromInput, range.toInput);
+    syncCustomDateInputs(range.fromInput, range.toInput);
+    return { fromDate: range.fromDate, toDate: range.toDate };
+  }
+
+  function computeIncrementalRevalidationWindow(fromDate, toDate) {
+    const fullFromDate = clinical.parseRayenDate(fromDate);
+    const fullToDate = clinical.parseRayenDate(toDate);
+    if (state.datePresetDays >= 0 && state.datePresetDays <= revalidateRecentDays) {
+      return {
+        fromDate,
+        toDate,
+        windowFromTs: fullFromDate ? fullFromDate.getTime() : 0,
+      };
+    }
+    const recent = store.computeDateRange(revalidateRecentDays);
+    const recentFromDate = clinical.parseRayenDate(recent.fromDate);
+    if (fullToDate && recentFromDate && fullToDate.getTime() < recentFromDate.getTime()) {
+      return null;
+    }
+    const effectiveFrom =
+      fullFromDate && recentFromDate && fullFromDate.getTime() > recentFromDate.getTime()
+        ? fromDate
+        : recent.fromDate;
+    const effDate = clinical.parseRayenDate(effectiveFrom);
+    return {
+      fromDate: effectiveFrom,
+      toDate,
+      windowFromTs: effDate ? effDate.getTime() : 0,
+    };
+  }
+
+  function kickOffPostLoadHydration(extraTargets = []) {
+    if (!state.session?.loggedIn) return;
+    if (state.icFilter) {
+      hydrator.hydrateAllRemaining();
+      return;
+    }
+    if (extraTargets.length > 0) {
+      hydrator.enqueueTargets(extraTargets);
+    }
+    hydrator.hydrateVisible(25);
+  }
+
+  async function ensureAttentionDetail(att) {
+    if (
+      !att ||
+      !att.id ||
+      (att.detailLoaded && att.docsHydrated) ||
+      att.flags.esIntegracion ||
+      att.flags.esVacuna
+    ) {
+      return;
+    }
+
+    if (state.detailCache.has(att.id) && (att.docsHydrated || state.fullAttCache.has(att.id))) {
+      const merged = store.applyCachedDataToAttention(att);
+      store.replaceAttention(merged);
+      onRowUpdated(merged);
+      if (store.getDisplayedAttentionId() === att.id) onRenderDetail();
+      return;
+    }
+
+    if (detailInFlight.has(att.id)) {
+      return detailInFlight.get(att.id);
+    }
+
+    store.setDetailLoadingState(att.id, { loading: true, error: "" });
+    if (store.getDisplayedAttentionId() === att.id) {
+      onRenderDetail({ deferIfMenuOpen: true });
+    }
+
+    const promise = (async () => {
+      try {
+        const res = await callBridge({
+          action: ACTIONS.FETCH_ATTENTION_DETAIL,
+          attentionId: att.id,
+          idCita: att.idCita,
+          idUsuario: att.idUsuario,
+          fechaRaw: att.fechaRaw,
+          skipFullHydrate: Boolean(att.docsHydrated),
+        });
+
+        const current = store.findAttentionById(att.id) || att;
+        if (!res || !res.ok) {
+          if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
+            onSessionLost(res.error);
+            return;
+          }
+          store.setDetailLoadingState(current.id, {
+            loading: false,
+            error: (res && res.error) || "No se pudo cargar el detalle complementario.",
+          });
+          if (store.getDisplayedAttentionId() === current.id) {
+            onRenderDetail({ deferIfMenuOpen: true });
+          }
+          return;
+        }
+
+        const merged = store.applyDetailResponse(current.id, {
+          detail: res.detail,
+          fullAttention: res.fullAttention,
+          idUsuario: res.idUsuario || 0,
+        });
+        if (merged) {
+          onRowUpdated(merged);
+          if (store.getDisplayedAttentionId() === merged.id) {
+            onRenderDetail({ deferIfMenuOpen: true });
+          }
+          if (state.mode === "mine") scheduleSessionCacheSync();
+        }
+      } catch (err) {
+        store.setDetailLoadingState(att.id, {
+          loading: false,
+          error: String(err && err.message ? err.message : err),
+        });
+        if (store.getDisplayedAttentionId() === att.id) {
+          onRenderDetail({ deferIfMenuOpen: true });
+        }
+      } finally {
+        detailInFlight.delete(att.id);
+      }
+    })();
+
+    detailInFlight.set(att.id, promise);
+    return promise;
+  }
+
+  async function loadMyAttentions({ forceFull = false } = {}) {
+    hydrator.cancel();
+    activeMyRange = null;
+    const reqToken = myGate.next();
+    const { fromDate, toDate } = resolveCurrentMyDateRange();
+    const rangeMeta = { datePresetDays: state.datePresetDays, fromDate, toDate };
+
+    // 1. Instant RAM session-cache hit (< 50 ms) + silent incremental revalidation
+    if (!forceFull && state.session?.loggedIn) {
+      const cached = await sessionCache.readRange({
+        session: state.session,
+        ...rangeMeta,
+      });
+      if (!myGate.isCurrent(reqToken)) return;
+
+      if (cached) {
+        showWorkspace();
+        store.applyCachedMyAttentions({
+          session: state.session,
+          activePatient: state.activePatientOnScreen,
+          cachedAttentions: cached.attentions,
+          rawCount: cached.rawCount,
+          hitCap: cached.hitCap,
+        });
+        activeMyRange = rangeMeta;
+
+        const reval = computeIncrementalRevalidationWindow(fromDate, toDate);
+        if (!reval) {
+          const openTargets = store.resetHydrationForOpenAttentions();
+          kickOffPostLoadHydration(openTargets);
+          return;
+        }
+
+        setRefreshing(true);
+        try {
+          const res = await callBridge({
+            action: ACTIONS.FETCH_MY_ATTENTIONS,
+            fromDate: reval.fromDate,
+            toDate: reval.toDate,
+          });
+          if (!myGate.isCurrent(reqToken)) return;
+
+          if (!res || !res.ok) {
+            if (res && res.code === ERROR_CODES.ABORTED) return;
+            if (
+              res &&
+              (res.code === ERROR_CODES.NO_ELOISA_TAB ||
+                res.code === ERROR_CODES.NOT_LOGGED_IN ||
+                res.code === ERROR_CODES.SESSION_EXPIRED)
+            ) {
+              onSessionLost(res.error);
+              return;
+            }
+            showToast("Mostrando caché de sesión · No se pudo actualizar recientes");
+            return;
+          }
+
+          store.mergeRecentMyAttentionsResult({
+            session: res.session,
+            activePatient: res.activePatient,
+            rawAttentions: res.attentions,
+            hitCap: res.hitCap,
+            windowFromTs: reval.windowFromTs,
+          });
+          const openTargets = store.resetHydrationForOpenAttentions();
+          persistActiveMySessionCache();
+          kickOffPostLoadHydration(openTargets);
+        } catch {
+          if (myGate.isCurrent(reqToken)) {
+            showToast("Mostrando caché de sesión · Error temporal al revalidar");
+          }
+        } finally {
+          if (myGate.isCurrent(reqToken)) {
+            setRefreshing(false);
+          }
+        }
+        return;
+      }
+    }
+
+    // 2. Full fetch (cache miss or explicit Refresh button)
+    setRefreshing(true);
+    store.beginLoadMyAttentions();
+
+    try {
+      const res = await callBridge({
+        action: ACTIONS.FETCH_MY_ATTENTIONS,
+        fromDate,
+        toDate,
+      });
+
+      if (!myGate.isCurrent(reqToken)) return;
+
+      if (!res || !res.ok) {
+        if (res && res.code === ERROR_CODES.ABORTED) return;
+        if (
+          res &&
+          (res.code === ERROR_CODES.NO_ELOISA_TAB ||
+            res.code === ERROR_CODES.NOT_LOGGED_IN ||
+            res.code === ERROR_CODES.SESSION_EXPIRED)
+        ) {
+          onSessionLost(res.error);
+          return;
+        }
+        store.setMyError((res && res.error) || "Error al consultar atenciones.");
+        return;
+      }
+
+      showWorkspace();
+      store.applyMyAttentionsResult({
+        session: res.session,
+        activePatient: res.activePatient,
+        rawAttentions: res.attentions,
+        hitCap: res.hitCap,
+      });
+      activeMyRange = rangeMeta;
+    } catch (err) {
+      if (!myGate.isCurrent(reqToken)) return;
+      store.setMyError(`Error inesperado: ${err && err.message ? err.message : err}`);
+    } finally {
+      if (myGate.isCurrent(reqToken)) {
+        setRefreshing(false);
+        store.finishLoadMyAttentions();
+        persistActiveMySessionCache();
+        kickOffPostLoadHydration();
+      }
+    }
+  }
+
+  async function loadPatientHistory() {
+    if (!state.patientContext) return;
+    const reqToken = patientGate.next();
+    store.beginLoadPatientHistory();
+
+    const range = store.computeDateRange(state.patientHistoryRangeDays || 365);
+
+    try {
+      const res = await callBridge({
+        action: ACTIONS.FETCH_PATIENT_HISTORY,
+        idUsuario: state.patientContext.idUsuario,
+        attentionId: state.patientContext.attentionId,
+        idCita: state.patientContext.idCita,
+        fromDate: range.fromDate,
+        toDate: range.toDate,
+      });
+
+      if (!patientGate.isCurrent(reqToken) || state.mode !== "patientHistory") return;
+
+      if (!res || !res.ok) {
+        if (res && res.code === ERROR_CODES.ABORTED) return;
+        if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
+          onSessionLost(res.error);
+          return;
+        }
+        store.setPatientError(
+          (res && res.error) || "No se pudo cargar el historial del paciente."
+        );
+        return;
+      }
+
+      store.applyPatientHistoryResult({
+        idUsuario: res.idUsuario || 0,
+        rawAttentions: res.attentions,
+        hitCap: res.hitCap,
+      });
+
+      const current = store.findAttentionById(state.pinnedId);
+      if (current) ensureAttentionDetail(current);
+    } catch (err) {
+      if (!patientGate.isCurrent(reqToken)) return;
+      store.setPatientError(String(err && err.message ? err.message : err));
+    } finally {
+      if (patientGate.isCurrent(reqToken)) {
+        store.finishLoadPatientHistory();
+      }
+    }
+  }
+
+  return {
+    resetTransientState,
+    persistActiveMySessionCache,
+    scheduleSessionCacheSync,
+    ensureAttentionDetail,
+    loadMyAttentions,
+    loadPatientHistory,
+  };
+}
