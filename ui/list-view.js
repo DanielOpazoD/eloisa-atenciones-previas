@@ -336,13 +336,41 @@ export function createListView({ dom, store, clinical, callbacks }) {
     dom.attentionList.replaceChildren();
 
     if (!visible.length && !loading) {
-      const hasClinicalFilter = Boolean(state.attentionTypeFilter || state.icFilter);
+      const hasClinicalFilter = Boolean(
+        state.statusFilter || state.attentionTypeFilter || state.icFilter
+      );
+      const canGlobalRutLookup =
+        typeof clinical.isLikelyRutQuery === "function" &&
+        clinical.isLikelyRutQuery(state.searchQuery) &&
+        typeof callbacks.onLookupRut === "function";
       const emptyMsg = state.searchQuery
-        ? `Sin resultados para "${state.searchQuery}".`
+        ? `Sin resultados en tu lista para "${state.searchQuery}".`
         : hasClinicalFilter
         ? "Sin atenciones que coincidan con los filtros activos."
+        : isHistory
+        ? "Sin atenciones registradas en este rango. Prueba ampliar a 2 o 5 años."
         : "No hay atenciones en este rango de fechas.";
-      dom.attentionList.appendChild(el("div", { className: "list-empty", text: emptyMsg }));
+
+      if (canGlobalRutLookup) {
+        const formatted = clinical.formatRut(state.searchQuery);
+        dom.attentionList.appendChild(
+          el("div", { className: "list-empty list-empty-rut" }, [
+            el("p", { className: "list-empty-msg", text: emptyMsg }),
+            el("button", {
+              className: "list-rut-lookup-btn",
+              type: "button",
+              text: `🔎 Buscar RUN ${formatted} en todo Eloísa`,
+              onClick: () => callbacks.onLookupRut(state.searchQuery),
+            }),
+            el("p", {
+              className: "list-empty-sub",
+              text: "Abre el historial completo del paciente aunque nunca lo hayas atendido.",
+            }),
+          ])
+        );
+      } else {
+        dom.attentionList.appendChild(el("div", { className: "list-empty", text: emptyMsg }));
+      }
       return;
     }
 

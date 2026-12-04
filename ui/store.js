@@ -452,7 +452,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.statusFilter = "";
     state.attentionTypeFilter = "";
     state.icFilter = "";
-    state.pinnedId = att.id;
+    state.pinnedId = att.id > 0 ? att.id : null;
     emit("header");
   }
 
@@ -511,6 +511,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.patientAttentions = normalized;
     if (normalized.length && !normalized.some((a) => a.id === state.pinnedId)) {
       state.pinnedId = normalized[0].id;
+    } else if (!normalized.length) {
+      state.pinnedId = null;
     }
   }
 

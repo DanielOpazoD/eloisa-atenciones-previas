@@ -84,6 +84,10 @@ const dom = {
   filtersSection: $("filtersSection"),
   searchInput: $("searchInput"),
   btnClearSearch: $("btnClearSearch"),
+  rutLookupBar: $("rutLookupBar"),
+  btnLookupByRut: $("btnLookupByRut"),
+  rutLookupLabel: $("rutLookupLabel"),
+  rutLookupHint: $("rutLookupHint"),
   selectDatePreset: $("selectDatePreset"),
   btnToggleOptions: $("btnToggleOptions"),
   filterActiveDot: $("filterActiveDot"),
@@ -237,6 +241,7 @@ const listView = createListView({
     onExpand: handleExpandAttention,
     onOpenDocGroup: handleListDocIconClick,
     onTogglePatientGroup: (key) => store.togglePatientGroup(key),
+    onLookupRut: (query) => handleLookupPatientByRut(query),
   },
 });
 
@@ -327,7 +332,71 @@ const dataLoader = createDataLoader({
     dom.inputFromDate.value = fromInput;
     dom.inputToDate.value = toInput;
   },
+  onRutLookupState: updateRutLookupStatus,
 });
+
+let isRutLookupLoading = false;
+
+function syncRutLookupBar(rawQuery = dom.searchInput.value) {
+  if (!dom.rutLookupBar) return;
+  const query = String(rawQuery || "").trim();
+  const isLikely = Boolean(state.session?.loggedIn) && C.isLikelyRutQuery(query);
+  const currentPatientRut =
+    state.mode === "patientHistory" ? state.patientContext?.rutRaw || "" : "";
+  const queryRut = isLikely ? C.normalizeRut(query) : "";
+  const show = isLikely && (!currentPatientRut || queryRut !== currentPatientRut);
+
+  dom.rutLookupBar.classList.toggle("hidden", !show);
+  if (!show) {
+    if (dom.rutLookupHint) {
+      dom.rutLookupHint.textContent = "";
+      dom.rutLookupHint.classList.add("hidden");
+      dom.rutLookupHint.classList.remove("is-error");
+    }
+    return;
+  }
+
+  const formatted = C.formatRut(queryRut);
+  dom.btnLookupByRut.disabled = isRutLookupLoading;
+  dom.rutLookupLabel.textContent = isRutLookupLoading
+    ? `Buscando RUN ${formatted} en Eloísa…`
+    : `Buscar RUN ${formatted} en todo Eloísa`;
+
+  if (!isRutLookupLoading && dom.rutLookupHint) {
+    const validDv = C.isValidChileanRut(query);
+    if (!validDv) {
+      dom.rutLookupHint.textContent = "Verifica el dígito verificador (igual puedes intentar buscar).";
+      dom.rutLookupHint.classList.remove("hidden", "is-error");
+    } else if (!dom.rutLookupHint.classList.contains("is-error")) {
+      dom.rutLookupHint.textContent = "";
+      dom.rutLookupHint.classList.add("hidden");
+    }
+  }
+}
+
+function updateRutLookupStatus({ loading, error = "" }) {
+  isRutLookupLoading = Boolean(loading);
+  syncRutLookupBar(dom.searchInput.value);
+  if (!dom.rutLookupHint) return;
+  if (error) {
+    dom.rutLookupHint.textContent = error;
+    dom.rutLookupHint.classList.remove("hidden");
+    dom.rutLookupHint.classList.add("is-error");
+  } else if (!loading) {
+    dom.rutLookupHint.classList.remove("is-error");
+    syncRutLookupBar(dom.searchInput.value);
+  }
+}
+
+async function handleLookupPatientByRut(rawQuery) {
+  if (isRutLookupLoading || !state.session?.loggedIn) return;
+  const res = await dataLoader.lookupPatientByRut(rawQuery);
+  if (res && res.ok) {
+    dom.searchInput.value = "";
+    dom.btnClearSearch.classList.add("hidden");
+    syncRutLookupBar("");
+  }
+}
 
 function applySplitRatio() {
   const isWide = window.innerWidth >= 520;
@@ -412,6 +481,7 @@ function updateHeaderUI() {
   }
 
   dom.selectDatePreset.value = String(state.datePresetDays);
+  syncRutLookupBar(dom.searchInput.value);
   applySplitRatio();
 }
 
@@ -476,6 +546,7 @@ async function openPatientFullHistory(att) {
   hydrator.cancel();
   dom.searchInput.value = "";
   dom.btnClearSearch.classList.add("hidden");
+  syncRutLookupBar("");
   store.enterPatientHistory(att);
   await dataLoader.loadPatientHistory();
 }
@@ -600,6 +671,7 @@ function bindEvents() {
     const q = ap.rutRaw ? C.formatRut(ap.rutRaw) : ap.name || "";
     dom.searchInput.value = q;
     dom.btnClearSearch.classList.toggle("hidden", !q);
+    syncRutLookupBar(q);
     store.setSearchQuery(q);
     const first = store.getVisibleAttentions()[0];
     if (first) {
@@ -614,6 +686,7 @@ function bindEvents() {
     hydrator.cancel();
     dom.searchInput.value = "";
     dom.btnClearSearch.classList.add("hidden");
+    syncRutLookupBar("");
     store.exitPatientHistory();
     hydrator.hydrateVisible(25);
   });
@@ -645,12 +718,26 @@ function bindEvents() {
 
   dom.searchInput.addEventListener("input", () => {
     dom.btnClearSearch.classList.toggle("hidden", !dom.searchInput.value);
+    if (dom.rutLookupHint) dom.rutLookupHint.classList.remove("is-error");
+    syncRutLookupBar(dom.searchInput.value);
     applySearch();
+  });
+
+  dom.searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && C.isLikelyRutQuery(dom.searchInput.value)) {
+      e.preventDefault();
+      handleLookupPatientByRut(dom.searchInput.value);
+    }
+  });
+
+  dom.btnLookupByRut.addEventListener("click", () => {
+    handleLookupPatientByRut(dom.searchInput.value);
   });
 
   dom.btnClearSearch.addEventListener("click", () => {
     dom.searchInput.value = "";
     dom.btnClearSearch.classList.add("hidden");
+    syncRutLookupBar("");
     store.setSearchQuery("");
     hydrator.hydrateVisible(20);
     dom.searchInput.focus();

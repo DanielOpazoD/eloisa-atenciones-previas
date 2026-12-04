@@ -24,6 +24,7 @@ const DEFAULT_REVALIDATE_RECENT_DAYS = 7;
  *   onRenderDetail: (opts?: { deferIfMenuOpen?: boolean }) => void,
  *   setRefreshing: (spinning: boolean) => void,
  *   syncCustomDateInputs: (fromInput: string, toInput: string) => void,
+ *   onRutLookupState?: (status: { loading: boolean, error?: string }) => void,
  *   revalidateRecentDays?: number,
  * }} opts
  */
@@ -40,6 +41,7 @@ export function createDataLoader({
   onRenderDetail,
   setRefreshing,
   syncCustomDateInputs,
+  onRutLookupState = () => {},
   revalidateRecentDays = DEFAULT_REVALIDATE_RECENT_DAYS,
 }) {
   const { state, myGate, patientGate } = store;
@@ -403,6 +405,76 @@ export function createDataLoader({
     }
   }
 
+  async function lookupPatientByRut(rawQuery) {
+    const rutRaw = clinical.normalizeRut(rawQuery);
+    if (!/^\d{6,8}[0-9K]$/.test(rutRaw)) {
+      const msg = "Ingresa un RUN válido (ej: 12.345.678-9).";
+      onRutLookupState({ loading: false, error: msg });
+      showToast(msg);
+      return { ok: false, error: msg };
+    }
+
+    onRutLookupState({ loading: true, error: "" });
+    try {
+      const res = await callBridge({
+        action: ACTIONS.LOOKUP_PATIENT_BY_RUT,
+        rutRaw,
+      });
+
+      if (!res || !res.ok) {
+        if (res && res.code === ERROR_CODES.ABORTED) {
+          onRutLookupState({ loading: false, error: "" });
+          return { ok: false, aborted: true };
+        }
+        if (
+          res &&
+          (res.code === ERROR_CODES.NO_ELOISA_TAB ||
+            res.code === ERROR_CODES.NOT_LOGGED_IN ||
+            res.code === ERROR_CODES.SESSION_EXPIRED)
+        ) {
+          onRutLookupState({ loading: false, error: "" });
+          onSessionLost(res.error);
+          return { ok: false, error: res.error };
+        }
+        const errMsg =
+          (res && res.error) ||
+          `No se encontró ningún paciente en Eloísa con el RUN ${clinical.formatRut(rutRaw)}.`;
+        onRutLookupState({ loading: false, error: errMsg });
+        showToast(errMsg);
+        return { ok: false, error: errMsg };
+      }
+
+      const p = res.patient || {};
+      const finalRutRaw = p.rutRaw || rutRaw;
+      const birthDateRaw = clinical.cleanText(p.birthDateRaw);
+      const patientCtx = {
+        id: 0,
+        idCita: 0,
+        idUsuario: Number(p.idUsuario || 0),
+        patientName:
+          clinical.cleanText(p.patientName) || `RUN ${clinical.formatRut(finalRutRaw)}`,
+        rutRaw: finalRutRaw,
+        rutFormatted: clinical.formatRut(finalRutRaw),
+        birthDateRaw,
+        birthDateDisplay: clinical.formatDisplayDate(birthDateRaw),
+        ageText: clinical.calculateAgeText(birthDateRaw, "", p.edadExacta),
+        sexLabel: clinical.cleanText(p.sexLabel),
+      };
+
+      onRutLookupState({ loading: false, error: "" });
+      hydrator.cancel();
+      showWorkspace();
+      store.enterPatientHistory(patientCtx);
+      await loadPatientHistory();
+      return { ok: true, patient: patientCtx };
+    } catch (err) {
+      const errMsg = `No se pudo buscar el RUN: ${err && err.message ? err.message : err}`;
+      onRutLookupState({ loading: false, error: errMsg });
+      showToast(errMsg);
+      return { ok: false, error: errMsg };
+    }
+  }
+
   function getActiveRangeBounds() {
     if (!activeMyRange) return { rangeFromTs: 0, rangeToTs: Infinity };
     const f = clinical.parseRayenDate(activeMyRange.fromDate);
@@ -421,5 +493,6 @@ export function createDataLoader({
     ensureAttentionDetail,
     loadMyAttentions,
     loadPatientHistory,
+    lookupPatientByRut,
   };
 }

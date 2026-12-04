@@ -314,6 +314,106 @@
   flex-shrink: 0;
 }
 
+/* Directed global RUN lookup prompt inside filter bar */
+.rut-lookup-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rut-lookup-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #99d5cf;
+  background: var(--teal-50);
+  color: var(--teal-700);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rut-lookup-btn:hover:not(:disabled) {
+  background: var(--teal-100);
+  border-color: var(--teal-500);
+}
+
+.rut-lookup-btn:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.rut-lookup-icon {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.rut-lookup-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rut-lookup-kbd {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid #80cbc4;
+  background: var(--white);
+  color: var(--teal-700);
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.rut-lookup-hint {
+  font-size: 10px;
+  color: var(--amber-800);
+  padding: 0 4px;
+}
+
+.rut-lookup-hint.is-error {
+  color: var(--red-700);
+}
+
+.list-empty-rut {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.list-empty-msg {
+  margin: 0;
+}
+
+.list-empty-sub {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--slate-500);
+}
+
+.list-rut-lookup-btn {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--teal-600);
+  background: var(--teal-600);
+  color: var(--white);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.list-rut-lookup-btn:hover {
+  background: var(--teal-700);
+}
+
 .options-drawer {
   display: flex;
   flex-direction: column;
