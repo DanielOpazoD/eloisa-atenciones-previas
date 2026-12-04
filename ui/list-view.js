@@ -1,69 +1,58 @@
 /**
- * Renders the master list of previous attentions (chronological or grouped by patient).
+ * Ultra-dense, scannable master list of previous attentions.
+ * Main view shows strictly: Nombre Apellidos, RUT, Edad, Fecha, Hora.
  */
 import { el, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
 
-function buildAttentionCard(att, { state, clinical, compactPatient, onPin, onExpand, onHover, onLeave }) {
+function buildCompactRow(
+  att,
+  { state, clinical, compactPatient, onPin, onExpand, onHover, onLeave }
+) {
   const isPinned = state.pinnedId === att.id;
   const isPreviewed = state.pinnedId == null && state.previewedId === att.id;
   const query = state.searchQuery;
+  const dateLabel = clinical.formatCompactDateTime(att.fechaRaw);
 
-  const primaryDiag = att.diagnosticos[0]
-    ? [att.diagnosticos[0].clasificacion, att.diagnosticos[0].descripcion]
-        .filter(Boolean)
-        .join(" — ")
-    : "";
+  let topLeftNode;
+  let bottomNodes = [];
 
-  const snippet = att.anamnesis[0]
-    ? att.anamnesis[0].historia || att.anamnesis[0].motivo
-    : att.observacionPostCierre || att.actividades[0]?.descripcion || "";
-
-  const badges = [];
-  if (att.flags.esUrgencia) {
-    badges.push(el("span", { className: "badge badge-red", text: "Urgencia" }));
-  }
-  if (att.flags.esAuge) {
-    badges.push(el("span", { className: "badge badge-blue", text: "GES" }));
-  }
-  if (att.flags.esENO) {
-    badges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
-  }
-  if (att.flags.enmendada) {
-    badges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));
-  }
-  if (att.flags.incompleta) {
-    badges.push(el("span", { className: "badge badge-amber", text: "En curso" }));
-  }
-  for (const sig of clinical.getFollowUpSignals(att)) {
-    badges.push(
-      el("span", { className: `badge badge-${sig.tone}`, text: sig.label })
+  if (compactPatient) {
+    // Inside a single patient's history or grouped patient sub-list
+    topLeftNode = el(
+      "span",
+      { className: "att-patient" },
+      buildHighlightedNodes(att.tipoDeAtencion || "Atención clínica", query)
     );
-  }
-
-  const metaParts = [];
-  if (!compactPatient) {
-    if (att.rutFormatted) {
-      metaParts.push(
-        el("span", { className: "phi" }, buildHighlightedNodes(att.rutFormatted, query))
+    const provider = att.funcionarios[0]?.nombre || "";
+    if (provider) {
+      bottomNodes.push(el("span", { className: "att-sub-item", text: provider }));
+    }
+    if (att.diagnosticos[0]?.clasificacion) {
+      bottomNodes.push(
+        el(
+          "span",
+          { className: "att-sub-item phi" },
+          buildHighlightedNodes(att.diagnosticos[0].clasificacion, query)
+        )
       );
     }
-    if (att.ageText) metaParts.push(el("span", { text: `· ${att.ageText}` }));
-  }
-  if (att.tipoDeAtencion) {
-    metaParts.push(
-      el("span", {
-        text: compactPatient ? att.tipoDeAtencion : `· ${att.tipoDeAtencion}`,
-      })
+  } else {
+    // Strictly: Nombre Apellidos + Fecha Hora on line 1; RUT · Edad on line 2
+    topLeftNode = el(
+      "span",
+      { className: "att-patient phi" },
+      buildHighlightedNodes(att.patientName, query)
     );
+    if (att.rutFormatted) {
+      bottomNodes.push(
+        el("span", { className: "att-rut phi" }, buildHighlightedNodes(att.rutFormatted, query))
+      );
+    }
+    if (att.ageText) {
+      bottomNodes.push(el("span", { className: "att-age", text: att.ageText }));
+    }
   }
-  if (state.mode === "patientHistory" && att.funcionarios[0]?.nombre) {
-    metaParts.push(el("span", { text: `· ${att.funcionarios[0].nombre}` }));
-  }
-
-  const titleText = compactPatient
-    ? att.tipoDeAtencion || "Atención clínica"
-    : att.patientName;
 
   return el(
     "div",
@@ -86,40 +75,15 @@ function buildAttentionCard(att, { state, clinical, compactPatient, onPin, onExp
     },
     [
       el("div", { className: "att-top" }, [
-        el(
-          "span",
-          { className: compactPatient ? "att-patient" : "att-patient phi" },
-          buildHighlightedNodes(titleText, query)
-        ),
-        el("span", {
-          className: "att-date",
-          text: clinical.formatRelativeDay(att.fechaRaw),
-        }),
+        topLeftNode,
+        el("span", { className: "att-date", text: dateLabel }),
       ]),
-      (metaParts.length > 0 || badges.length > 0) &&
-        el("div", { className: "att-meta" }, [...metaParts, ...badges]),
-      primaryDiag &&
-        el(
-          "div",
-          { className: "att-diag phi" },
-          buildHighlightedNodes(primaryDiag, query)
-        ),
-      snippet &&
-        el(
-          "div",
-          { className: "att-snippet phi" },
-          buildHighlightedNodes(snippet, query)
-        ),
+      bottomNodes.length > 0 && el("div", { className: "att-meta" }, bottomNodes),
     ]
   );
 }
 
-export function renderAttentionList({
-  dom,
-  store,
-  clinical,
-  callbacks,
-}) {
+export function renderAttentionList({ dom, store, clinical, callbacks }) {
   const { state } = store;
   const isHistory = state.mode === "patientHistory";
   const loading = isHistory ? state.patientLoading : state.myLoading;
@@ -128,14 +92,14 @@ export function renderAttentionList({
 
   dom.listLoading.classList.toggle("hidden", !loading);
   dom.listLoadingText.textContent = isHistory
-    ? "Cargando historial completo del paciente…"
-    : "Cargando tus atenciones previas…";
+    ? "Cargando historial del paciente…"
+    : "Cargando tus atenciones…";
 
   const hitCap = !loading && !error && rawCount >= ELOISA_SERVER_CAP;
   dom.listCapWarning.classList.toggle("hidden", !hitCap);
   if (hitCap) {
     dom.listCapWarning.textContent =
-      "Eloísa devolvió el tope de 600 atenciones. Acota el rango de fechas para no perder registros anteriores.";
+      "Tope de 600 atenciones de Eloísa alcanzado. Acota el rango de fechas para ver anteriores.";
   }
 
   dom.listError.classList.toggle("hidden", !error);
@@ -146,16 +110,19 @@ export function renderAttentionList({
 
   if (dom.resultCount) {
     dom.resultCount.textContent = isHistory
-      ? `${visible.length} atenci${visible.length === 1 ? "ón" : "ones"}`
-      : `${visible.length} at. · ${groups.length} pac.`;
+      ? `${visible.length} at.`
+      : `${visible.length} · ${groups.length}p`;
+    dom.resultCount.title = isHistory
+      ? `${visible.length} atenciones`
+      : `${visible.length} atenciones · ${groups.length} pacientes`;
   }
 
   dom.attentionList.replaceChildren();
 
   if (!visible.length && !loading) {
     const emptyMsg = state.searchQuery
-      ? `No se encontraron atenciones para "${state.searchQuery}".`
-      : "No hay atenciones registradas en este rango de fechas. Prueba ampliando el período (90d o 1 año).";
+      ? `Sin resultados para "${state.searchQuery}".`
+      : "No hay atenciones en este rango de fechas.";
     dom.attentionList.appendChild(
       el("div", { className: "list-empty", text: emptyMsg })
     );
@@ -163,7 +130,7 @@ export function renderAttentionList({
   }
 
   const frag = document.createDocumentFragment();
-  const cardBase = {
+  const rowBase = {
     state,
     clinical,
     onPin: callbacks.onPin,
@@ -190,30 +157,31 @@ export function renderAttentionList({
         },
         [
           el("div", { className: "patient-group-main" }, [
-            el(
-              "div",
-              { className: "att-patient phi" },
-              buildHighlightedNodes(group.patientName, state.searchQuery)
-            ),
+            el("div", { className: "att-top" }, [
+              el(
+                "span",
+                { className: "att-patient phi" },
+                buildHighlightedNodes(group.patientName, state.searchQuery)
+              ),
+              el("span", {
+                className: "patient-group-count",
+                text: `${group.attentions.length}`,
+              }),
+            ]),
             el("div", { className: "att-meta" }, [
               group.rutFormatted &&
                 el(
                   "span",
-                  { className: "phi" },
+                  { className: "att-rut phi" },
                   buildHighlightedNodes(group.rutFormatted, state.searchQuery)
                 ),
-              group.ageText && el("span", { text: `· ${group.ageText}` }),
+              group.ageText && el("span", { className: "att-age", text: group.ageText }),
               el("span", {
-                text: `· Última: ${clinical.formatDisplayDate(
-                  group.latestAttention.fechaRaw
-                )}`,
+                className: "att-date",
+                text: clinical.formatCompactDateTime(group.latestAttention.fechaRaw),
               }),
             ]),
           ]),
-          el("span", {
-            className: "patient-group-count",
-            text: `${group.attentions.length} at.`,
-          }),
         ]
       );
 
@@ -224,7 +192,7 @@ export function renderAttentionList({
             "div",
             { className: "patient-group-items" },
             group.attentions.map((att) =>
-              buildAttentionCard(att, { ...cardBase, compactPatient: true })
+              buildCompactRow(att, { ...rowBase, compactPatient: true })
             )
           )
         );
@@ -234,7 +202,7 @@ export function renderAttentionList({
   } else {
     for (const att of visible) {
       frag.appendChild(
-        buildAttentionCard(att, { ...cardBase, compactPatient: isHistory })
+        buildCompactRow(att, { ...rowBase, compactPatient: isHistory })
       );
     }
   }

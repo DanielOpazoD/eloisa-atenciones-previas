@@ -48,7 +48,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     previewedId: null,
     readerExpanded: false,
     privacyMode: false,
-    splitRatio: 0.44,
+    splitRatio: 0.36,
 
     // Bounded in-memory LRU detail cache (never persisted to disk)
     detailCache: new LruCache(80),

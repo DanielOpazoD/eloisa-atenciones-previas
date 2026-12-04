@@ -11,12 +11,31 @@ async function configureSidePanelBehavior() {
   }
 }
 
+async function injectCompatIntoOpenEloisaTabs() {
+  try {
+    const tabs = await chrome.tabs.query({ url: ELOISA_ORIGIN_PATTERN });
+    for (const tab of tabs) {
+      if (!tab.id) continue;
+      chrome.scripting
+        .insertCSS({ target: { tabId: tab.id }, files: ["eloisa-compat.css"] })
+        .catch(() => {});
+      chrome.scripting
+        .executeScript({ target: { tabId: tab.id }, files: ["content.js"] })
+        .catch(() => {});
+    }
+  } catch {
+    // Best-effort for already-open tabs
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   configureSidePanelBehavior();
+  injectCompatIntoOpenEloisaTabs();
 });
 
 chrome.runtime.onStartup.addListener(() => {
   configureSidePanelBehavior();
+  injectCompatIntoOpenEloisaTabs();
 });
 
 configureSidePanelBehavior();

@@ -136,7 +136,7 @@ function showWorkspace() {
 }
 
 function applySplitRatio() {
-  const isWide = window.innerWidth >= 760;
+  const isWide = window.innerWidth >= 520;
   if (isWide) {
     dom.listPane.style.height = "";
     dom.listPane.style.width = `${Math.round(state.splitRatio * 100)}%`;
@@ -877,11 +877,11 @@ function bindEvents() {
   dom.splitHandle.addEventListener("pointermove", (e) => {
     if (!isDragging) return;
     const rect = dom.workspace.getBoundingClientRect();
-    const isWide = window.innerWidth >= 760;
+    const isWide = window.innerWidth >= 520;
     const ratio = isWide
       ? (e.clientX - rect.left) / Math.max(1, rect.width)
       : (e.clientY - rect.top) / Math.max(1, rect.height);
-    state.splitRatio = Math.max(0.2, Math.min(0.76, ratio));
+    state.splitRatio = Math.max(0.22, Math.min(0.68, ratio));
     applySplitRatio();
   });
   const endDrag = () => {

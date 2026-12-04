@@ -2,6 +2,23 @@
   if (window.__ELOISA_ATENCIONES_PREVIAS_BRIDGE__) return;
   window.__ELOISA_ATENCIONES_PREVIAS_BRIDGE__ = true;
 
+  function ensureCompatStyles() {
+    if (document.getElementById("eloisa-ap-compat-style")) return;
+    const style = document.createElement("style");
+    style.id = "eloisa-ap-compat-style";
+    style.textContent = [
+      ".rescheck-modal, .rescheck-modal.rescheck-modal-enable {",
+      "  display: none !important;",
+      "  visibility: hidden !important;",
+      "  pointer-events: none !important;",
+      "}",
+      "html, body { overflow-x: auto !important; }",
+    ].join("\n");
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  ensureCompatStyles();
+
   const API_BASE = `${window.location.origin}/API/api/rayen`;
   const PRODUCTO = "5";
   const VERSION_PRODUCTO = "2";
