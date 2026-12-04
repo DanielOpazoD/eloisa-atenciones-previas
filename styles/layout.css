@@ -1,10 +1,10 @@
-/* Compact Topbar */
+/* Compact Single-Line Topbar */
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 5px 9px;
+  padding: 4px 8px;
   background: linear-gradient(135deg, var(--teal-600), var(--teal-700));
   color: var(--white);
   flex-shrink: 0;
@@ -14,40 +14,16 @@
 .topbar-brand {
   display: flex;
   align-items: center;
-  gap: 7px;
+  flex: 1;
   min-width: 0;
-}
-
-.brand-badge {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-.brand-text {
-  min-width: 0;
-}
-
-.brand-title {
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 650;
-  line-height: 1.15;
 }
 
 .brand-subtitle {
   margin: 0;
-  font-size: 10.5px;
-  opacity: 0.88;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.2;
+  opacity: 0.96;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -64,9 +40,9 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 24px;
+  height: 22px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: 5px;
   border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.12);
   color: var(--white);
