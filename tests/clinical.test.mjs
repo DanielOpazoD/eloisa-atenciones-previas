@@ -403,6 +403,37 @@ test("diagnoses are simplified without Confirmada/Sospecha or duplication", () =
   assert.equal(C.isOwnAttention({ funcionarios: [{ id: 200002 }] }, 100001), false);
 });
 
+test("flags.abierta detects open/unclosed encounters and excludes closed or no-show", () => {
+  const openAtt = C.normalizeAttention({
+    Id: 1,
+    Fecha: "20261203 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Abierta",
+    EstadoAtencion: 1,
+    IdEstadoPacienteCita: 4,
+  });
+  const closedAtt = C.normalizeAttention({
+    Id: 2,
+    Fecha: "20261203 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Cerrada",
+    EstadoAtencion: 2,
+    IdEstadoPacienteCita: 5,
+  });
+  const noShowAtt = C.normalizeAttention({
+    Id: 3,
+    Fecha: "20261203 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Inasistente",
+    EstadoAtencion: 4,
+    IdEstadoPacienteCita: 11,
+  });
+
+  assert.equal(openAtt.flags.abierta, true);
+  assert.equal(closedAtt.flags.abierta, false);
+  assert.equal(noShowAtt.flags.abierta, false);
+});
+
 test("getEmittedDocuments and buildReportParams build exact Eloisa ReportePDF contracts", () => {
   const att = C.normalizeAttention({
     Id: 9901,

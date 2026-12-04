@@ -814,6 +814,30 @@ body {
   flex: 1;
 }
 
+.att-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.open-lock-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--amber-100);
+  color: #b45309;
+  border: 1px solid #fcd34d;
+  flex-shrink: 0;
+}
+
+.open-lock-badge {
+  gap: 3px;
+}
+
 .att-date {
   font-size: 10px;
   color: var(--slate-500);

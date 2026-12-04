@@ -2,7 +2,7 @@
  * Ultra-dense, scannable master list of previous attentions.
  * Main view shows strictly: Nombre Apellidos, RUT, Edad, Fecha, Hora.
  */
-import { el, buildHighlightedNodes } from "./dom.js";
+import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
 
 function buildCompactRow(
@@ -74,7 +74,18 @@ function buildCompactRow(
     [
       el("div", { className: "att-top" }, [
         topLeftNode,
-        el("span", { className: "att-date", text: dateLabel }),
+        el("span", { className: "att-top-right" }, [
+          att.flags.abierta &&
+            el(
+              "span",
+              {
+                className: "open-lock-icon",
+                title: "Atención abierta (aún no cerrada)",
+              },
+              [svgIcon("unlock", 11)]
+            ),
+          el("span", { className: "att-date", text: dateLabel }),
+        ]),
       ]),
       leftMetaNodes.length > 0 && el("div", { className: "att-meta" }, leftMetaNodes),
     ]
@@ -161,10 +172,21 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
                 { className: "att-patient phi" },
                 buildHighlightedNodes(group.patientName, state.searchQuery)
               ),
-              el("span", {
-                className: "patient-group-count",
-                text: `${group.attentions.length}`,
-              }),
+              el("span", { className: "att-top-right" }, [
+                group.attentions.some((a) => a.flags.abierta) &&
+                  el(
+                    "span",
+                    {
+                      className: "open-lock-icon",
+                      title: "Tiene al menos una atención abierta",
+                    },
+                    [svgIcon("unlock", 11)]
+                  ),
+                el("span", {
+                  className: "patient-group-count",
+                  text: `${group.attentions.length}`,
+                }),
+              ]),
             ]),
             el("div", { className: "att-meta" }, [
               group.rutFormatted &&

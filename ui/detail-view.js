@@ -63,6 +63,18 @@ function renderPatientBanner(
   if (otherProviders) metaParts.push(el("span", { text: `· ${otherProviders}` }));
 
   const encBadges = [];
+  if (att.flags.abierta) {
+    encBadges.push(
+      el(
+        "span",
+        {
+          className: "badge badge-amber open-lock-badge",
+          title: "Esta atención sigue abierta (no completada)",
+        },
+        [svgIcon("unlock", 10), el("span", { text: "Abierta" })]
+      )
+    );
+  }
   if (att.flags.esUrgencia) encBadges.push(el("span", { className: "badge badge-red", text: "Urgencia" }));
   if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
   if (att.flags.enmendada) encBadges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));

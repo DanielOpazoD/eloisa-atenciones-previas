@@ -30,6 +30,10 @@ const ICON_PATHS = {
     "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
     "M16 11l2 2 4-4",
   ],
+  unlock: [
+    "M7 11V7a5 5 0 0 1 9.9-1",
+    "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z",
+  ],
 };
 
 export function svgIcon(name, size = 13) {
