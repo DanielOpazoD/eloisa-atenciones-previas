@@ -233,3 +233,122 @@ export function buildHighlightedNodes(text, query) {
   }
   return out;
 }
+
+/**
+ * Reusable accessible dropdown menu builder shared across the green patient banner
+ * (Clinical Actions menu, Print options menu, and future toolbar menus).
+ *
+ * @param {{
+ *   wrapClass?: string,
+ *   triggerClass?: string,
+ *   menuClass?: string,
+ *   triggerTitle?: string,
+ *   triggerAriaLabel?: string,
+ *   menuAriaLabel: string,
+ *   triggerChildren: any[],
+ *   items: Array<{
+ *     className?: string,
+ *     text?: string,
+ *     children?: any[],
+ *     dataset?: Record<string, any>,
+ *     onSelect: () => void,
+ *   }>,
+ *   registerOpenMenu?: ((entry: { wrap: HTMLElement, close: () => void } | null) => void) | null,
+ * }} opts
+ */
+export function createDropdownMenu({
+  wrapClass = "print-menu-wrap",
+  triggerClass = "icon-act-btn print-menu-trigger",
+  menuClass = "print-menu",
+  triggerTitle = "",
+  triggerAriaLabel = "",
+  menuAriaLabel,
+  triggerChildren,
+  items,
+  registerOpenMenu = null,
+}) {
+  /** @type {any} */
+  let menuEl = null;
+  /** @type {any} */
+  let triggerBtn = null;
+  /** @type {any} */
+  let wrapEl = null;
+
+  const closeThisMenu = () => {
+    if (menuEl) menuEl.classList.add("hidden");
+    if (triggerBtn) triggerBtn.setAttribute("aria-expanded", "false");
+  };
+
+  const menuItemNodes = items.map((item) =>
+    el(
+      "button",
+      {
+        className: item.className || "print-menu-item",
+        type: "button",
+        role: "menuitem",
+        text: item.children ? undefined : item.text,
+        dataset: item.dataset,
+        onClick: (e) => {
+          e.stopPropagation();
+          closeThisMenu();
+          if (registerOpenMenu) registerOpenMenu(null);
+          item.onSelect();
+        },
+      },
+      item.children || []
+    )
+  );
+
+  menuEl = el(
+    "div",
+    {
+      className: `${menuClass} hidden`.trim(),
+      role: "menu",
+      "aria-label": menuAriaLabel,
+      onKeydown: (e) => {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        if (!menuItemNodes.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const curIdx = menuItemNodes.indexOf(e.target);
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        const nextIdx =
+          curIdx === -1
+            ? 0
+            : (curIdx + delta + menuItemNodes.length) % menuItemNodes.length;
+        if (typeof menuItemNodes[nextIdx]?.focus === "function") {
+          menuItemNodes[nextIdx].focus();
+        }
+      },
+    },
+    menuItemNodes
+  );
+
+  triggerBtn = el(
+    "button",
+    {
+      className: triggerClass,
+      type: "button",
+      title: triggerTitle || undefined,
+      "aria-label": triggerAriaLabel || undefined,
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      onClick: (e) => {
+        e.stopPropagation();
+        const opening = menuEl.classList.contains("hidden");
+        if (opening) {
+          menuEl.classList.remove("hidden");
+          triggerBtn.setAttribute("aria-expanded", "true");
+          if (registerOpenMenu) registerOpenMenu({ wrap: wrapEl, close: closeThisMenu });
+        } else {
+          closeThisMenu();
+          if (registerOpenMenu) registerOpenMenu(null);
+        }
+      },
+    },
+    triggerChildren
+  );
+
+  wrapEl = el("div", { className: wrapClass }, [triggerBtn, menuEl]);
+  return wrapEl;
+}

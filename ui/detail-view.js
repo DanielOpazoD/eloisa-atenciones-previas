@@ -1,7 +1,8 @@
 /**
  * Modular clinical content renderer for a single encounter (small, focused section builders).
  */
-import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
+import { el, svgIcon, buildHighlightedNodes, createDropdownMenu } from "./dom.js";
+import { buildTimelineNodes } from "./timeline-view.js";
 
 function makeSection(
   title,
@@ -46,47 +47,29 @@ function makeSection(
 
 function buildActionsMenuWrap(att, { onClinicalAction, registerOpenMenu }) {
   if (!onClinicalAction || !att) return null;
-  let menuEl = null;
-  let triggerBtn = null;
-  let wrapEl = null;
 
-  const closeThisMenu = () => {
-    if (menuEl) menuEl.classList.add("hidden");
-    if (triggerBtn) triggerBtn.setAttribute("aria-expanded", "false");
-  };
+  const makeActionItem = ({ icon, label, sub, action }) => ({
+    className: "print-menu-item actions-menu-item",
+    dataset: { clinicalAction: action },
+    children: [
+      el("span", { className: "actions-menu-icon" }, [svgIcon(icon, 14)]),
+      el("span", { className: "actions-menu-copy" }, [
+        el("span", { className: "actions-menu-label", text: label }),
+        sub && el("span", { className: "actions-menu-sub", text: sub }),
+      ]),
+    ],
+    onSelect: () => onClinicalAction(att, action),
+  });
 
-  const makeActionItem = ({ icon, label, sub, action }) =>
-    el(
-      "button",
-      {
-        className: "print-menu-item actions-menu-item",
-        type: "button",
-        role: "menuitem",
-        dataset: { clinicalAction: action },
-        onClick: (e) => {
-          e.stopPropagation();
-          closeThisMenu();
-          if (registerOpenMenu) registerOpenMenu(null);
-          onClinicalAction(att, action);
-        },
-      },
-      [
-        el("span", { className: "actions-menu-icon" }, [svgIcon(icon, 14)]),
-        el("span", { className: "actions-menu-copy" }, [
-          el("span", { className: "actions-menu-label", text: label }),
-          sub && el("span", { className: "actions-menu-sub", text: sub }),
-        ]),
-      ]
-    );
-
-  menuEl = el(
-    "div",
-    {
-      className: "print-menu actions-menu hidden",
-      role: "menu",
-      "aria-label": "Acciones clínicas",
-    },
-    [
+  return createDropdownMenu({
+    wrapClass: "print-menu-wrap actions-menu-wrap",
+    triggerClass: "icon-act-btn primary print-menu-trigger actions-menu-trigger",
+    menuClass: "print-menu actions-menu",
+    triggerTitle: "Acciones: Orden de laboratorio u Orden de imágenes",
+    triggerAriaLabel: "Acciones clínicas",
+    menuAriaLabel: "Acciones clínicas",
+    triggerChildren: [svgIcon("actions", 13), el("span", { className: "print-caret", text: "▾" })],
+    items: [
       makeActionItem({
         icon: "flask",
         label: "Orden de laboratorio",
@@ -99,36 +82,9 @@ function buildActionsMenuWrap(att, { onClinicalAction, registerOpenMenu }) {
         sub: "Solicitud · Contraste · Consentimiento",
         action: "imaging",
       }),
-    ]
-  );
-
-  triggerBtn = el(
-    "button",
-    {
-      className: "icon-act-btn primary print-menu-trigger actions-menu-trigger",
-      type: "button",
-      title: "Acciones: Orden de laboratorio u Orden de imágenes",
-      "aria-label": "Acciones clínicas",
-      "aria-haspopup": "menu",
-      "aria-expanded": "false",
-      onClick: (e) => {
-        e.stopPropagation();
-        const opening = menuEl.classList.contains("hidden");
-        if (opening) {
-          menuEl.classList.remove("hidden");
-          triggerBtn.setAttribute("aria-expanded", "true");
-          if (registerOpenMenu) registerOpenMenu({ wrap: wrapEl, close: closeThisMenu });
-        } else {
-          closeThisMenu();
-          if (registerOpenMenu) registerOpenMenu(null);
-        }
-      },
-    },
-    [svgIcon("actions", 13), el("span", { className: "print-caret", text: "▾" })]
-  );
-
-  wrapEl = el("div", { className: "print-menu-wrap actions-menu-wrap" }, [triggerBtn, menuEl]);
-  return wrapEl;
+    ],
+    registerOpenMenu,
+  });
 }
 
 function renderPatientBanner(
@@ -168,66 +124,22 @@ function renderPatientBanner(
   if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
   if (att.flags.enmendada) encBadges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));
 
-  let printMenuWrap = null;
-  if (onPrintOption) {
-    let menuEl = null;
-    let triggerBtn = null;
-
-    const closeThisMenu = () => {
-      if (menuEl) menuEl.classList.add("hidden");
-      if (triggerBtn) triggerBtn.setAttribute("aria-expanded", "false");
-    };
-
-    const makeMenuItem = (label, mode) =>
-      el("button", {
-        className: "print-menu-item",
-        type: "button",
-        role: "menuitem",
-        text: label,
-        onClick: (e) => {
-          e.stopPropagation();
-          closeThisMenu();
-          if (registerOpenMenu) registerOpenMenu(null);
-          onPrintOption(att, mode);
-        },
-      });
-
-    menuEl = el(
-      "div",
-      { className: "print-menu hidden", role: "menu", "aria-label": "Opciones de impresión" },
-      [
-        makeMenuItem("Imprimir atención actual", "current"),
-        makeMenuItem("Imprimir todas las atenciones médicas", "medical"),
-        makeMenuItem("Imprimir toda la ficha clínica", "full"),
-      ]
-    );
-
-    triggerBtn = el(
-      "button",
-      {
-        className: "icon-act-btn print-menu-trigger",
-        type: "button",
-        title: "Opciones de impresión",
-        "aria-haspopup": "menu",
-        "aria-expanded": "false",
-        onClick: (e) => {
-          e.stopPropagation();
-          const opening = menuEl.classList.contains("hidden");
-          if (opening) {
-            menuEl.classList.remove("hidden");
-            triggerBtn.setAttribute("aria-expanded", "true");
-            if (registerOpenMenu) registerOpenMenu({ wrap: printMenuWrap, close: closeThisMenu });
-          } else {
-            closeThisMenu();
-            if (registerOpenMenu) registerOpenMenu(null);
-          }
-        },
-      },
-      [svgIcon("printer", 13), el("span", { className: "print-caret", text: "▾" })]
-    );
-
-    printMenuWrap = el("div", { className: "print-menu-wrap" }, [triggerBtn, menuEl]);
-  }
+  const printMenuWrap = onPrintOption
+    ? createDropdownMenu({
+        triggerTitle: "Opciones de impresión",
+        menuAriaLabel: "Opciones de impresión",
+        triggerChildren: [svgIcon("printer", 13), el("span", { className: "print-caret", text: "▾" })],
+        items: [
+          { text: "Imprimir atención actual", onSelect: () => onPrintOption(att, "current") },
+          {
+            text: "Imprimir todas las atenciones médicas",
+            onSelect: () => onPrintOption(att, "medical"),
+          },
+          { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") },
+        ],
+        registerOpenMenu,
+      })
+    : null;
 
   const actionsMenuWrap = buildActionsMenuWrap(att, { onClinicalAction, registerOpenMenu });
 
@@ -773,124 +685,26 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     closeMenus({ flushDeferred: false });
     const { state } = store;
     const visible = store.getVisibleAttentions();
-    const query = state.searchQuery;
 
     dom.detailEmpty.classList.add("hidden");
     dom.detailContentWrap.classList.remove("hidden");
 
-    if (!visible.length) {
-      dom.detailBody.replaceChildren(
-        el("div", {
-          className: "list-empty",
-          text: state.patientLoading
-            ? "Cargando cronología clínica del paciente…"
-            : "No hay atenciones registradas en este rango.",
+    const actionsMenuNode = visible.length
+      ? buildActionsMenuWrap(visible[0], {
+          onClinicalAction: callbacks.onClinicalAction,
+          registerOpenMenu,
         })
-      );
-      return;
-    }
+      : null;
 
-    const timelineActionsMenu = buildActionsMenuWrap(visible[0], {
-      onClinicalAction: callbacks.onClinicalAction,
-      registerOpenMenu,
+    const nodes = buildTimelineNodes({
+      state,
+      visible,
+      clinical,
+      actionsMenuNode,
+      callbacks,
     });
-
-    const header = el("div", { className: "timeline-header" }, [
-      el("div", { className: "timeline-title" }, [
-        el("strong", {
-          className: "phi",
-          text: state.patientContext?.patientName || visible[0].patientName,
-        }),
-        el("span", {
-          className: "timeline-sub",
-          text: ` · ${visible.length} atenci${visible.length === 1 ? "ón" : "ones"} en orden cronológico inverso`,
-        }),
-      ]),
-      el("div", { className: "timeline-header-actions" }, [
-        timelineActionsMenu,
-        el("button", {
-          className: "action-chip",
-          type: "button",
-          text: "Copiar últimas 5",
-          onClick: () =>
-            callbacks.onCopy(
-              clinical.buildTimelineTextSummary(visible, 5),
-              "Cronología clínica copiada"
-            ),
-        }),
-      ]),
-    ]);
-
-    const entries = visible.map((att) => {
-      const diagText = att.diagnosticos
-        .map((d) => clinical.getPrimaryDiagnosisLabel(d))
-        .filter(Boolean)
-        .join(" · ");
-      const activeRx = att.prescripciones
-        .filter((p) => !p.suspendido)
-        .map((p) => clinical.formatSimplifiedPrescription(p));
-      const docs = clinical.getEmittedDocuments(att);
-
-      return el("div", { className: "timeline-entry" }, [
-        el("div", { className: "timeline-entry-head" }, [
-          el("div", { className: "timeline-meta" }, [
-            el("span", { className: "badge badge-teal", text: att.fechaDisplay }),
-            att.tipoDeAtencion &&
-              el("span", { className: "timeline-type", text: att.tipoDeAtencion }),
-            att.funcionarios[0]?.nombre &&
-              el("span", { className: "timeline-doc", text: `· ${att.funcionarios[0].nombre}` }),
-          ]),
-          el("button", {
-            className: "mini-link-btn",
-            type: "button",
-            text: "Abrir completa",
-            onClick: () => callbacks.onSelectFromTimeline(att),
-          }),
-        ]),
-        diagText &&
-          el(
-            "div",
-            { className: "timeline-diag phi" },
-            buildHighlightedNodes(diagText, query)
-          ),
-        att.anamnesis[0]?.motivo &&
-          el("div", { className: "motivo-inline" }, [
-            el("strong", { className: "mc-tag", text: "MC: " }),
-            el("span", { className: "phi" }, buildHighlightedNodes(att.anamnesis[0].motivo, query)),
-          ]),
-        att.anamnesis[0]?.historia &&
-          el(
-            "p",
-            { className: "clinical-prose phi" },
-            buildHighlightedNodes(att.anamnesis[0].historia, query)
-          ),
-        activeRx.length > 0 &&
-          el("div", { className: "timeline-rx phi" }, [
-            el("strong", { text: "Fármacos: " }),
-            ...buildHighlightedNodes(activeRx.join(" · "), query),
-          ]),
-        docs.length > 0 &&
-          el(
-            "div",
-            { className: "item-badges" },
-            docs.map((doc) =>
-              el("button", {
-                className: "doc-act-btn",
-                type: "button",
-                text: `${doc.code} PDF`,
-                title: `Ver / imprimir ${doc.label}`,
-                onClick: () => callbacks.onOpenDoc(doc, "preview"),
-              })
-            )
-          ),
-      ]);
-    });
-
-    lastRenderedDetailId = "TIMELINE";
-    dom.detailBody.replaceChildren(
-      header,
-      el("div", { className: "timeline-list" }, entries)
-    );
+    if (visible.length) lastRenderedDetailId = "TIMELINE";
+    dom.detailBody.replaceChildren(...nodes);
   }
 
   function render({ deferIfMenuOpen = false } = {}) {
