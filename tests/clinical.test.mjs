@@ -360,14 +360,25 @@ test("diagnoses are simplified without Confirmada/Sospecha or duplication", () =
         DescripcionDiagnostico: "",
         IdEstadoDiagnostico: 1,
       },
+      {
+        Id: 3,
+        DescripcionClasificacion: "Diabetes mellitus, no especificada- (Confirmada) (AUGE)",
+        DescripcionDiagnostico: "",
+        IdEstadoDiagnostico: 2,
+        EsAuge: true,
+      },
     ],
   });
 
-  assert.equal(base.diagnosticos.length, 2);
+  assert.equal(base.diagnosticos.length, 3);
   assert.equal(C.getPrimaryDiagnosisLabel(base.diagnosticos[0]), "Diabetes mellitus tipo 2");
   assert.equal(
     C.getPrimaryDiagnosisLabel(base.diagnosticos[1]),
     "Hipertensión esencial (primaria)"
+  );
+  assert.equal(
+    C.getPrimaryDiagnosisLabel(base.diagnosticos[2]),
+    "Diabetes mellitus, no especificada"
   );
 
   // Merging detail with Rayen's repeated DiagnosticoEstado must not duplicate or re-add status
@@ -380,7 +391,7 @@ test("diagnoses are simplified without Confirmada/Sospecha or duplication", () =
       },
     ],
   });
-  assert.equal(merged.diagnosticos.length, 2);
+  assert.equal(merged.diagnosticos.length, 3);
   const dxCopy = C.buildSectionPlainText(merged, "diagnosticos");
   assert.ok(dxCopy.includes("Diabetes mellitus tipo 2 (GES)"));
   assert.ok(!dxCopy.includes("Confirmada"));
