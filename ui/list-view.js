@@ -77,23 +77,15 @@ export function syncListSelectionClasses(listEl, state) {
   for (const card of cards) {
     const id = Number(/** @type {HTMLElement} */ (card).dataset.id);
     card.classList.toggle("is-pinned", state.pinnedId === id);
-    card.classList.toggle(
-      "is-previewed",
-      state.pinnedId == null && state.previewedId === id
-    );
-    card.setAttribute(
-      "aria-selected",
-      String(state.pinnedId === id || state.previewedId === id)
-    );
+    card.setAttribute("aria-selected", String(state.pinnedId === id));
   }
 }
 
 function buildCompactRow(
   att,
-  { state, clinical, compactPatient, onPin, onExpand, onHover, onLeave, onOpenDocGroup }
+  { state, clinical, compactPatient, onPin, onExpand, onOpenDocGroup }
 ) {
   const isPinned = state.pinnedId === att.id;
-  const isPreviewed = state.pinnedId == null && state.previewedId === att.id;
   const query = state.searchQuery;
   const dateLabel = clinical.formatCompactDateTime(att.fechaRaw);
 
@@ -153,18 +145,15 @@ function buildCompactRow(
       className: [
         "att-card",
         isPinned ? "is-pinned" : "",
-        isPreviewed ? "is-previewed" : "",
         att.flags.enmendada ? "is-amended" : "",
       ]
         .filter(Boolean)
         .join(" "),
       role: "option",
-      "aria-selected": String(isPinned || isPreviewed),
+      "aria-selected": String(isPinned),
       dataset: { id: att.id },
       onClick: () => onPin(att),
       onDblclick: () => onExpand(att),
-      onMouseenter: () => onHover(att),
-      onMouseleave: () => onLeave(),
     },
     [
       el("div", { className: "att-top" }, [
@@ -312,8 +301,6 @@ export function createListView({ dom, store, clinical, callbacks }) {
       clinical,
       onPin: callbacks.onPin,
       onExpand: callbacks.onExpand,
-      onHover: callbacks.onHover,
-      onLeave: callbacks.onLeave,
       onOpenDocGroup: callbacks.onOpenDocGroup,
     };
 
@@ -332,10 +319,6 @@ export function createListView({ dom, store, clinical, callbacks }) {
             className: "patient-group-header",
             type: "button",
             onClick: () => callbacks.onTogglePatientGroup(group.key),
-            onMouseenter: () => {
-              if (group.latestAttention) callbacks.onHover(group.latestAttention);
-            },
-            onMouseleave: () => callbacks.onLeave(),
           },
           [
             el("div", { className: "patient-group-main" }, [

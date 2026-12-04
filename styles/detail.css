@@ -549,6 +549,18 @@
   color: var(--slate-500);
 }
 
+/* Match Recetas typography identically to Motivo de Consulta (MC) */
+.section-recetas .item-main {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.38;
+  color: var(--slate-800);
+}
+
+.section-recetas .item-main.suspended {
+  color: var(--slate-500);
+}
+
 .item-sub {
   margin-top: 1px;
   font-size: 11px;
@@ -760,8 +772,9 @@ details.section-card:not([open]) summary.section-header {
 }
 
 .timeline-rx {
-  font-size: 11px;
-  color: var(--slate-700);
+  font-size: 12px;
+  line-height: 1.38;
+  color: var(--slate-800);
   background: var(--slate-50);
   padding: 4px 7px;
   border-radius: 4px;

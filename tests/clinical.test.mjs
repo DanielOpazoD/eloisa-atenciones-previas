@@ -924,3 +924,94 @@ test("isMedicalAttention distinguishes physician encounters from nursing/allied-
   assert.equal(C.isMedicalAttention(tlmFallback), true);
   assert.equal(C.isMedicalAttention(dentalFallback), false);
 });
+
+test("formatCompactPrescription and Copiar activos produce ultra-brief inline clinical lists", () => {
+  const att = C.normalizeAttention({
+    Id: 3001,
+    Fecha: "20261204 090000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Paciente Polifarmacia",
+    Recetas: [{ Id: 9001, TipoReceta: "Crónica", EstadoReceta: "Pendiente" }],
+    Prescripciones: [
+      {
+        Id: 1,
+        IdReceta: 9001,
+        Descripcion: "Espironolactona 25 mg Comprimidos: 1.5 Comprimidos cada 24 horas por 30 días de la Receta Nº 9001",
+      },
+      {
+        Id: 2,
+        IdReceta: 9001,
+        Descripcion: "Omeprazol 20 mg Capsulas con Granulos con recubrimiento enterico: 1 Cápsula cada 24 horas por 30 días de la Receta Nº 9001",
+      },
+      {
+        Id: 3,
+        IdReceta: 9001,
+        Descripcion: "Celecoxib 200 mg Capsulas: 1 Comprimido SOS.",
+      },
+      {
+        Id: 4,
+        IdReceta: 9001,
+        Descripcion: "Citalopram 20 mg Comprimidos: 1 Comprimido cada 24 horas",
+      },
+      {
+        Id: 5,
+        IdReceta: 9001,
+        Descripcion:
+          "Tramadol Clorhidrato 100 mg/1 ml Solución para gotas Orales,frasco 20 ml (1 ml= 20 gotas=100 mg): 15 Gotas cada 12 horas",
+      },
+      {
+        Id: 6,
+        IdReceta: 9001,
+        Descripcion: "Paracetamol 500 mg Comprimidos: 2 Comprimidos cada 12 horas",
+      },
+      {
+        Id: 7,
+        IdReceta: 9001,
+        Descripcion: "Atorvastatina Calcica 20 mg Comprimidos: 1 Comprimido cada 24 horas",
+      },
+      {
+        Id: 8,
+        IdReceta: 9001,
+        Descripcion: "Zopiclona 7,5 mg Comprimidos: 1 Comprimido cada 24 horas",
+      },
+      {
+        Id: 9,
+        IdReceta: 9001,
+        Descripcion: "Enalapril 10 mg Comprimidos: 1 Comprimido cada 12 horas",
+        Suspendido: true,
+      },
+    ],
+  });
+
+  const copied = C.buildSectionPlainText(att, "prescripciones");
+  assert.equal(
+    copied,
+    [
+      "Espironolactona 25 mg: 1.5 comp/d",
+      "Omeprazol 20 mg: 1 cap/d",
+      "Celecoxib 200 mg: 1 comp SOS",
+      "Citalopram 20 mg: 1 comp/d",
+      "Tramadol Clorhidrato 100 mg/1 ml: 15 gt c12h",
+      "Paracetamol 500 mg: 2 comp c12h",
+      "Atorvastatina Calcica 20 mg: 1 comp/d",
+      "Zopiclona 7,5 mg: 1 comp/d",
+    ].join(", ")
+  );
+
+  // Leading form words must never be stripped into an empty drug name
+  assert.equal(C.compactDrugName("Solución fisiológica 0,9%"), "Solución fisiológica 0,9%");
+  assert.equal(
+    C.formatCompactPrescription({
+      descripcion: "Salbutamol 100 mcg/dosis Aerosol para Inhalación, Frasco 200 dosis: 2 Inhalaciones cada 6 horas",
+      observacion: "",
+    }),
+    "Salbutamol 100 mcg/dosis: 2 puff c6h"
+  );
+  assert.equal(
+    C.formatCompactPrescription({
+      descripcion: "Acido Folico 5 mg Comprimidos: 1 Comprimido cada 7 días",
+      observacion: "",
+    }),
+    "Acido Folico 5 mg: 1 comp/sem"
+  );
+});

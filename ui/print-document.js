@@ -319,7 +319,7 @@ function buildEncounterCard(doc, att, clinical) {
       rxItems.push(node(doc, "li", "", [tp.text, tp.extra].filter(Boolean).join(": ")));
     }
     sections.push(
-      buildSectionBlock(doc, "Recetas y prescripciones", [node(doc, "ul", "plain-list", null, rxItems)])
+      buildSectionBlock(doc, "Recetas", [node(doc, "ul", "plain-list", null, rxItems)])
     );
   }
 

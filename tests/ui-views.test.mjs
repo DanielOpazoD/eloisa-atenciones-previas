@@ -411,6 +411,98 @@ test("detail-view copies pure RUTCONDV on RUT click, opens 3-option print menu, 
   }
 });
 
+test("detail-view renders Recetas cleanly without redundant per-drug labels or recipe download button", () => {
+  const env = installUiEnv();
+  try {
+    const store = createStore({ LruCache, RequestGate, clinical });
+    const att = clinical.normalizeAttention({
+      Id: 502,
+      Fecha: "20261204 100000",
+      RutPaciente: "12345678K",
+      NombreCompleto: "Paciente Recetas Limpias",
+      Recetas: [
+        { Id: 7001, TipoReceta: "Crónica", EstadoReceta: "Pendiente", EsIniciativaHearts: true },
+        { Id: 7002, TipoReceta: "Morbilidad", EstadoReceta: "Por Despachar" },
+      ],
+      Prescripciones: [
+        {
+          Id: 1,
+          IdReceta: 7001,
+          Descripcion: "Espironolactona 25 mg Comprimidos: 1.5 Comprimidos cada 24 horas",
+        },
+        {
+          Id: 2,
+          IdReceta: 7002,
+          Descripcion: "Paracetamol 500 mg Comprimidos: 2 Comprimidos cada 12 horas",
+        },
+        {
+          Id: 3,
+          IdReceta: 7001,
+          Descripcion: "Enalapril 10 mg Comprimidos: 1 Comprimido cada 12 horas",
+          Suspendido: true,
+        },
+      ],
+      EspecialidadesDerivadas: [{ Id: 8001, Descripcion: "Reumatología" }],
+    });
+    store.setSession({ loggedIn: true, fnpId: 100001, doctorName: "Dr. Test", nodeName: "HHR" });
+    store.state.myAttentions = [att];
+    store.pinAttention(502);
+
+    const dom = {
+      detailEmpty: createFakeElement("div"),
+      detailContentWrap: createFakeElement("div"),
+      detailBody: createFakeElement("article"),
+    };
+    const copied = [];
+    const detailView = createDetailView({
+      dom,
+      store,
+      clinical,
+      callbacks: {
+        onCopy: (text, msg) => copied.push({ text, msg }),
+        onOpenHistory: () => {},
+        onPrintOption: () => {},
+        onOpenDoc: () => {},
+        onOpenDocGroup: () => {},
+        onSelectFromTimeline: () => {},
+      },
+    });
+
+    detailView.render();
+
+    // 1. Section title is "Recetas" with semantic .section-recetas class
+    const rxSection = dom.detailBody.querySelector(".section-recetas");
+    assert.ok(rxSection, "Expected .section-recetas card");
+    const rxTitle = rxSection.querySelector(".section-header").querySelector("span").textContent;
+    assert.equal(rxTitle, "Recetas");
+
+    // 2. No redundant Crónica / Morbilidad / HEARTS badges beneath individual drugs,
+    //    while drug-level "Suspendido" badge is preserved
+    const rxBadges = rxSection.querySelectorAll(".badge").map((b) => b.textContent);
+    assert.deepEqual(rxBadges, ["Suspendido"]);
+
+    // 3. Emitted recipe rows only show print button (no download button), while IC still has 2 actions
+    const docRows = dom.detailBody.querySelectorAll(".doc-row");
+    assert.equal(docRows.length, 3);
+    assert.equal(docRows[0].querySelectorAll("button").length, 1);
+    assert.equal(docRows[1].querySelectorAll("button").length, 1);
+    assert.equal(docRows[2].querySelectorAll("button").length, 2);
+
+    // 4. "Copiar activos" copies compact inline comma-separated list excluding suspended drugs
+    const copyBtn = rxSection.querySelector(".section-copy-btn");
+    assert.ok(copyBtn);
+    copyBtn.click();
+    assert.equal(
+      copied[0].text,
+      "Espironolactona 25 mg: 1.5 comp/d, Paracetamol 500 mg: 2 comp c12h"
+    );
+
+    detailView.destroy();
+  } finally {
+    env.restore();
+  }
+});
+
 test("list-view renders progressively in 80-row slices and expands on ensureRendered()", () => {
   const env = installUiEnv();
   try {
@@ -445,8 +537,6 @@ test("list-view renders progressively in 80-row slices and expands on ensureRend
       callbacks: {
         onPin: () => {},
         onExpand: () => {},
-        onHover: () => {},
-        onLeave: () => {},
         onOpenDocGroup: () => {},
         onTogglePatientGroup: () => {},
       },

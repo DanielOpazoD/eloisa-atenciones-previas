@@ -92,11 +92,6 @@
   background: #f5fbfa;
 }
 
-.att-card.is-previewed {
-  border-left-color: var(--teal-500);
-  background: var(--teal-50);
-}
-
 .att-card.is-pinned {
   border-left-color: var(--teal-600);
   background: #e1f3f1;

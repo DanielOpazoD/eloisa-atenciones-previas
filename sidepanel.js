@@ -23,17 +23,11 @@ import { createPdfViewer } from "./ui/pdf-viewer.js";
 import { createPrintController } from "./ui/print-document.js";
 import { createSessionCache } from "./ui/session-cache.js";
 import { createHydrator } from "./ui/hydrator.js";
-import {
-  setupInactivityPrivacy,
-  bindSplitResize,
-  bindKeyboardShortcuts,
-} from "./ui/shortcuts.js";
+import { bindSplitResize, bindKeyboardShortcuts } from "./ui/shortcuts.js";
 
 const { ACTIONS, ERROR_CODES } = C;
 const { LruCache, RequestGate } = window.EloisaReliability;
 
-const HOVER_DELAY_MS = 160;
-const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
 const REVALIDATE_RECENT_DAYS = 7;
 
 const store = createStore({ LruCache, RequestGate, clinical: C });
@@ -53,8 +47,6 @@ let activeMyRange = null;
 let isConnecting = false;
 
 /** @type {ReturnType<typeof setTimeout>|null} */
-let hoverTimer = null;
-/** @type {ReturnType<typeof setTimeout>|null} */
 let toastTimer = null;
 /** @type {ReturnType<typeof setInterval>|null} */
 let activePatientPollTimer = null;
@@ -65,10 +57,8 @@ const $ = (id) => document.getElementById(id);
 const dom = {
   app: $("app"),
   sessionSubtitle: $("sessionSubtitle"),
-  btnHoverToggle: $("btnHoverToggle"),
   btnToggleExpand: $("btnToggleExpand"),
   expandGlyph: $("expandGlyph"),
-  btnPrivacy: $("btnPrivacy"),
   btnRefresh: $("btnRefresh"),
 
   activePatientBar: $("activePatientBar"),
@@ -126,8 +116,6 @@ const dom = {
   detailContentWrap: $("detailContentWrap"),
   detailBody: $("detailBody"),
 
-  privacyBanner: $("privacyBanner"),
-  btnDisablePrivacy: $("btnDisablePrivacy"),
   toast: $("toast"),
 
   pdfModal: $("pdfModal"),
@@ -168,10 +156,8 @@ const listView = createListView({
   store,
   clinical: C,
   callbacks: {
-    onPin: handleTogglePin,
+    onPin: handleSelectAttention,
     onExpand: handleExpandAttention,
-    onHover: scheduleHoverPreview,
-    onLeave: cancelHoverPreview,
     onOpenDocGroup: handleListDocIconClick,
     onTogglePatientGroup: (key) => store.togglePatientGroup(key),
   },
@@ -271,13 +257,6 @@ const hydrator = createHydrator({
   maxConcurrency: 3,
 });
 
-const inactivityPrivacy = setupInactivityPrivacy({
-  isActiveSession: () => Boolean(state.session?.loggedIn),
-  isPrivacyOn: () => state.privacyMode,
-  inactivityMs: INACTIVITY_PRIVACY_MS,
-  onActivate: () => store.setPrivacyMode(true),
-});
-
 function applySplitRatio() {
   const isWide = window.innerWidth >= 520;
   if (isWide) {
@@ -294,15 +273,6 @@ function updateHeaderUI() {
     state.session && state.session.loggedIn
       ? `${state.session.doctorName} · ${state.session.nodeName}`
       : "Sin sesión activa en Eloísa";
-
-  dom.btnHoverToggle.setAttribute("aria-pressed", String(state.hoverPreviewEnabled));
-  dom.btnHoverToggle.title = state.hoverPreviewEnabled
-    ? "Vista previa al pasar el cursor: ACTIVADA (clic para desactivar)"
-    : "Vista previa al pasar el cursor: DESACTIVADA (clic para activar)";
-
-  dom.btnPrivacy.setAttribute("aria-pressed", String(state.privacyMode));
-  dom.app.classList.toggle("privacy-active", state.privacyMode);
-  dom.privacyBanner.classList.toggle("hidden", !state.privacyMode);
 
   dom.btnViewChrono.classList.toggle("active", state.viewMode === "chrono");
   dom.btnViewChrono.setAttribute("aria-pressed", String(state.viewMode === "chrono"));
@@ -404,7 +374,6 @@ function showWorkspace() {
 
 function handleListDocIconClick(att, docs) {
   if (!att || !docs || !docs.length) return;
-  if (hoverTimer != null) clearTimeout(hoverTimer);
   store.pinAttention(att.id);
   ensureAttentionDetail(att);
   pdfViewer.openDocs(docs, 0);
@@ -793,7 +762,6 @@ async function initializeConnection({ silent = false } = {}) {
 
     showWorkspace();
     store.setSession(res.session, res.activePatient || null);
-    inactivityPrivacy.reset();
     await loadMyAttentions();
   } catch (err) {
     if (!silent) {
@@ -808,32 +776,16 @@ async function initializeConnection({ silent = false } = {}) {
   }
 }
 
-function handleTogglePin(att) {
+function handleSelectAttention(att) {
   if (!att) return;
-  if (hoverTimer != null) clearTimeout(hoverTimer);
-  store.togglePin(att.id);
+  store.pinAttention(att.id);
   ensureAttentionDetail(att);
 }
 
 function handleExpandAttention(att) {
   if (!att) return;
-  if (hoverTimer != null) clearTimeout(hoverTimer);
   store.expandAttention(att.id);
   ensureAttentionDetail(att);
-}
-
-function scheduleHoverPreview(att) {
-  if (!state.hoverPreviewEnabled || state.pinnedId != null) return;
-  if (hoverTimer != null) clearTimeout(hoverTimer);
-  hoverTimer = setTimeout(() => {
-    if (store.setPreviewed(att.id)) {
-      ensureAttentionDetail(att);
-    }
-  }, HOVER_DELAY_MS);
-}
-
-function cancelHoverPreview() {
-  if (hoverTimer != null) clearTimeout(hoverTimer);
 }
 
 function stepSelection(delta) {
@@ -869,25 +821,6 @@ async function syncActivePatientOnce() {
 }
 
 function bindEvents() {
-  dom.btnHoverToggle.addEventListener("click", () => {
-    const enabled = store.toggleHoverPreview();
-    showToast(
-      enabled
-        ? "Vista previa al pasar el cursor activada"
-        : "Vista previa hover desactivada (solo clic)"
-    );
-  });
-
-  dom.btnPrivacy.addEventListener("click", () => {
-    const isNowPrivate = store.togglePrivacyMode();
-    if (!isNowPrivate) inactivityPrivacy.reset();
-  });
-
-  dom.btnDisablePrivacy.addEventListener("click", () => {
-    store.setPrivacyMode(false);
-    inactivityPrivacy.reset();
-  });
-
   dom.btnRefresh.addEventListener("click", () => {
     if (!state.session?.loggedIn) return initializeConnection();
     return state.mode === "patientHistory"
@@ -1034,13 +967,8 @@ function bindEvents() {
     pdfViewer,
     detailView,
     onStepSelection: stepSelection,
-    onResetPrivacy: () => {
-      store.setPrivacyMode(false);
-      inactivityPrivacy.reset();
-    },
     onExitTimeline: () => store.setPatientHistoryView("individual"),
     onCollapseReader: () => store.setReaderExpanded(false),
-    onUnpin: () => store.unpin(),
   });
 
   subscribeSessionBroadcast((s) => {
@@ -1056,7 +984,6 @@ function bindEvents() {
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);
-        inactivityPrivacy.reset();
         loadMyAttentions();
       } else {
         store.setSession(s);
