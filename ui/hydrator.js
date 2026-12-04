@@ -41,7 +41,7 @@ export function createHydrator({
     let total = 0;
     let hydrated = 0;
     for (const att of source) {
-      if (!att || att.flags?.esIntegracion || att.flags?.esVacuna) continue;
+      if (!att || att.isScheduledOnly || !(att.id > 0) || att.flags?.esIntegracion || att.flags?.esVacuna) continue;
       total += 1;
       if (att.docsHydrated) hydrated += 1;
     }

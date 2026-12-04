@@ -308,7 +308,14 @@ export function createAiAssistantModal({
     if (historyLoadedForKey === pKey && historyAttentions.length > 0) return;
 
     const alreadyLoaded = (getLoadedPatientAttentions(currentAtt) || []).filter(Boolean);
-    if (!callBridge || !(currentAtt.idUsuario > 0)) {
+    const canQueryBridge = Boolean(
+      callBridge &&
+        (currentAtt.idUsuario > 0 ||
+          currentAtt.id > 0 ||
+          currentAtt.idCita > 0 ||
+          currentAtt.rutRaw)
+    );
+    if (!canQueryBridge) {
       historyAttentions = alreadyLoaded.length ? alreadyLoaded : [currentAtt];
       historyLoadedForKey = pKey;
       return;
@@ -321,19 +328,28 @@ export function createAiAssistantModal({
       const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 730);
       const res = await callBridge({
         action: clinical.ACTIONS.FETCH_PATIENT_HISTORY,
-        userId: currentAtt.idUsuario,
+        idUsuario: currentAtt.idUsuario || 0,
+        attentionId: currentAtt.id > 0 ? currentAtt.id : 0,
+        idCita: currentAtt.idCita || 0,
+        rutRaw: currentAtt.rutRaw || "",
         fromDate: clinical.formatRayenDateParam(from, false),
         toDate: clinical.formatRayenDateParam(now, true),
+        abortKey: "aiAssistantHistory",
       });
-      if (res && res.ok && Array.isArray(res.items) && res.items.length > 0) {
-        const normalized = res.items
+      const rawList = Array.isArray(res?.attentions)
+        ? res.attentions
+        : Array.isArray(res?.items)
+          ? res.items
+          : [];
+      if (res && res.ok && rawList.length > 0) {
+        const normalized = rawList
           .map((raw) => clinical.normalizeAttention(raw))
           .filter(Boolean);
         // Merge current detailed encounter if present so hydrated fields aren't lost
         historyAttentions = normalized.map((item) =>
           item.id === currentAtt.id && currentAtt.detailLoaded ? currentAtt : item
         );
-        if (!historyAttentions.some((a) => a.id === currentAtt.id)) {
+        if (!currentAtt.isScheduledOnly && !historyAttentions.some((a) => a.id === currentAtt.id)) {
           historyAttentions.unshift(currentAtt);
         }
         historyLoadedForKey = pKey;
@@ -966,6 +982,13 @@ export function createAiAssistantModal({
     modalEl.classList.remove("hidden");
 
     await loadSavedConfig();
+    if (att.isScheduledOnly) {
+      scope = "longitudinal";
+      rebuildBundle();
+      render();
+      await ensureLongitudinalHistory();
+      return;
+    }
     rebuildBundle();
     render();
   }

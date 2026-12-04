@@ -354,7 +354,14 @@
   color: var(--blue-700);
 }
 
-.active-filter-pill.ic-pill:hover {
+.active-filter-pill.status-pill {
+  border-color: #fcd34d;
+  background: var(--amber-100);
+  color: var(--amber-800);
+}
+
+.active-filter-pill.ic-pill:hover,
+.active-filter-pill.status-pill:hover {
   filter: brightness(0.95);
 }
 
@@ -378,6 +385,10 @@
   font-size: 10px;
   font-weight: 600;
   color: var(--slate-500);
+}
+
+.filter-field.full-span {
+  grid-column: 1 / -1;
 }
 
 .filter-select {

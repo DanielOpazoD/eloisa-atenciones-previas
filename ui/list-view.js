@@ -135,6 +135,30 @@ function buildCompactRow(
         el("span", { className: "att-age", text: compactAge, title: att.ageText })
       );
     }
+    if (!leftMetaNodes.length && (att.razonCita || att.tipoDeAtencion)) {
+      leftMetaNodes.push(
+        el("span", {
+          className: "att-sub-item",
+          text: [att.razonCita, att.tipoDeAtencion].filter(Boolean).join(" · "),
+        })
+      );
+    }
+  }
+
+  const statusKey = att.appointmentStatus || "";
+  const showStatusPill = Boolean(
+    att.appointmentStatusLabel &&
+      ((statusKey && statusKey !== "completado") ||
+        att.isScheduledOnly ||
+        state.statusFilter === "completado")
+  );
+  if (showStatusPill) {
+    leftMetaNodes.unshift(
+      el("span", {
+        className: `att-status-badge status-${statusKey || "agendado"}`,
+        text: att.appointmentStatusLabel,
+      })
+    );
   }
 
   const docIcons = buildDocMiniButtons(att, { clinical, onOpenDocGroup });
@@ -146,6 +170,7 @@ function buildCompactRow(
         "att-card",
         isPinned ? "is-pinned" : "",
         att.flags.enmendada ? "is-amended" : "",
+        att.isScheduledOnly ? "is-scheduled-only" : "",
       ]
         .filter(Boolean)
         .join(" "),

@@ -140,7 +140,8 @@ export function createDataLoader({
   async function ensureAttentionDetail(att) {
     if (
       !att ||
-      !att.id ||
+      !(att.id > 0) ||
+      att.isScheduledOnly ||
       (att.detailLoaded && att.docsHydrated) ||
       att.flags.esIntegracion ||
       att.flags.esVacuna
@@ -282,6 +283,7 @@ export function createDataLoader({
             session: res.session,
             activePatient: res.activePatient,
             rawAttentions: res.attentions,
+            rawAppointments: res.appointments,
             hitCap: res.hitCap,
             windowFromTs: reval.windowFromTs,
           });
@@ -334,6 +336,7 @@ export function createDataLoader({
         session: res.session,
         activePatient: res.activePatient,
         rawAttentions: res.attentions,
+        rawAppointments: res.appointments,
         hitCap: res.hitCap,
       });
       activeMyRange = rangeMeta;
@@ -361,8 +364,9 @@ export function createDataLoader({
       const res = await callBridge({
         action: ACTIONS.FETCH_PATIENT_HISTORY,
         idUsuario: state.patientContext.idUsuario,
-        attentionId: state.patientContext.attentionId,
+        attentionId: state.patientContext.attentionId > 0 ? state.patientContext.attentionId : 0,
         idCita: state.patientContext.idCita,
+        rutRaw: state.patientContext.rutRaw,
         fromDate: range.fromDate,
         toDate: range.toDate,
       });
@@ -399,10 +403,21 @@ export function createDataLoader({
     }
   }
 
+  function getActiveRangeBounds() {
+    if (!activeMyRange) return { rangeFromTs: 0, rangeToTs: Infinity };
+    const f = clinical.parseRayenDate(activeMyRange.fromDate);
+    const t = clinical.parseRayenDate(activeMyRange.toDate);
+    return {
+      rangeFromTs: f ? f.getTime() : 0,
+      rangeToTs: t ? t.getTime() : Infinity,
+    };
+  }
+
   return {
     resetTransientState,
     persistActiveMySessionCache,
     scheduleSessionCacheSync,
+    getActiveRangeBounds,
     ensureAttentionDetail,
     loadMyAttentions,
     loadPatientHistory,

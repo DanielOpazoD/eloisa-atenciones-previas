@@ -125,24 +125,52 @@ function renderPatientBanner(
   if (att.tipoDeAtencion) metaParts.push(el("span", { text: `· ${att.tipoDeAtencion}` }));
   if (otherProviders) metaParts.push(el("span", { text: `· ${otherProviders}` }));
 
+  const STATUS_BADGE_CLASS = {
+    agendado: "badge-blue",
+    espera: "badge-amber",
+    iniciado: "badge-amber",
+    completado: "badge-teal",
+    inasistente: "badge-red",
+    cancelado: "badge-slate",
+    pendiente: "badge-slate",
+  };
   const encBadges = [];
+  if (
+    att.appointmentStatusLabel &&
+    ((att.appointmentStatus && att.appointmentStatus !== "completado") || att.isScheduledOnly)
+  ) {
+    encBadges.push(
+      el("span", {
+        className: `badge ${STATUS_BADGE_CLASS[att.appointmentStatus] || "badge-blue"}`,
+        text: att.appointmentStatusLabel,
+      })
+    );
+  }
   if (att.flags.esUrgencia) encBadges.push(el("span", { className: "badge badge-red", text: "Urgencia" }));
   if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
   if (att.flags.enmendada) encBadges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));
+
+  const printItems = [];
+  if (!att.isScheduledOnly && att.id > 0) {
+    printItems.push({
+      text: "Imprimir atención actual",
+      onSelect: () => onPrintOption(att, "current"),
+    });
+  }
+  printItems.push(
+    {
+      text: "Imprimir todas las atenciones médicas",
+      onSelect: () => onPrintOption(att, "medical"),
+    },
+    { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") }
+  );
 
   const printMenuWrap = onPrintOption
     ? createDropdownMenu({
         triggerTitle: "Opciones de impresión",
         menuAriaLabel: "Opciones de impresión",
         triggerChildren: [svgIcon("printer", 13), el("span", { className: "print-caret", text: "▾" })],
-        items: [
-          { text: "Imprimir atención actual", onSelect: () => onPrintOption(att, "current") },
-          {
-            text: "Imprimir todas las atenciones médicas",
-            onSelect: () => onPrintOption(att, "medical"),
-          },
-          { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") },
-        ],
+        items: printItems,
         registerOpenMenu,
       })
     : null;
@@ -198,7 +226,70 @@ function renderPatientBanner(
   ]);
 }
 
+function renderScheduledAppointmentSection(att, { onOpenHistory, onClinicalAction }) {
+  if (!att?.isScheduledOnly) return null;
+
+  const details = [
+    ["Estado de cita", att.appointmentStatusLabel || "Agendado"],
+    ["Fecha y hora", att.fechaDisplay],
+    ["Tipo de atención", att.tipoDeAtencion],
+    ["Razón de la cita", att.razonCita],
+    ["Tipo de cupo", att.tipoCupo],
+    ["Llegada", att.horaLlegada],
+    ["Llamada", att.horaLlamada],
+  ].filter(([, val]) => Boolean(val));
+
+  const statusHints = {
+    agendado: "Cita agendada sin atención clínica iniciada aún en Eloísa.",
+    espera: "Paciente en espera / recepcionado, pendiente de iniciar atención.",
+    iniciado: "Atención marcada como iniciada en Pacientes citados (aún sin texto clínico guardado).",
+    inasistente: "Paciente registrado como inasistente a esta citación.",
+    cancelado: "Citación cancelada o anulada.",
+    pendiente: "Citación pendiente de atención.",
+  };
+
+  const rows = details.map(([label, val]) =>
+    el("tr", {}, [
+      el("td", { className: "kv-key", text: label }),
+      el("td", { className: "kv-val", text: val }),
+    ])
+  );
+
+  const actionButtons = [
+    onOpenHistory &&
+      el(
+        "button",
+        {
+          className: "primary-sm-btn scheduled-action-btn",
+          type: "button",
+          onClick: () => onOpenHistory(att),
+        },
+        [svgIcon("history", 12), el("span", { text: "Ver historial completo" })]
+      ),
+    onClinicalAction &&
+      el(
+        "button",
+        {
+          className: "chip-btn scheduled-action-btn",
+          type: "button",
+          onClick: () => onClinicalAction(att, "ai"),
+        },
+        [svgIcon("spark", 12), el("span", { text: "Asistente IA (sin ID)" })]
+      ),
+  ].filter(Boolean);
+
+  return makeSection("Cita programada", [
+    el("p", {
+      className: "scheduled-hint",
+      text: statusHints[att.appointmentStatus] || statusHints.agendado,
+    }),
+    rows.length ? el("table", { className: "kv-table" }, [el("tbody", {}, rows)]) : null,
+    actionButtons.length ? el("div", { className: "scheduled-actions" }, actionButtons) : null,
+  ]);
+}
+
 function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGroup }) {
+  if (att?.isScheduledOnly) return null;
   const docs = clinical.getEmittedDocuments(att);
 
   if (docs.length === 0 && att.detailLoading && !att.docsHydrated) {
@@ -774,6 +865,10 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     }
 
     const sections = [
+      renderScheduledAppointmentSection(att, {
+        onOpenHistory: callbacks.onOpenHistory,
+        onClinicalAction: callbacks.onClinicalAction,
+      }),
       renderAmendedSection(att),
       renderEmittedDocumentsSection(att, {
         clinical,

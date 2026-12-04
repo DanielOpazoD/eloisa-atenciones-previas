@@ -845,3 +845,24 @@ details.section-card:not([open]) summary.section-header {
   border-radius: 2px;
 }
 
+/* Scheduled-only appointment card (Pacientes citados sin atención aún) */
+.scheduled-hint {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  color: var(--slate-600);
+  line-height: 1.4;
+}
+
+.scheduled-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.scheduled-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
