@@ -85,3 +85,80 @@ export function subscribeSessionBroadcast(handler) {
   chrome.runtime.onMessage.addListener(listener);
   return () => chrome.runtime.onMessage.removeListener(listener);
 }
+
+/**
+ * Resolves a packaged extension asset path cleanly through the single chrome.* boundary.
+ * Falls back to the relative path in Node tests or standalone pages.
+ */
+export function getExtensionAssetUrl(relativePath) {
+  const clean = String(relativePath || "").replace(/^\/+/, "");
+  try {
+    if (typeof chrome !== "undefined" && typeof chrome.runtime?.getURL === "function") {
+      return chrome.runtime.getURL(clean);
+    }
+  } catch {
+    // Fallback to relative path outside Chrome runtime
+  }
+  return clean;
+}
+
+/** @type {Promise<any>|null} */
+let pdfLibLoadPromise = null;
+
+/**
+ * Lazily loads the packaged vendor/pdf-lib.min.js script on first imaging PDF generation
+ * (zero sidepanel startup cost, strictly MV3 'self' CSP compliant).
+ */
+export function loadPdfLib() {
+  if (typeof window !== "undefined" && window.PDFLib) {
+    return Promise.resolve(window.PDFLib);
+  }
+  if (pdfLibLoadPromise) return pdfLibLoadPromise;
+
+  pdfLibLoadPromise = new Promise((resolve, reject) => {
+    if (typeof document === "undefined") {
+      pdfLibLoadPromise = null;
+      reject(new Error("pdf-lib requiere un contexto de documento."));
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = getExtensionAssetUrl("vendor/pdf-lib.min.js");
+    script.async = true;
+    script.onload = () => {
+      if (window.PDFLib) {
+        resolve(window.PDFLib);
+      } else {
+        pdfLibLoadPromise = null;
+        reject(new Error("pdf-lib se cargó pero no expuso PDFLib."));
+      }
+    };
+    script.onerror = () => {
+      pdfLibLoadPromise = null;
+      reject(new Error("No se pudo cargar la librería PDF local (vendor/pdf-lib.min.js)."));
+    };
+    (document.head || document.documentElement).appendChild(script);
+  });
+
+  return pdfLibLoadPromise;
+}
+
+/** @type {Promise<string>|null} */
+let cachedHhrLogoDataUrl = null;
+
+/**
+ * Loads icons/hhr-logo.svg once as an inline SVG data URI so printable laboratory HTML
+ * renders the Hospital Hanga Roa crest inside blob iframes, new tabs, and saved HTML files.
+ */
+export function loadHhrLogoDataUrl() {
+  if (cachedHhrLogoDataUrl) return cachedHhrLogoDataUrl;
+  const assetUrl = getExtensionAssetUrl("icons/hhr-logo.svg");
+  cachedHhrLogoDataUrl = fetch(assetUrl)
+    .then((res) => (res.ok ? res.text() : ""))
+    .then((svgText) =>
+      svgText && svgText.includes("<svg")
+        ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`
+        : assetUrl
+    )
+    .catch(() => assetUrl);
+  return cachedHhrLogoDataUrl;
+}
