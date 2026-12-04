@@ -84,11 +84,14 @@
           msg.includes("Could not establish connection")
         ) {
           await chromeApi.scripting
-            .insertCSS({ target: { tabId }, files: ["eloisa-compat.css"] })
+            .insertCSS({
+              target: { tabId },
+              files: ["eloisa-compat.css", "eloisa-recipe-copier.css"],
+            })
             .catch(() => {});
           await chromeApi.scripting.executeScript({
             target: { tabId },
-            files: ["lib/rayen-contracts.js", "content.js"],
+            files: ["lib/rayen-contracts.js", "content.js", "content-recipe-copier.js"],
           });
           await delay(80);
           try {

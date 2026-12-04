@@ -36,6 +36,10 @@ export function createClassList(initial = []) {
 function matchSingleToken(n, token) {
   if (!n || n.nodeType !== 1) return false;
   if (token === "span:last-child") return n.tagName === "SPAN";
+  if (token.startsWith("#")) {
+    const idTarget = token.slice(1);
+    return n.id === idTarget || n.attributes?.id === idTarget;
+  }
   if (token.startsWith(".")) {
     const clean = token.split("[")[0];
     const classes = clean.split(".").filter(Boolean);
@@ -44,7 +48,13 @@ function matchSingleToken(n, token) {
   if (token.startsWith("[") && token.endsWith("]")) {
     const inner = token.slice(1, -1);
     const eqIdx = inner.indexOf("=");
-    if (eqIdx === -1) return inner in n.attributes;
+    if (eqIdx === -1) {
+      if (inner.startsWith("data-")) {
+        const camel = inner.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        if (n.dataset && camel in n.dataset) return true;
+      }
+      return inner in n.attributes;
+    }
     const k = inner.slice(0, eqIdx);
     const v = inner.slice(eqIdx + 1).replace(/^"|"$/g, "");
     if (k.startsWith("data-")) {
@@ -52,6 +62,10 @@ function matchSingleToken(n, token) {
       if (n.dataset && n.dataset[camel] === v) return true;
     }
     return n.attributes[k] === v;
+  }
+  if (token.includes("[") && token.endsWith("]")) {
+    const bIdx = token.indexOf("[");
+    return matchSingleToken(n, token.slice(0, bIdx)) && matchSingleToken(n, token.slice(bIdx));
   }
   return n.tagName === token.toUpperCase();
 }
@@ -139,8 +153,10 @@ export function createFakeElement(tag) {
         this[k] = v;
       },
     },
+    id: "",
     setAttribute(k, v) {
       this.attributes[k] = String(v);
+      if (k === "id") this.id = String(v);
       if (k === "value") this.value = String(v);
       if (k === "checked") this.checked = true;
       if (k === "disabled") this.disabled = true;
@@ -167,13 +183,24 @@ export function createFakeElement(tag) {
       return { left: 0, top: 0, width: 400, height: 600 };
     },
     closest(selector) {
-      const cls = selector.startsWith(".") ? selector.slice(1) : null;
+      const parts = String(selector || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
       let cur = node;
       while (cur) {
-        if (cls && cur.classList?.contains(cls)) return cur;
+        if (parts.some((p) => matchSingleToken(cur, p))) return cur;
         cur = cur.parentNode;
       }
       return null;
+    },
+    insertBefore(child, refNode) {
+      if (!child) return child;
+      child.parentNode = this;
+      const idx = this.children.indexOf(refNode);
+      if (idx === -1) this.children.push(child);
+      else this.children.splice(idx, 0, child);
+      return child;
     },
     appendChild(child) {
       if (!child) return child;
@@ -233,6 +260,12 @@ export function installFakeDom({ mockBlobUrls = false, blobPrefix = "blob:test-"
   const fakeDoc = {
     head: createFakeElement("head"),
     body: createFakeElement("body"),
+    querySelector(sel) {
+      return this.body.querySelector(sel);
+    },
+    querySelectorAll(sel) {
+      return this.body.querySelectorAll(sel);
+    },
     createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
     createElement: createFakeElement,
     createElementNS: (_ns, tag) => createFakeElement(tag),
