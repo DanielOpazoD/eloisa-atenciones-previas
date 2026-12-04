@@ -1,10 +1,12 @@
 /**
- * Ultra-dense, scannable master list of previous attentions.
- * Main view shows: Nombre + 1 apellido (+ candado abierto si no cerrada),
- * Fecha/Hora, RUT · Edad compacta, and tiny clickable Rx / OA / IC / Ex PDF icons.
+ * Ultra-dense, scannable master list of previous attentions with progressive rendering
+ * so large ranges (6 months / 1 year = 500-1000+ encounters) stay instant and smooth.
  */
 import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
+
+export const INITIAL_RENDER_LIMIT = 80;
+export const RENDER_INCREMENT = 80;
 
 const DOC_KIND_META = [
   { kind: "receta", code: "Rx", name: "Receta", cls: "doc-icon-rx" },
@@ -12,6 +14,15 @@ const DOC_KIND_META = [
   { kind: "interconsulta", code: "IC", name: "Interconsulta", cls: "doc-icon-ic" },
   { kind: "examen", code: "Ex", name: "Exámenes", cls: "doc-icon-ex" },
 ];
+
+// Progressive rendering cursor for flat chronological / history lists
+let progressiveState = {
+  items: [],
+  renderedCount: 0,
+  rowBase: null,
+  compactPatient: false,
+  listEl: null,
+};
 
 function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
   return el(
@@ -178,6 +189,55 @@ function buildCompactRow(
   );
 }
 
+function appendNextFlatSlice(count = RENDER_INCREMENT) {
+  const { items, renderedCount, rowBase, compactPatient, listEl } = progressiveState;
+  if (!listEl || !rowBase || renderedCount >= items.length) return false;
+
+  const existingBtn = listEl.querySelector(".list-load-more");
+  if (existingBtn) existingBtn.remove();
+
+  const nextEnd = Math.min(items.length, renderedCount + count);
+  const frag = document.createDocumentFragment();
+  for (let i = renderedCount; i < nextEnd; i += 1) {
+    frag.appendChild(buildCompactRow(items[i], { ...rowBase, compactPatient }));
+  }
+
+  progressiveState.renderedCount = nextEnd;
+
+  if (nextEnd < items.length) {
+    const remaining = items.length - nextEnd;
+    frag.appendChild(
+      el("button", {
+        className: "list-load-more",
+        type: "button",
+        text: `Mostrar más (${remaining} restantes)`,
+        onClick: () => appendNextFlatSlice(RENDER_INCREMENT),
+      })
+    );
+  }
+
+  listEl.appendChild(frag);
+  return true;
+}
+
+export function appendMoreIfNearBottom(listEl) {
+  if (!listEl || progressiveState.listEl !== listEl) return false;
+  if (progressiveState.renderedCount >= progressiveState.items.length) return false;
+  const nearBottom =
+    listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 160;
+  if (!nearBottom) return false;
+  return appendNextFlatSlice(RENDER_INCREMENT);
+}
+
+export function ensureAttentionRendered(attId) {
+  const { items, renderedCount } = progressiveState;
+  if (!items.length || renderedCount >= items.length) return;
+  const targetIdx = items.findIndex((a) => a.id === attId);
+  if (targetIdx >= renderedCount) {
+    appendNextFlatSlice(targetIdx - renderedCount + 20);
+  }
+}
+
 export function renderAttentionList({ dom, store, clinical, callbacks }) {
   const { state } = store;
   const isHistory = state.mode === "patientHistory";
@@ -187,9 +247,15 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
   const flaggedCap = isHistory ? state.patientHitCap : state.myHitCap;
 
   dom.listLoading.classList.toggle("hidden", !loading);
-  dom.listLoadingText.textContent = isHistory
-    ? "Cargando historial del paciente…"
-    : "Cargando tus atenciones…";
+  if (loading) {
+    if (isHistory) {
+      dom.listLoadingText.textContent = "Cargando historial del paciente…";
+    } else if (state.datePresetDays > 100 || state.datePresetDays === -1) {
+      dom.listLoadingText.textContent = "Cargando atenciones en tramos de 90 días…";
+    } else {
+      dom.listLoadingText.textContent = "Cargando tus atenciones…";
+    }
+  }
 
   const hitCap =
     !loading &&
@@ -216,6 +282,13 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
       : `${visible.length} atenciones · ${groups.length} pacientes`;
   }
 
+  progressiveState = {
+    items: [],
+    renderedCount: 0,
+    rowBase: null,
+    compactPatient: false,
+    listEl: null,
+  };
   dom.attentionList.replaceChildren();
 
   if (!visible.length && !loading) {
@@ -228,7 +301,6 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
     return;
   }
 
-  const frag = document.createDocumentFragment();
   const rowBase = {
     state,
     clinical,
@@ -240,6 +312,7 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
   };
 
   if (!isHistory && state.viewMode === "patients") {
+    const frag = document.createDocumentFragment();
     for (const group of groups) {
       const isExpanded =
         state.expandedPatients.has(group.key) || groups.length <= 3;
@@ -311,15 +384,19 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
       }
       frag.appendChild(groupNode);
     }
-  } else {
-    for (const att of visible) {
-      frag.appendChild(
-        buildCompactRow(att, { ...rowBase, compactPatient: isHistory })
-      );
-    }
+    dom.attentionList.appendChild(frag);
+    return;
   }
 
-  dom.attentionList.appendChild(frag);
+  // Flat list: progressive rendering for smooth 60fps scroll on 500-1000+ rows
+  progressiveState = {
+    items: visible,
+    renderedCount: 0,
+    rowBase,
+    compactPatient: isHistory,
+    listEl: dom.attentionList,
+  };
+  appendNextFlatSlice(INITIAL_RENDER_LIMIT);
 }
 
 export function syncListSelectionClasses(listEl, state) {

@@ -9,6 +9,8 @@ import {
   renderAttentionList,
   syncListSelectionClasses,
   updateRowIndicators,
+  appendMoreIfNearBottom,
+  ensureAttentionRendered,
 } from "./ui/list-view.js";
 import { renderDetailView } from "./ui/detail-view.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
@@ -742,6 +744,7 @@ function stepSelection(delta) {
   if (!nextAtt) return;
   state.pinnedId = nextAtt.id;
   state.previewedId = null;
+  ensureAttentionRendered(nextAtt.id);
   syncListSelectionClasses(dom.attentionList, state);
   renderDetail();
   ensureAttentionDetail(nextAtt);
@@ -883,7 +886,14 @@ function bindEvents() {
   const onListScrollHydrate = debounce(() => {
     hydrator.hydrateVisible(20);
   }, 240);
-  dom.attentionList.addEventListener("scroll", onListScrollHydrate, { passive: true });
+  dom.attentionList.addEventListener(
+    "scroll",
+    () => {
+      appendMoreIfNearBottom(dom.attentionList);
+      onListScrollHydrate();
+    },
+    { passive: true }
+  );
 
   dom.searchInput.addEventListener("input", () => {
     state.searchQuery = dom.searchInput.value;
