@@ -1,0 +1,564 @@
+/**
+ * Assisted Anamnesis Editor & Direct Save Modal for Eloísa v4.0.
+ *
+ * Clinical safety guarantees:
+ *  - Opens ONLY for the logged-in clinician's own open encounters (`Estado === 1`).
+ *  - Always fetches the live Eloísa record and fresh `TimeStamp` before allowing edits.
+ *  - Never overwrites existing Eloísa prose silently when receiving a draft from Asistente IA.
+ *  - Protects unsaved prose on HTTP 409 / concurrency conflicts with 1-click copy & reload.
+ *  - Strictly XSS-safe (`textContent` / DOM nodes only) and zero direct browser extension APIs.
+ */
+import { el, svgIcon, copyTextToClipboard } from "./dom.js";
+
+/**
+ * @param {{
+ *   modalEl: HTMLElement,
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   callBridge: (msg: any) => Promise<any>,
+ *   onSaved?: (payload: { att: any, record: any, motivo: string, historia: string }) => void,
+ *   onSessionExpired?: (msg?: string) => void,
+ *   copyText?: (text: string) => Promise<boolean>,
+ *   showToast?: (msg: string) => void,
+ * }} opts
+ */
+export function createAnamnesisEditorModal({
+  modalEl,
+  clinical,
+  callBridge,
+  onSaved = () => {},
+  onSessionExpired = () => {},
+  copyText = copyTextToClipboard,
+  showToast = () => {},
+}) {
+  const { ACTIONS, ERROR_CODES } = clinical;
+
+  let openFlag = false;
+  let currentAtt = null;
+  let currentSession = null;
+  let liveRecord = null;
+  let motivoDraft = "";
+  let historiaDraft = "";
+  let pendingAiDraft = "";
+  let autoAppliedFromAi = false;
+  let draftSourceLabel = "";
+
+  let loading = false;
+  let saving = false;
+  let conflict = false;
+  let errorMsg = "";
+  let savedNotice = "";
+  let loadSeq = 0;
+
+  function isDirty() {
+    if (!liveRecord) return false;
+    return (
+      motivoDraft.trim() !== String(liveRecord.motivoConsulta || "").trim() ||
+      historiaDraft.trim() !== String(liveRecord.historiaEnfermedad || "").trim()
+    );
+  }
+
+  function formatNowHm() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  }
+
+  async function loadLiveAttention({ incomingDraft = "" } = {}) {
+    if (!currentAtt) return;
+    const seq = ++loadSeq;
+    loading = true;
+    conflict = false;
+    errorMsg = "";
+    savedNotice = "";
+    render();
+
+    try {
+      const res = await callBridge({
+        action: ACTIONS.FETCH_OPEN_ATTENTION_FOR_EDIT,
+        attentionId: currentAtt.id > 0 ? currentAtt.id : 0,
+        idCita: currentAtt.idCita || 0,
+      });
+
+      if (!openFlag || seq !== loadSeq) return;
+
+      if (!res || !res.ok) {
+        if (res && res.code === ERROR_CODES.ABORTED) return;
+        if (
+          res &&
+          (res.code === ERROR_CODES.SESSION_EXPIRED ||
+            res.code === ERROR_CODES.NOT_LOGGED_IN ||
+            res.code === ERROR_CODES.NO_ELOISA_TAB)
+        ) {
+          close();
+          onSessionExpired(res.error);
+          return;
+        }
+        liveRecord = null;
+        errorMsg =
+          (res && res.error) ||
+          "No fue posible cargar la atención abierta desde Eloísa.";
+        return;
+      }
+
+      liveRecord = res.record;
+      motivoDraft = String(liveRecord.motivoConsulta || "");
+      historiaDraft = String(liveRecord.historiaEnfermedad || "");
+      autoAppliedFromAi = false;
+      pendingAiDraft = "";
+
+      const cleanIncoming = clinical.stripMarkdownForClinicalNote(incomingDraft);
+      if (cleanIncoming) {
+        if (!historiaDraft.trim()) {
+          historiaDraft = cleanIncoming;
+          autoAppliedFromAi = true;
+        } else {
+          pendingAiDraft = cleanIncoming;
+        }
+      }
+    } catch (err) {
+      if (!openFlag || seq !== loadSeq) return;
+      liveRecord = null;
+      errorMsg = `Error al consultar Eloísa: ${err && err.message ? err.message : err}`;
+    } finally {
+      if (openFlag && seq === loadSeq) {
+        loading = false;
+        render();
+      }
+    }
+  }
+
+  async function handleSave() {
+    if (saving || loading || !liveRecord) return;
+    const motivoTrim = motivoDraft.trim();
+    const historiaTrim = historiaDraft.trim();
+    if (!motivoTrim && !historiaTrim) {
+      errorMsg = "Escribe al menos el motivo de consulta o la historia clínica antes de guardar.";
+      render();
+      return;
+    }
+
+    saving = true;
+    errorMsg = "";
+    conflict = false;
+    savedNotice = "";
+    render();
+
+    try {
+      const res = await callBridge({
+        action: ACTIONS.SAVE_ANAMNESIS,
+        record: liveRecord,
+        motivoConsulta: motivoTrim,
+        historiaEnfermedad: historiaTrim,
+      });
+
+      if (!openFlag) return;
+
+      if (!res || !res.ok) {
+        if (
+          res &&
+          (res.code === ERROR_CODES.SESSION_EXPIRED ||
+            res.code === ERROR_CODES.NOT_LOGGED_IN ||
+            res.code === ERROR_CODES.NO_ELOISA_TAB)
+        ) {
+          close();
+          onSessionExpired(res.error);
+          return;
+        }
+        if (res && res.code === ERROR_CODES.WRITE_CONFLICT) {
+          conflict = true;
+          errorMsg =
+            res.error ||
+            "La atención cambió en otra pestaña o ya fue cerrada en Eloísa. Recarga la versión actual antes de guardar.";
+          return;
+        }
+        errorMsg = (res && res.error) || "No se pudo guardar la anamnesis en Eloísa.";
+        return;
+      }
+
+      liveRecord = res.record || {
+        ...liveRecord,
+        motivoConsulta: motivoTrim,
+        historiaEnfermedad: historiaTrim,
+      };
+      motivoDraft = String(liveRecord.motivoConsulta ?? motivoTrim);
+      historiaDraft = String(liveRecord.historiaEnfermedad ?? historiaTrim);
+      autoAppliedFromAi = false;
+      pendingAiDraft = "";
+      savedNotice = `Guardado en Eloísa (${formatNowHm()})`;
+
+      onSaved({
+        att: currentAtt,
+        record: liveRecord,
+        motivo: motivoDraft,
+        historia: historiaDraft,
+      });
+      showToast("Anamnesis guardada en Eloísa");
+    } catch (err) {
+      if (!openFlag) return;
+      errorMsg = `Error inesperado al guardar: ${err && err.message ? err.message : err}`;
+    } finally {
+      if (openFlag) {
+        saving = false;
+        render();
+      }
+    }
+  }
+
+  function handleShortcutKeydown(e) {
+    if ((e.metaKey || e.ctrlKey) && String(e.key || "").toLowerCase() === "s") {
+      e.preventDefault();
+      handleSave();
+    }
+  }
+
+  function render() {
+    if (!openFlag || !modalEl) return;
+
+    const patientLabel = currentAtt?.patientName
+      ? clinical.formatShortPatientName(currentAtt.patientName)
+      : "Paciente";
+
+    // 1. Header bar
+    const headerBar = el("div", { className: "order-modal-bar" }, [
+      el("div", { className: "order-modal-title-wrap" }, [
+        el("span", { className: "order-modal-icon" }, [svgIcon("edit", 13)]),
+        el("span", { className: "order-modal-title phi", text: `Anamnesis · ${patientLabel}` }),
+        el("span", {
+          className: `order-count-pill${liveRecord ? " is-active" : ""}`,
+          text: loading ? "Cargando…" : liveRecord ? "Abierta 🔓" : "Sin conexión",
+        }),
+      ]),
+      el("div", { className: "order-modal-actions" }, [
+        el("button", {
+          className: "pdf-btn close",
+          type: "button",
+          title: "Cerrar (Esc)",
+          text: "✕",
+          onClick: () => close(),
+        }),
+      ]),
+    ]);
+
+    // 2. Body
+    const bodyNodes = [];
+
+    // Live patient & safety banner
+    const metaSubParts = [
+      currentAtt?.rutFormatted ? `RUN ${currentAtt.rutFormatted}` : "",
+      currentAtt?.fechaDisplay || "",
+      liveRecord?.id ? `Atención #${liveRecord.id}` : "",
+    ].filter(Boolean);
+
+    bodyNodes.push(
+      el("div", { className: "anam-safety-bar" }, [
+        el("div", { className: "anam-safety-main" }, [
+          el("div", {
+            className: "anam-safety-title phi",
+            text: currentAtt?.patientName || "Atención abierta",
+          }),
+          el("div", {
+            className: "anam-safety-sub phi",
+            text: metaSubParts.join(" · "),
+          }),
+        ]),
+        el("button", {
+          className: "ai-mini-btn",
+          type: "button",
+          disabled: loading || saving,
+          dataset: { anamAction: "reload" },
+          title: "Recargar texto actual y token TimeStamp desde Eloísa",
+          text: "↻ Recargar",
+          onClick: () => loadLiveAttention(),
+        }),
+      ])
+    );
+
+    if (loading) {
+      bodyNodes.push(
+        el("div", { className: "anam-loading-card" }, [
+          el("span", { className: "spinner" }),
+          el("span", { text: "Leyendo anamnesis actual y control de concurrencia desde Eloísa…" }),
+        ])
+      );
+    }
+
+    if (errorMsg) {
+      const errorActions = [];
+      if (conflict) {
+        errorActions.push(
+          el("button", {
+            className: "ai-mini-btn",
+            type: "button",
+            dataset: { anamAction: "copy-unsaved" },
+            text: "📋 Copiar mi borrador",
+            onClick: async () => {
+              const combined = [
+                motivoDraft.trim() ? `Motivo de consulta: ${motivoDraft.trim()}` : "",
+                historiaDraft.trim(),
+              ]
+                .filter(Boolean)
+                .join("\n\n");
+              await copyText(combined);
+              showToast("Borrador local copiado al portapapeles");
+            },
+          }),
+          el("button", {
+            className: "ai-mini-btn",
+            type: "button",
+            dataset: { anamAction: "reload-conflict" },
+            text: "↻ Recargar versión actual de Eloísa",
+            onClick: () => loadLiveAttention(),
+          })
+        );
+      }
+      bodyNodes.push(
+        el(
+          "div",
+          {
+            className: `ai-status-msg error${conflict ? " anam-conflict-box" : ""}`,
+            dataset: { anamError: conflict ? "conflict" : "generic" },
+          },
+          [
+            el("div", { text: errorMsg }),
+            errorActions.length
+              ? el("div", { className: "anam-inline-actions" }, errorActions)
+              : null,
+          ]
+        )
+      );
+    }
+
+    if (savedNotice) {
+      bodyNodes.push(
+        el("div", {
+          className: "ai-status-msg ok",
+          dataset: { anamStatus: "saved" },
+          text: `✓ ${savedNotice}`,
+        })
+      );
+    }
+
+    if (!loading && liveRecord) {
+      if (pendingAiDraft) {
+        const previewText =
+          pendingAiDraft.length > 260 ? `${pendingAiDraft.slice(0, 260)}…` : pendingAiDraft;
+        bodyNodes.push(
+          el(
+            "section",
+            {
+              className: "anam-draft-banner",
+              dataset: { anamDraftBanner: "pending" },
+            },
+            [
+              el("div", {
+                className: "anam-draft-title",
+                text: `✨ Borrador recibido de ${draftSourceLabel || "Asistente IA"} (Eloísa ya tiene texto guardado)`,
+              }),
+              el("div", { className: "anam-draft-preview", text: previewText }),
+              el("div", { className: "anam-inline-actions" }, [
+                el("button", {
+                  className: "ai-mini-btn",
+                  type: "button",
+                  dataset: { anamAction: "draft-append" },
+                  text: "➕ Agregar al final",
+                  onClick: () => {
+                    historiaDraft = clinical.mergeDraftIntoAnamnesis(
+                      historiaDraft,
+                      pendingAiDraft,
+                      "append"
+                    );
+                    pendingAiDraft = "";
+                    render();
+                  },
+                }),
+                el("button", {
+                  className: "ai-mini-btn",
+                  type: "button",
+                  dataset: { anamAction: "draft-replace" },
+                  text: "⇄ Reemplazar texto",
+                  onClick: () => {
+                    historiaDraft = clinical.mergeDraftIntoAnamnesis(
+                      historiaDraft,
+                      pendingAiDraft,
+                      "replace"
+                    );
+                    pendingAiDraft = "";
+                    render();
+                  },
+                }),
+                el("button", {
+                  className: "ai-mini-btn danger",
+                  type: "button",
+                  dataset: { anamAction: "draft-dismiss" },
+                  text: "Descartar",
+                  onClick: () => {
+                    pendingAiDraft = "";
+                    render();
+                  },
+                }),
+              ]),
+            ]
+          )
+        );
+      } else if (autoAppliedFromAi) {
+        bodyNodes.push(
+          el("div", { className: "anam-draft-applied", dataset: { anamDraftBanner: "applied" } }, [
+            el("span", {
+              text: `✨ Borrador de ${draftSourceLabel || "Asistente IA"} precargado (revisa y edita antes de guardar).`,
+            }),
+            el("button", {
+              className: "ai-mini-btn",
+              type: "button",
+              dataset: { anamAction: "draft-undo" },
+              text: "↶ Deshacer",
+              onClick: () => {
+                historiaDraft = String(liveRecord?.historiaEnfermedad || "");
+                autoAppliedFromAi = false;
+                render();
+              },
+            }),
+          ])
+        );
+      }
+
+      const motivoInput = el("input", {
+        className: "ai-input anam-motivo-input",
+        type: "text",
+        maxlength: "250",
+        placeholder: "Ej: Control crónico HTA / DM2, revisión de exámenes…",
+        dataset: { anamInput: "motivo" },
+        value: motivoDraft,
+        onInput: (e) => {
+          motivoDraft = e.target.value;
+          savedNotice = "";
+        },
+        onKeydown: handleShortcutKeydown,
+      });
+      /** @type {any} */ (motivoInput).value = motivoDraft;
+
+      const charCounter = el("span", {
+        className: "anam-char-count",
+        text: `${historiaDraft.length} car.`,
+      });
+
+      const historiaArea = el("textarea", {
+        className: "ai-textarea anam-historia-textarea",
+        rows: "11",
+        placeholder: "Escribe o pega aquí la anamnesis / evolución clínica…",
+        dataset: { anamInput: "historia" },
+        value: historiaDraft,
+        onInput: (e) => {
+          historiaDraft = e.target.value;
+          savedNotice = "";
+          charCounter.textContent = `${historiaDraft.length} car.`;
+        },
+        onKeydown: handleShortcutKeydown,
+      });
+      /** @type {any} */ (historiaArea).value = historiaDraft;
+
+      bodyNodes.push(
+        el("section", { className: "ai-card anam-form-card" }, [
+          el("label", { className: "ai-field" }, [
+            el("span", { text: "Motivo de consulta" }),
+            motivoInput,
+          ]),
+          el("label", { className: "ai-field" }, [
+            el("div", { className: "anam-label-row" }, [
+              el("span", { text: "Historia de la enfermedad actual / Evolución" }),
+              charCounter,
+            ]),
+            historiaArea,
+          ]),
+          el("div", { className: "anam-footer-bar" }, [
+            el("span", {
+              className: "anam-footer-hint",
+              text: "Guarda directo en Eloísa sin cerrar la atención · Ctrl/Cmd+S",
+            }),
+            el("div", { className: "anam-footer-actions" }, [
+              el("button", {
+                className: "ai-mini-btn",
+                type: "button",
+                disabled: saving,
+                dataset: { anamAction: "cancel" },
+                text: isDirty() ? "Descartar" : "Cerrar",
+                onClick: () => close(),
+              }),
+              el(
+                "button",
+                {
+                  className: "ai-run-btn anam-save-btn",
+                  type: "button",
+                  disabled: saving || loading,
+                  dataset: { anamAction: "save" },
+                  onClick: () => handleSave(),
+                },
+                [
+                  svgIcon("edit", 13),
+                  el("span", { text: saving ? "Guardando en Eloísa…" : "Guardar en Eloísa" }),
+                ]
+              ),
+            ]),
+          ]),
+        ])
+      );
+    }
+
+    modalEl.replaceChildren(
+      headerBar,
+      el("div", { className: "ai-modal-body anam-modal-body" }, bodyNodes)
+    );
+  }
+
+  /**
+   * @param {any} att
+   * @param {any} session
+   * @param {{ draftText?: string, draftSourceLabel?: string }} [options]
+   */
+  async function open(att, session = null, options = {}) {
+    if (!att || !modalEl) return false;
+    if (!clinical.canEditAttentionAnamnesis(att, session)) {
+      showToast("Solo puedes editar la anamnesis en tus propias atenciones abiertas.");
+      return false;
+    }
+
+    currentAtt = att;
+    currentSession = session;
+    liveRecord = null;
+    motivoDraft = "";
+    historiaDraft = "";
+    pendingAiDraft = "";
+    autoAppliedFromAi = false;
+    draftSourceLabel = options.draftSourceLabel || "Asistente IA";
+    conflict = false;
+    errorMsg = "";
+    savedNotice = "";
+    saving = false;
+    openFlag = true;
+    modalEl.classList.remove("hidden");
+
+    await loadLiveAttention({ incomingDraft: options.draftText || "" });
+    return true;
+  }
+
+  function close() {
+    openFlag = false;
+    loading = false;
+    saving = false;
+    loadSeq += 1;
+    if (modalEl) {
+      modalEl.classList.add("hidden");
+      modalEl.replaceChildren();
+    }
+  }
+
+  function isOpen() {
+    return openFlag;
+  }
+
+  return {
+    open,
+    close,
+    isOpen,
+    getLiveRecord: () => liveRecord,
+  };
+}

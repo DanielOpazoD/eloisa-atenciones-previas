@@ -121,6 +121,7 @@ export function renderSafeMarkdownNodes(markdown) {
  *   saveSessionValue?: (key: string, val: any) => Promise<any>,
  *   removeSessionValue?: (key: string) => Promise<any>,
  *   getLoadedPatientAttentions?: (att: any) => any[],
+ *   onSendToAnamnesisEditor?: ((att: any, draftText: string, taskLabel?: string) => void)|null,
  *   copyText?: (text: string) => Promise<boolean>,
  *   showToast?: (msg: string) => void,
  * }} opts
@@ -140,6 +141,7 @@ export function createAiAssistantModal({
   saveSessionValue = async () => true,
   removeSessionValue = async () => {},
   getLoadedPatientAttentions = () => [],
+  onSendToAnamnesisEditor = null,
   copyText = copyTextToClipboard,
   showToast = () => {},
 }) {
@@ -928,22 +930,46 @@ export function createAiAssistantModal({
         usageParts.push(`${(lastResult.latencyMs / 1000).toFixed(1)} s`);
       }
 
+      const canSendToAnamnesis =
+        typeof onSendToAnamnesisEditor === "function" &&
+        typeof clinical.canEditAttentionAnamnesis === "function" &&
+        clinical.canEditAttentionAnamnesis(currentAtt, currentSession);
+
+      const responseActions = [
+        canSendToAnamnesis &&
+          el("button", {
+            className: "ai-mini-btn ai-send-anam-btn",
+            type: "button",
+            dataset: { aiAction: "send-to-anamnesis" },
+            title: "Abrir editor de anamnesis en Eloísa con este borrador",
+            text: "✎ Llevar a Anamnesis",
+            onClick: () => {
+              const targetAtt = currentAtt;
+              const draft = lastResult.text;
+              const label = `Asistente IA (${activeTask.shortLabel})`;
+              close();
+              onSendToAnamnesisEditor(targetAtt, draft, label);
+            },
+          }),
+        el("button", {
+          className: "ai-mini-btn",
+          type: "button",
+          dataset: { aiAction: "copy-response" },
+          text: "📋 Copiar respuesta",
+          onClick: async () => {
+            await copyText(lastResult.text);
+            showToast("Respuesta clínica copiada");
+          },
+        }),
+      ].filter(Boolean);
+
       responseBox = el("section", { className: "ai-response-box", dataset: { aiResponse: "ok" } }, [
         el("div", { className: "ai-response-header" }, [
           el("span", {
             className: "ai-response-title",
             text: `Respuesta · ${activeTask.label}`,
           }),
-          el("button", {
-            className: "ai-mini-btn",
-            type: "button",
-            dataset: { aiAction: "copy-response" },
-            text: "📋 Copiar respuesta",
-            onClick: async () => {
-              await copyText(lastResult.text);
-              showToast("Respuesta clínica copiada");
-            },
-          }),
+          el("div", { className: "ai-response-actions" }, responseActions),
         ]),
         el("div", { className: "ai-response-content" }, renderSafeMarkdownNodes(lastResult.text)),
         el("div", { className: "ai-response-meta" }, [

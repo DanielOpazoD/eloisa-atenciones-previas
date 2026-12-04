@@ -760,6 +760,74 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return updated;
   }
 
+  /**
+   * Synchronizes freshly saved Anamnesis prose back into local store lists and invalidates
+   * stale detail/full caches so the clinical viewer reflects the saved Eloísa state instantly.
+   */
+  function applySavedAnamnesis({ attId = 0, idCita = 0, motivo = "", historia = "" } = {}) {
+    let existing = attId > 0 ? findAttentionById(attId) : null;
+    if (!existing && idCita > 0) {
+      existing =
+        getActiveSourceList().find((a) => Number(a.idCita) === Number(idCita)) ||
+        state.myAttentions.find((a) => Number(a.idCita) === Number(idCita)) ||
+        state.patientAttentions.find((a) => Number(a.idCita) === Number(idCita)) ||
+        null;
+    }
+    if (!existing) return null;
+
+    const prevAnam = Array.isArray(existing.anamnesis) && existing.anamnesis[0] ? existing.anamnesis[0] : null;
+    const cleanMotivo = clinical.cleanText(motivo);
+    const cleanHistoria = clinical.cleanText(historia);
+    const nextAnamnesis =
+      cleanMotivo || cleanHistoria
+        ? [
+            {
+              id: prevAnam?.id || 0,
+              motivo: cleanMotivo,
+              historia: cleanHistoria,
+              etapa: prevAnam?.etapa || "",
+            },
+          ]
+        : [];
+
+    const nextId = existing.isScheduledOnly && attId > 0 ? Number(attId) : existing.id;
+    const updated = {
+      ...existing,
+      id: nextId,
+      isScheduledOnly: existing.isScheduledOnly && attId > 0 ? false : existing.isScheduledOnly,
+      estadoAtencion: existing.estadoAtencion || 1,
+      anamnesis: nextAnamnesis,
+      flags: {
+        ...existing.flags,
+        abierta: true,
+        incompleta: true,
+      },
+    };
+    updated.searchIndex = clinical.buildSearchIndex(updated);
+
+    const patchList = (arr) => {
+      const idx = arr.findIndex(
+        (a) => a.id === existing.id || (idCita > 0 && Number(a.idCita) === Number(idCita))
+      );
+      if (idx !== -1) arr[idx] = updated;
+    };
+    patchList(state.myAttentions);
+    patchList(state.patientAttentions);
+
+    if (state.pinnedId === existing.id && nextId !== existing.id) {
+      state.pinnedId = nextId;
+    }
+    state.detailCache.delete(existing.id);
+    state.fullAttCache.delete(existing.id);
+    if (nextId !== existing.id) {
+      state.detailCache.delete(nextId);
+      state.fullAttCache.delete(nextId);
+    }
+
+    emit("list", "detail");
+    return updated;
+  }
+
   function computeDateRange(days, now = new Date()) {
     const to = new Date(now.getTime());
     const from = new Date(to.getFullYear(), to.getMonth(), to.getDate());
@@ -854,6 +922,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     markDocsHydrated,
     applyDetailResponse,
     setDetailLoadingState,
+    applySavedAnamnesis,
     computeDateRange,
     applyPreferences,
     serializePreferences,

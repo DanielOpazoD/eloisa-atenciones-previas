@@ -445,6 +445,26 @@
   color: var(--white);
 }
 
+.section-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.section-edit-btn {
+  border-color: #99d5cf;
+  background: var(--teal-50);
+  color: var(--teal-700);
+}
+
+.anam-empty-edit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .section-content {
   padding: 6px 8px;
   display: flex;
