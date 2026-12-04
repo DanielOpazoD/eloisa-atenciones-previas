@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import * as clinical from "../lib/clinical/index.js";
 import { createStore } from "../ui/store.js";
 
 const require = createRequire(import.meta.url);
-const clinical = require("../lib/clinical.js");
 const { LruCache, RequestGate } = require("../lib/lru.js");
 
 test("store filters, replaces, and clears clinical memory cleanly", () => {
@@ -59,4 +59,45 @@ test("store applyPreferences validates bounds and ignores invalid values", () =>
   assert.equal(store.state.datePresetDays, 90);
   assert.equal(store.state.viewMode, "patients");
   assert.equal(store.state.splitRatio, 0.36);
+});
+
+test("store patchAttentionMeta and applyFullAttention update state immutably", () => {
+  const store = createStore({ LruCache, RequestGate, clinical });
+  const orig = clinical.normalizeAttention({
+    Id: 201,
+    IdCita: 301,
+    Fecha: "20261203 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Paciente Inmutable",
+    EstadoAtencion: 0,
+    IdEstadoPacienteCita: 0,
+  });
+  store.state.myAttentions = [orig];
+
+  const { updated, visualChanged } = store.patchAttentionMeta(201, {
+    idUsuario: 999,
+    estadoAtencion: 1,
+  });
+
+  assert.equal(visualChanged, true);
+  assert.equal(updated.idUsuario, 999);
+  assert.equal(updated.flags.abierta, true);
+  // Original snapshot must NOT be mutated
+  assert.equal(orig.idUsuario, 0);
+  assert.equal(orig.flags.abierta, false);
+
+  const hydrated = store.applyFullAttention(
+    201,
+    {
+      Id: 201,
+      Fecha: "20261203 100000",
+      RutPaciente: "111111111",
+      NombreCompleto: "Paciente Inmutable",
+      Recetas: [{ Id: 4001, TipoReceta: "Crónica", EstadoReceta: "Activa" }],
+    },
+    999
+  );
+  assert.equal(hydrated.docsHydrated, true);
+  assert.equal(hydrated.recetas.length, 1);
+  assert.equal(store.state.fullAttCache.has(201), true);
 });

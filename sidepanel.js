@@ -1,4 +1,8 @@
-import { el, debounce, copyTextToClipboard } from "./ui/dom.js";
+/**
+ * Thin Side Panel orchestrator wiring store, views, PDF viewer, hydrator, and shortcuts.
+ */
+import * as C from "./lib/clinical/index.js";
+import { debounce, copyTextToClipboard } from "./ui/dom.js";
 import { callEloisaBridge, openOrFocusEloisaTab } from "./ui/bridge.js";
 import { createStore, PREFS_KEY } from "./ui/store.js";
 import {
@@ -7,40 +11,25 @@ import {
   updateRowIndicators,
 } from "./ui/list-view.js";
 import { renderDetailView } from "./ui/detail-view.js";
+import { createPdfViewer } from "./ui/pdf-viewer.js";
+import { createHydrator } from "./ui/hydrator.js";
+import {
+  setupInactivityPrivacy,
+  bindSplitResize,
+  bindKeyboardShortcuts,
+} from "./ui/shortcuts.js";
 
-const C = window.EloisaClinical;
 const { LruCache, RequestGate } = window.EloisaReliability;
 
 const HOVER_DELAY_MS = 160;
 const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
-const MAX_HYDRATE_CONCURRENCY = 3;
-
-function revokeBlobUrlSafe(url) {
-  if (!url) return;
-  try {
-    URL.revokeObjectURL(url);
-  } catch {
-    // Ignore already-revoked URLs
-  }
-}
 
 const store = createStore({ LruCache, RequestGate, clinical: C });
 const { state, myGate, patientGate } = store;
-const pdfGate = new RequestGate();
-const hydrateGate = new RequestGate();
-const pdfBlobCache = new LruCache(25, {
-  onEvict: (entry) => revokeBlobUrlSafe(entry?.blobUrl),
-});
-const hydratingAttIds = new Set();
-let activeHydrateToken = 0;
-let hydrationQueue = [];
-let activeHydrationWorkers = 0;
-let activePdfState = { docs: [], index: 0, blobUrl: "", fileName: "" };
 
 let hoverTimer = null;
 let toastTimer = null;
 let activePatientPollTimer = null;
-let inactivityTimer = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -134,6 +123,54 @@ async function copyWithToast(text, successMsg) {
   await copyTextToClipboard(text);
   showToast(successMsg);
 }
+
+const pdfViewer = createPdfViewer({
+  dom,
+  LruCache,
+  RequestGate,
+  callBridge: callEloisaBridge,
+  onSessionExpired: (msg) => handleSessionLost(msg),
+  showToast,
+});
+
+function getViewportAttentionIds() {
+  const listRect = dom.attentionList.getBoundingClientRect();
+  if (!(listRect.height > 0)) return [];
+  const ids = [];
+  const cards = dom.attentionList.querySelectorAll(".att-card[data-id]");
+  for (const card of cards) {
+    const r = card.getBoundingClientRect();
+    if (r.bottom >= listRect.top - 120 && r.top <= listRect.bottom + 240) {
+      ids.push(Number(card.dataset.id));
+    }
+  }
+  return ids;
+}
+
+const hydrator = createHydrator({
+  store,
+  callBridge: callEloisaBridge,
+  clinical: C,
+  RequestGate,
+  getViewportAttentionIds,
+  onRowUpdated: (att) => {
+    updateRowIndicators(dom.attentionList, att, {
+      clinical: C,
+      onOpenDocGroup: handleListDocIconClick,
+    });
+    if (store.getDisplayedAttentionId() === att.id) {
+      renderDetail();
+    }
+  },
+  onSessionExpired: (msg) => handleSessionLost(msg),
+  maxConcurrency: 3,
+});
+
+const inactivityPrivacy = setupInactivityPrivacy({
+  state,
+  inactivityMs: INACTIVITY_PRIVACY_MS,
+  onActivate: () => updateHeaderUI(),
+});
 
 async function loadPreferences() {
   try {
@@ -255,7 +292,6 @@ function updateHeaderUI() {
   }
 
   dom.selectDatePreset.value = String(state.datePresetDays);
-
   applySplitRatio();
 }
 
@@ -267,7 +303,7 @@ function handleListDocIconClick(att, docs) {
   syncListSelectionClasses(dom.attentionList, state);
   renderDetail();
   ensureAttentionDetail(att);
-  openPdfModalWithDocs(docs, 0);
+  pdfViewer.openDocs(docs, 0);
 }
 
 function renderList() {
@@ -299,15 +335,10 @@ function renderDetail() {
       onCopy: copyWithToast,
       onOpenHistory: openPatientFullHistory,
       onOpenDoc: (doc, actionMode) => {
-        if (actionMode === "download") {
-          downloadDocumentPdf(doc);
-        } else {
-          openPdfModalWithDocs([doc], 0);
-        }
+        if (actionMode === "download") pdfViewer.downloadDoc(doc);
+        else pdfViewer.openDocs([doc], 0);
       },
-      onOpenDocGroup: (docs) => {
-        openPdfModalWithDocs(docs, 0);
-      },
+      onOpenDocGroup: (docs) => pdfViewer.openDocs(docs, 0),
       onGoToEloisaWithRut: async (rut) => {
         await copyTextToClipboard(rut);
         await openOrFocusEloisaTab().catch(() => {});
@@ -326,424 +357,6 @@ function renderDetail() {
   });
 }
 
-function base64ToBlobUrl(base64, mimeType = "application/pdf") {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const blob = new Blob([bytes], { type: mimeType || "application/pdf" });
-  return URL.createObjectURL(blob);
-}
-
-function triggerBlobDownload(blobUrl, fileName) {
-  const a = document.createElement("a");
-  a.href = blobUrl;
-  a.download = fileName || "documento_eloisa.pdf";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
-
-function clearPdfCache() {
-  pdfGate.invalidate();
-  pdfBlobCache.clear();
-  closePdfModal();
-}
-
-function closePdfModal() {
-  pdfGate.invalidate();
-  dom.pdfModal.classList.add("hidden");
-  dom.pdfFrame.src = "about:blank";
-  dom.pdfFrame.classList.add("hidden");
-  dom.pdfError.classList.add("hidden");
-  dom.pdfLoading.classList.add("hidden");
-  activePdfState = { docs: [], index: 0, blobUrl: "", fileName: "" };
-}
-
-async function fetchPdfEntry(doc) {
-  const key = `${doc.kind}:${doc.subkind || ""}:${doc.id}:${doc.attId || 0}`;
-  if (pdfBlobCache.has(key)) {
-    return { ok: true, ...pdfBlobCache.get(key) };
-  }
-
-  const res = await callEloisaBridge({
-    action: "FETCH_DOCUMENT_PDF",
-    doc,
-  });
-
-  if (!res || !res.ok) {
-    if (res && res.code === "SESSION_EXPIRED") {
-      handleSessionLost(res.error);
-    }
-    return {
-      ok: false,
-      error: (res && res.error) || "No se pudo obtener el PDF desde Eloísa.",
-    };
-  }
-
-  const blobUrl = base64ToBlobUrl(res.base64, res.mimeType);
-  const entry = { blobUrl, fileName: res.fileName || doc.fileName || "documento.pdf" };
-  pdfBlobCache.set(key, entry);
-  return { ok: true, ...entry };
-}
-
-async function downloadDocumentPdf(doc) {
-  showToast(`Descargando ${doc.label}…`);
-  const result = await fetchPdfEntry(doc);
-  if (!result.ok) {
-    showToast(result.error);
-    return;
-  }
-  triggerBlobDownload(result.blobUrl, result.fileName);
-  showToast(`PDF descargado: ${result.fileName}`);
-}
-
-function renderPdfDocTabs() {
-  const { docs, index } = activePdfState;
-  if (!docs || docs.length <= 1) {
-    dom.pdfDocTabs.classList.add("hidden");
-    dom.pdfDocTabs.replaceChildren();
-    return;
-  }
-  dom.pdfDocTabs.classList.remove("hidden");
-  const tabs = docs.map((d, i) =>
-    el("button", {
-      className: `pdf-doc-tab ${i === index ? "active" : ""}`.trim(),
-      type: "button",
-      text: d.label,
-      onClick: () => openPdfModalWithDocs(docs, i),
-    })
-  );
-  dom.pdfDocTabs.replaceChildren(...tabs);
-}
-
-async function openPdfModalWithDocs(docs, index = 0) {
-  if (!docs || !docs.length) return;
-  const safeIdx = Math.max(0, Math.min(docs.length - 1, index));
-  const doc = docs[safeIdx];
-  const token = pdfGate.next();
-
-  activePdfState = { docs, index: safeIdx, blobUrl: "", fileName: doc.fileName };
-  dom.pdfModalTitle.textContent = [doc.label, doc.patientName].filter(Boolean).join(" · ");
-  renderPdfDocTabs();
-
-  dom.pdfModal.classList.remove("hidden");
-  dom.pdfLoading.classList.remove("hidden");
-  dom.pdfError.classList.add("hidden");
-  dom.pdfFrame.classList.add("hidden");
-  dom.btnPdfPrint.disabled = true;
-  dom.btnPdfDownload.disabled = true;
-  dom.btnPdfNewTab.disabled = true;
-
-  const result = await fetchPdfEntry(doc);
-  if (!pdfGate.isCurrent(token)) return;
-
-  dom.pdfLoading.classList.add("hidden");
-  if (!result.ok) {
-    dom.pdfError.textContent = result.error;
-    dom.pdfError.classList.remove("hidden");
-    return;
-  }
-
-  activePdfState.blobUrl = result.blobUrl;
-  activePdfState.fileName = result.fileName;
-  dom.pdfFrame.src = result.blobUrl;
-  dom.pdfFrame.classList.remove("hidden");
-  dom.btnPdfPrint.disabled = false;
-  dom.btnPdfDownload.disabled = false;
-  dom.btnPdfNewTab.disabled = false;
-}
-
-function applyCachedDataToAttention(att) {
-  let out = att;
-  if (state.fullAttCache.has(out.id)) {
-    const fullCached = state.fullAttCache.get(out.id);
-    out = C.mergeFullAttention(out, fullCached.fullAttention, fullCached.idUsuario || 0);
-  }
-  if (state.detailCache.has(out.id)) {
-    const detCached = state.detailCache.get(out.id);
-    out = C.mergeAttentionDetail(out, detCached.detail, detCached.idUsuario || 0);
-  }
-  return out;
-}
-
-function cancelBackgroundHydration() {
-  activeHydrateToken = hydrateGate.next();
-  hydrationQueue = [];
-  hydratingAttIds.clear();
-}
-
-function computePatientWindowRange(attentions) {
-  const validTs = attentions.map((a) => a.fechaTs).filter((t) => t > 0);
-  if (!validTs.length) return { fromDate: "", toDate: "" };
-  const minDate = new Date(Math.min(...validTs));
-  minDate.setDate(minDate.getDate() - 1);
-  const maxDate = new Date(Math.max(...validTs));
-  maxDate.setDate(maxDate.getDate() + 1);
-  return {
-    fromDate: C.formatRayenDateParam(minDate, false),
-    toDate: C.formatRayenDateParam(maxDate, true),
-  };
-}
-
-async function runHydrationWorker(token) {
-  activeHydrationWorkers += 1;
-  try {
-    while (
-      hydrationQueue.length > 0 &&
-      hydrateGate.isCurrent(token) &&
-      state.mode === "mine" &&
-      state.session?.loggedIn
-    ) {
-      const job = hydrationQueue.shift();
-      if (!job || !job.attIds.length) continue;
-
-      try {
-        const res = await callEloisaBridge({
-          action: "HYDRATE_PATIENT_ATTENTIONS",
-          idUsuario: job.idUsuario || 0,
-          attentionId: job.repAttId,
-          idCita: job.repIdCita,
-          fromDate: job.fromDate,
-          toDate: job.toDate,
-          fechaRaw: job.repFechaRaw,
-        });
-
-        if (!hydrateGate.isCurrent(token)) break;
-
-        if (!res || !res.ok) {
-          if (res && res.code === "SESSION_EXPIRED") {
-            handleSessionLost(res.error);
-            break;
-          }
-          continue;
-        }
-
-        const resolvedUid = Number(res.idUsuario || job.idUsuario || 0);
-        const returned = Array.isArray(res.attentions) ? res.attentions : [];
-        const matchedIds = new Set();
-
-        for (const rawItem of returned) {
-          const itemId = Number(rawItem?.Id ?? rawItem?.id ?? 0);
-          if (!(itemId > 0)) continue;
-          const existing = store.findAttentionById(itemId);
-          if (!existing) continue;
-
-          matchedIds.add(itemId);
-          state.fullAttCache.set(itemId, {
-            fullAttention: rawItem,
-            idUsuario: resolvedUid || existing.idUsuario || 0,
-          });
-          const merged = C.mergeFullAttention(existing, rawItem, resolvedUid);
-          store.replaceAttention(merged);
-          updateRowIndicators(dom.attentionList, merged, {
-            clinical: C,
-            onOpenDocGroup: handleListDocIconClick,
-          });
-          if (store.getDisplayedAttentionId() === merged.id) {
-            renderDetail();
-          }
-        }
-
-        // Mark remaining job targets as hydrated so we don't re-request them repeatedly
-        for (const id of job.attIds) {
-          if (matchedIds.has(id)) continue;
-          const existing = store.findAttentionById(id);
-          if (existing && !existing.docsHydrated) {
-            const updated = {
-              ...existing,
-              idUsuario: resolvedUid || existing.idUsuario || 0,
-              docsHydrated: true,
-            };
-            store.replaceAttention(updated);
-            if (store.getDisplayedAttentionId() === updated.id) {
-              renderDetail();
-            }
-          }
-        }
-      } catch {
-        // Non-critical background enrichment
-      } finally {
-        for (const id of job.attIds) {
-          hydratingAttIds.delete(id);
-        }
-      }
-    }
-  } finally {
-    activeHydrationWorkers -= 1;
-  }
-}
-
-async function enqueueHydrationForAttentions(targets) {
-  if (state.mode !== "mine" || !state.session?.loggedIn) return;
-  const token = activeHydrateToken;
-  if (!hydrateGate.isCurrent(token)) return;
-
-  const eligible = targets.filter(
-    (att) =>
-      att &&
-      att.id > 0 &&
-      !att.docsHydrated &&
-      !att.flags.esIntegracion &&
-      !att.flags.esVacuna &&
-      !hydratingAttIds.has(att.id)
-  );
-  if (!eligible.length) return;
-
-  for (const att of eligible) {
-    hydratingAttIds.add(att.id);
-  }
-
-  // Batch-resolve missing IdUsuario & EstadoAtencion in ONE HTTP call via Atencion/?paramsFiltro=IdsCita=...
-  const needBatch = eligible.filter(
-    (a) => a.idCita > 0 && (!(a.idUsuario > 0) || !(a.estadoAtencion > 0))
-  );
-  if (needBatch.length > 0) {
-    try {
-      const batchRes = await callEloisaBridge({
-        action: "BATCH_RESOLVE_USER_IDS",
-        items: needBatch.map((a) => ({ attentionId: a.id, idCita: a.idCita })),
-      });
-      if (!hydrateGate.isCurrent(token)) {
-        for (const att of eligible) hydratingAttIds.delete(att.id);
-        return;
-      }
-      if (batchRes && batchRes.ok) {
-        const byAtt = batchRes.byAttentionId || {};
-        const byCita = batchRes.byCitaId || {};
-        const estByAtt = batchRes.estadoByAttentionId || {};
-        const estByCita = batchRes.estadoByCitaId || {};
-        for (const att of eligible) {
-          const uid = Number(byAtt[att.id] || byCita[att.idCita] || 0);
-          if (uid > 0 && !(att.idUsuario > 0)) {
-            att.idUsuario = uid;
-          }
-          const estado = Number(estByAtt[att.id] || estByCita[att.idCita] || 0);
-          if (estado > 0) {
-            const nextAbierta = C.computeIsOpenAttention({
-              estadoAtencion: estado,
-              idEstadoPacienteCita: att.idEstadoPacienteCita,
-            });
-            if (att.estadoAtencion !== estado || att.flags.abierta !== nextAbierta) {
-              const updated = {
-                ...att,
-                estadoAtencion: estado,
-                flags: {
-                  ...att.flags,
-                  abierta: nextAbierta,
-                  incompleta: nextAbierta,
-                },
-              };
-              att.estadoAtencion = estado;
-              att.flags.abierta = nextAbierta;
-              att.flags.incompleta = nextAbierta;
-              store.replaceAttention(updated);
-              updateRowIndicators(dom.attentionList, updated, {
-                clinical: C,
-                onOpenDocGroup: handleListDocIconClick,
-              });
-              if (store.getDisplayedAttentionId() === updated.id) {
-                renderDetail();
-              }
-            }
-          }
-        }
-      } else if (batchRes && batchRes.code === "SESSION_EXPIRED") {
-        for (const att of eligible) hydratingAttIds.delete(att.id);
-        handleSessionLost(batchRes.error);
-        return;
-      }
-    } catch {
-      // Fallback: HYDRATE_PATIENT_ATTENTIONS will resolve individually
-    }
-  }
-
-  if (!hydrateGate.isCurrent(token)) {
-    for (const att of eligible) hydratingAttIds.delete(att.id);
-    return;
-  }
-
-  // Group eligible attentions by patient IdUsuario so multi-visit patients take 1 request
-  const byPatient = new Map();
-  for (const att of eligible) {
-    const key = att.idUsuario > 0 ? `U:${att.idUsuario}` : `A:${att.id}`;
-    if (!byPatient.has(key)) byPatient.set(key, []);
-    byPatient.get(key).push(att);
-  }
-
-  for (const group of byPatient.values()) {
-    const rep = group[0];
-    const win = computePatientWindowRange(group);
-    hydrationQueue.push({
-      idUsuario: rep.idUsuario || 0,
-      repAttId: rep.id,
-      repIdCita: rep.idCita || 0,
-      repFechaRaw: rep.fechaRaw || "",
-      fromDate: win.fromDate,
-      toDate: win.toDate,
-      attIds: group.map((a) => a.id),
-    });
-  }
-
-  const workersToSpawn = Math.min(
-    MAX_HYDRATE_CONCURRENCY - activeHydrationWorkers,
-    hydrationQueue.length
-  );
-  for (let i = 0; i < workersToSpawn; i += 1) {
-    runHydrationWorker(token);
-  }
-}
-
-function hydrateVisibleAttentions(maxItems = 25) {
-  if (state.mode !== "mine" || !state.session?.loggedIn) return;
-  const visible = store.getVisibleAttentions();
-  if (!visible.length) return;
-
-  // Prioritize cards currently near the scroll viewport when scrolled down
-  const listRect = dom.attentionList.getBoundingClientRect();
-  const nearViewportIds = [];
-  if (listRect.height > 0) {
-    const cards = dom.attentionList.querySelectorAll(".att-card[data-id]");
-    for (const card of cards) {
-      const r = card.getBoundingClientRect();
-      if (r.bottom >= listRect.top - 120 && r.top <= listRect.bottom + 240) {
-        nearViewportIds.push(Number(card.dataset.id));
-      }
-    }
-  }
-
-  const picked = [];
-  const seen = new Set();
-  const addIfEligible = (att) => {
-    if (
-      picked.length >= maxItems ||
-      !att ||
-      seen.has(att.id) ||
-      att.docsHydrated ||
-      att.flags.esIntegracion ||
-      att.flags.esVacuna ||
-      hydratingAttIds.has(att.id)
-    ) {
-      return;
-    }
-    seen.add(att.id);
-    picked.push(att);
-  };
-
-  for (const id of nearViewportIds) {
-    addIfEligible(store.findAttentionById(id));
-  }
-  for (const att of visible) {
-    addIfEligible(att);
-    if (picked.length >= maxItems) break;
-  }
-
-  if (picked.length > 0) {
-    enqueueHydrationForAttentions(picked);
-  }
-}
-
 async function ensureAttentionDetail(att) {
   if (
     !att ||
@@ -756,7 +369,7 @@ async function ensureAttentionDetail(att) {
   }
 
   if (state.detailCache.has(att.id) && (att.docsHydrated || state.fullAttCache.has(att.id))) {
-    const merged = applyCachedDataToAttention(att);
+    const merged = store.applyCachedDataToAttention(att);
     store.replaceAttention(merged);
     updateRowIndicators(dom.attentionList, merged, {
       clinical: C,
@@ -770,8 +383,7 @@ async function ensureAttentionDetail(att) {
     return state.detailInFlight.get(att.id);
   }
 
-  att.detailLoading = true;
-  att.detailError = "";
+  store.setDetailLoadingState(att.id, { loading: true, error: "" });
   if (store.getDisplayedAttentionId() === att.id) renderDetail();
 
   const promise = (async () => {
@@ -791,10 +403,10 @@ async function ensureAttentionDetail(att) {
           handleSessionLost(res.error);
           return;
         }
-        current.detailLoading = false;
-        current.detailError =
-          (res && res.error) || "No se pudo cargar el detalle complementario.";
-        store.replaceAttention(current);
+        store.setDetailLoadingState(current.id, {
+          loading: false,
+          error: (res && res.error) || "No se pudo cargar el detalle complementario.",
+        });
         if (store.getDisplayedAttentionId() === current.id) renderDetail();
         return;
       }
@@ -803,28 +415,16 @@ async function ensureAttentionDetail(att) {
       let merged = current;
 
       if (res.fullAttention) {
-        state.fullAttCache.set(current.id, {
-          fullAttention: res.fullAttention,
-          idUsuario: resolvedUid,
-        });
-        merged = C.mergeFullAttention(merged, res.fullAttention, resolvedUid);
+        merged = store.applyFullAttention(current.id, res.fullAttention, resolvedUid) || current;
       } else if (!current.docsHydrated) {
-        merged = { ...merged, idUsuario: resolvedUid || merged.idUsuario, docsHydrated: true };
+        merged = store.markDocsHydrated(current.id, resolvedUid) || current;
       }
 
       if (res.detail) {
-        state.detailCache.set(current.id, {
-          detail: res.detail,
-          idUsuario: resolvedUid,
-        });
+        state.detailCache.set(current.id, { detail: res.detail, idUsuario: resolvedUid });
         merged = C.mergeAttentionDetail(merged, res.detail, resolvedUid);
       } else {
-        merged = {
-          ...merged,
-          detailLoaded: true,
-          detailLoading: false,
-          detailError: "",
-        };
+        merged = { ...merged, detailLoaded: true, detailLoading: false, detailError: "" };
       }
 
       store.replaceAttention(merged);
@@ -834,11 +434,11 @@ async function ensureAttentionDetail(att) {
       });
       if (store.getDisplayedAttentionId() === merged.id) renderDetail();
     } catch (err) {
-      const current = store.findAttentionById(att.id) || att;
-      current.detailLoading = false;
-      current.detailError = String(err && err.message ? err.message : err);
-      store.replaceAttention(current);
-      if (store.getDisplayedAttentionId() === current.id) renderDetail();
+      store.setDetailLoadingState(att.id, {
+        loading: false,
+        error: String(err && err.message ? err.message : err),
+      });
+      if (store.getDisplayedAttentionId() === att.id) renderDetail();
     } finally {
       state.detailInFlight.delete(att.id);
     }
@@ -849,8 +449,8 @@ async function ensureAttentionDetail(att) {
 }
 
 function handleSessionLost(message) {
-  cancelBackgroundHydration();
-  clearPdfCache();
+  hydrator.cancel();
+  pdfViewer.clearCache();
   store.clearClinicalMemory();
   state.session = null;
   updateHeaderUI();
@@ -865,7 +465,7 @@ function handleSessionLost(message) {
 }
 
 async function loadMyAttentions() {
-  cancelBackgroundHydration();
+  hydrator.cancel();
   const reqToken = myGate.next();
   state.myLoading = true;
   state.myError = "";
@@ -924,12 +524,11 @@ async function loadMyAttentions() {
     state.myRawCount = rawList.length;
     state.myHitCap = Boolean(res.hitCap);
 
-    const normalized = rawList
+    state.myAttentions = rawList
       .map(C.normalizeAttention)
       .filter(Boolean)
-      .sort((a, b) => b.fechaTs - a.fechaTs);
-
-    state.myAttentions = normalized.map(applyCachedDataToAttention);
+      .sort((a, b) => b.fechaTs - a.fechaTs)
+      .map((att) => store.applyCachedDataToAttention(att));
 
     showWorkspace();
     updateHeaderUI();
@@ -943,7 +542,7 @@ async function loadMyAttentions() {
       if (state.session?.loggedIn) {
         renderList();
         renderDetail();
-        hydrateVisibleAttentions(25);
+        hydrator.hydrateVisible(25);
       }
     }
   }
@@ -951,7 +550,7 @@ async function loadMyAttentions() {
 
 async function openPatientFullHistory(att) {
   if (!att) return;
-  cancelBackgroundHydration();
+  hydrator.cancel();
   patientGate.invalidate();
   state.mode = "patientHistory";
   state.patientContext = {
@@ -996,9 +595,7 @@ async function loadPatientHistory() {
       toDate: range.toDate,
     });
 
-    if (!patientGate.isCurrent(reqToken) || state.mode !== "patientHistory") {
-      return;
-    }
+    if (!patientGate.isCurrent(reqToken) || state.mode !== "patientHistory") return;
 
     if (!res || !res.ok) {
       if (res && res.code === "ABORTED") return;
@@ -1023,24 +620,20 @@ async function loadPatientHistory() {
       .map((raw) => {
         const att = C.normalizeAttention(raw);
         if (!att) return null;
-        if (!att.idUsuario && res.idUsuario) att.idUsuario = res.idUsuario;
-        att.docsHydrated = true;
+        const uid = att.idUsuario || res.idUsuario || 0;
+        const hydrated = { ...att, idUsuario: uid, docsHydrated: true };
 
-        // Cache full per-patient record & cross-hydrate matching encounter in "Mis atenciones"
-        state.fullAttCache.set(att.id, {
-          fullAttention: raw,
-          idUsuario: att.idUsuario || res.idUsuario || 0,
-        });
-        const inMine = state.myAttentions.find((a) => a.id === att.id);
+        state.fullAttCache.set(hydrated.id, { fullAttention: raw, idUsuario: uid });
+        const inMine = state.myAttentions.find((a) => a.id === hydrated.id);
         if (inMine && !inMine.docsHydrated) {
-          store.replaceAttention(C.mergeFullAttention(inMine, raw, att.idUsuario || 0));
+          store.applyFullAttention(inMine.id, raw, uid);
         }
 
-        if (state.detailCache.has(att.id)) {
-          const cached = state.detailCache.get(att.id);
-          return C.mergeAttentionDetail(att, cached.detail, cached.idUsuario);
+        if (state.detailCache.has(hydrated.id)) {
+          const cached = state.detailCache.get(hydrated.id);
+          return C.mergeAttentionDetail(hydrated, cached.detail, cached.idUsuario);
         }
-        return att;
+        return hydrated;
       })
       .filter(Boolean)
       .sort((a, b) => b.fechaTs - a.fechaTs);
@@ -1085,7 +678,7 @@ async function initializeConnection() {
     state.activePatientOnScreen = res.activePatient || null;
     showWorkspace();
     updateHeaderUI();
-    resetInactivityTimer();
+    inactivityPrivacy.reset();
     await loadMyAttentions();
   } catch (err) {
     handleSessionLost(
@@ -1156,30 +749,6 @@ function stepSelection(delta) {
   if (card) card.scrollIntoView({ block: "nearest" });
 }
 
-function resetInactivityTimer() {
-  clearTimeout(inactivityTimer);
-  if (!state.session?.loggedIn || state.privacyMode) return;
-  inactivityTimer = setTimeout(() => {
-    if (state.session?.loggedIn && !state.privacyMode) {
-      state.privacyMode = true;
-      updateHeaderUI();
-    }
-  }, INACTIVITY_PRIVACY_MS);
-}
-
-function setupAutoPrivacy() {
-  let lastTouch = 0;
-  const onActivity = () => {
-    const now = Date.now();
-    if (now - lastTouch < 2000) return;
-    lastTouch = now;
-    resetInactivityTimer();
-  };
-  for (const evt of ["pointerdown", "keydown", "wheel", "mousemove"]) {
-    document.addEventListener(evt, onActivity, { passive: true });
-  }
-}
-
 async function syncActivePatientOnce() {
   if (
     document.visibilityState !== "visible" ||
@@ -1226,13 +795,13 @@ function bindEvents() {
   dom.btnPrivacy.addEventListener("click", () => {
     state.privacyMode = !state.privacyMode;
     updateHeaderUI();
-    if (!state.privacyMode) resetInactivityTimer();
+    if (!state.privacyMode) inactivityPrivacy.reset();
   });
 
   dom.btnDisablePrivacy.addEventListener("click", () => {
     state.privacyMode = false;
     updateHeaderUI();
-    resetInactivityTimer();
+    inactivityPrivacy.reset();
   });
 
   dom.btnRefresh.addEventListener("click", () => {
@@ -1271,7 +840,7 @@ function bindEvents() {
 
   dom.btnBackToMine.addEventListener("click", () => {
     patientGate.invalidate();
-    cancelBackgroundHydration();
+    hydrator.cancel();
     state.mode = "mine";
     state.patientHistoryView = "individual";
     state.patientContext = null;
@@ -1283,7 +852,7 @@ function bindEvents() {
     updateHeaderUI();
     renderList();
     renderDetail();
-    hydrateVisibleAttentions(25);
+    hydrator.hydrateVisible(25);
   });
 
   dom.btnHistoryTimeline.addEventListener("click", () => {
@@ -1305,15 +874,14 @@ function bindEvents() {
     loadPatientHistory();
   });
 
-  // Debounced live search (smooth even with 600 encounters)
   const applySearch = debounce(() => {
     renderList();
     renderDetail();
-    hydrateVisibleAttentions(20);
+    hydrator.hydrateVisible(20);
   }, 110);
 
   const onListScrollHydrate = debounce(() => {
-    hydrateVisibleAttentions(20);
+    hydrator.hydrateVisible(20);
   }, 240);
   dom.attentionList.addEventListener("scroll", onListScrollHydrate, { passive: true });
 
@@ -1329,7 +897,7 @@ function bindEvents() {
     dom.btnClearSearch.classList.add("hidden");
     renderList();
     renderDetail();
-    hydrateVisibleAttentions(20);
+    hydrator.hydrateVisible(20);
     dom.searchInput.focus();
   });
 
@@ -1402,111 +970,32 @@ function bindEvents() {
     updateHeaderUI();
   });
 
-  // Resizable divider
-  let isDragging = false;
-  dom.splitHandle.addEventListener("pointerdown", (e) => {
-    isDragging = true;
-    dom.splitHandle.classList.add("dragging");
-    dom.splitHandle.setPointerCapture(e.pointerId);
-  });
-  dom.splitHandle.addEventListener("pointermove", (e) => {
-    if (!isDragging) return;
-    const rect = dom.workspace.getBoundingClientRect();
-    const isWide = window.innerWidth >= 520;
-    const ratio = isWide
-      ? (e.clientX - rect.left) / Math.max(1, rect.width)
-      : (e.clientY - rect.top) / Math.max(1, rect.height);
-    state.splitRatio = Math.max(0.22, Math.min(0.68, ratio));
-    applySplitRatio();
-  });
-  const endDrag = () => {
-    if (!isDragging) return;
-    isDragging = false;
-    dom.splitHandle.classList.remove("dragging");
-    savePreferences();
-  };
-  dom.splitHandle.addEventListener("pointerup", endDrag);
-  dom.splitHandle.addEventListener("pointercancel", endDrag);
-
-  window.addEventListener("resize", applySplitRatio);
-
-  dom.btnPdfClose.addEventListener("click", () => closePdfModal());
-
-  dom.btnPdfPrint.addEventListener("click", () => {
-    if (!activePdfState.blobUrl) return;
-    try {
-      dom.pdfFrame.contentWindow.focus();
-      dom.pdfFrame.contentWindow.print();
-    } catch {
-      chrome.tabs.create({ url: activePdfState.blobUrl }).catch(() => {
-        window.open(activePdfState.blobUrl, "_blank");
-      });
-    }
-  });
-
-  dom.btnPdfDownload.addEventListener("click", () => {
-    if (!activePdfState.blobUrl) return;
-    triggerBlobDownload(activePdfState.blobUrl, activePdfState.fileName);
-    showToast(`PDF descargado: ${activePdfState.fileName}`);
-  });
-
-  dom.btnPdfNewTab.addEventListener("click", () => {
-    if (!activePdfState.blobUrl) return;
-    chrome.tabs.create({ url: activePdfState.blobUrl }).catch(() => {
-      window.open(activePdfState.blobUrl, "_blank");
-    });
-  });
-
-  document.addEventListener("keydown", (e) => {
-    const tag = (e.target && e.target.tagName) || "";
-    const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-
-    if (e.key === "/" && !isTyping) {
-      e.preventDefault();
-      dom.searchInput.focus();
-      dom.searchInput.select();
-      return;
-    }
-
-    if (e.key === "Escape") {
-      if (!dom.pdfModal.classList.contains("hidden")) {
-        closePdfModal();
-        return;
-      }
-      if (!dom.optionsDrawer.classList.contains("hidden")) {
-        dom.optionsDrawer.classList.add("hidden");
-        dom.btnToggleOptions.setAttribute("aria-expanded", "false");
-        return;
-      }
-      if (state.privacyMode) {
-        state.privacyMode = false;
-        updateHeaderUI();
-        resetInactivityTimer();
-        return;
-      }
-      if (state.mode === "patientHistory" && state.patientHistoryView === "timeline") {
-        state.patientHistoryView = "individual";
-        updateHeaderUI();
-        renderDetail();
-        return;
-      }
-      if (state.readerExpanded) {
-        state.readerExpanded = false;
-        updateHeaderUI();
-        return;
-      }
-      if (state.pinnedId != null) {
-        state.pinnedId = null;
-        syncListSelectionClasses(dom.attentionList, state);
-        renderDetail();
-        return;
-      }
-    }
-
-    if (!isTyping && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      e.preventDefault();
-      stepSelection(e.key === "ArrowDown" ? 1 : -1);
-    }
+  pdfViewer.bindEvents();
+  bindSplitResize({ dom, state, applySplitRatio, onCommit: savePreferences });
+  bindKeyboardShortcuts({
+    dom,
+    state,
+    pdfViewer,
+    onStepSelection: stepSelection,
+    onResetPrivacy: () => {
+      state.privacyMode = false;
+      updateHeaderUI();
+      inactivityPrivacy.reset();
+    },
+    onExitTimeline: () => {
+      state.patientHistoryView = "individual";
+      updateHeaderUI();
+      renderDetail();
+    },
+    onCollapseReader: () => {
+      state.readerExpanded = false;
+      updateHeaderUI();
+    },
+    onUnpin: () => {
+      state.pinnedId = null;
+      syncListSelectionClasses(dom.attentionList, state);
+      renderDetail();
+    },
   });
 
   chrome.runtime.onMessage.addListener((message) => {
@@ -1523,7 +1012,7 @@ function bindEvents() {
         state.session = s;
         showWorkspace();
         updateHeaderUI();
-        resetInactivityTimer();
+        inactivityPrivacy.reset();
         loadMyAttentions();
       }
     } else {
@@ -1537,7 +1026,6 @@ function bindEvents() {
 async function boot() {
   await loadPreferences();
   bindEvents();
-  setupAutoPrivacy();
   updateHeaderUI();
   await initializeConnection();
 
@@ -1547,7 +1035,6 @@ async function boot() {
     if (document.visibilityState === "visible") syncActivePatientOnce();
   });
   window.addEventListener("focus", syncActivePatientOnce);
-  window.addEventListener("pagehide", clearPdfCache);
 }
 
 boot();
