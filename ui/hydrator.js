@@ -15,6 +15,7 @@ export function createHydrator({
   maxConcurrency = 3,
 }) {
   const { state } = store;
+  const { ACTIONS, ERROR_CODES } = clinical;
   const hydrateGate = new RequestGate();
   const hydratingAttIds = new Set();
   let activeToken = hydrateGate.next();
@@ -54,7 +55,7 @@ export function createHydrator({
 
         try {
           const res = await callBridge({
-            action: "HYDRATE_PATIENT_ATTENTIONS",
+            action: ACTIONS.HYDRATE_PATIENT_ATTENTIONS,
             idUsuario: job.idUsuario || 0,
             attentionId: job.repAttId,
             idCita: job.repIdCita,
@@ -66,7 +67,7 @@ export function createHydrator({
           if (!hydrateGate.isCurrent(token)) break;
 
           if (!res || !res.ok) {
-            if (res && res.code === "SESSION_EXPIRED") {
+            if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
               onSessionExpired(res.error);
               break;
             }
@@ -130,7 +131,7 @@ export function createHydrator({
     if (needBatch.length > 0) {
       try {
         const batchRes = await callBridge({
-          action: "BATCH_RESOLVE_USER_IDS",
+          action: ACTIONS.BATCH_RESOLVE_USER_IDS,
           items: needBatch.map((a) => ({ attentionId: a.id, idCita: a.idCita })),
         });
         if (!hydrateGate.isCurrent(token)) {
@@ -155,7 +156,7 @@ export function createHydrator({
               }
             }
           }
-        } else if (batchRes && batchRes.code === "SESSION_EXPIRED") {
+        } else if (batchRes && batchRes.code === ERROR_CODES.SESSION_EXPIRED) {
           for (const att of eligible) hydratingAttIds.delete(att.id);
           onSessionExpired(batchRes.error);
           return;

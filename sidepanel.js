@@ -3,7 +3,15 @@
  */
 import * as C from "./lib/clinical/index.js";
 import { debounce, copyTextToClipboard } from "./ui/dom.js";
-import { callEloisaBridge, openOrFocusEloisaTab } from "./ui/bridge.js";
+import {
+  callEloisaBridge,
+  openOrFocusEloisaTab,
+  loadStoredValue,
+  saveStoredValue,
+  subscribeSessionBroadcast,
+} from "./ui/bridge.js";
+
+const { ACTIONS, ERROR_CODES } = C;
 import { createStore, PREFS_KEY } from "./ui/store.js";
 import {
   renderAttentionList,
@@ -175,20 +183,12 @@ const inactivityPrivacy = setupInactivityPrivacy({
 });
 
 async function loadPreferences() {
-  try {
-    const stored = await chrome.storage.local.get(PREFS_KEY);
-    store.applyPreferences(stored && stored[PREFS_KEY]);
-  } catch {
-    // Use defaults
-  }
+  const stored = await loadStoredValue(PREFS_KEY);
+  store.applyPreferences(stored);
 }
 
 function savePreferences() {
-  try {
-    chrome.storage.local.set({ [PREFS_KEY]: store.serializePreferences() });
-  } catch {
-    // Ignore storage failures
-  }
+  saveStoredValue(PREFS_KEY, store.serializePreferences());
 }
 
 function showGate({ icon, title, message, showOpenBtn = true }) {
@@ -391,7 +391,7 @@ async function ensureAttentionDetail(att) {
   const promise = (async () => {
     try {
       const res = await callEloisaBridge({
-        action: "FETCH_ATTENTION_DETAIL",
+        action: ACTIONS.FETCH_ATTENTION_DETAIL,
         attentionId: att.id,
         idCita: att.idCita,
         idUsuario: att.idUsuario,
@@ -401,7 +401,7 @@ async function ensureAttentionDetail(att) {
 
       const current = store.findAttentionById(att.id) || att;
       if (!res || !res.ok) {
-        if (res && res.code === "SESSION_EXPIRED") {
+        if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
           handleSessionLost(res.error);
           return;
         }
@@ -498,7 +498,7 @@ async function loadMyAttentions() {
 
   try {
     const res = await callEloisaBridge({
-      action: "FETCH_MY_ATTENTIONS",
+      action: ACTIONS.FETCH_MY_ATTENTIONS,
       fromDate,
       toDate,
     });
@@ -506,12 +506,12 @@ async function loadMyAttentions() {
     if (!myGate.isCurrent(reqToken)) return;
 
     if (!res || !res.ok) {
-      if (res && res.code === "ABORTED") return;
+      if (res && res.code === ERROR_CODES.ABORTED) return;
       if (
         res &&
-        (res.code === "NO_ELOISA_TAB" ||
-          res.code === "NOT_LOGGED_IN" ||
-          res.code === "SESSION_EXPIRED")
+        (res.code === ERROR_CODES.NO_ELOISA_TAB ||
+          res.code === ERROR_CODES.NOT_LOGGED_IN ||
+          res.code === ERROR_CODES.SESSION_EXPIRED)
       ) {
         handleSessionLost(res.error);
         return;
@@ -589,7 +589,7 @@ async function loadPatientHistory() {
 
   try {
     const res = await callEloisaBridge({
-      action: "FETCH_PATIENT_HISTORY",
+      action: ACTIONS.FETCH_PATIENT_HISTORY,
       idUsuario: state.patientContext.idUsuario,
       attentionId: state.patientContext.attentionId,
       idCita: state.patientContext.idCita,
@@ -600,8 +600,8 @@ async function loadPatientHistory() {
     if (!patientGate.isCurrent(reqToken) || state.mode !== "patientHistory") return;
 
     if (!res || !res.ok) {
-      if (res && res.code === "ABORTED") return;
-      if (res && res.code === "SESSION_EXPIRED") {
+      if (res && res.code === ERROR_CODES.ABORTED) return;
+      if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
         handleSessionLost(res.error);
         return;
       }
@@ -668,7 +668,7 @@ async function initializeConnection() {
   });
 
   try {
-    const res = await callEloisaBridge({ action: "GET_SESSION" });
+    const res = await callEloisaBridge({ action: ACTIONS.GET_SESSION });
     if (!res || !res.ok || !res.session?.loggedIn) {
       handleSessionLost(
         (res && res.error) ||
@@ -761,7 +761,7 @@ async function syncActivePatientOnce() {
     return;
   }
   try {
-    const res = await callEloisaBridge({ action: "GET_ACTIVE_PATIENT" });
+    const res = await callEloisaBridge({ action: ACTIONS.GET_ACTIVE_PATIENT });
     if (res && res.ok) {
       const prevKey = `${state.activePatientOnScreen?.rutRaw || ""}|${
         state.activePatientOnScreen?.name || ""
@@ -1008,9 +1008,7 @@ function bindEvents() {
     },
   });
 
-  chrome.runtime.onMessage.addListener((message) => {
-    if (!message || message.type !== "ELOISA_SESSION_BROADCAST") return;
-    const s = message.session;
+  subscribeSessionBroadcast((s) => {
     if (s && s.loggedIn) {
       const wasLoggedOut = !state.session?.loggedIn;
       const userChanged =

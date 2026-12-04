@@ -2,6 +2,10 @@
  * Encapsulated PDF preview, print, download, and bounded Blob LRU cache controller.
  */
 import { el } from "./dom.js";
+import { openUrlInNewTab } from "./bridge.js";
+import Contracts from "../lib/clinical/contracts.js";
+
+const { ACTIONS, ERROR_CODES } = Contracts;
 
 function revokeBlobUrlSafe(url) {
   if (!url) return;
@@ -72,12 +76,12 @@ export function createPdfViewer({
     }
 
     const res = await callBridge({
-      action: "FETCH_DOCUMENT_PDF",
+      action: ACTIONS.FETCH_DOCUMENT_PDF,
       doc,
     });
 
     if (!res || !res.ok) {
-      if (res && res.code === "SESSION_EXPIRED") {
+      if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
         onSessionExpired(res.error);
       }
       return {
@@ -176,9 +180,7 @@ export function createPdfViewer({
         dom.pdfFrame.contentWindow.focus();
         dom.pdfFrame.contentWindow.print();
       } catch {
-        chrome.tabs.create({ url: activePdfState.blobUrl }).catch(() => {
-          window.open(activePdfState.blobUrl, "_blank");
-        });
+        openUrlInNewTab(activePdfState.blobUrl);
       }
     });
 
@@ -190,9 +192,7 @@ export function createPdfViewer({
 
     dom.btnPdfNewTab.addEventListener("click", () => {
       if (!activePdfState.blobUrl) return;
-      chrome.tabs.create({ url: activePdfState.blobUrl }).catch(() => {
-        window.open(activePdfState.blobUrl, "_blank");
-      });
+      openUrlInNewTab(activePdfState.blobUrl);
     });
 
     window.addEventListener("pagehide", clearCache);

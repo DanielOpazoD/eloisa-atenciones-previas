@@ -1,0 +1,130 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const Contracts = require("../lib/rayen-contracts.js");
+const { rankCandidateTabs, createBackgroundController } = require("../background.js");
+
+test("rankCandidateTabs prioritizes focused active /main tab cleanly", () => {
+  const ranked = rankCandidateTabs(
+    [
+      { id: 1, windowId: 20, active: true, url: "https://clinicohangaroa.eloisa.cl/login", lastAccessed: 900 },
+      { id: 2, windowId: 10, active: false, url: "https://clinicohangaroa.eloisa.cl/main", lastAccessed: 800 },
+      { id: 3, windowId: 10, active: true, url: "https://clinicohangaroa.eloisa.cl/main", lastAccessed: 500 },
+      { id: 4, windowId: 10, active: false, url: "https://clinicohangaroa.eloisa.cl/main", lastAccessed: 950 },
+    ],
+    10
+  );
+
+  assert.deepEqual(
+    ranked.map((t) => t.id),
+    [3, 4, 2, 1]
+  );
+});
+
+test("handleBridgeCall returns NO_ELOISA_TAB when no Eloísa tabs are open", async () => {
+  const ctrl = createBackgroundController({
+    contracts: Contracts,
+    delay: async () => {},
+    chromeApi: {
+      tabs: { query: async () => [] },
+      windows: { getLastFocused: async () => ({ id: 1 }) },
+    },
+  });
+
+  const res = await ctrl.handleBridgeCall({ action: Contracts.ACTIONS.GET_SESSION });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, Contracts.ERROR_CODES.NO_ELOISA_TAB);
+});
+
+test("handleBridgeCall auto-injects contracts + content.js when receiving end does not exist", async () => {
+  const injectedScripts = [];
+  const injectedCss = [];
+  let sendCount = 0;
+
+  const ctrl = createBackgroundController({
+    contracts: Contracts,
+    delay: async () => {},
+    chromeApi: {
+      tabs: {
+        query: async () => [
+          { id: 42, windowId: 1, active: true, url: "https://clinicohangaroa.eloisa.cl/main" },
+        ],
+        sendMessage: async (tabId, payload) => {
+          sendCount += 1;
+          if (sendCount === 1) {
+            throw new Error("Could not establish connection. Receiving end does not exist.");
+          }
+          return { ok: true, echoed: payload.action, fromTab: tabId };
+        },
+      },
+      windows: { getLastFocused: async () => ({ id: 1 }) },
+      scripting: {
+        insertCSS: async (opts) => injectedCss.push(opts),
+        executeScript: async (opts) => injectedScripts.push(opts),
+      },
+    },
+  });
+
+  const res = await ctrl.handleBridgeCall({ action: Contracts.ACTIONS.PING });
+  assert.equal(res.ok, true);
+  assert.equal(res.tabId, 42);
+  assert.equal(sendCount, 2);
+  assert.deepEqual(injectedCss[0].files, ["eloisa-compat.css"]);
+  assert.deepEqual(injectedScripts[0].files, ["lib/rayen-contracts.js", "content.js"]);
+});
+
+test("handleBridgeCall tries next tab only on NOT_LOGGED_IN, not on SESSION_EXPIRED", async () => {
+  const triedTabs = [];
+  const ctrl = createBackgroundController({
+    contracts: Contracts,
+    delay: async () => {},
+    chromeApi: {
+      tabs: {
+        query: async () => [
+          { id: 1, windowId: 1, active: true, url: "https://clinicohangaroa.eloisa.cl/login" },
+          { id: 2, windowId: 1, active: false, url: "https://clinicohangaroa.eloisa.cl/main" },
+        ],
+        sendMessage: async (tabId) => {
+          triedTabs.push(tabId);
+          if (tabId === 1) {
+            return { ok: false, code: Contracts.ERROR_CODES.NOT_LOGGED_IN };
+          }
+          return { ok: true, session: { loggedIn: true } };
+        },
+      },
+      windows: { getLastFocused: async () => ({ id: 1 }) },
+    },
+  });
+
+  const okRes = await ctrl.handleBridgeCall({ action: Contracts.ACTIONS.GET_SESSION });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.tabId, 2);
+  assert.deepEqual(triedTabs, [1, 2]);
+
+  // Now verify SESSION_EXPIRED stops immediately without falling through
+  const expiredTried = [];
+  const ctrl2 = createBackgroundController({
+    contracts: Contracts,
+    delay: async () => {},
+    chromeApi: {
+      tabs: {
+        query: async () => [
+          { id: 1, windowId: 1, active: true, url: "https://clinicohangaroa.eloisa.cl/main" },
+          { id: 2, windowId: 1, active: false, url: "https://clinicohangaroa.eloisa.cl/main" },
+        ],
+        sendMessage: async (tabId) => {
+          expiredTried.push(tabId);
+          return { ok: false, code: Contracts.ERROR_CODES.SESSION_EXPIRED };
+        },
+      },
+      windows: { getLastFocused: async () => ({ id: 1 }) },
+    },
+  });
+
+  const expRes = await ctrl2.handleBridgeCall({ action: Contracts.ACTIONS.FETCH_MY_ATTENTIONS });
+  assert.equal(expRes.ok, false);
+  assert.equal(expRes.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
+  assert.deepEqual(expiredTried, [1]);
+});
