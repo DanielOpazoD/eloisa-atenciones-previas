@@ -1,0 +1,294 @@
+/**
+ * Shared lightweight Fake DOM harness for Node UI unit tests (zero jsdom / Playwright overhead).
+ */
+
+export function createClassList(initial = []) {
+  const set = new Set(initial);
+  return {
+    add(...names) {
+      for (const n of names) if (n) set.add(n);
+    },
+    remove(...names) {
+      for (const n of names) set.delete(n);
+    },
+    toggle(name, force) {
+      if (force === undefined) {
+        if (set.has(name)) {
+          set.delete(name);
+          return false;
+        }
+        set.add(name);
+        return true;
+      }
+      if (force) set.add(name);
+      else set.delete(name);
+      return Boolean(force);
+    },
+    contains(name) {
+      return set.has(name);
+    },
+    toArray() {
+      return [...set];
+    },
+  };
+}
+
+function matchSingleToken(n, token) {
+  if (!n || n.nodeType !== 1) return false;
+  if (token === "span:last-child") return n.tagName === "SPAN";
+  if (token.startsWith(".")) {
+    const clean = token.split("[")[0];
+    const classes = clean.split(".").filter(Boolean);
+    return classes.every((c) => n.classList.contains(c));
+  }
+  if (token.startsWith("[") && token.endsWith("]")) {
+    const inner = token.slice(1, -1);
+    const eqIdx = inner.indexOf("=");
+    if (eqIdx === -1) return inner in n.attributes;
+    const k = inner.slice(0, eqIdx);
+    const v = inner.slice(eqIdx + 1).replace(/^"|"$/g, "");
+    if (k.startsWith("data-")) {
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      if (n.dataset && n.dataset[camel] === v) return true;
+    }
+    return n.attributes[k] === v;
+  }
+  return n.tagName === token.toUpperCase();
+}
+
+function queryAll(root, selector) {
+  const out = [];
+  const parts = selector.trim().split(/\s+/);
+  const walk = (n, ancestors) => {
+    for (const c of n.children || []) {
+      if (c.nodeType !== 1) continue;
+      if (matchSingleToken(c, parts[parts.length - 1])) {
+        let ok = true;
+        if (parts.length > 1) {
+          let aIdx = ancestors.length - 1;
+          for (let pIdx = parts.length - 2; pIdx >= 0; pIdx -= 1) {
+            let found = false;
+            while (aIdx >= 0) {
+              if (matchSingleToken(ancestors[aIdx], parts[pIdx])) {
+                found = true;
+                aIdx -= 1;
+                break;
+              }
+              aIdx -= 1;
+            }
+            if (!found) {
+              ok = false;
+              break;
+            }
+          }
+        }
+        if (ok) out.push(c);
+      }
+      walk(c, [...ancestors, c]);
+    }
+  };
+  walk(root, [root]);
+  return out;
+}
+
+export function createFakeElement(tag) {
+  const listeners = new Map();
+  let _className = "";
+  const classList = createClassList();
+
+  const node = {
+    nodeType: 1,
+    tagName: tag.toUpperCase(),
+    get className() {
+      return _className || classList.toArray().join(" ");
+    },
+    set className(val) {
+      _className = String(val || "");
+      const parts = _className.split(/\s+/).filter(Boolean);
+      for (const existing of classList.toArray()) classList.remove(existing);
+      for (const p of parts) classList.add(p);
+    },
+    classList,
+    textContent: "",
+    value: "",
+    checked: false,
+    src: "",
+    alt: "",
+    disabled: false,
+    scrollTop: 0,
+    scrollHeight: 0,
+    clientHeight: 0,
+    dataset: {},
+    attributes: {},
+    children: [],
+    parentNode: null,
+    style: {
+      setProperty(k, v) {
+        this[k] = v;
+      },
+    },
+    setAttribute(k, v) {
+      this.attributes[k] = String(v);
+      if (k === "value") this.value = String(v);
+      if (k === "checked") this.checked = true;
+      if (k === "disabled") this.disabled = true;
+    },
+    getAttribute(k) {
+      return this.attributes[k] ?? null;
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatch(type, evt = {}) {
+      const event = { target: node, stopPropagation() {}, preventDefault() {}, ...evt };
+      for (const fn of listeners.get(type) || []) fn(event);
+    },
+    click(evt = {}) {
+      this.dispatch("click", evt);
+    },
+    focus() {},
+    getBoundingClientRect() {
+      return { left: 0, top: 0, width: 400, height: 600 };
+    },
+    closest(selector) {
+      const cls = selector.startsWith(".") ? selector.slice(1) : null;
+      let cur = node;
+      while (cur) {
+        if (cls && cur.classList?.contains(cls)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    },
+    appendChild(child) {
+      if (!child) return child;
+      if (child.nodeType === 11) {
+        for (const c of child.children) this.appendChild(c);
+        child.children = [];
+        return child;
+      }
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    },
+    replaceChildren(...items) {
+      this.children = [];
+      for (const it of items) this.appendChild(it);
+    },
+    remove() {
+      if (!this.parentNode) return;
+      this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+      this.parentNode = null;
+    },
+    contains(target) {
+      if (target === this) return true;
+      return this.children.some((c) => typeof c.contains === "function" && c.contains(target));
+    },
+    querySelectorAll(sel) {
+      return queryAll(this, sel);
+    },
+    querySelector(sel) {
+      return queryAll(this, sel)[0] || null;
+    },
+  };
+
+  return node;
+}
+
+export function collectText(node) {
+  if (!node) return "";
+  if (node.nodeType === 3) return node.textContent;
+  return [node.textContent || "", ...(node.children || []).map(collectText)]
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function installFakeDom({ mockBlobUrls = false, blobPrefix = "blob:test-" } = {}) {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevCreateObj = URL.createObjectURL;
+  const prevRevokeObj = URL.revokeObjectURL;
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const createdBlobs = [];
+  const revokedBlobs = [];
+  let blobSeq = 0;
+
+  const fakeDoc = {
+    head: createFakeElement("head"),
+    body: createFakeElement("body"),
+    createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
+    createElement: createFakeElement,
+    createElementNS: (_ns, tag) => createFakeElement(tag),
+    createDocumentFragment: () => ({
+      nodeType: 11,
+      children: [],
+      appendChild(c) {
+        this.children.push(c);
+        return c;
+      },
+    }),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn);
+    },
+    dispatch(type, evt = {}) {
+      for (const fn of docListeners.get(type) || []) fn(evt);
+    },
+  };
+
+  const fakeWin = {
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, new Set());
+      winListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      winListeners.get(type)?.delete(fn);
+    },
+    open() {
+      return null;
+    },
+  };
+
+  globalThis.document = /** @type {any} */ (fakeDoc);
+  globalThis.window = /** @type {any} */ (fakeWin);
+
+  if (mockBlobUrls) {
+    URL.createObjectURL = () => {
+      blobSeq += 1;
+      const url = `${blobPrefix}${blobSeq}`;
+      createdBlobs.push(url);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => {
+      revokedBlobs.push(url);
+    };
+  }
+
+  return {
+    fakeDoc,
+    fakeWin,
+    docListeners,
+    winListeners,
+    createdBlobs,
+    revokedBlobs,
+    dispatchDoc(type, evt = {}) {
+      fakeDoc.dispatch(type, evt);
+    },
+    restore() {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      if (mockBlobUrls) {
+        URL.createObjectURL = prevCreateObj;
+        URL.revokeObjectURL = prevRevokeObj;
+      }
+    },
+  };
+}

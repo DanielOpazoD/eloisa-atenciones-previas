@@ -3,53 +3,10 @@ import assert from "node:assert/strict";
 import * as clinical from "../lib/clinical/index.js";
 import { buildHighlightedNodes, el } from "../ui/dom.js";
 import { populatePrintableClinicalDocument } from "../ui/print-document.js";
-
-function createFakeElement(tag) {
-  return {
-    nodeType: 1,
-    tagName: tag.toUpperCase(),
-    className: "",
-    textContent: "",
-    dataset: {},
-    attributes: {},
-    children: [],
-    setAttribute(k, v) {
-      this.attributes[k] = String(v);
-    },
-    addEventListener() {},
-    appendChild(child) {
-      this.children.push(child);
-      return child;
-    },
-    replaceChildren(...items) {
-      this.children = items;
-    },
-  };
-}
-
-function collectText(node) {
-  if (!node) return "";
-  if (node.nodeType === 3) return node.textContent;
-  const own = node.textContent || "";
-  const kids = (node.children || []).map(collectText).join(" ");
-  return [own, kids].filter(Boolean).join(" ");
-}
-
-function installMinimalDomStub() {
-  const prev = globalThis.document;
-  globalThis.document = {
-    createTextNode(text) {
-      return { nodeType: 3, textContent: String(text) };
-    },
-    createElement: createFakeElement,
-  };
-  return () => {
-    globalThis.document = prev;
-  };
-}
+import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-dom.mjs";
 
 test("buildHighlightedNodes matches accent-insensitively and merges overlapping tokens", () => {
-  const restore = installMinimalDomStub();
+  const env = installFakeDom();
   try {
     const nodes = buildHighlightedNodes("Cefalea por Migraña clásica", "migrana mig");
     assert.equal(nodes.length, 3);
@@ -64,12 +21,12 @@ test("buildHighlightedNodes matches accent-insensitively and merges overlapping 
     assert.equal(single.length, 1);
     assert.equal(single[0].nodeType, 3);
   } finally {
-    restore();
+    env.restore();
   }
 });
 
 test("buildHighlightedNodes and el stay strictly XSS-safe via textContent", () => {
-  const restore = installMinimalDomStub();
+  const env = installFakeDom();
   try {
     const payload = '<img src=x onerror="alert(1)">';
     const nodes = buildHighlightedNodes(payload, "onerror");
@@ -82,7 +39,7 @@ test("buildHighlightedNodes and el stay strictly XSS-safe via textContent", () =
     assert.equal(div.textContent, payload);
     assert.equal(div.children.length, 0);
   } finally {
-    restore();
+    env.restore();
   }
 });
 
