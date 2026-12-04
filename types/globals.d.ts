@@ -56,6 +56,7 @@ declare const chrome: {
     local: {
       get(key: string): Promise<Record<string, any>>;
       set(items: Record<string, any>): Promise<void>;
+      remove?(key: string): Promise<void>;
     };
     session?: {
       get(key: string): Promise<Record<string, any>>;
@@ -63,6 +64,10 @@ declare const chrome: {
       remove(key: string): Promise<void>;
       clear(): Promise<void>;
     };
+  };
+  permissions?: {
+    contains(permissions: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
+    request(permissions: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
   };
   sidePanel?: {
     setPanelBehavior?: (opts: { openPanelOnActionClick: boolean }) => Promise<void>;
@@ -85,6 +90,7 @@ declare module "node:module" {
 
 interface Window {
   EloisaContracts: any;
+  EloisaAiProviders: any;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
     RequestGate: new () => {
@@ -98,4 +104,5 @@ interface Window {
 }
 
 declare var EloisaContracts: any;
+declare var EloisaAiProviders: any;
 declare var EloisaReliability: Window["EloisaReliability"];

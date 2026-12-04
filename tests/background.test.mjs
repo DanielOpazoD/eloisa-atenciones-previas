@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const Contracts = require("../lib/rayen-contracts.js");
+const AiProviders = require("../lib/ai/providers.js");
 const { rankCandidateTabs, createBackgroundController } = require("../background.js");
 
 test("rankCandidateTabs prioritizes focused active /main tab cleanly", () => {
@@ -212,4 +213,69 @@ test("handleBridgeCall(GET_SESSION) continues past non-logged-in tabs and rankCa
   assert.equal(res.session.loggedIn, true);
   assert.equal(res.tabId, 11);
   assert.deepEqual(tried, [10, 11]);
+});
+
+test("handleAiRequest enforces optional_host_permissions, blocks raw PHI, and dispatches directly from service worker", async () => {
+  let fetchCount = 0;
+  const fakeFetch = async () => {
+    fetchCount += 1;
+    return {
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          model: "claude-sonnet-4-5",
+          content: [{ type: "text", text: "Resumen seguro generado." }],
+          usage: { input_tokens: 100, output_tokens: 40 },
+        }),
+    };
+  };
+
+  let permissionGranted = false;
+  const ctrl = createBackgroundController({
+    contracts: Contracts,
+    aiProviders: AiProviders,
+    fetchImpl: fakeFetch,
+    chromeApi: {
+      permissions: {
+        contains: async () => permissionGranted,
+      },
+    },
+  });
+
+  // 1. Permission not yet granted -> AI_PERMISSION_DENIED without calling fetch
+  const denied = await ctrl.handleAiRequest({
+    provider: "anthropic",
+    apiKey: "sk-ant-test-1234",
+    model: "claude-sonnet-4-5",
+    systemPrompt: "Sys",
+    userPrompt: "Paciente 52 años con HTA.",
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, Contracts.ERROR_CODES.AI_PERMISSION_DENIED);
+  assert.equal(fetchCount, 0);
+
+  // 2. Permission granted, but raw RUT present -> AI_PHI_BLOCKED without calling fetch
+  permissionGranted = true;
+  const phiBlocked = await ctrl.handleAiRequest({
+    provider: "anthropic",
+    apiKey: "sk-ant-test-1234",
+    model: "claude-sonnet-4-5",
+    systemPrompt: "Sys",
+    userPrompt: "Paciente 12.345.678-9 con HTA.",
+  });
+  assert.equal(phiBlocked.ok, false);
+  assert.equal(phiBlocked.code, Contracts.ERROR_CODES.AI_PHI_BLOCKED);
+  assert.equal(fetchCount, 0);
+
+  // 3. Clean de-identified prompt -> dispatches directly and succeeds
+  const ok = await ctrl.handleAiRequest({
+    provider: "anthropic",
+    apiKey: "sk-ant-test-1234",
+    model: "claude-sonnet-4-5",
+    systemPrompt: "Sys",
+    userPrompt: "Paciente 52 años, Mujer, HTA controlada con Losartán 50 mg c12h.",
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.text, "Resumen seguro generado.");
+  assert.equal(fetchCount, 1);
 });

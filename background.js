@@ -29,6 +29,8 @@
   function createBackgroundController({
     chromeApi,
     contracts,
+    aiProviders = null,
+    fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
     delay = (ms) => new Promise((r) => setTimeout(r, ms)),
   }) {
     const { ERROR_CODES, RUNTIME_EVENTS } = contracts;
@@ -174,6 +176,66 @@
       return { ok: true, tabId: created.id, created: true };
     }
 
+    async function handleAiRequest(payload, { isTest = false } = {}) {
+      if (!aiProviders) {
+        return {
+          ok: false,
+          code: ERROR_CODES.BACKGROUND_ERROR,
+          error: "Módulo de proveedores IA no disponible en el service worker.",
+        };
+      }
+      const reqPayload = payload && typeof payload === "object" ? payload : {};
+      const providerDef = aiProviders.getAiProvider(reqPayload.provider);
+      if (!providerDef) {
+        return {
+          ok: false,
+          code: ERROR_CODES.AI_INVALID_CONFIG,
+          error: "Proveedor de IA no soportado.",
+        };
+      }
+
+      if (chromeApi?.permissions?.contains) {
+        try {
+          const granted = await chromeApi.permissions.contains({
+            origins: [providerDef.originPattern],
+          });
+          if (!granted) {
+            return {
+              ok: false,
+              code: ERROR_CODES.AI_PERMISSION_DENIED,
+              originPattern: providerDef.originPattern,
+              provider: providerDef.id,
+              error: `Autoriza primero el acceso a ${providerDef.label} (${providerDef.originPattern}).`,
+            };
+          }
+        } catch {
+          // If browser omits optional_host_permissions enforcement, proceed cleanly
+        }
+      }
+
+      if (isTest) {
+        return await aiProviders.testAiProviderConnection({
+          fetchImpl,
+          provider: providerDef.id,
+          apiKey: reqPayload.apiKey,
+          model: reqPayload.model,
+          timeoutMs: reqPayload.timeoutMs,
+        });
+      }
+
+      return await aiProviders.executeAiCompletion({
+        fetchImpl,
+        provider: providerDef.id,
+        apiKey: reqPayload.apiKey,
+        model: reqPayload.model,
+        systemPrompt: reqPayload.systemPrompt,
+        userPrompt: reqPayload.userPrompt,
+        maxTokens: reqPayload.maxTokens,
+        temperature: reqPayload.temperature,
+        timeoutMs: reqPayload.timeoutMs,
+      });
+    }
+
     function onMessage(message, sender, sendResponse) {
       if (!message || !message.type) return false;
 
@@ -197,6 +259,29 @@
             sendResponse({
               ok: false,
               error: String(err && err.message ? err.message : err),
+            })
+          );
+        return true;
+      }
+
+      if (
+        message.type === RUNTIME_EVENTS.AI_COMPLETE ||
+        message.type === RUNTIME_EVENTS.AI_TEST_CONNECTION
+      ) {
+        handleAiRequest(message.payload, {
+          isTest: message.type === RUNTIME_EVENTS.AI_TEST_CONNECTION,
+        })
+          .then((res) => sendResponse(res))
+          .catch((err) =>
+            sendResponse({
+              ok: false,
+              code: ERROR_CODES.BACKGROUND_ERROR,
+              error: aiProviders
+                ? aiProviders.sanitizeErrorMessage(
+                    err && err.message ? err.message : err,
+                    message.payload?.apiKey
+                  )
+                : String(err && err.message ? err.message : err),
             })
           );
         return true;
@@ -231,6 +316,7 @@
       injectCompatIntoOpenEloisaTabs,
       getCandidateEloisaTabs,
       handleBridgeCall,
+      handleAiRequest,
       openOrFocusEloisaTab,
       onMessage,
     };
@@ -243,12 +329,13 @@
 
   // Service worker runtime registration
   if (typeof importScripts === "function") {
-    importScripts("lib/rayen-contracts.js");
+    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js");
   }
 
   const controller = createBackgroundController({
     chromeApi: chrome,
     contracts: root.EloisaContracts,
+    aiProviders: root.EloisaAiProviders,
   });
 
   chrome.runtime.onInstalled.addListener(() => {
