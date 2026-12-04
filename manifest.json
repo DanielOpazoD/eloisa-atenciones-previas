@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Eloísa — Atenciones Previas (Panel Lateral)",
   "short_name": "Atenciones Previas",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Panel lateral para revisar rápidamente las atenciones previas y el contenido clínico de los pacientes que has atendido en Eloísa.",
   "permissions": [
     "sidePanel",
@@ -20,12 +20,21 @@
     "default_path": "sidepanel.html"
   },
   "action": {
-    "default_title": "Atenciones Previas — Eloísa",
+    "default_title": "Atenciones Previas — Eloísa (Alt+Shift+E)",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+E",
+        "mac": "Alt+Shift+E"
+      },
+      "description": "Abrir panel lateral de Atenciones Previas (Eloísa)"
     }
   },
   "icons": {

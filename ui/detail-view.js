@@ -6,7 +6,7 @@ import { el, buildHighlightedNodes } from "./dom.js";
 function makeSection(
   title,
   contentNodes,
-  { variant = "", collapsible = false, open = false } = {}
+  { variant = "", collapsible = false, open = false, onCopyAction = null, copyLabel = "Copiar" } = {}
 ) {
   if (collapsible) {
     return el(
@@ -22,13 +22,29 @@ function makeSection(
     );
   }
 
+  const headerChildren = [el("span", { text: title })];
+  if (onCopyAction) {
+    headerChildren.push(
+      el("button", {
+        className: "section-copy-btn",
+        type: "button",
+        text: copyLabel,
+        title: `Copiar ${title.toLowerCase()}`,
+        onClick: (e) => {
+          e.stopPropagation();
+          onCopyAction();
+        },
+      })
+    );
+  }
+
   return el("section", { className: `section-card ${variant}`.trim() }, [
-    el("div", { className: "section-header", text: title }),
+    el("div", { className: "section-header" }, headerChildren),
     el("div", { className: "section-content" }, contentNodes),
   ]);
 }
 
-function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory }) {
+function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory, onGoToEloisaWithRut }) {
   const metaBadges = [];
   if (att.rutFormatted) {
     metaBadges.push(el("span", { className: "phi", text: `RUN ${att.rutFormatted}` }));
@@ -55,6 +71,15 @@ function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory }) {
         type: "button",
         text: "Copiar RUN",
         onClick: () => onCopy(att.rutFormatted, "RUN copiado"),
+      }),
+    att.rutFormatted &&
+      onGoToEloisaWithRut &&
+      el("button", {
+        className: "action-chip secondary",
+        type: "button",
+        text: "Ir a Eloísa + RUN",
+        title: "Copia el RUN y enfoca la pestaña de Eloísa",
+        onClick: () => onGoToEloisaWithRut(att.rutFormatted),
       }),
     el("button", {
       className: "action-chip",
@@ -107,7 +132,7 @@ function renderAmendedSection(att) {
   return makeSection("Atención enmendada", items, { variant: "warning" });
 }
 
-function renderAnamnesisSection(att, query) {
+function renderAnamnesisSection(att, query, { clinical, onCopy }) {
   if (!att.anamnesis.length) return null;
   const nodes = [];
   for (const a of att.anamnesis) {
@@ -128,10 +153,13 @@ function renderAnamnesisSection(att, query) {
       );
     }
   }
-  return makeSection("Anamnesis / Evolución", nodes);
+  const text = clinical.buildSectionPlainText(att, "anamnesis");
+  return makeSection("Anamnesis / Evolución", nodes, {
+    onCopyAction: text ? () => onCopy(text, "Anamnesis copiada") : null,
+  });
 }
 
-function renderDiagnosesSection(att, query) {
+function renderDiagnosesSection(att, query, { clinical, onCopy }) {
   if (!att.diagnosticos.length) return null;
   const items = att.diagnosticos.map((d) => {
     const badges = [];
@@ -149,7 +177,10 @@ function renderDiagnosesSection(att, query) {
       badges.length > 0 && el("div", { className: "item-badges" }, badges),
     ]);
   });
-  return makeSection("Diagnósticos", [el("ul", { className: "item-list" }, items)]);
+  const text = clinical.buildSectionPlainText(att, "diagnosticos");
+  return makeSection("Diagnósticos", [el("ul", { className: "item-list" }, items)], {
+    onCopyAction: text ? () => onCopy(text, "Diagnósticos copiados") : null,
+  });
 }
 
 function renderIndicationsSection(att, query) {
@@ -201,7 +232,7 @@ function renderIndicationsSection(att, query) {
   return makeSection("Indicaciones y controles", [el("ul", { className: "item-list" }, list)]);
 }
 
-function renderPrescriptionsSection(att, query) {
+function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
   if (!att.prescripciones.length && !att.tratamientoPaciente.length && !att.recetas.length) {
     return null;
   }
@@ -252,7 +283,17 @@ function renderPrescriptionsSection(att, query) {
       );
     }
   }
-  return makeSection("Recetas y prescripciones", [el("ul", { className: "item-list" }, list)]);
+  const activeRxText = clinical.buildSectionPlainText(att, "prescripciones");
+  return makeSection(
+    "Recetas y prescripciones",
+    [el("ul", { className: "item-list" }, list)],
+    {
+      onCopyAction: activeRxText
+        ? () => onCopy(activeRxText, "Fármacos activos copiados")
+        : null,
+      copyLabel: "Copiar activos",
+    }
+  );
 }
 
 function renderExamsSection(att, query) {
@@ -444,8 +485,133 @@ function renderAntecedentesSection(att, clinical) {
 
 let lastRenderedDetailId = null;
 
+export function renderTimelineView({ dom, store, clinical, callbacks }) {
+  const { state } = store;
+  const visible = store.getVisibleAttentions();
+  const query = state.searchQuery;
+
+  dom.detailEmpty.classList.add("hidden");
+  dom.detailContentWrap.classList.remove("hidden");
+  dom.readerModePill.textContent = `📜 Cronología continua (${visible.length} at.)`;
+  dom.readerModePill.className = "mode-pill pinned";
+  dom.btnUnpin.classList.add("hidden");
+  dom.btnPrevAtt.disabled = true;
+  dom.btnNextAtt.disabled = true;
+
+  if (!visible.length) {
+    dom.detailBody.replaceChildren(
+      el("div", {
+        className: "list-empty",
+        text: state.patientLoading
+          ? "Cargando cronología clínica del paciente…"
+          : "No hay atenciones registradas en este rango.",
+      })
+    );
+    return;
+  }
+
+  const header = el("div", { className: "timeline-header" }, [
+    el("div", { className: "timeline-title" }, [
+      el("strong", {
+        className: "phi",
+        text: state.patientContext?.patientName || visible[0].patientName,
+      }),
+      el("span", {
+        className: "timeline-sub",
+        text: ` · ${visible.length} atenci${visible.length === 1 ? "ón" : "ones"} en orden cronológico inverso`,
+      }),
+    ]),
+    el("button", {
+      className: "action-chip",
+      type: "button",
+      text: "Copiar últimas 5",
+      onClick: () =>
+        callbacks.onCopy(
+          clinical.buildTimelineTextSummary(visible, 5),
+          "Cronología clínica copiada"
+        ),
+    }),
+  ]);
+
+  const entries = visible.map((att) => {
+    const plan = clinical.extractAttentionPlan(att);
+    const diagText = att.diagnosticos
+      .map((d) => [d.clasificacion, d.descripcion].filter(Boolean).join(" — "))
+      .filter(Boolean)
+      .join(" · ");
+    const activeRx = att.prescripciones
+      .filter((p) => !p.suspendido)
+      .map((p) => p.descripcion);
+    const signals = clinical.getFollowUpSignals(att);
+
+    return el("div", { className: "timeline-entry" }, [
+      el("div", { className: "timeline-entry-head" }, [
+        el("div", { className: "timeline-meta" }, [
+          el("span", { className: "badge badge-teal", text: att.fechaDisplay }),
+          att.tipoDeAtencion &&
+            el("span", { className: "timeline-type", text: att.tipoDeAtencion }),
+          att.funcionarios[0]?.nombre &&
+            el("span", { className: "timeline-doc", text: `· ${att.funcionarios[0].nombre}` }),
+        ]),
+        el("button", {
+          className: "mini-link-btn",
+          type: "button",
+          text: "Abrir completa",
+          onClick: () => callbacks.onSelectFromTimeline(att),
+        }),
+      ]),
+      diagText &&
+        el(
+          "div",
+          { className: "timeline-diag phi" },
+          buildHighlightedNodes(diagText, query)
+        ),
+      plan &&
+        el("div", { className: "timeline-plan" }, [
+          el("span", { className: "motivo-label", text: "Plan / Conducta" }),
+          el(
+            "p",
+            { className: "clinical-prose phi" },
+            buildHighlightedNodes(plan, query)
+          ),
+        ]),
+      att.anamnesis[0]?.historia &&
+        el(
+          "p",
+          { className: "clinical-prose phi" },
+          buildHighlightedNodes(att.anamnesis[0].historia, query)
+        ),
+      activeRx.length > 0 &&
+        el("div", { className: "timeline-rx phi" }, [
+          el("strong", { text: "Fármacos: " }),
+          ...buildHighlightedNodes(activeRx.join(" · "), query),
+        ]),
+      signals.length > 0 &&
+        el(
+          "div",
+          { className: "item-badges" },
+          signals.map((s) =>
+            el("span", { className: `badge badge-${s.tone}`, text: s.label })
+          )
+        ),
+    ]);
+  });
+
+  lastRenderedDetailId = "TIMELINE";
+  dom.detailBody.replaceChildren(
+    header,
+    el("div", { className: "timeline-list" }, entries)
+  );
+}
+
 export function renderDetailView({ dom, store, clinical, callbacks }) {
   const { state } = store;
+
+  if (state.mode === "patientHistory" && state.patientHistoryView === "timeline") {
+    renderTimelineView({ dom, store, clinical, callbacks });
+    return;
+  }
+
   const displayId = store.getDisplayedAttentionId();
   const att = store.findAttentionById(displayId);
 
@@ -472,12 +638,15 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
   dom.btnNextAtt.disabled = idx === -1 || idx >= visible.length - 1;
 
   const query = state.searchQuery;
+  const copyCtx = { clinical, onCopy: callbacks.onCopy };
+
   const nodes = [
     renderPatientBanner(att, {
       state,
       clinical,
       onCopy: callbacks.onCopy,
       onOpenHistory: callbacks.onOpenHistory,
+      onGoToEloisaWithRut: callbacks.onGoToEloisaWithRut,
     }),
   ];
 
@@ -508,16 +677,20 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
             buildHighlightedNodes(extractedPlan, query)
           ),
         ],
-        { variant: "plan-highlight" }
+        {
+          variant: "plan-highlight",
+          onCopyAction: () => callbacks.onCopy(extractedPlan, "Plan copiado"),
+          copyLabel: "Copiar plan",
+        }
       )
     : null;
 
   const sections = [
     renderAmendedSection(att),
-    renderDiagnosesSection(att, query),
+    renderDiagnosesSection(att, query, copyCtx),
     planSection,
-    renderAnamnesisSection(att, query),
-    renderPrescriptionsSection(att, query),
+    renderAnamnesisSection(att, query, copyCtx),
+    renderPrescriptionsSection(att, query, copyCtx),
     renderIndicationsSection(att, query),
     renderExamsSection(att, query),
     renderReferralsSection(att),

@@ -293,3 +293,44 @@ test("extractPlanFromText extracts Plan/ and Conducta: blocks cleanly", () => {
   const note3 = "Control sano sin novedades.";
   assert.equal(C.extractPlanFromText(note3), "");
 });
+
+test("getFollowUpSignals, buildSectionPlainText, and buildTimelineTextSummary work accurately", () => {
+  const att = C.normalizeAttention({
+    Id: 7001,
+    Fecha: "20261201 120000",
+    RutPaciente: "444444444",
+    NombreCompleto: "Paciente Longitudinal",
+    TipoDeAtencion: "Medicina Interna",
+    FuncionariosPrestadores: [{ Id: 100001, NombreCompleto: "Profesional Prueba" }],
+    Anamnesis: [
+      {
+        MotivoConsulta: "Control crónico",
+        HistoriaEnfermedadActual: "Evolución favorable.\nPlan/\n- Control en 60 días\n- Perfil lipídico",
+      },
+    ],
+    Diagnosticos: [{ DescripcionClasificacion: "Dislipidemia", IdEstadoDiagnostico: 2 }],
+    Prescripciones: [
+      { Id: 1, Descripcion: "Atorvastatina 20 mg noche", Suspendido: false },
+      { Id: 2, Descripcion: "Fármaco antiguo", Suspendido: true },
+    ],
+    OrdenAtencionInterna: [{ Id: 1, Motivo: "Control", CuantosDiasMas: 60, EsBorrado: false }],
+    EspecialidadesDerivadas: [{ Id: 1, Descripcion: "Cardiología", TieneContrarreferencias: true }],
+    ExamenesSolicitados: [{ Descripcion: "Perfil lipídico" }],
+  });
+
+  const signals = C.getFollowUpSignals(att).map((s) => s.key);
+  assert.deepEqual(signals, ["contrarref", "control", "examenes"]);
+
+  // Active prescriptions exclude suspended items
+  const rxText = C.buildSectionPlainText(att, "prescripciones");
+  assert.ok(rxText.includes("Atorvastatina 20 mg noche"));
+  assert.ok(!rxText.includes("Fármaco antiguo"));
+
+  const planText = C.buildSectionPlainText(att, "plan");
+  assert.ok(planText.includes("Control en 60 días"));
+
+  const timeline = C.buildTimelineTextSummary([att], 5);
+  assert.ok(timeline.includes("CRONOLOGÍA CLÍNICA (1 últimas atenciones)"));
+  assert.ok(timeline.includes("Dislipidemia"));
+  assert.ok(timeline.includes("Atorvastatina 20 mg noche"));
+});
