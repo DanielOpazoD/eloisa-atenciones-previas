@@ -252,6 +252,7 @@
       FechaInicio: fromDate,
       FechaTermino: toDate,
       TraerOrdenAtencionPruebaDiagnostica: true,
+      TraerOrdenesAtencionInterna: true,
       TraerFuncionariosPrestadores: true,
       TraerEspecialidadesDerivadas: true,
       TraerExamenesSolicitados: true,
@@ -275,24 +276,75 @@
     return payload;
   }
 
+  function extractUserIdFromRecord(obj) {
+    if (!obj) return 0;
+    const item = Array.isArray(obj) ? obj[0] : obj;
+    if (!item || typeof item !== "object") return 0;
+    const candidate =
+      item.IdUsuarioAps ??
+      item.idUsuarioAps ??
+      item.IdUsuario ??
+      item.idUsuario ??
+      item.IdUsuarioAPS ??
+      0;
+    return Number(candidate) > 0 ? Number(candidate) : 0;
+  }
+
+  function formatRayenDay(date, endOfDay = false) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}${m}${d} ${endOfDay ? "235959" : "000000"}`;
+  }
+
+  function buildDayWindowAroundRayenDate(fechaRaw, padDays = 1) {
+    const match = String(fechaRaw || "").trim().match(/^(\d{4})(\d{2})(\d{2})/);
+    if (match) {
+      const base = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      const from = new Date(base.getTime());
+      from.setDate(from.getDate() - padDays);
+      const to = new Date(base.getTime());
+      to.setDate(to.getDate() + padDays);
+      return {
+        fromDate: formatRayenDay(from, false),
+        toDate: formatRayenDay(to, true),
+      };
+    }
+    const now = new Date();
+    const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 365);
+    const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    return {
+      fromDate: formatRayenDay(from, false),
+      toDate: formatRayenDay(to, true),
+    };
+  }
+
+  async function fetchSinglePatientFullHistory(
+    session,
+    userId,
+    fromDate,
+    toDate,
+    timeoutMs = 18000
+  ) {
+    const body = buildHistorialPayload({
+      nodeId: 0,
+      fromDate,
+      toDate,
+      fnpId: null,
+      userId: Number(userId),
+      mode: "standard",
+    });
+    return await rayenFetch(session, "FichaClinica/HistorialAtencion", {
+      method: "POST",
+      body,
+      timeoutMs,
+    });
+  }
+
   async function resolveUserId(session, { idUsuario, attentionId, idCita }) {
     if (Number(idUsuario) > 0) {
       return Number(idUsuario);
     }
-
-    const extractUserId = (obj) => {
-      if (!obj) return 0;
-      const item = Array.isArray(obj) ? obj[0] : obj;
-      if (!item || typeof item !== "object") return 0;
-      const candidate =
-        item.IdUsuarioAps ??
-        item.idUsuarioAps ??
-        item.IdUsuario ??
-        item.idUsuario ??
-        item.IdUsuarioAPS ??
-        0;
-      return Number(candidate) > 0 ? Number(candidate) : 0;
-    };
 
     if (Number(attentionId) > 0) {
       const resById = await rayenFetch(
@@ -301,7 +353,7 @@
         { method: "GET", timeoutMs: 12000 }
       );
       if (resById.ok) {
-        const uid = extractUserId(resById.data);
+        const uid = extractUserIdFromRecord(resById.data);
         if (uid > 0) return uid;
       }
     }
@@ -313,7 +365,7 @@
         { method: "GET", timeoutMs: 12000 }
       );
       if (resByCita.ok) {
-        const uid = extractUserId(resByCita.data);
+        const uid = extractUserIdFromRecord(resByCita.data);
         if (uid > 0) return uid;
       }
     }
@@ -651,14 +703,14 @@
     }
 
     if (message.action === "FETCH_ATTENTION_DETAIL") {
-      const { attentionId, idCita, idUsuario } = message;
+      const { attentionId, idCita, idUsuario, fechaRaw, skipFullHydrate } = message;
       const resolvedUserId = await resolveUserId(session, {
         idUsuario,
         attentionId,
         idCita,
       });
 
-      const res = await rayenFetch(
+      const detailPromise = rayenFetch(
         session,
         "FichaClinica/HistorialAtencionDetalle",
         {
@@ -671,17 +723,134 @@
         }
       );
 
-      if (!res.ok) {
+      // Rayen's multi-patient HistorialAtencion omits Recetas/Prescripciones unless
+      // queried WITH IdUsuario. Fetch a narrow ±1-day single-patient slice in parallel.
+      const fullPromise =
+        resolvedUserId > 0 && !skipFullHydrate
+          ? (() => {
+              const win = buildDayWindowAroundRayenDate(fechaRaw, 1);
+              return fetchSinglePatientFullHistory(
+                session,
+                resolvedUserId,
+                win.fromDate,
+                win.toDate,
+                18000
+              );
+            })()
+          : Promise.resolve(null);
+
+      const [detailRes, fullRes] = await Promise.all([detailPromise, fullPromise]);
+
+      if (detailRes && detailRes.code === "SESSION_EXPIRED") {
+        return { ...detailRes, idUsuario: resolvedUserId };
+      }
+      if (fullRes && fullRes.code === "SESSION_EXPIRED") {
+        return { ...fullRes, idUsuario: resolvedUserId };
+      }
+
+      let fullAttention = null;
+      if (fullRes && fullRes.ok && Array.isArray(fullRes.data)) {
+        const targetId = Number(attentionId);
+        const targetCita = Number(idCita);
+        fullAttention =
+          fullRes.data.find((x) => Number(x?.Id) === targetId) ||
+          (targetCita > 0
+            ? fullRes.data.find((x) => Number(x?.IdCita) === targetCita)
+            : null) ||
+          null;
+      }
+
+      if (!detailRes.ok && !fullAttention) {
         return {
-          ...res,
+          ...detailRes,
           idUsuario: resolvedUserId,
         };
       }
 
       return {
         ok: true,
-        detail: res.data || null,
+        detail: detailRes.ok ? detailRes.data || null : null,
+        fullAttention,
         idUsuario: resolvedUserId,
+      };
+    }
+
+    if (message.action === "BATCH_RESOLVE_USER_IDS") {
+      const items = Array.isArray(message.items) ? message.items : [];
+      const uniqueCitas = Array.from(
+        new Set(
+          items
+            .map((it) => Number(it?.idCita || 0))
+            .filter((n) => n > 0)
+        )
+      );
+
+      const byAttentionId = {};
+      const byCitaId = {};
+
+      for (let i = 0; i < uniqueCitas.length; i += 40) {
+        const chunk = uniqueCitas.slice(i, i + 40);
+        const res = await rayenFetch(
+          session,
+          `FichaClinica/Atencion/?paramsFiltro=IdsCita=${encodeURIComponent(
+            chunk.join(",")
+          )}`,
+          { method: "GET", timeoutMs: 15000 }
+        );
+        if (!res.ok) {
+          if (res.code === "SESSION_EXPIRED") return res;
+          continue;
+        }
+        const rows = Array.isArray(res.data) ? res.data : [];
+        for (const row of rows) {
+          const uid = extractUserIdFromRecord(row);
+          if (!(uid > 0)) continue;
+          const attId = Number(row?.Id ?? row?.id ?? 0);
+          const citaId = Number(row?.IdCita ?? row?.idCita ?? 0);
+          if (attId > 0) byAttentionId[attId] = uid;
+          if (citaId > 0) byCitaId[citaId] = uid;
+        }
+      }
+
+      return { ok: true, byAttentionId, byCitaId };
+    }
+
+    if (message.action === "HYDRATE_PATIENT_ATTENTIONS") {
+      const { idUsuario, attentionId, idCita, fromDate, toDate, fechaRaw } = message;
+      const resolvedUserId = await resolveUserId(session, {
+        idUsuario,
+        attentionId,
+        idCita,
+      });
+
+      if (!(resolvedUserId > 0)) {
+        return { ok: true, idUsuario: 0, attentions: [] };
+      }
+
+      let rangeFrom = fromDate;
+      let rangeTo = toDate;
+      if (!rangeFrom || !rangeTo) {
+        const win = buildDayWindowAroundRayenDate(fechaRaw, 1);
+        rangeFrom = win.fromDate;
+        rangeTo = win.toDate;
+      }
+
+      const res = await fetchSinglePatientFullHistory(
+        session,
+        resolvedUserId,
+        rangeFrom,
+        rangeTo,
+        15000
+      );
+
+      if (!res.ok) {
+        return res;
+      }
+
+      return {
+        ok: true,
+        idUsuario: resolvedUserId,
+        attentions: Array.isArray(res.data) ? res.data : [],
       };
     }
 

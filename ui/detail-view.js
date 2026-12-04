@@ -160,6 +160,18 @@ function renderPatientBanner(
 
 function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGroup }) {
   const docs = clinical.getEmittedDocuments(att);
+
+  if (docs.length === 0 && att.detailLoading && !att.docsHydrated) {
+    return el("section", { className: "docs-bar" }, [
+      el("div", { className: "doc-status-strip" }, [
+        el("span", { className: "doc-status-chip loading" }, [
+          el("span", { className: "spinner spinner-xs" }),
+          el("span", { text: "Verificando receta, orden de atención e interconsulta…" }),
+        ]),
+      ]),
+    ]);
+  }
+
   const byKind = new Map();
   for (const d of docs) {
     if (!byKind.has(d.kind)) byKind.set(d.kind, []);

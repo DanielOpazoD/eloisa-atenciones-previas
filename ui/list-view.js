@@ -1,13 +1,64 @@
 /**
  * Ultra-dense, scannable master list of previous attentions.
- * Main view shows strictly: Nombre Apellidos, RUT, Edad, Fecha, Hora.
+ * Main view shows: Nombre + 1 apellido, Fecha/Hora (+ candado si abierta),
+ * RUT · Edad compacta, and tiny clickable Rx / OA / IC / Ex PDF icons.
  */
 import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
 
+const DOC_KIND_META = [
+  { kind: "receta", code: "Rx", name: "Receta", cls: "doc-icon-rx" },
+  { kind: "orden", code: "OA", name: "Orden de atención", cls: "doc-icon-oa" },
+  { kind: "interconsulta", code: "IC", name: "Interconsulta", cls: "doc-icon-ic" },
+  { kind: "examen", code: "Ex", name: "Exámenes", cls: "doc-icon-ex" },
+];
+
+export function buildDocMiniButtons(att, { clinical, onOpenDocGroup }) {
+  const docs = clinical.getEmittedDocuments(att);
+  if (!docs.length) return [];
+
+  const byKind = new Map();
+  for (const d of docs) {
+    if (!byKind.has(d.kind)) byKind.set(d.kind, []);
+    byKind.get(d.kind).push(d);
+  }
+
+  const buttons = [];
+  for (const meta of DOC_KIND_META) {
+    const group = byKind.get(meta.kind);
+    if (!group || !group.length) continue;
+    const text = group.length > 1 ? `${meta.code}${group.length}` : meta.code;
+    const summary = group.map((g) => g.label).join(" | ");
+    buttons.push(
+      el("button", {
+        className: `doc-icon-btn ${meta.cls}`,
+        type: "button",
+        text,
+        title: `${meta.name} (clic para ver/imprimir PDF): ${summary}`,
+        "aria-label": `Imprimir ${meta.name}`,
+        onClick: (e) => {
+          e.stopPropagation();
+          if (onOpenDocGroup) onOpenDocGroup(att, group);
+        },
+      })
+    );
+  }
+  return buttons;
+}
+
+export function updateRowDocIcons(listEl, att, { clinical, onOpenDocGroup }) {
+  if (!listEl || !att) return;
+  const slots = listEl.querySelectorAll(`[data-doc-slot="${att.id}"]`);
+  if (!slots.length) return;
+  for (const slot of slots) {
+    const buttons = buildDocMiniButtons(att, { clinical, onOpenDocGroup });
+    slot.replaceChildren(...buttons);
+  }
+}
+
 function buildCompactRow(
   att,
-  { state, clinical, compactPatient, onPin, onExpand, onHover, onLeave }
+  { state, clinical, compactPatient, onPin, onExpand, onHover, onLeave, onOpenDocGroup }
 ) {
   const isPinned = state.pinnedId === att.id;
   const isPreviewed = state.pinnedId == null && state.previewedId === att.id;
@@ -20,7 +71,7 @@ function buildCompactRow(
   if (compactPatient) {
     topLeftNode = el(
       "span",
-      { className: "att-patient" },
+      { className: "att-patient", title: att.tipoDeAtencion || "Atención clínica" },
       buildHighlightedNodes(att.tipoDeAtencion || "Atención clínica", query)
     );
     const isMine = clinical.isOwnAttention(att, state.session?.fnpId);
@@ -31,26 +82,38 @@ function buildCompactRow(
     if (att.diagnosticos[0]) {
       const dxLabel = clinical.getPrimaryDiagnosisLabel(att.diagnosticos[0]);
       if (dxLabel) {
+        if (leftMetaNodes.length) {
+          leftMetaNodes.push(el("span", { className: "att-meta-sep", text: "·" }));
+        }
         leftMetaNodes.push(
           el("span", { className: "att-sub-item phi" }, buildHighlightedNodes(dxLabel, query))
         );
       }
     }
   } else {
+    const shortName = clinical.formatShortPatientName(att.patientName);
     topLeftNode = el(
       "span",
-      { className: "att-patient phi" },
-      buildHighlightedNodes(att.patientName, query)
+      { className: "att-patient phi", title: att.patientName },
+      buildHighlightedNodes(shortName, query)
     );
     if (att.rutFormatted) {
       leftMetaNodes.push(
         el("span", { className: "att-rut phi" }, buildHighlightedNodes(att.rutFormatted, query))
       );
     }
-    if (att.ageText) {
-      leftMetaNodes.push(el("span", { className: "att-age", text: att.ageText }));
+    const compactAge = clinical.formatCompactAge(att.ageText);
+    if (compactAge) {
+      if (leftMetaNodes.length) {
+        leftMetaNodes.push(el("span", { className: "att-meta-sep", text: "·" }));
+      }
+      leftMetaNodes.push(
+        el("span", { className: "att-age", text: compactAge, title: att.ageText })
+      );
     }
   }
+
+  const docIcons = buildDocMiniButtons(att, { clinical, onOpenDocGroup });
 
   return el(
     "div",
@@ -87,7 +150,14 @@ function buildCompactRow(
           el("span", { className: "att-date", text: dateLabel }),
         ]),
       ]),
-      leftMetaNodes.length > 0 && el("div", { className: "att-meta" }, leftMetaNodes),
+      el("div", { className: "att-meta" }, [
+        el("div", { className: "att-meta-left" }, leftMetaNodes),
+        el(
+          "div",
+          { className: "att-doc-icons", dataset: { docSlot: att.id } },
+          docIcons
+        ),
+      ]),
     ]
   );
 }
@@ -146,12 +216,15 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
     onExpand: callbacks.onExpand,
     onHover: callbacks.onHover,
     onLeave: callbacks.onLeave,
+    onOpenDocGroup: callbacks.onOpenDocGroup,
   };
 
   if (!isHistory && state.viewMode === "patients") {
     for (const group of groups) {
       const isExpanded =
         state.expandedPatients.has(group.key) || groups.length <= 3;
+      const shortGroupName = clinical.formatShortPatientName(group.patientName);
+      const compactAge = clinical.formatCompactAge(group.ageText);
 
       const header = el(
         "button",
@@ -169,8 +242,8 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
             el("div", { className: "att-top" }, [
               el(
                 "span",
-                { className: "att-patient phi" },
-                buildHighlightedNodes(group.patientName, state.searchQuery)
+                { className: "att-patient phi", title: group.patientName },
+                buildHighlightedNodes(shortGroupName, state.searchQuery)
               ),
               el("span", { className: "att-top-right" }, [
                 group.attentions.some((a) => a.flags.abierta) &&
@@ -189,13 +262,19 @@ export function renderAttentionList({ dom, store, clinical, callbacks }) {
               ]),
             ]),
             el("div", { className: "att-meta" }, [
-              group.rutFormatted &&
-                el(
-                  "span",
-                  { className: "att-rut phi" },
-                  buildHighlightedNodes(group.rutFormatted, state.searchQuery)
-                ),
-              group.ageText && el("span", { className: "att-age", text: group.ageText }),
+              el("div", { className: "att-meta-left" }, [
+                group.rutFormatted &&
+                  el(
+                    "span",
+                    { className: "att-rut phi" },
+                    buildHighlightedNodes(group.rutFormatted, state.searchQuery)
+                  ),
+                group.rutFormatted &&
+                  compactAge &&
+                  el("span", { className: "att-meta-sep", text: "·" }),
+                compactAge &&
+                  el("span", { className: "att-age", text: compactAge, title: group.ageText }),
+              ]),
               el("span", {
                 className: "att-date",
                 text: clinical.formatCompactDateTime(group.latestAttention.fechaRaw),

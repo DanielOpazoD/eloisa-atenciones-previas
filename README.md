@@ -2,11 +2,12 @@
 
 Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo de Chrome** minimalista para revisar las **atenciones previas y el contenido clínico completo** de los pacientes que has atendido.
 
-## Funcionalidades principales (`v1.7.0`)
+## Funcionalidades principales (`v1.8.0`)
 
 - **Compatible con Eloísa a cualquier ancho (`eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para trabajar junto al Panel Lateral sin cortes.
-- **Lista lateral ultra-compacta:** cada fila muestra estrictamente **Nombre y apellidos, RUN, Edad, Fecha y Hora** (~36 px por fila).
-- **Panel principal compacto con barra de prestaciones PDF:**
+- **Lista principal ultra-compacta con iconos PDF e indicador de apertura:** cada fila muestra **Nombre + 1 apellido** (nombre legal completo en tooltip y cabecera clínica), **Fecha y Hora**, **candado abierto (`🔓`)** si la atención sigue sin cerrar, **RUN · Edad compacta (`53a`)** e **iconos pequeños clicables (`Rx`, `OA`, `IC`, `Ex`)** para previsualizar e imprimir el PDF asociado en un clic.
+- **Hidratación completa de recetas y documentos en «Mis atenciones»:** resuelve en lote los `IdUsuario` mediante `Atencion/?paramsFiltro=IdsCita=...` e hidrata progresivamente `HistorialAtencion` por paciente (en segundo plano para filas visibles y en paralelo al abrir cualquier detalle), garantizando que recetas, prescripciones, órdenes de atención e interconsultas aparezcan siempre igual que en «Historial».
+- **Visor clínico compacto con barra de prestaciones PDF:**
   - Encabezado de 2 líneas (con icono sutil cuando la atención fue realizada por ti, sin repetir tu nombre; botones compactos `RUN`, ir a Eloísa, impresora PDF e icono de historial).
   - Barra visible en la misma pantalla indicando al instante si existe **Receta (`Rx`)**, **Orden de atención (`OA`)**, **Interconsulta (`IC`)** y **Exámenes (`Ex`)**, cada una con impresión en pantalla y descarga directa de PDF vía `ReportePDF`.
   - Diagnósticos limpios en una sola línea (sin Confirmado/Sospecha/GES ni repeticiones), motivo de consulta inline (`MC: texto`) y sin cuadro de actividades registradas.
@@ -15,17 +16,15 @@ Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa
 - **Clic para fijar + vista previa al pasar el cursor (hover)**:
   - Con `👁 Hover` activo, pasar el cursor sobre cualquier atención previsualiza su contenido de inmediato.
   - Al hacer **clic**, queda fijada para leer y copiar con calma (`Esc` o nuevo clic para soltar; doble clic para ampliar a pantalla completa).
-- **Lectura clínica en 3 segundos**:
-  - Prioriza **Diagnósticos** (con etiquetas Confirmado/Sospecha/GES/ENO) y resalta automáticamente bloques `Plan/` o `Conducta:` detectados dentro de la anamnesis, manteniendo íntegro el texto original debajo.
-  - Muestra **Anamnesis**, **Recetas y prescripciones** (estado, HEARTS, suspendidos), **Indicaciones y órdenes internas**, **Exámenes y pruebas**, **Derivaciones/Interconsultas**, **Examen físico**, **Formularios clínicos**, **Antecedentes**, **Observaciones post-cierre** y **Enmendaciones**.
-  - **Indicadores discretos de seguimiento** en cada tarjeta (`Control`, `Contrarref.`, `Exámenes`) y **resaltado automático** del término buscado dentro de la nota.
-- **Copia inteligente en 1 clic**: *Copiar RUN*, *Ir a Eloísa + RUN* (copia RUN y enfoca Eloísa), *Copiar resumen* completo y botones por sección (*Copiar plan*, *Copiar diagnósticos*, *Copiar anamnesis*, *Copiar fármacos activos*).
+- **Contenido clínico completo y copia rápida por sección**:
+  - Muestra **Diagnósticos**, **Anamnesis**, **Recetas y prescripciones** (estado, HEARTS, suspendidos), **Indicaciones y órdenes internas**, **Exámenes y pruebas**, **Derivaciones/Interconsultas**, **Examen físico**, **Formularios clínicos**, **Antecedentes**, **Observaciones post-cierre** y **Enmendaciones**.
+  - Botones de copia en 1 clic por sección (*Copiar diagnósticos*, *Copiar anamnesis*, *Copiar activos*) y *RUN* / *Ir a Eloísa + RUN*.
 - **Historial completo del paciente + Cronología continua**:
   - Desde cualquier atención puedes abrir el historial del paciente (1, 2 o 5 años), filtrar *Solo mías* o activar **Cronología** para leer todas las evoluciones en un solo scroll continuo (y copiar un resumen longitudinal de las últimas 5 atenciones).
 - **Resguardo clínico y privacidad**:
   - **Modo privacidad (`🔒`)** manual + **auto-difuminado tras 10 minutos de inactividad**.
   - Protección contra *race conditions* (`RequestGate` + `AbortController`) para no mezclar nunca datos entre pacientes al navegar rápido.
-  - Caché LRU acotada solo en memoria (máx. 80 detalles) y aviso explícito cuando Eloísa alcanza el tope de 600 atenciones.
+  - Cachés LRU acotadas solo en memoria (nunca persistidas en disco) y aviso explícito cuando Eloísa alcanza el tope de 600 atenciones.
 
 ## Atajos de teclado
 
