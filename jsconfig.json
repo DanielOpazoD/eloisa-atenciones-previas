@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "skipLibCheck": true,
+    "resolveJsonModule": true
+  },
+  "include": [
+    "types/**/*.d.ts",
+    "background.js",
+    "content.js",
+    "sidepanel.js",
+    "lib/**/*.js",
+    "ui/**/*.js"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

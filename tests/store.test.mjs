@@ -101,3 +101,31 @@ test("store patchAttentionMeta and applyFullAttention update state immutably", (
   assert.equal(hydrated.recetas.length, 1);
   assert.equal(store.state.fullAttCache.has(201), true);
 });
+
+test("reactive store actions emit exact dirty slices without external state writes", () => {
+  const store = createStore({ LruCache, RequestGate, clinical });
+  const emitted = [];
+  const unsub = store.subscribe((slices) => emitted.push([...slices].sort()));
+
+  store.setSearchQuery("hipertension");
+  store.togglePin(501);
+  store.setSplitRatio(0.45);
+  store.commitSplitRatio();
+  store.toggleHoverPreview();
+  store.setPrivacyMode(true);
+  store.exitPatientHistory();
+
+  unsub();
+  store.setPrivacyMode(false); // unsubscribed: must not fire
+
+  assert.deepEqual(emitted, [
+    ["detail", "list"],
+    ["detail", "selection"],
+    ["split"],
+    ["prefs"],
+    ["header", "prefs"],
+    ["header"],
+    ["detail", "header", "list"],
+  ]);
+  assert.equal(store.state.privacyMode, false);
+});

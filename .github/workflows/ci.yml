@@ -26,11 +26,21 @@ jobs:
             node --check "$f"
           done
           node --input-type=module --check < sidepanel.js
-      - name: Security & XSS hygiene gate
+      - name: Architectural & security hygiene gates
         run: |
-          if git grep -nE '(\.innerHTML\s*=|\.outerHTML\s*=|document\.write\s*\(|\beval\s*\(|new\s+Function\s*\()' -- '*.js' 'lib/*.js' 'lib/clinical/*.js' 'ui/*.js'; then
+          if git grep -nE '(\.innerHTML[[:space:]]*=|\.outerHTML[[:space:]]*=|document\.write[[:space:]]*\(|(^|[^a-zA-Z0-9_])eval[[:space:]]*\(|new[[:space:]]+Function[[:space:]]*\()' -- '*.js' 'lib/*.js' 'lib/clinical/*.js' 'ui/*.js'; then
             echo "Unsafe DOM/eval API detected!"
             exit 1
           fi
+          if git grep -nE '(^|[^a-zA-Z0-9_])chrome\.' -- sidepanel.js 'ui/*.js' ':!ui/bridge.js'; then
+            echo "Direct chrome.* call outside ui/bridge.js detected!"
+            exit 1
+          fi
+          if git grep -nE '(^|[^a-zA-Z0-9_])state\.[a-zA-Z0-9_]+[[:space:]]*=[^=]' -- sidepanel.js 'ui/*.js' ':!ui/store.js'; then
+            echo "Direct state.* mutation outside ui/store.js detected!"
+            exit 1
+          fi
+      - name: Static typecheck (JSDoc + checkJs, zero build step)
+        run: npx --yes -p typescript tsc -p jsconfig.json --noEmit
       - name: Run unit tests
         run: node --test tests/*.test.mjs

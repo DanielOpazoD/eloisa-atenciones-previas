@@ -566,243 +566,248 @@ function renderAntecedentesSection(att, clinical) {
   });
 }
 
-let lastRenderedDetailId = null;
+export function createDetailView({ dom, store, clinical, callbacks }) {
+  /** @type {number|"TIMELINE"|null} */
+  let lastRenderedDetailId = null;
 
-export function renderTimelineView({ dom, store, clinical, callbacks }) {
-  const { state } = store;
-  const visible = store.getVisibleAttentions();
-  const query = state.searchQuery;
+  function renderTimelineView() {
+    const { state } = store;
+    const visible = store.getVisibleAttentions();
+    const query = state.searchQuery;
 
-  dom.detailEmpty.classList.add("hidden");
-  dom.detailContentWrap.classList.remove("hidden");
-  dom.readerModePill.textContent = `📜 Cronología continua (${visible.length} at.)`;
-  dom.readerModePill.className = "mode-pill pinned";
-  dom.btnUnpin.classList.add("hidden");
-  dom.btnPrevAtt.disabled = true;
-  dom.btnNextAtt.disabled = true;
+    dom.detailEmpty.classList.add("hidden");
+    dom.detailContentWrap.classList.remove("hidden");
+    dom.readerModePill.textContent = `📜 Cronología continua (${visible.length} at.)`;
+    dom.readerModePill.className = "mode-pill pinned";
+    dom.btnUnpin.classList.add("hidden");
+    dom.btnPrevAtt.disabled = true;
+    dom.btnNextAtt.disabled = true;
 
-  if (!visible.length) {
-    dom.detailBody.replaceChildren(
-      el("div", {
-        className: "list-empty",
-        text: state.patientLoading
-          ? "Cargando cronología clínica del paciente…"
-          : "No hay atenciones registradas en este rango.",
-      })
-    );
-    return;
-  }
+    if (!visible.length) {
+      dom.detailBody.replaceChildren(
+        el("div", {
+          className: "list-empty",
+          text: state.patientLoading
+            ? "Cargando cronología clínica del paciente…"
+            : "No hay atenciones registradas en este rango.",
+        })
+      );
+      return;
+    }
 
-  const header = el("div", { className: "timeline-header" }, [
-    el("div", { className: "timeline-title" }, [
-      el("strong", {
-        className: "phi",
-        text: state.patientContext?.patientName || visible[0].patientName,
-      }),
-      el("span", {
-        className: "timeline-sub",
-        text: ` · ${visible.length} atenci${visible.length === 1 ? "ón" : "ones"} en orden cronológico inverso`,
-      }),
-    ]),
-    el("button", {
-      className: "action-chip",
-      type: "button",
-      text: "Copiar últimas 5",
-      onClick: () =>
-        callbacks.onCopy(
-          clinical.buildTimelineTextSummary(visible, 5),
-          "Cronología clínica copiada"
-        ),
-    }),
-  ]);
-
-  const entries = visible.map((att) => {
-    const diagText = att.diagnosticos
-      .map((d) => clinical.getPrimaryDiagnosisLabel(d))
-      .filter(Boolean)
-      .join(" · ");
-    const activeRx = att.prescripciones
-      .filter((p) => !p.suspendido)
-      .map((p) => clinical.formatSimplifiedPrescription(p));
-    const docs = clinical.getEmittedDocuments(att);
-
-    return el("div", { className: "timeline-entry" }, [
-      el("div", { className: "timeline-entry-head" }, [
-        el("div", { className: "timeline-meta" }, [
-          el("span", { className: "badge badge-teal", text: att.fechaDisplay }),
-          att.tipoDeAtencion &&
-            el("span", { className: "timeline-type", text: att.tipoDeAtencion }),
-          att.funcionarios[0]?.nombre &&
-            el("span", { className: "timeline-doc", text: `· ${att.funcionarios[0].nombre}` }),
-        ]),
-        el("button", {
-          className: "mini-link-btn",
-          type: "button",
-          text: "Abrir completa",
-          onClick: () => callbacks.onSelectFromTimeline(att),
+    const header = el("div", { className: "timeline-header" }, [
+      el("div", { className: "timeline-title" }, [
+        el("strong", {
+          className: "phi",
+          text: state.patientContext?.patientName || visible[0].patientName,
+        }),
+        el("span", {
+          className: "timeline-sub",
+          text: ` · ${visible.length} atenci${visible.length === 1 ? "ón" : "ones"} en orden cronológico inverso`,
         }),
       ]),
-      diagText &&
-        el(
-          "div",
-          { className: "timeline-diag phi" },
-          buildHighlightedNodes(diagText, query)
-        ),
-      att.anamnesis[0]?.motivo &&
-        el("div", { className: "motivo-inline" }, [
-          el("strong", { className: "mc-tag", text: "MC: " }),
-          el("span", { className: "phi" }, buildHighlightedNodes(att.anamnesis[0].motivo, query)),
-        ]),
-      att.anamnesis[0]?.historia &&
-        el(
-          "p",
-          { className: "clinical-prose phi" },
-          buildHighlightedNodes(att.anamnesis[0].historia, query)
-        ),
-      activeRx.length > 0 &&
-        el("div", { className: "timeline-rx phi" }, [
-          el("strong", { text: "Fármacos: " }),
-          ...buildHighlightedNodes(activeRx.join(" · "), query),
-        ]),
-      docs.length > 0 &&
-        el(
-          "div",
-          { className: "item-badges" },
-          docs.map((doc) =>
-            el("button", {
-              className: "doc-act-btn",
-              type: "button",
-              text: `${doc.code} PDF`,
-              title: `Ver / imprimir ${doc.label}`,
-              onClick: () => callbacks.onOpenDoc(doc, "preview"),
-            })
-          )
-        ),
+      el("button", {
+        className: "action-chip",
+        type: "button",
+        text: "Copiar últimas 5",
+        onClick: () =>
+          callbacks.onCopy(
+            clinical.buildTimelineTextSummary(visible, 5),
+            "Cronología clínica copiada"
+          ),
+      }),
     ]);
-  });
 
-  lastRenderedDetailId = "TIMELINE";
-  dom.detailBody.replaceChildren(
-    header,
-    el("div", { className: "timeline-list" }, entries)
-  );
-}
+    const entries = visible.map((att) => {
+      const diagText = att.diagnosticos
+        .map((d) => clinical.getPrimaryDiagnosisLabel(d))
+        .filter(Boolean)
+        .join(" · ");
+      const activeRx = att.prescripciones
+        .filter((p) => !p.suspendido)
+        .map((p) => clinical.formatSimplifiedPrescription(p));
+      const docs = clinical.getEmittedDocuments(att);
 
-export function renderDetailView({ dom, store, clinical, callbacks }) {
-  const { state } = store;
-
-  if (state.mode === "patientHistory" && state.patientHistoryView === "timeline") {
-    renderTimelineView({ dom, store, clinical, callbacks });
-    return;
-  }
-
-  const displayId = store.getDisplayedAttentionId();
-  const att = store.findAttentionById(displayId);
-
-  if (!att) {
-    lastRenderedDetailId = null;
-    dom.detailEmpty.classList.remove("hidden");
-    dom.detailContentWrap.classList.add("hidden");
-    return;
-  }
-
-  dom.detailEmpty.classList.add("hidden");
-  dom.detailContentWrap.classList.remove("hidden");
-
-  const isPinned = state.pinnedId === att.id;
-  dom.readerModePill.textContent = isPinned ? "📌 Fijada" : "👁 Hover · Clic fijar";
-  dom.readerModePill.className = `mode-pill ${isPinned ? "pinned" : "preview"}`;
-  dom.btnUnpin.classList.toggle("hidden", !isPinned || !state.hoverPreviewEnabled);
-
-  const visible = store.getVisibleAttentions();
-  const idx = visible.findIndex((a) => a.id === att.id);
-  dom.btnPrevAtt.disabled = idx <= 0;
-  dom.btnNextAtt.disabled = idx === -1 || idx >= visible.length - 1;
-
-  const query = state.searchQuery;
-  const copyCtx = { clinical, onCopy: callbacks.onCopy };
-
-  const nodes = [
-    renderPatientBanner(att, {
-      state,
-      clinical,
-      onCopy: callbacks.onCopy,
-      onOpenHistory: callbacks.onOpenHistory,
-      onGoToEloisaWithRut: callbacks.onGoToEloisaWithRut,
-      onOpenDoc: callbacks.onOpenDoc,
-    }),
-  ];
-
-  if (att.detailLoading) {
-    nodes.push(
-      el("div", { className: "detail-loading-pill" }, [
-        el("span", { className: "spinner" }),
-        el("span", { text: "Cargando detalle completo…" }),
-      ])
-    );
-  } else if (att.detailError) {
-    nodes.push(
-      el("div", {
-        className: "inline-error",
-        text: `Mostrando resumen base. Detalle complementario no disponible: ${att.detailError}`,
-      })
-    );
-  }
-
-  const sections = [
-    renderAmendedSection(att),
-    renderEmittedDocumentsSection(att, {
-      clinical,
-      onOpenDoc: callbacks.onOpenDoc,
-      onOpenDocGroup: callbacks.onOpenDocGroup,
-    }),
-    renderDiagnosesSection(att, query, copyCtx),
-    renderAnamnesisSection(att, query, copyCtx),
-    renderPrescriptionsSection(att, query, copyCtx),
-    renderIndicationsSection(att, query, copyCtx),
-    renderExamsSection(att, query),
-    renderPhysicalExamSection(att),
-    renderUrgencySection(att),
-    att.observacionPostCierre
-      ? makeSection("Observación post-cierre", [
-          att.fechaPostCierre && el("div", { className: "item-sub", text: att.fechaPostCierre }),
-          el("p", { className: "clinical-prose phi", text: att.observacionPostCierre }),
-        ])
-      : null,
-    att.observacionGrupal
-      ? makeSection("Observación grupal", [
-          el("p", { className: "clinical-prose phi", text: att.observacionGrupal }),
-        ])
-      : null,
-    att.licencias.length
-      ? makeSection("Licencias médicas", [
+      return el("div", { className: "timeline-entry" }, [
+        el("div", { className: "timeline-entry-head" }, [
+          el("div", { className: "timeline-meta" }, [
+            el("span", { className: "badge badge-teal", text: att.fechaDisplay }),
+            att.tipoDeAtencion &&
+              el("span", { className: "timeline-type", text: att.tipoDeAtencion }),
+            att.funcionarios[0]?.nombre &&
+              el("span", { className: "timeline-doc", text: `· ${att.funcionarios[0].nombre}` }),
+          ]),
+          el("button", {
+            className: "mini-link-btn",
+            type: "button",
+            text: "Abrir completa",
+            onClick: () => callbacks.onSelectFromTimeline(att),
+          }),
+        ]),
+        diagText &&
           el(
-            "ul",
-            { className: "item-list" },
-            att.licencias.map((l) =>
-              el("li", { className: "item-row" }, [el("div", { className: "item-main phi", text: l })])
+            "div",
+            { className: "timeline-diag phi" },
+            buildHighlightedNodes(diagText, query)
+          ),
+        att.anamnesis[0]?.motivo &&
+          el("div", { className: "motivo-inline" }, [
+            el("strong", { className: "mc-tag", text: "MC: " }),
+            el("span", { className: "phi" }, buildHighlightedNodes(att.anamnesis[0].motivo, query)),
+          ]),
+        att.anamnesis[0]?.historia &&
+          el(
+            "p",
+            { className: "clinical-prose phi" },
+            buildHighlightedNodes(att.anamnesis[0].historia, query)
+          ),
+        activeRx.length > 0 &&
+          el("div", { className: "timeline-rx phi" }, [
+            el("strong", { text: "Fármacos: " }),
+            ...buildHighlightedNodes(activeRx.join(" · "), query),
+          ]),
+        docs.length > 0 &&
+          el(
+            "div",
+            { className: "item-badges" },
+            docs.map((doc) =>
+              el("button", {
+                className: "doc-act-btn",
+                type: "button",
+                text: `${doc.code} PDF`,
+                title: `Ver / imprimir ${doc.label}`,
+                onClick: () => callbacks.onOpenDoc(doc, "preview"),
+              })
             )
           ),
-        ])
-      : null,
-    renderFormsSection(att),
-    renderAntecedentesSection(att, clinical),
-  ].filter(Boolean);
+      ]);
+    });
 
-  nodes.push(...sections);
-
-  if (sections.length === 0 && !att.detailLoading) {
-    nodes.push(
-      el("div", {
-        className: "list-empty",
-        text: "Esta atención no tiene texto clínico adicional registrado.",
-      })
+    lastRenderedDetailId = "TIMELINE";
+    dom.detailBody.replaceChildren(
+      header,
+      el("div", { className: "timeline-list" }, entries)
     );
   }
 
-  const isSameAttention = lastRenderedDetailId === att.id;
-  const savedScrollTop = isSameAttention ? dom.detailBody.scrollTop : 0;
-  lastRenderedDetailId = att.id;
-  dom.detailBody.replaceChildren(...nodes);
-  dom.detailBody.scrollTop = savedScrollTop;
+  function render() {
+    const { state } = store;
+
+    if (state.mode === "patientHistory" && state.patientHistoryView === "timeline") {
+      renderTimelineView();
+      return;
+    }
+
+    const displayId = store.getDisplayedAttentionId();
+    const att = store.findAttentionById(displayId);
+
+    if (!att) {
+      lastRenderedDetailId = null;
+      dom.detailEmpty.classList.remove("hidden");
+      dom.detailContentWrap.classList.add("hidden");
+      return;
+    }
+
+    dom.detailEmpty.classList.add("hidden");
+    dom.detailContentWrap.classList.remove("hidden");
+
+    const isPinned = state.pinnedId === att.id;
+    dom.readerModePill.textContent = isPinned ? "📌 Fijada" : "👁 Hover · Clic fijar";
+    dom.readerModePill.className = `mode-pill ${isPinned ? "pinned" : "preview"}`;
+    dom.btnUnpin.classList.toggle("hidden", !isPinned || !state.hoverPreviewEnabled);
+
+    const visible = store.getVisibleAttentions();
+    const idx = visible.findIndex((a) => a.id === att.id);
+    dom.btnPrevAtt.disabled = idx <= 0;
+    dom.btnNextAtt.disabled = idx === -1 || idx >= visible.length - 1;
+
+    const query = state.searchQuery;
+    const copyCtx = { clinical, onCopy: callbacks.onCopy };
+
+    const nodes = [
+      renderPatientBanner(att, {
+        state,
+        clinical,
+        onCopy: callbacks.onCopy,
+        onOpenHistory: callbacks.onOpenHistory,
+        onGoToEloisaWithRut: callbacks.onGoToEloisaWithRut,
+        onOpenDoc: callbacks.onOpenDoc,
+      }),
+    ];
+
+    if (att.detailLoading) {
+      nodes.push(
+        el("div", { className: "detail-loading-pill" }, [
+          el("span", { className: "spinner" }),
+          el("span", { text: "Cargando detalle completo…" }),
+        ])
+      );
+    } else if (att.detailError) {
+      nodes.push(
+        el("div", {
+          className: "inline-error",
+          text: `Mostrando resumen base. Detalle complementario no disponible: ${att.detailError}`,
+        })
+      );
+    }
+
+    const sections = [
+      renderAmendedSection(att),
+      renderEmittedDocumentsSection(att, {
+        clinical,
+        onOpenDoc: callbacks.onOpenDoc,
+        onOpenDocGroup: callbacks.onOpenDocGroup,
+      }),
+      renderDiagnosesSection(att, query, copyCtx),
+      renderAnamnesisSection(att, query, copyCtx),
+      renderPrescriptionsSection(att, query, copyCtx),
+      renderIndicationsSection(att, query, copyCtx),
+      renderExamsSection(att, query),
+      renderPhysicalExamSection(att),
+      renderUrgencySection(att),
+      att.observacionPostCierre
+        ? makeSection("Observación post-cierre", [
+            att.fechaPostCierre && el("div", { className: "item-sub", text: att.fechaPostCierre }),
+            el("p", { className: "clinical-prose phi", text: att.observacionPostCierre }),
+          ])
+        : null,
+      att.observacionGrupal
+        ? makeSection("Observación grupal", [
+            el("p", { className: "clinical-prose phi", text: att.observacionGrupal }),
+          ])
+        : null,
+      att.licencias.length
+        ? makeSection("Licencias médicas", [
+            el(
+              "ul",
+              { className: "item-list" },
+              att.licencias.map((l) =>
+                el("li", { className: "item-row" }, [el("div", { className: "item-main phi", text: l })])
+              )
+            ),
+          ])
+        : null,
+      renderFormsSection(att),
+      renderAntecedentesSection(att, clinical),
+    ].filter(Boolean);
+
+    nodes.push(...sections);
+
+    if (sections.length === 0 && !att.detailLoading) {
+      nodes.push(
+        el("div", {
+          className: "list-empty",
+          text: "Esta atención no tiene texto clínico adicional registrado.",
+        })
+      );
+    }
+
+    const isSameAttention = lastRenderedDetailId === att.id;
+    const savedScrollTop = isSameAttention ? dom.detailBody.scrollTop : 0;
+    lastRenderedDetailId = att.id;
+    dom.detailBody.replaceChildren(...nodes);
+    dom.detailBody.scrollTop = savedScrollTop;
+  }
+
+  return { render };
 }

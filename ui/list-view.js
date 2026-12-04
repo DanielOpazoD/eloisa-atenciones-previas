@@ -1,6 +1,5 @@
 /**
- * Ultra-dense, scannable master list of previous attentions with progressive rendering
- * so large ranges (6 months / 1 year = 500-1000+ encounters) stay instant and smooth.
+ * Encapsulated master list view with progressive rendering (zero module-level mutable state).
  */
 import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
@@ -14,15 +13,6 @@ const DOC_KIND_META = [
   { kind: "interconsulta", code: "IC", name: "Interconsulta", cls: "doc-icon-ic" },
   { kind: "examen", code: "Ex", name: "Exámenes", cls: "doc-icon-ex" },
 ];
-
-// Progressive rendering cursor for flat chronological / history lists
-let progressiveState = {
-  items: [],
-  renderedCount: 0,
-  rowBase: null,
-  compactPatient: false,
-  listEl: null,
-};
 
 function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
   return el(
@@ -77,15 +67,26 @@ export function updateRowIndicators(listEl, att, { clinical, onOpenDocGroup }) {
   }
   const lockSlots = listEl.querySelectorAll(`[data-lock-slot="${att.id}"]`);
   for (const slot of lockSlots) {
-    if (att.flags?.abierta) {
-      slot.replaceChildren(buildOpenLockNode());
-    } else {
-      slot.replaceChildren();
-    }
+    if (att.flags?.abierta) slot.replaceChildren(buildOpenLockNode());
+    else slot.replaceChildren();
   }
 }
 
-export const updateRowDocIcons = updateRowIndicators;
+export function syncListSelectionClasses(listEl, state) {
+  const cards = listEl.querySelectorAll(".att-card[data-id]");
+  for (const card of cards) {
+    const id = Number(/** @type {HTMLElement} */ (card).dataset.id);
+    card.classList.toggle("is-pinned", state.pinnedId === id);
+    card.classList.toggle(
+      "is-previewed",
+      state.pinnedId == null && state.previewedId === id
+    );
+    card.setAttribute(
+      "aria-selected",
+      String(state.pinnedId === id || state.previewedId === id)
+    );
+  }
+}
 
 function buildCompactRow(
   att,
@@ -189,228 +190,232 @@ function buildCompactRow(
   );
 }
 
-function appendNextFlatSlice(count = RENDER_INCREMENT) {
-  const { items, renderedCount, rowBase, compactPatient, listEl } = progressiveState;
-  if (!listEl || !rowBase || renderedCount >= items.length) return false;
-
-  const existingBtn = listEl.querySelector(".list-load-more");
-  if (existingBtn) existingBtn.remove();
-
-  const nextEnd = Math.min(items.length, renderedCount + count);
-  const frag = document.createDocumentFragment();
-  for (let i = renderedCount; i < nextEnd; i += 1) {
-    frag.appendChild(buildCompactRow(items[i], { ...rowBase, compactPatient }));
-  }
-
-  progressiveState.renderedCount = nextEnd;
-
-  if (nextEnd < items.length) {
-    const remaining = items.length - nextEnd;
-    frag.appendChild(
-      el("button", {
-        className: "list-load-more",
-        type: "button",
-        text: `Mostrar más (${remaining} restantes)`,
-        onClick: () => appendNextFlatSlice(RENDER_INCREMENT),
-      })
-    );
-  }
-
-  listEl.appendChild(frag);
-  return true;
-}
-
-export function appendMoreIfNearBottom(listEl) {
-  if (!listEl || progressiveState.listEl !== listEl) return false;
-  if (progressiveState.renderedCount >= progressiveState.items.length) return false;
-  const nearBottom =
-    listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 160;
-  if (!nearBottom) return false;
-  return appendNextFlatSlice(RENDER_INCREMENT);
-}
-
-export function ensureAttentionRendered(attId) {
-  const { items, renderedCount } = progressiveState;
-  if (!items.length || renderedCount >= items.length) return;
-  const targetIdx = items.findIndex((a) => a.id === attId);
-  if (targetIdx >= renderedCount) {
-    appendNextFlatSlice(targetIdx - renderedCount + 20);
-  }
-}
-
-export function renderAttentionList({ dom, store, clinical, callbacks }) {
-  const { state } = store;
-  const isHistory = state.mode === "patientHistory";
-  const loading = isHistory ? state.patientLoading : state.myLoading;
-  const error = isHistory ? state.patientError : state.myError;
-  const rawCount = isHistory ? state.patientRawCount : state.myRawCount;
-  const flaggedCap = isHistory ? state.patientHitCap : state.myHitCap;
-
-  dom.listLoading.classList.toggle("hidden", !loading);
-  if (loading) {
-    if (isHistory) {
-      dom.listLoadingText.textContent = "Cargando historial del paciente…";
-    } else if (state.datePresetDays > 100 || state.datePresetDays === -1) {
-      dom.listLoadingText.textContent = "Cargando atenciones en tramos de 90 días…";
-    } else {
-      dom.listLoadingText.textContent = "Cargando tus atenciones…";
-    }
-  }
-
-  const hitCap =
-    !loading &&
-    !error &&
-    (flaggedCap === true || (flaggedCap == null && rawCount >= ELOISA_SERVER_CAP));
-  dom.listCapWarning.classList.toggle("hidden", !hitCap);
-  if (hitCap) {
-    dom.listCapWarning.textContent =
-      "Tope de 600 atenciones por tramo en Eloísa alcanzado. Acota el rango de fechas para ver todas.";
-  }
-
-  dom.listError.classList.toggle("hidden", !error);
-  dom.listError.textContent = error || "";
-
-  const visible = store.getVisibleAttentions();
-  const groups = clinical.groupByPatient(visible);
-
-  if (dom.resultCount) {
-    dom.resultCount.textContent = isHistory
-      ? `${visible.length} at.`
-      : `${visible.length} · ${groups.length}p`;
-    dom.resultCount.title = isHistory
-      ? `${visible.length} atenciones`
-      : `${visible.length} atenciones · ${groups.length} pacientes`;
-  }
-
-  progressiveState = {
+export function createListView({ dom, store, clinical, callbacks }) {
+  /** @type {{items: any[], renderedCount: number, rowBase: any, compactPatient: boolean}} */
+  let progressive = {
     items: [],
     renderedCount: 0,
     rowBase: null,
     compactPatient: false,
-    listEl: null,
   };
-  dom.attentionList.replaceChildren();
 
-  if (!visible.length && !loading) {
-    const emptyMsg = state.searchQuery
-      ? `Sin resultados para "${state.searchQuery}".`
-      : "No hay atenciones en este rango de fechas.";
-    dom.attentionList.appendChild(
-      el("div", { className: "list-empty", text: emptyMsg })
-    );
-    return;
+  function appendNextFlatSlice(count = RENDER_INCREMENT) {
+    const { items, renderedCount, rowBase, compactPatient } = progressive;
+    if (!rowBase || renderedCount >= items.length) return false;
+
+    const existingBtn = dom.attentionList.querySelector(".list-load-more");
+    if (existingBtn) existingBtn.remove();
+
+    const nextEnd = Math.min(items.length, renderedCount + count);
+    const frag = document.createDocumentFragment();
+    for (let i = renderedCount; i < nextEnd; i += 1) {
+      frag.appendChild(buildCompactRow(items[i], { ...rowBase, compactPatient }));
+    }
+
+    progressive.renderedCount = nextEnd;
+
+    if (nextEnd < items.length) {
+      const remaining = items.length - nextEnd;
+      frag.appendChild(
+        el("button", {
+          className: "list-load-more",
+          type: "button",
+          text: `Mostrar más (${remaining} restantes)`,
+          onClick: () => appendNextFlatSlice(RENDER_INCREMENT),
+        })
+      );
+    }
+
+    dom.attentionList.appendChild(frag);
+    return true;
   }
 
-  const rowBase = {
-    state,
-    clinical,
-    onPin: callbacks.onPin,
-    onExpand: callbacks.onExpand,
-    onHover: callbacks.onHover,
-    onLeave: callbacks.onLeave,
-    onOpenDocGroup: callbacks.onOpenDocGroup,
-  };
+  function appendMoreIfNearBottom() {
+    if (progressive.renderedCount >= progressive.items.length) return false;
+    const listEl = dom.attentionList;
+    if (listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 160) {
+      return false;
+    }
+    return appendNextFlatSlice(RENDER_INCREMENT);
+  }
 
-  if (!isHistory && state.viewMode === "patients") {
-    const frag = document.createDocumentFragment();
-    for (const group of groups) {
-      const isExpanded =
-        state.expandedPatients.has(group.key) || groups.length <= 3;
-      const shortGroupName = clinical.formatShortPatientName(group.patientName);
-      const compactAge = clinical.formatCompactAge(group.ageText);
-      const hasOpen = group.attentions.some((a) => a.flags.abierta);
+  function ensureRendered(attId) {
+    if (!progressive.items.length || progressive.renderedCount >= progressive.items.length) {
+      return;
+    }
+    const targetIdx = progressive.items.findIndex((a) => a.id === attId);
+    if (targetIdx >= progressive.renderedCount) {
+      appendNextFlatSlice(targetIdx - progressive.renderedCount + 20);
+    }
+  }
 
-      const header = el(
-        "button",
-        {
-          className: "patient-group-header",
-          type: "button",
-          onClick: () => callbacks.onTogglePatientGroup(group.key),
-          onMouseenter: () => {
-            if (group.latestAttention) callbacks.onHover(group.latestAttention);
+  function render() {
+    const { state } = store;
+    const isHistory = state.mode === "patientHistory";
+    const loading = isHistory ? state.patientLoading : state.myLoading;
+    const error = isHistory ? state.patientError : state.myError;
+    const rawCount = isHistory ? state.patientRawCount : state.myRawCount;
+    const flaggedCap = isHistory ? state.patientHitCap : state.myHitCap;
+
+    dom.listLoading.classList.toggle("hidden", !loading);
+    if (loading) {
+      if (isHistory) {
+        dom.listLoadingText.textContent = "Cargando historial del paciente…";
+      } else if (state.datePresetDays > 100 || state.datePresetDays === -1) {
+        dom.listLoadingText.textContent = "Cargando atenciones en tramos de 90 días…";
+      } else {
+        dom.listLoadingText.textContent = "Cargando tus atenciones…";
+      }
+    }
+
+    const hitCap =
+      !loading &&
+      !error &&
+      (flaggedCap === true || (flaggedCap == null && rawCount >= ELOISA_SERVER_CAP));
+    dom.listCapWarning.classList.toggle("hidden", !hitCap);
+    if (hitCap) {
+      dom.listCapWarning.textContent =
+        "Tope de 600 atenciones por tramo en Eloísa alcanzado. Acota el rango de fechas para ver todas.";
+    }
+
+    dom.listError.classList.toggle("hidden", !error);
+    dom.listError.textContent = error || "";
+
+    const visible = store.getVisibleAttentions();
+    const groups = clinical.groupByPatient(visible);
+
+    if (dom.resultCount) {
+      dom.resultCount.textContent = isHistory
+        ? `${visible.length} at.`
+        : `${visible.length} · ${groups.length}p`;
+      dom.resultCount.title = isHistory
+        ? `${visible.length} atenciones`
+        : `${visible.length} atenciones · ${groups.length} pacientes`;
+    }
+
+    progressive = { items: [], renderedCount: 0, rowBase: null, compactPatient: false };
+    dom.attentionList.replaceChildren();
+
+    if (!visible.length && !loading) {
+      const emptyMsg = state.searchQuery
+        ? `Sin resultados para "${state.searchQuery}".`
+        : "No hay atenciones en este rango de fechas.";
+      dom.attentionList.appendChild(el("div", { className: "list-empty", text: emptyMsg }));
+      return;
+    }
+
+    const rowBase = {
+      state,
+      clinical,
+      onPin: callbacks.onPin,
+      onExpand: callbacks.onExpand,
+      onHover: callbacks.onHover,
+      onLeave: callbacks.onLeave,
+      onOpenDocGroup: callbacks.onOpenDocGroup,
+    };
+
+    if (!isHistory && state.viewMode === "patients") {
+      const frag = document.createDocumentFragment();
+      for (const group of groups) {
+        const isExpanded =
+          state.expandedPatients.has(group.key) || groups.length <= 3;
+        const shortGroupName = clinical.formatShortPatientName(group.patientName);
+        const compactAge = clinical.formatCompactAge(group.ageText);
+        const hasOpen = group.attentions.some((a) => a.flags.abierta);
+
+        const header = el(
+          "button",
+          {
+            className: "patient-group-header",
+            type: "button",
+            onClick: () => callbacks.onTogglePatientGroup(group.key),
+            onMouseenter: () => {
+              if (group.latestAttention) callbacks.onHover(group.latestAttention);
+            },
+            onMouseleave: () => callbacks.onLeave(),
           },
-          onMouseleave: () => callbacks.onLeave(),
-        },
-        [
-          el("div", { className: "patient-group-main" }, [
-            el("div", { className: "att-top" }, [
-              el("div", { className: "att-name-wrap" }, [
-                el(
-                  "span",
-                  { className: "att-patient phi", title: group.patientName },
-                  buildHighlightedNodes(shortGroupName, state.searchQuery)
-                ),
-                hasOpen && buildOpenLockNode("Tiene al menos una atención abierta"),
-              ]),
-              el("span", {
-                className: "patient-group-count",
-                text: `${group.attentions.length}`,
-              }),
-            ]),
-            el("div", { className: "att-meta" }, [
-              el("div", { className: "att-meta-left" }, [
-                group.rutFormatted &&
+          [
+            el("div", { className: "patient-group-main" }, [
+              el("div", { className: "att-top" }, [
+                el("div", { className: "att-name-wrap" }, [
                   el(
                     "span",
-                    { className: "att-rut phi" },
-                    buildHighlightedNodes(group.rutFormatted, state.searchQuery)
+                    { className: "att-patient phi", title: group.patientName },
+                    buildHighlightedNodes(shortGroupName, state.searchQuery)
                   ),
-                group.rutFormatted &&
-                  compactAge &&
-                  el("span", { className: "att-meta-sep", text: "·" }),
-                compactAge &&
-                  el("span", { className: "att-age", text: compactAge, title: group.ageText }),
+                  hasOpen && buildOpenLockNode("Tiene al menos una atención abierta"),
+                ]),
+                el("span", {
+                  className: "patient-group-count",
+                  text: `${group.attentions.length}`,
+                }),
               ]),
-              el("span", {
-                className: "att-date",
-                text: clinical.formatCompactDateTime(group.latestAttention.fechaRaw),
-              }),
+              el("div", { className: "att-meta" }, [
+                el("div", { className: "att-meta-left" }, [
+                  group.rutFormatted &&
+                    el(
+                      "span",
+                      { className: "att-rut phi" },
+                      buildHighlightedNodes(group.rutFormatted, state.searchQuery)
+                    ),
+                  group.rutFormatted &&
+                    compactAge &&
+                    el("span", { className: "att-meta-sep", text: "·" }),
+                  compactAge &&
+                    el("span", { className: "att-age", text: compactAge, title: group.ageText }),
+                ]),
+                el("span", {
+                  className: "att-date",
+                  text: clinical.formatCompactDateTime(group.latestAttention.fechaRaw),
+                }),
+              ]),
             ]),
-          ]),
-        ]
-      );
-
-      const groupNode = el("div", { className: "patient-group" }, [header]);
-      if (isExpanded) {
-        groupNode.appendChild(
-          el(
-            "div",
-            { className: "patient-group-items" },
-            group.attentions.map((att) =>
-              buildCompactRow(att, { ...rowBase, compactPatient: true })
-            )
-          )
+          ]
         );
+
+        const groupNode = el("div", { className: "patient-group" }, [header]);
+        if (isExpanded) {
+          groupNode.appendChild(
+            el(
+              "div",
+              { className: "patient-group-items" },
+              group.attentions.map((att) =>
+                buildCompactRow(att, { ...rowBase, compactPatient: true })
+              )
+            )
+          );
+        }
+        frag.appendChild(groupNode);
       }
-      frag.appendChild(groupNode);
+      dom.attentionList.appendChild(frag);
+      return;
     }
-    dom.attentionList.appendChild(frag);
-    return;
+
+    progressive = {
+      items: visible,
+      renderedCount: 0,
+      rowBase,
+      compactPatient: isHistory,
+    };
+    appendNextFlatSlice(INITIAL_RENDER_LIMIT);
   }
 
-  // Flat list: progressive rendering for smooth 60fps scroll on 500-1000+ rows
-  progressiveState = {
-    items: visible,
-    renderedCount: 0,
-    rowBase,
-    compactPatient: isHistory,
-    listEl: dom.attentionList,
+  function syncSelection() {
+    syncListSelectionClasses(dom.attentionList, store.state);
+  }
+
+  function updateRow(att) {
+    updateRowIndicators(dom.attentionList, att, {
+      clinical,
+      onOpenDocGroup: callbacks.onOpenDocGroup,
+    });
+  }
+
+  return {
+    render,
+    syncSelection,
+    updateRow,
+    appendMoreIfNearBottom,
+    ensureRendered,
   };
-  appendNextFlatSlice(INITIAL_RENDER_LIMIT);
-}
-
-export function syncListSelectionClasses(listEl, state) {
-  const cards = listEl.querySelectorAll(".att-card[data-id]");
-  for (const card of cards) {
-    const id = Number(card.dataset.id);
-    card.classList.toggle("is-pinned", state.pinnedId === id);
-    card.classList.toggle(
-      "is-previewed",
-      state.pinnedId == null && state.previewedId === id
-    );
-    card.setAttribute(
-      "aria-selected",
-      String(state.pinnedId === id || state.previewedId === id)
-    );
-  }
 }
