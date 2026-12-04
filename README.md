@@ -1,36 +1,25 @@
 # Eloísa — Atenciones Previas (Panel Lateral)
 
-Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo de Chrome** minimalista para revisar las **atenciones previas y el contenido clínico completo** de los pacientes que has atendido.
+Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v2.4.2`)
+## Funcionalidades principales (`v3.0.0`)
 
+- **Asistente IA clínico sin identificación (`📋+ ▾` → *Asistente IA (sin ID)*):**
+  - **Arquitectura de datos desidentificados en doble capa (`lib/clinical/deidentify.js` + `ClinicalCaseV1`):**
+    - **Capa 1 (remoción estructural):** elimina `patientName`, `rutRaw`/`rutFormatted`, fecha de nacimiento, IDs internos (`IdUsuario`, `IdCita`, `IdReceta`), nombres de profesionales (conserva solo rol/instrumento) y fechas calendario exactas; generaliza edades `>= 90` a `>89 años` (HIPAA Safe Harbor) y transforma las fechas en intervalos clínicos relativos (`T-0d`, `T-14d`, `T-95d (~3m)`).
+    - **Capa 2 (scrubbing contextual):** enmascara frases y tokens del paciente/profesionales/establecimiento + RUTs, teléfonos, correos, fechas de nacimiento, fichas y direcciones en texto libre, protegiendo vocabulario clínico y acrónimos (`ANA`, `EVA`, `palma`, `rosa`, `Enf. renal`, `PA 128/76`).
+    - **Verificador independiente fail-closed:** audita el texto serializado antes de copiar o enviar a una API y bloquea automáticamente el envío si detecta cualquier patrón residual.
+  - **Modo sin costo / sin clave API:** inspecciona el texto exacto desidentificado en pantalla y copia con 1 clic el **Caso anonimizado (Markdown)**, **Prompt + caso** o **JSON `ClinicalCaseV1`** para usar en cualquier plataforma.
+  - **Conexión directa multi-proveedor (BYOK):** soporte nativo para **Anthropic Claude**, **OpenAI** y **DeepSeek** con 5 tareas clínicas (*Resumen clínico*, *Borrador de evolución*, *Revisión farmacológica*, *Borrador de interconsulta* y *Pregunta libre*), llamadas directas HTTPS desde el Service Worker (nunca desde `content.js` ni servidores intermedios), `optional_host_permissions` bajo demanda y clave API configurable en **solo RAM de sesión** (recomendado) o guardada en el navegador.
 - **Compatible con Eloísa a cualquier ancho (`eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para trabajar junto al Panel Lateral sin cortes.
-- **Lista principal ultra-compacta con iconos PDF, candado y renderizado progresivo:** cada fila muestra **Nombre + 1 apellido** (nombre legal completo en tooltip y cabecera clínica), **candado abierto (`🔓`)** justo al lado del nombre si la atención no ha sido cerrada, **Fecha y Hora**, **RUN · Edad compacta (`53a`)** e **iconos pequeños clicables (`Rx`, `OA`, `IC`, `Ex`)** sin contadores para abrir e imprimir el PDF asociado al episodio. Renderiza en bloques progresivos de 80 filas al hacer scroll para mantener fluidez incluso con 500–1.000 atenciones.
-- **Soporte para rangos mayores a 100 días (`6 meses`, `1 año` o fechas personalizadas):** divide automáticamente las consultas en tramos contiguos de 90 días (en lotes paralelos) para evitar el error `400` de Eloísa (*«Rango de fechas supera los 100 días»*) sin perder ni duplicar atenciones.
-- **Hidratación completa de recetas y documentos en «Mis atenciones»:** resuelve en lote los `IdUsuario` y el estado abierto/cerrado mediante `Atencion/?paramsFiltro=IdsCita=...` e hidrata progresivamente `HistorialAtencion` por paciente (en segundo plano con concurrencia acotada máx. 3 y en paralelo al abrir cualquier detalle o activar filtros de IC), garantizando que recetas, prescripciones, órdenes de atención e interconsultas aparezcan siempre igual que en «Historial».
-- **Visor clínico ultra-limpio y sin barras innecesarias:**
-  - Botón **Ampliar visor clínico (`⤢`/`⤡`)** integrado directamente en la barra superior (sin barra intermedia de *Fijada* ni botones `↑`/`↓` redundantes; los atajos de teclado `↑`/`↓` y `Esc` siguen activos).
-  - Encabezado de 2 líneas con candado abierto junto al nombre si sigue abierta, icono sutil cuando la atención fue realizada por ti, **RUT clicable directo** que copia el formato **`RUTCONDV` sin puntos ni guion** (puros dígitos + DV), menú desplegable de impresión e icono de historial.
-  - **Menú de acciones clínicas (`📋+ ▾`) en el encabezado del paciente**: permite emitir directamente desde cualquier paciente seleccionado (formateando automáticamente el nombre como **primer nombre + apellido paterno + apellido materno**, sin segundo nombre):
-    - **Orden de laboratorio (Hospital Hanga Roa)**: autocompleta nombre, RUT, fecha de nacimiento, diagnóstico, médico tratante y procedencia ambulatoria (`Policlínico` / `Urgencia`), con selección de procedencia, FONASA A–D, PRAIS, buscador con abreviaturas clínicas, grupos guardados locales (`Mis grupos`), número de copias e impresión del formulario oficial HHR.
-    - **Orden de imágenes (3 formularios oficiales)**: modal interactivo equivalente con pestañas para **Solicitud de Imagenología**, **Encuesta Medio Contraste** y **Consentimiento Informado**, autocompletados con datos del paciente y médico, marcado interactivo (`Cruz ×`, `Texto`, `Deshacer`, teclado), ajuste `Ancho / Hoja completa` y generación de PDF oficial rellenado con `pdf-lib` (individual o combinado **3 en 1**).
-  - **Impresión confiable en Chrome y Opera**: en Opera (donde el Panel Lateral bloquea la impresión directa de PDFs embebidos), `Imprimir` abre automáticamente una copia con acción `/OpenAction /Print` en una pestaña completa desacoplada para imprimir sin descargar.
-  - **Menú de impresión clínica (`🖨 ▾`)**: permite elegir entre **Imprimir atención actual** (PDF oficial `ImpresionAtencion` de Eloísa), **Imprimir todas las atenciones médicas** (filtrado inteligente por instrumento médico en formato A4 limpio) o **Imprimir toda la ficha clínica** (consolidado completo con antecedentes y evoluciones listo para imprimir o guardar como PDF).
-  - Barra visible en la misma pantalla indicando al instante si existe **Receta (`Rx`)**, **Orden de atención (`OA`)**, **Interconsulta (`IC`)** y **Exámenes (`Ex`)**, con botón directo de **impresión en pantalla** (sin botón redundante de descarga en recetas) y botón *Reintentar* ante errores de red.
-  - **Recetas limpias en 1 línea clara por fármaco** (título **Recetas**, misma tipografía que el motivo de consulta `MC`, sin repetir etiquetas de la receta como `Crónica`/`Otras crónicas`/`Morbilidad` debajo de cada fármaco, sin «de la Receta Nº …», y sin estados ruidosos de `Pendiente` ni `Por Despachar` en ninguna parte de la extensión), **Indicaciones y controles deduplicados**, **Diagnósticos limpios en 1 línea**, motivo de consulta inline (`MC: texto`), y sin bloques voluminosos de *Derivaciones / Interconsultas* ni *Actividades registradas*.
-- **Detección automática de sesión sin polling pesado**: reutiliza la sesión activa de `clinicohangaroa.eloisa.cl` (token confinado exclusivamente en `content.js`). Al cerrar sesión en Eloísa, limpia los datos clínicos de memoria automáticamente.
-- **Navegación y filtros clínicos dinámicos (`☰`)**: buscador instantáneo (`/`), selector compacto de rango (`Hoy`, `7d`, `30d`, `90d`, `6m`, `1 año` o fechas personalizadas) y panel desplegable para alternar *Atenciones / Por paciente*, filtrar por **Tipo / Especialidad** (con agrupación automática de Telemedicina: *Telereumatología*, *Telegastroenterología*, *Telenefrología*, etc., además de cada tipo exacto) y filtrar por **Interconsultas emitidas (IC)** (*cualquier IC emitida* o una especialidad específica) con píldoras removibles de filtros activos.
-- **Selección directa con 1 clic**:
-  - Haz **clic** sobre cualquier atención para abrirla en el visor (doble clic para ampliar a pantalla completa; `↑`/`↓` para recorrer la lista).
-- **Contenido clínico completo y copia rápida por sección**:
-  - Muestra **Diagnósticos**, **Anamnesis**, **Recetas** (con **Copiar activos** en formato clínico ultra-breve en una línea separada por comas, ej. `Espironolactona 25 mg: 1.5 comp/d, Omeprazol 20 mg: 1 cap/d`), **Indicaciones y órdenes internas**, **Exámenes y pruebas**, **Examen físico**, **Formularios clínicos**, **Antecedentes**, **Observaciones post-cierre** y **Enmendaciones**.
-  - Botones de copia en 1 clic por sección (*Copiar diagnósticos*, *Copiar anamnesis*, *Copiar activos*) y clic en el **RUT** para copiar `RUTCONDV` sin puntos ni guion.
-- **Historial completo del paciente + Cronología continua**:
-  - Desde cualquier atención puedes abrir el historial del paciente (1, 2 o 5 años), filtrar *Solo mías* o activar **Cronología** para leer todas las evoluciones en un solo scroll continuo (y copiar un resumen longitudinal de las últimas 5 atenciones).
-- **Caché de sesión solo en RAM (`chrome.storage.session`) + revalidación incremental:** al reabrir el Panel Lateral durante tu jornada, tus atenciones y documentos hidratados (`Rx`, `OA`, `IC`, filtros de Telemedicina) aparecen al instante (< 50 ms) sin escribir jamás datos clínicos al disco duro. En segundo plano revalida únicamente los últimos 7 días y cualquier atención que haya quedado abierta (`🔓`); el botón `↻` fuerza recarga completa. Se aísla por `nodeId + fnpId`, expira tras 4 h y se purga al instante al cerrar sesión en Eloísa (incluso con el panel cerrado) o al cerrar Chrome.
-- **Resguardo clínico**:
-  - Protección contra *race conditions* (`RequestGate` + `AbortController`) para no mezclar nunca datos entre pacientes al navegar rápido.
-  - Cachés LRU acotadas solo en memoria (nunca persistidas en disco) y aviso explícito cuando Eloísa alcanza el tope de 600 atenciones.
+- **Lista principal ultra-compacta con iconos PDF, candado y renderizado progresivo:** cada fila muestra **Nombre + 1 apellido**, **candado abierto (`🔓`)** si la atención no ha sido cerrada, **Fecha y Hora**, **RUN · Edad compacta (`53a`)** e **iconos pequeños clicables (`Rx`, `OA`, `IC`, `Ex`)**. Renderiza en bloques progresivos de 80 filas al hacer scroll.
+- **Soporte para rangos mayores a 100 días (`6 meses`, `1 año` o fechas personalizadas):** divide automáticamente las consultas en tramos contiguos de 90 días para evitar el límite de 100 días de Eloísa sin perder ni duplicar atenciones.
+- **Hidratación completa y caché en RAM de sesión (`chrome.storage.session`):** pinta en `< 50 ms` al reabrir el panel durante tu jornada sin escribir datos clínicos en disco, revalidando en segundo plano los últimos 7 días y atenciones abiertas; se purga de inmediato al cerrar sesión en Eloísa o cerrar el navegador.
+- **Órdenes clínicas oficiales (`📋+ ▾`) con nombre limpio (primer nombre + apellidos, sin segundo nombre):**
+  - **Orden de laboratorio (Hospital Hanga Roa):** autocompletada, con búsqueda por abreviaturas, grupos locales (`Mis grupos`), número de copias e impresión oficial.
+  - **Orden de imágenes (3 formularios oficiales PDF con `pdf-lib`):** *Solicitud de Imagenología*, *Encuesta Medio Contraste* y *Consentimiento Informado* (individual o combinado 3 en 1), con soporte de impresión directa en **Chrome y Opera** (`/OpenAction /Print` en pestaña desacoplada).
+- **Visor clínico limpio y ágil:**
+  - **RUT clicable** en cabecera (copia `RUTCONDV` sin puntos ni guion), menú de impresión (`🖨 ▾`: atención actual, todas las médicas o ficha completa), **Recetas** limpias en 1 línea con **Copiar activos** ultra-breve, **Indicaciones deduplicadas**, **Diagnósticos en 1 línea**, **Historial completo + Cronología continua**, y filtros dinámicos (`☰`) por **Telemedicina / especialidad** e **Interconsultas emitidas (IC)**.
 
 ## Atajos de teclado
 
@@ -39,52 +28,68 @@ Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa
 | `Alt + Shift + E` *(configurable en `chrome://extensions/shortcuts`)* | Abrir el Panel Lateral desde cualquier pestaña |
 | `/` | Enfocar buscador instantáneo |
 | `↑` / `↓` | Navegar atención anterior / siguiente |
-| `Esc` | Cerrar visor PDF / menú de impresión / filtros / salir de cronología o pantalla completa |
+| `Esc` | Cerrar visor PDF / modales de órdenes o IA / menús / filtros / salir de cronología o pantalla completa |
 
 ## Arquitectura modular (ES Modules nativos, sin build step)
 
 ```text
-├── manifest.json            # MV3, sidePanel, commands (Alt+Shift+E), host_permissions
-├── background.js            # Service worker: selección de pestaña Eloísa + auto-inyección
-├── content.js               # Puente same-origin inyectable (createContentBridge + AUTH_ACTION_HANDLERS)
+├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (APIs IA)
+├── background.js            # Service Worker: selección de pestaña Eloísa, auto-inyección y gateway directo IA
+├── content.js               # Puente same-origin inyectable (token Rayen confinado; nunca accede a claves IA)
 ├── eloisa-compat.css        # Elimina bloqueo de ancho mínimo (.rescheck-modal) en Eloísa
 ├── lib/
 │   ├── lru.js               # LruCache acotado con onEvict + RequestGate anti-race-condition
-│   ├── rayen-contracts.js   # Fuente única de verdad (chunking >100d, ReportePDF, estado abierto)
-│   └── clinical/            # Dominio clínico ESM modular (formatters, prescriptions, normalizer, documents, queries, types)
+│   ├── rayen-contracts.js   # Fuente única de verdad (chunking >100d, ReportePDF, estado abierto, eventos)
+│   ├── ai/
+│   │   └── providers.js     # Adaptadores directos Anthropic Claude, OpenAI, DeepSeek + guard PHI en salida
+│   └── clinical/            # Dominio clínico ESM puro:
+│       ├── formatters.js    # RUT, fechas Rayen, edad, nombres sin 2° nombre, diagnósticos
+│       ├── prescriptions.js # Recetas limpias, abreviación compacta, indicaciones deduplicadas
+│       ├── normalizer.js    # Normalización e hidratación inmutable de atenciones
+│       ├── documents.js     # Documentos emitidos (Rx, OA, IC, Ex) y parámetros ReportePDF
+│       ├── queries.js       # Filtros, facetas Telemedicina/IC, agrupación por paciente, resúmenes
+│       ├── orders-common.js / orders-lab.js / orders-imaging.js / orders.js
+│       ├── deidentify.js    # Motor de desidentificación clínica (doble capa + verificador fail-closed)
+│       ├── ai-context.js    # Empaquetador ClinicalCaseV1, presupuesto de tokens y 5 presets clínicos
+│       ├── ai-providers.js  # Accessor ESM de proveedores IA
+│       └── types.js         # Contratos JSDoc canónicos verificados con tsc --noEmit
 ├── ui/
-│   ├── bridge.js            # Cliente RPC hacia background.js
-│   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, debounce y resaltado
-│   ├── store.js             # Estado canónico reactivo del panel lateral (testeable en Node)
+│   ├── bridge.js            # Frontera ÚNICA para APIs chrome.* (runtime, storage, tabs, permissions)
+│   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, createDropdownMenu, debounce
+│   ├── store.js             # Estado canónico reactivo con slices sucios
 │   ├── session-cache.js     # Caché RAM de sesión (TTL 4h, aislamiento por profesional, cero disco)
+│   ├── data-loader.js       # Orquestación SWR caché/red, historial paciente y deduplicación en vuelo
 │   ├── filter-bar.js        # Filtros clínicos dinámicos (Telemedicina/tipo, IC, píldoras y progreso)
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
-│   ├── pdf-viewer.js        # Modal PDF/impresión, pestañas, descarga y caché LRU de Blobs
+│   ├── pdf-viewer.js        # Modal PDF/impresión (Chrome + Opera /OpenAction), pestañas y caché LRU
 │   ├── print-document.js    # Constructor XSS-safe + controlador de impresión (atención / médicas / ficha)
+│   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
+│   ├── ai-assistant-modal.js # Modal Asistente IA sin ID (copiar offline + API Claude/OpenAI/DeepSeek)
+│   ├── timeline-view.js     # Cronología longitudinal continua
 │   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable
-│   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo (bloques de 80)
-│   └── detail-view.js       # Visor clínico modular + cronología longitudinal
-├── styles/                  # CSS por capas (tokens, layout, list, detail, modal) importado por sidepanel.css
+│   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo
+│   └── detail-view.js       # Visor clínico modular
+├── styles/                  # CSS por capas (tokens, layout, list, detail, modal, orders, ai)
 ├── sidepanel.html / .css / .js
-└── tests/                   # Suite unitaria (Node test runner: clinical, reliability, store, content-bridge, hydrator, dom)
+└── tests/                   # Suite unitaria en Node 22 + fake-dom compartido (sin build step ni deps)
 ```
 
-## Instalación en Chrome
+## Instalación en Chrome / Opera
 
-1. Abre Chrome y ve a `chrome://extensions/`.
-2. Activa el **Modo de desarrollador** (esquina superior derecha).
-3. Haz clic en **Cargar descomprimida** (*Load unpacked*).
-4. Selecciona la carpeta del repositorio (`eloisa-atenciones-previas`).
-5. Abre `https://clinicohangaroa.eloisa.cl/main`, inicia sesión y pulsa el ícono **Atenciones Previas** o `Alt + Shift + E`.
+1. Abre `chrome://extensions/` (o `opera://extensions`).
+2. Activa el **Modo de desarrollador**.
+3. Haz clic en **Cargar descomprimida** (*Load unpacked*) y selecciona esta carpeta (`eloisa-atenciones-previas`).
+4. Abre `https://clinicohangaroa.eloisa.cl/main`, inicia sesión y pulsa **Atenciones Previas** o `Alt + Shift + E`.
 
 ## Validación y pruebas
 
 ```bash
+npx --yes -p typescript tsc -p jsconfig.json --noEmit
 node --test tests/*.test.mjs
 ```
 
 ## Privacidad y seguridad
 
-- Solo opera contra el origen oficial `https://clinicohangaroa.eloisa.cl/*`.
-- No envía información clínica a ningún servidor externo.
-- No persiste datos de pacientes en `chrome.storage` ni en disco (solo preferencias de interfaz).
+- `host_permissions` permanentes se limitan exclusivamente a `https://clinicohangaroa.eloisa.cl/*`.
+- Las APIs de IA (`api.anthropic.com`, `api.openai.com`, `api.deepseek.com`) son **100 % opcionales** (`optional_host_permissions`), se activan solo si el clínico lo autoriza, reciben únicamente casos verificados sin PHI y nunca pasan por servidores intermedios ni por `content.js`.
+- Ningún dato de paciente se persiste en disco duro (solo caché temporal en RAM de sesión que se purga al salir).

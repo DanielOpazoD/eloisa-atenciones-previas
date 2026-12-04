@@ -10,9 +10,15 @@ import {
   openOrFocusEloisaTab,
   loadStoredValue,
   saveStoredValue,
+  removeStoredValue,
   loadSessionValue,
   saveSessionValue,
+  removeSessionValue,
   clearSessionStorage,
+  hasAiHostPermission,
+  requestAiHostPermission,
+  callAiCompletion,
+  testAiConnection,
   subscribeSessionBroadcast,
   getExtensionAssetUrl,
   loadPdfLib,
@@ -25,6 +31,7 @@ import { createFilterBar } from "./ui/filter-bar.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
 import { createLabOrderModal } from "./ui/lab-order-modal.js";
 import { createImagingOrderModal } from "./ui/imaging-order-modal.js";
+import { createAiAssistantModal } from "./ui/ai-assistant-modal.js";
 import { createPrintController } from "./ui/print-document.js";
 import { createSessionCache } from "./ui/session-cache.js";
 import { createHydrator } from "./ui/hydrator.js";
@@ -120,6 +127,7 @@ const dom = {
 
   labOrderModal: $("labOrderModal"),
   imagingOrderModal: $("imagingOrderModal"),
+  aiAssistantModal: $("aiAssistantModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -175,14 +183,47 @@ const imagingOrderModal = createImagingOrderModal({
   showToast,
 });
 
+const aiAssistantModal = createAiAssistantModal({
+  modalEl: dom.aiAssistantModal,
+  clinical: C,
+  callBridge: callEloisaBridge,
+  callAiCompletion,
+  testAiConnection,
+  hasAiHostPermission,
+  requestAiHostPermission,
+  loadStoredValue,
+  saveStoredValue,
+  removeStoredValue,
+  loadSessionValue,
+  saveSessionValue,
+  removeSessionValue,
+  getLoadedPatientAttentions: (att) => {
+    if (!att) return [];
+    const pool =
+      state.mode === "patientHistory" ? state.patientAttentions : state.myAttentions;
+    return pool.filter(
+      (a) =>
+        (att.idUsuario > 0 && a.idUsuario === att.idUsuario) ||
+        (att.rutRaw && a.rutRaw === att.rutRaw)
+    );
+  },
+  showToast,
+});
+
 function handleClinicalAction(att, action) {
   if (!att) return;
   if (action === "lab") {
     imagingOrderModal.close();
+    aiAssistantModal.close();
     labOrderModal.open(att, state.session);
   } else if (action === "imaging") {
     labOrderModal.close();
+    aiAssistantModal.close();
     imagingOrderModal.open(att, state.session);
+  } else if (action === "ai") {
+    labOrderModal.close();
+    imagingOrderModal.close();
+    aiAssistantModal.open(att, state.session);
   }
 }
 
@@ -415,6 +456,7 @@ function handleSessionLost(message) {
   sessionCache.purge().catch(() => {});
   labOrderModal.close();
   imagingOrderModal.close();
+  aiAssistantModal.close();
   pdfViewer.clearCache();
   store.resetForLoggedOut();
   showGate({
@@ -674,7 +716,7 @@ function bindEvents() {
     dom,
     getState: () => state,
     pdfViewer,
-    orderModals: [labOrderModal, imagingOrderModal],
+    orderModals: [labOrderModal, imagingOrderModal, aiAssistantModal],
     detailView,
     onStepSelection: stepSelection,
     onExitTimeline: () => store.setPatientHistoryView("individual"),
@@ -692,6 +734,7 @@ function bindEvents() {
         if (userChanged) sessionCache.purge().catch(() => {});
         labOrderModal.close();
         imagingOrderModal.close();
+        aiAssistantModal.close();
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);
