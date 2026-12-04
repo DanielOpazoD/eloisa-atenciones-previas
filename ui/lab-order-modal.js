@@ -277,10 +277,11 @@ export function createLabOrderModal({
         logoUrl,
       });
 
-      const nameSlug = clinical.sanitizeFilePart(patient.name || "paciente") || "paciente";
+      const orderName = clinical.formatOrderPatientName(patient.name);
+      const nameSlug = clinical.sanitizeFilePart(orderName || "paciente") || "paciente";
       pdfViewer.openHtmlString({
         html,
-        title: `Orden de laboratorio · ${patient.name || "Sin identificación"}`,
+        title: `Orden de laboratorio · ${orderName || "Sin identificación"}`,
         fileName: `Orden_Laboratorio_${nameSlug}.html`,
       });
       setFeedback("Vista previa lista. Puedes imprimir o volver a ajustar exámenes.");
