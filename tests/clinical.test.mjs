@@ -42,6 +42,10 @@ test("formatRelativeDay distinguishes Hoy, Ayer, and earlier dates", () => {
   assert.equal(C.formatRelativeDay("20261203 111700", now), "Hoy · 11:17");
   assert.equal(C.formatRelativeDay("20261202 093000", now), "Ayer · 09:30");
   assert.equal(C.formatRelativeDay("20261117 171747", now), "17-11-2026 · 17:17");
+  assert.equal(C.formatCompactDateTime("20261203 111700", now), "Hoy 11:17");
+  assert.equal(C.formatCompactDateTime("20261202 093000", now), "Ayer 09:30");
+  assert.equal(C.formatCompactDateTime("20261117 171747", now), "17-11 17:17");
+  assert.equal(C.formatCompactDateTime("20250510 081500", now), "10-05-25 08:15");
 });
 
 test("calculateAgeText computes accurate years and months", () => {

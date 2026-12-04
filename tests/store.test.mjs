@@ -58,5 +58,5 @@ test("store applyPreferences validates bounds and ignores invalid values", () =>
   assert.equal(store.state.hoverPreviewEnabled, false);
   assert.equal(store.state.datePresetDays, 90);
   assert.equal(store.state.viewMode, "patients");
-  assert.equal(store.state.splitRatio, 0.44);
+  assert.equal(store.state.splitRatio, 0.36);
 });

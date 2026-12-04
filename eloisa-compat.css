@@ -1,0 +1,15 @@
+/*
+ * Permite usar Eloísa junto al Panel Lateral de Chrome sin que el modal
+ * de ancho mínimo (minWidth: 1010px) bloquee la pantalla clínica.
+ */
+.rescheck-modal,
+.rescheck-modal.rescheck-modal-enable {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+html,
+body {
+  overflow-x: auto !important;
+}

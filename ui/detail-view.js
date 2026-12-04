@@ -69,7 +69,8 @@ function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory, onGo
       el("button", {
         className: "action-chip secondary",
         type: "button",
-        text: "Copiar RUN",
+        text: "RUN",
+        title: "Copiar RUN",
         onClick: () => onCopy(att.rutFormatted, "RUN copiado"),
       }),
     att.rutFormatted &&
@@ -77,14 +78,15 @@ function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory, onGo
       el("button", {
         className: "action-chip secondary",
         type: "button",
-        text: "Ir a Eloísa + RUN",
-        title: "Copia el RUN y enfoca la pestaña de Eloísa",
+        text: "Eloísa",
+        title: "Copia el RUN y enfoca Eloísa",
         onClick: () => onGoToEloisaWithRut(att.rutFormatted),
       }),
     el("button", {
       className: "action-chip",
       type: "button",
-      text: "Copiar resumen",
+      text: "Copiar todo",
+      title: "Copiar resumen clínico completo",
       onClick: () =>
         onCopy(
           clinical.buildPlainTextSummary(att),
@@ -95,7 +97,8 @@ function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory, onGo
       el("button", {
         className: "action-chip secondary",
         type: "button",
-        text: "Historial del paciente",
+        text: "Historial",
+        title: "Ver historial completo del paciente",
         onClick: () => onOpenHistory(att),
       }),
   ].filter(Boolean);
@@ -105,12 +108,11 @@ function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory, onGo
       el("h2", { className: "patient-banner-name phi", text: att.patientName }),
       el("span", { className: "badge badge-teal", text: att.fechaDisplay }),
     ]),
-    el("div", { className: "patient-banner-meta" }, metaBadges),
-    att.tipoDeAtencion &&
-      el("div", {
-        className: "patient-banner-meta",
-        text: att.tipoDeAtencion + (prestadoresText ? ` · ${prestadoresText}` : ""),
-      }),
+    el("div", { className: "patient-banner-meta" }, [
+      ...metaBadges,
+      att.tipoDeAtencion && el("span", { text: `· ${att.tipoDeAtencion}` }),
+      prestadoresText && el("span", { text: `· ${prestadoresText}` }),
+    ]),
     encBadges.length > 0 && el("div", { className: "item-badges" }, encBadges),
     el("div", { className: "patient-banner-actions" }, actions),
   ]);
@@ -626,9 +628,7 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
   dom.detailContentWrap.classList.remove("hidden");
 
   const isPinned = state.pinnedId === att.id;
-  dom.readerModePill.textContent = isPinned
-    ? "📌 Fijada · Puedes leer y copiar"
-    : "👁 Vista previa (hover) · Clic para fijar";
+  dom.readerModePill.textContent = isPinned ? "📌 Fijada" : "👁 Hover · Clic fijar";
   dom.readerModePill.className = `mode-pill ${isPinned ? "pinned" : "preview"}`;
   dom.btnUnpin.classList.toggle("hidden", !isPinned || !state.hoverPreviewEnabled);
 
