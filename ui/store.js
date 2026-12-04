@@ -51,7 +51,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     searchQuery: "",
     /** @type {"chrono"|"patients"} */
     viewMode: "chrono",
-    onlyWithAnamnesis: false,
+    attentionTypeFilter: "",
+    icFilter: "",
     /** @type {Set<string>} */
     expandedPatients: new Set(),
 
@@ -96,6 +97,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.patientContext = null;
     state.mode = "mine";
     state.patientHistoryView = "individual";
+    state.attentionTypeFilter = "";
+    state.icFilter = "";
     state.pinnedId = null;
     state.previewedId = null;
     state.detailCache.clear();
@@ -112,12 +115,17 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   function getVisibleAttentions() {
     return clinical.filterAttentions(getActiveSourceList(), state.searchQuery, {
-      onlyWithAnamnesis: state.onlyWithAnamnesis,
+      attentionTypeFilter: state.attentionTypeFilter,
+      icFilter: state.icFilter,
       onlyMineFnpId:
         state.mode === "patientHistory" && state.patientHistoryOnlyMine
           ? state.session?.fnpId || 0
           : 0,
     });
+  }
+
+  function getFilterFacets() {
+    return clinical.getFilterFacets(getActiveSourceList());
   }
 
   function getDisplayedAttentionId() {
@@ -252,6 +260,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.patientRawCount = 0;
     state.patientHitCap = false;
     state.searchQuery = "";
+    state.attentionTypeFilter = "";
+    state.icFilter = "";
     state.pinnedId = att.id;
     state.previewedId = null;
     emit("header");
@@ -266,6 +276,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.patientRawCount = 0;
     state.patientHitCap = false;
     state.searchQuery = "";
+    state.attentionTypeFilter = "";
+    state.icFilter = "";
     state.readerExpanded = false;
     emit("header", "list", "detail");
   }
@@ -318,7 +330,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   function finishLoadPatientHistory() {
     state.patientLoading = false;
-    emit("list", "detail");
+    emit("header", "list", "detail");
   }
 
   function setSearchQuery(query, { silent = false } = {}) {
@@ -344,8 +356,24 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header", "list", "prefs");
   }
 
-  function toggleOnlyWithAnamnesis() {
-    state.onlyWithAnamnesis = !state.onlyWithAnamnesis;
+  function setAttentionTypeFilter(value) {
+    const next = String(value || "");
+    if (state.attentionTypeFilter === next) return;
+    state.attentionTypeFilter = next;
+    emit("header", "list");
+  }
+
+  function setIcFilter(value) {
+    const next = String(value || "");
+    if (state.icFilter === next) return;
+    state.icFilter = next;
+    emit("header", "list");
+  }
+
+  function clearClinicalFilters() {
+    if (!state.attentionTypeFilter && !state.icFilter) return;
+    state.attentionTypeFilter = "";
+    state.icFilter = "";
     emit("header", "list");
   }
 
@@ -622,6 +650,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     clearClinicalMemory,
     getActiveSourceList,
     getVisibleAttentions,
+    getFilterFacets,
     getDisplayedAttentionId,
     findAttentionById,
     replaceAttention,
@@ -645,7 +674,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     setDatePreset,
     setCustomDateRange,
     setViewMode,
-    toggleOnlyWithAnamnesis,
+    setAttentionTypeFilter,
+    setIcFilter,
+    clearClinicalFilters,
     togglePatientGroup,
     toggleHoverPreview,
     setPrivacyMode,

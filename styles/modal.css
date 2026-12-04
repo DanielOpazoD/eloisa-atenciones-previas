@@ -113,6 +113,10 @@
   background: #525659;
 }
 
+.pdf-frame.is-html-report {
+  background: var(--white);
+}
+
 
 .pdf-retry-btn {
   margin-left: 8px;

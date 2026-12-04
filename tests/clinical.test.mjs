@@ -224,8 +224,6 @@ test("filterAttentions and groupByPatient work with accents, RUTs, and summary g
   assert.equal(C.filterAttentions([a1, a2], "maria migrana").length, 1);
   // Formatted RUT search
   assert.equal(C.filterAttentions([a1, a2], "12.345.678-5").length, 2);
-  // Only with anamnesis
-  assert.equal(C.filterAttentions([a1, a2], "", { onlyWithAnamnesis: true }).length, 1);
   // Only mine fnpId
   assert.equal(C.filterAttentions([a1, a2], "", { onlyMineFnpId: 100001 }).length, 1);
 
@@ -757,4 +755,172 @@ test("getCleanIndicationsAndControls eliminates triple-repeated internal control
   assert.equal(clean[0].sub, "Control en 45 días · Sugerido: 04-12-2026");
   assert.equal(clean[1].kind, "indicacion");
   assert.equal(clean[1].main, "Régimen hiposódico estricto y registro PA domiciliaria");
+});
+
+test("sanitizeRecetaEstado strips Pendiente and Por Despachar everywhere while keeping Caducada/Despachada", () => {
+  assert.equal(C.sanitizeRecetaEstado("Pendiente"), "");
+  assert.equal(C.sanitizeRecetaEstado("  pendiente "), "");
+  assert.equal(C.sanitizeRecetaEstado("Por Despachar"), "");
+  assert.equal(C.sanitizeRecetaEstado("POR DESPACHAR"), "");
+  assert.equal(C.sanitizeRecetaEstado("Caducada"), "Caducada");
+  assert.equal(C.sanitizeRecetaEstado("Despachada"), "Despachada");
+
+  const att = C.normalizeAttention({
+    Id: 930001,
+    Fecha: "20261203 100000",
+    RutPaciente: "555555555",
+    NombreCompleto: "Paciente Receta Limpia",
+    Recetas: [
+      { Id: 7001, TipoReceta: "Crónica", EstadoReceta: "Pendiente" },
+      { Id: 7002, TipoReceta: "Morbilidad", EstadoReceta: "Por Despachar" },
+      { Id: 7003, TipoReceta: "Crónica", EstadoReceta: "Caducada" },
+    ],
+    Prescripciones: [
+      { Id: 1, IdReceta: 7001, Descripcion: "Enalapril 10 mg: 1 comp c/12h" },
+      { Id: 2, IdReceta: 7002, Descripcion: "Paracetamol 500 mg: 1 comp c/8h" },
+      { Id: 3, IdReceta: 7003, Descripcion: "Prednisona 5 mg: 1 comp c/24h" },
+    ],
+    OrdenAtencionPruebaDiagnostica: [
+      { Id: 8001, Descripcion: "Ecografía abdominal", Estado: "Por Despachar" },
+    ],
+  });
+
+  assert.equal(att.recetas[0].estado, "");
+  assert.equal(att.recetas[1].estado, "");
+  assert.equal(att.recetas[2].estado, "Caducada");
+  assert.equal(att.prescripciones[0].receta.estado, "");
+  assert.equal(att.prescripciones[1].receta.estado, "");
+  assert.equal(att.prescripciones[2].receta.estado, "Caducada");
+  assert.equal(att.pruebasDiagnosticas[0].estado, "");
+
+  const docs = C.getEmittedDocuments(att);
+  const rxLabels = docs.filter((d) => d.kind === "receta").map((d) => d.label);
+  assert.deepEqual(rxLabels, ["Crónica", "Morbilidad", "Crónica · Caducada"]);
+  assert.equal(docs.some((d) => /pendiente|por despachar/i.test(`${d.label} ${d.sublabel}`)), false);
+});
+
+test("clinical facets and filters support telemedicine specialties and emitted interconsultas", () => {
+  const aReuma = C.normalizeAttention({
+    Id: 1001,
+    Fecha: "20261203 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Paciente Uno",
+    TipoDeAtencion: "TLM Reumatología",
+    EspecialidadesDerivadas: [{ Id: 501, Descripcion: "Reumatología" }],
+  });
+  const aPreReuma = C.normalizeAttention({
+    Id: 1002,
+    Fecha: "20261202 100000",
+    RutPaciente: "222222222",
+    NombreCompleto: "Paciente Dos",
+    TipoDeAtencion: "Pre-TLM Reumatología Adulto - Consulta Nueva",
+    EspecialidadesDerivadas: [{ Id: 502, Descripcion: "Telereumatología" }],
+  });
+  const aGastro = C.normalizeAttention({
+    Id: 1003,
+    Fecha: "20261201 100000",
+    RutPaciente: "333333333",
+    NombreCompleto: "Paciente Tres",
+    TipoDeAtencion: "TLM Gastroenterología Adulto",
+    EspecialidadesDerivadas: [{ Id: 503, Descripcion: "Gastroenterología Adulto" }],
+  });
+  const aNefro = C.normalizeAttention({
+    Id: 1004,
+    Fecha: "20261130 100000",
+    RutPaciente: "444444444",
+    NombreCompleto: "Paciente Cuatro",
+    TipoDeAtencion: "Pre-TLM Nefrología",
+    EspecialidadesDerivadas: [],
+  });
+  const aMedInt = C.normalizeAttention({
+    Id: 1005,
+    Fecha: "20261129 100000",
+    RutPaciente: "555555555",
+    NombreCompleto: "Paciente Cinco",
+    TipoDeAtencion: "Medicina Interna CAE - Consulta Repetida",
+    EspecialidadesDerivadas: [],
+  });
+
+  const all = [aReuma, aPreReuma, aGastro, aNefro, aMedInt];
+  const facets = C.getFilterFacets(all);
+
+  assert.equal(facets.tlmTotal, 4);
+  assert.equal(facets.icTotal, 3);
+  assert.deepEqual(
+    facets.teleSpecialties.map((s) => `${s.label}:${s.count}`),
+    ["Telereumatología:2", "Telegastroenterología:1", "Telenefrología:1"]
+  );
+
+  // Telemedicina all vs grouped specialty vs exact type
+  assert.equal(C.filterAttentions(all, "", { attentionTypeFilter: "__TLM_ALL__" }).length, 4);
+  assert.equal(C.filterAttentions(all, "", { attentionTypeFilter: "tlm:reumatologia" }).length, 2);
+  assert.equal(C.filterAttentions(all, "", { attentionTypeFilter: "tlm:gastroenterologia" }).length, 1);
+  assert.equal(C.filterAttentions(all, "", { attentionTypeFilter: "tlm:nefrologia" }).length, 1);
+  assert.equal(
+    C.filterAttentions(all, "", {
+      attentionTypeFilter: "type:medicina interna cae - consulta repetida",
+    }).length,
+    1
+  );
+
+  // IC filters: any IC vs specific IC specialty + text search
+  assert.equal(C.filterAttentions(all, "", { icFilter: "__ANY__" }).length, 3);
+  assert.equal(C.filterAttentions(all, "", { icFilter: "ic:reumatologia" }).length, 1);
+  assert.equal(C.filterAttentions(all, "", { icFilter: "ic:telereumatologia" }).length, 1);
+  assert.equal(C.filterAttentions(all, "", { icFilter: "ic:gastroenterologia adulto" }).length, 1);
+  assert.equal(C.filterAttentions(all, "telereumatologia").length, 1);
+
+  // Phone-call encounter names must NOT be misclassified as telemedicine
+  assert.equal(C.extractTeleSpecialty("CONTACTO TELEFONICO"), null);
+  assert.equal(C.extractTeleSpecialty("rescate telefonico Inmunizacion"), null);
+});
+
+test("isMedicalAttention distinguishes physician encounters from nursing/allied-health encounters", () => {
+  const medByInstrument = C.normalizeAttention({
+    Id: 2001,
+    Fecha: "20261203 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Paciente Test",
+    TipoDeAtencion: "Medicina Interna CAE - Consulta Repetida",
+    FuncionariosPrestadores: [{ Id: 10, NombreCompleto: "Dr. Prueba", IdInstrumento: 7, Instrumento: "Médico" }],
+  });
+  const enfByInstrument = C.normalizeAttention({
+    Id: 2002,
+    Fecha: "20261202 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Paciente Test",
+    TipoDeAtencion: "CRONICO PSCV ENF",
+    FuncionariosPrestadores: [{ Id: 20, NombreCompleto: "Enf. Prueba", IdInstrumento: 3, Instrumento: "Enfermero(a)" }],
+  });
+  const tensByInstrument = C.normalizeAttention({
+    Id: 2003,
+    Fecha: "20261201 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Paciente Test",
+    TipoDeAtencion: "Control signos",
+    FuncionariosPrestadores: [{ Id: 30, NombreCompleto: "TENS Prueba", Instrumento: "Técnico Paramédico" }],
+  });
+  const tlmFallback = C.normalizeAttention({
+    Id: 2004,
+    Fecha: "20261130 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Paciente Test",
+    TipoDeAtencion: "TLM Reumatología",
+    FuncionariosPrestadores: [{ Id: 10, NombreCompleto: "Dr. Prueba" }],
+  });
+  const dentalFallback = C.normalizeAttention({
+    Id: 2005,
+    Fecha: "20261129 100000",
+    RutPaciente: "111111111",
+    NombreCompleto: "Paciente Test",
+    EsOdontologica: true,
+    TipoDeAtencion: "Control odontológico",
+    FuncionariosPrestadores: [{ Id: 40, NombreCompleto: "Odont. Prueba" }],
+  });
+
+  assert.equal(C.isMedicalAttention(medByInstrument), true);
+  assert.equal(C.isMedicalAttention(enfByInstrument), false);
+  assert.equal(C.isMedicalAttention(tensByInstrument), false);
+  assert.equal(C.isMedicalAttention(tlmFallback), true);
+  assert.equal(C.isMedicalAttention(dentalFallback), false);
 });

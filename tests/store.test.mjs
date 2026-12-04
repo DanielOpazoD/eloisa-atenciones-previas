@@ -15,6 +15,8 @@ test("store filters, replaces, and clears clinical memory cleanly", () => {
     Fecha: "20261203 100000",
     RutPaciente: "111111111",
     NombreCompleto: "Paciente Alfa",
+    TipoDeAtencion: "TLM Reumatología",
+    EspecialidadesDerivadas: [{ Id: 901, Descripcion: "Reumatología" }],
     Anamnesis: [{ MotivoConsulta: "Tos", HistoriaEnfermedadActual: "Bronquitis" }],
   });
   const a2 = clinical.normalizeAttention({
@@ -22,6 +24,7 @@ test("store filters, replaces, and clears clinical memory cleanly", () => {
     Fecha: "20261202 100000",
     RutPaciente: "222222222",
     NombreCompleto: "Paciente Beta",
+    TipoDeAtencion: "Medicina Interna CAE - Consulta Nueva",
     Anamnesis: [],
   });
 
@@ -29,9 +32,16 @@ test("store filters, replaces, and clears clinical memory cleanly", () => {
   store.state.detailCache.set(101, { detail: { Indicaciones: [] }, idUsuario: 55 });
 
   assert.equal(store.getVisibleAttentions().length, 2);
-  store.state.onlyWithAnamnesis = true;
+  store.setAttentionTypeFilter("tlm:reumatologia");
   assert.equal(store.getVisibleAttentions().length, 1);
   assert.equal(store.getVisibleAttentions()[0].id, 101);
+
+  store.setIcFilter("__ANY__");
+  assert.equal(store.getVisibleAttentions().length, 1);
+  store.clearClinicalFilters();
+  assert.equal(store.getVisibleAttentions().length, 2);
+  assert.equal(store.getFilterFacets().tlmTotal, 1);
+  assert.equal(store.getFilterFacets().icTotal, 1);
 
   const enriched = clinical.mergeAttentionDetail(a1, {
     Indicaciones: [{ IndicacionesGenerales: "Reposo e hidratación" }],
@@ -108,6 +118,9 @@ test("reactive store actions emit exact dirty slices without external state writ
   const unsub = store.subscribe((slices) => emitted.push([...slices].sort()));
 
   store.setSearchQuery("hipertension");
+  store.setAttentionTypeFilter("tlm:nefrologia");
+  store.setIcFilter("__ANY__");
+  store.clearClinicalFilters();
   store.togglePin(501);
   store.setSplitRatio(0.45);
   store.commitSplitRatio();
@@ -120,6 +133,9 @@ test("reactive store actions emit exact dirty slices without external state writ
 
   assert.deepEqual(emitted, [
     ["detail", "list"],
+    ["header", "list"],
+    ["header", "list"],
+    ["header", "list"],
     ["detail", "selection"],
     ["split"],
     ["prefs"],
