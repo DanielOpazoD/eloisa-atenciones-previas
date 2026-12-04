@@ -134,15 +134,23 @@ function renderPatientBanner(
     cancelado: "badge-slate",
     pendiente: "badge-slate",
   };
+  const resolvedStatus =
+    att.appointmentStatus && att.appointmentStatusLabel
+      ? { key: att.appointmentStatus, label: att.appointmentStatusLabel }
+      : typeof clinical?.classifyAppointmentStatus === "function"
+        ? clinical.classifyAppointmentStatus({
+            idEstadoPacienteCita: att.idEstadoPacienteCita,
+            estadoAtencion: att.estadoAtencion,
+            isOpen: Boolean(att.flags?.abierta),
+            hasAttention: !att.isScheduledOnly,
+          })
+        : null;
   const encBadges = [];
-  if (
-    att.appointmentStatusLabel &&
-    ((att.appointmentStatus && att.appointmentStatus !== "completado") || att.isScheduledOnly)
-  ) {
+  if (resolvedStatus?.label) {
     encBadges.push(
       el("span", {
-        className: `badge ${STATUS_BADGE_CLASS[att.appointmentStatus] || "badge-blue"}`,
-        text: att.appointmentStatusLabel,
+        className: `badge ${STATUS_BADGE_CLASS[resolvedStatus.key] || "badge-blue"}`,
+        text: resolvedStatus.label,
       })
     );
   }
