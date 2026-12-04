@@ -47,6 +47,36 @@ export function saveStoredValue(key, value) {
   }
 }
 
+export async function loadSessionValue(key) {
+  try {
+    if (!chrome.storage?.session?.get) return undefined;
+    const stored = await chrome.storage.session.get(key);
+    return stored ? stored[key] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function saveSessionValue(key, value) {
+  try {
+    if (!chrome.storage?.session?.set) return false;
+    await chrome.storage.session.set({ [key]: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearSessionStorage() {
+  try {
+    if (chrome.storage?.session?.clear) {
+      await chrome.storage.session.clear();
+    }
+  } catch {
+    // Ignore cleanup failures
+  }
+}
+
 export function subscribeSessionBroadcast(handler) {
   const listener = (message) => {
     if (!message || message.type !== RUNTIME_EVENTS.SESSION_BROADCAST) return;

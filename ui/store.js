@@ -225,6 +225,148 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header");
   }
 
+  /**
+   * Paints a RAM-cached range immediately on panel reopen (< 50 ms) while
+   * background incremental revalidation fetches recent changes.
+   */
+  function applyCachedMyAttentions({
+    session,
+    activePatient,
+    cachedAttentions,
+    rawCount,
+    hitCap,
+  }) {
+    if (session) state.session = session;
+    if (activePatient !== undefined) {
+      state.activePatientOnScreen = activePatient || null;
+    }
+    state.myLoading = false;
+    state.myError = "";
+    const list = (Array.isArray(cachedAttentions) ? cachedAttentions : [])
+      .filter(Boolean)
+      .sort((a, b) => b.fechaTs - a.fechaTs)
+      .map((att) => applyCachedDataToAttention(att));
+    state.myAttentions = list;
+    state.myRawCount = Number(rawCount || list.length);
+    state.myHitCap = Boolean(hitCap);
+    emit("header", "list", "detail");
+  }
+
+  /**
+   * Reconciles a fresh recent-window fetch (e.g. last 7 days) into cached
+   * myAttentions without discarding older historical records or hydrated docs.
+   */
+  function mergeRecentMyAttentionsResult({
+    session,
+    activePatient,
+    rawAttentions,
+    hitCap,
+    windowFromTs,
+  }) {
+    if (session) state.session = session;
+    if (activePatient !== undefined) {
+      state.activePatientOnScreen = activePatient || null;
+    }
+
+    const existingById = new Map();
+    for (const att of state.myAttentions) {
+      if (att && att.id > 0) existingById.set(att.id, att);
+    }
+
+    const freshNormalized = (Array.isArray(rawAttentions) ? rawAttentions : [])
+      .map(clinical.normalizeAttention)
+      .filter(Boolean);
+
+    const freshIds = new Set();
+    const mergedRecent = freshNormalized.map((fresh) => {
+      freshIds.add(fresh.id);
+      const prev = existingById.get(fresh.id);
+      if (!prev) {
+        return applyCachedDataToAttention(fresh);
+      }
+
+      // If previous encounter was still open, re-hydrate docs/lock fresh from Eloísa
+      if (prev.flags?.abierta) {
+        return applyCachedDataToAttention({
+          ...fresh,
+          idUsuario: fresh.idUsuario || prev.idUsuario || 0,
+          docsHydrated: false,
+        });
+      }
+
+      // Closed encounter already hydrated in RAM: preserve hydrated docs/details
+      // while adopting any fresh header/amendment/post-close/lock updates
+      if (prev.docsHydrated) {
+        const merged = {
+          ...prev,
+          estadoAtencion: fresh.estadoAtencion || prev.estadoAtencion,
+          idEstadoPacienteCita: fresh.idEstadoPacienteCita || prev.idEstadoPacienteCita,
+          observacionPostCierre: fresh.observacionPostCierre || prev.observacionPostCierre,
+          fechaPostCierre: fresh.fechaPostCierre || prev.fechaPostCierre,
+          enmendaciones: fresh.enmendaciones.length ? fresh.enmendaciones : prev.enmendaciones,
+          diagnosticos:
+            fresh.diagnosticos.length > prev.diagnosticos.length
+              ? fresh.diagnosticos
+              : prev.diagnosticos,
+          anamnesis:
+            fresh.anamnesis.length &&
+            (!prev.anamnesis.length ||
+              (fresh.anamnesis[0]?.historia?.length || 0) >
+                (prev.anamnesis[0]?.historia?.length || 0))
+              ? fresh.anamnesis
+              : prev.anamnesis,
+          flags: {
+            ...prev.flags,
+            abierta: fresh.flags.abierta,
+            incompleta: fresh.flags.incompleta,
+            enmendada: fresh.flags.enmendada || prev.flags.enmendada,
+          },
+        };
+        merged.searchIndex = clinical.buildSearchIndex(merged);
+        return applyCachedDataToAttention(merged);
+      }
+
+      return applyCachedDataToAttention({
+        ...fresh,
+        idUsuario: fresh.idUsuario || prev.idUsuario || 0,
+      });
+    });
+
+    // Keep historical records strictly older than the revalidated recent window
+    const preservedOlder = state.myAttentions.filter(
+      (att) => att && !freshIds.has(att.id) && att.fechaTs < windowFromTs
+    );
+
+    const combined = [...mergedRecent, ...preservedOlder].sort(
+      (a, b) => b.fechaTs - a.fechaTs
+    );
+    state.myAttentions = combined;
+    state.myRawCount = Math.max(combined.length, state.myRawCount);
+    state.myHitCap = Boolean(state.myHitCap || hitCap);
+    emit("header", "list", "detail");
+  }
+
+  /**
+   * Marks previously cached open encounters as needing re-hydration so their
+   * current closed/open padlock and emitted docs stay clinically accurate.
+   */
+  function resetHydrationForOpenAttentions() {
+    const openTargets = [];
+    let changed = false;
+    state.myAttentions = state.myAttentions.map((att) => {
+      if (att && att.flags?.abierta && att.docsHydrated) {
+        changed = true;
+        const next = { ...att, docsHydrated: false };
+        openTargets.push(next);
+        return next;
+      }
+      if (att && att.flags?.abierta) openTargets.push(att);
+      return att;
+    });
+    if (changed) emit("list");
+    return openTargets;
+  }
+
   function setMyError(errorMsg) {
     state.myError = errorMsg || "";
   }
@@ -660,6 +802,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     beginLoadMyAttentions,
     setCustomDateInputs,
     applyMyAttentionsResult,
+    applyCachedMyAttentions,
+    mergeRecentMyAttentionsResult,
+    resetHydrationForOpenAttentions,
     setMyError,
     finishLoadMyAttentions,
     enterPatientHistory,

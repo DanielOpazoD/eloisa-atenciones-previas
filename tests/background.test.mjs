@@ -128,3 +128,43 @@ test("handleBridgeCall tries next tab only on NOT_LOGGED_IN, not on SESSION_EXPI
   assert.equal(expRes.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
   assert.deepEqual(expiredTried, [1]);
 });
+
+test("onMessage purges session RAM cache on logout SESSION_CHANGED even when side panel is closed", () => {
+  let cleared = 0;
+  const broadcasts = [];
+  const ctrl = createBackgroundController({
+    contracts: Contracts,
+    chromeApi: {
+      storage: {
+        session: {
+          clear: async () => {
+            cleared += 1;
+          },
+        },
+      },
+      runtime: {
+        sendMessage: async (msg) => {
+          broadcasts.push(msg);
+          throw new Error("Side panel closed");
+        },
+      },
+    },
+  });
+
+  // Logged-in broadcast should NOT clear cache
+  ctrl.onMessage(
+    { type: Contracts.RUNTIME_EVENTS.SESSION_CHANGED, session: { loggedIn: true, fnpId: 10 } },
+    { tab: { id: 5 } },
+    () => {}
+  );
+  assert.equal(cleared, 0);
+
+  // Logout broadcast MUST immediately purge session RAM cache
+  ctrl.onMessage(
+    { type: Contracts.RUNTIME_EVENTS.SESSION_CHANGED, session: { loggedIn: false } },
+    { tab: { id: 5 } },
+    () => {}
+  );
+  assert.equal(cleared, 1);
+  assert.equal(broadcasts.length, 2);
+});

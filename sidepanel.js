@@ -10,6 +10,9 @@ import {
   openOrFocusEloisaTab,
   loadStoredValue,
   saveStoredValue,
+  loadSessionValue,
+  saveSessionValue,
+  clearSessionStorage,
   subscribeSessionBroadcast,
 } from "./ui/bridge.js";
 import { createStore, PREFS_KEY } from "./ui/store.js";
@@ -18,6 +21,7 @@ import { createDetailView } from "./ui/detail-view.js";
 import { createFilterBar } from "./ui/filter-bar.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
 import { createPrintController } from "./ui/print-document.js";
+import { createSessionCache } from "./ui/session-cache.js";
 import { createHydrator } from "./ui/hydrator.js";
 import {
   setupInactivityPrivacy,
@@ -30,12 +34,22 @@ const { LruCache, RequestGate } = window.EloisaReliability;
 
 const HOVER_DELAY_MS = 160;
 const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
+const REVALIDATE_RECENT_DAYS = 7;
 
 const store = createStore({ LruCache, RequestGate, clinical: C });
 const { state, myGate, patientGate } = store;
 
+const sessionCache = createSessionCache({
+  load: loadSessionValue,
+  save: saveSessionValue,
+  clear: clearSessionStorage,
+  clinical: C,
+});
+
 /** Local request deduplication map for detail fetches (not UI state). */
 const detailInFlight = new Map();
+/** @type {{ datePresetDays: number, fromDate: string, toDate: string }|null} */
+let activeMyRange = null;
 
 /** @type {ReturnType<typeof setTimeout>|null} */
 let hoverTimer = null;
@@ -206,6 +220,30 @@ function getViewportAttentionIds() {
   return ids;
 }
 
+function persistActiveMySessionCache() {
+  if (
+    !state.session?.loggedIn ||
+    state.myLoading ||
+    !activeMyRange ||
+    !state.myAttentions.length
+  ) {
+    return;
+  }
+  sessionCache
+    .writeRange({
+      session: state.session,
+      datePresetDays: activeMyRange.datePresetDays,
+      fromDate: activeMyRange.fromDate,
+      toDate: activeMyRange.toDate,
+      attentions: state.myAttentions,
+      rawCount: state.myRawCount,
+      hitCap: state.myHitCap,
+    })
+    .catch(() => {});
+}
+
+const scheduleSessionCacheSync = debounce(persistActiveMySessionCache, 1200);
+
 const refreshFiltersAfterHydration = debounce(() => {
   filterBar.sync();
   if (state.icFilter) {
@@ -225,6 +263,7 @@ const hydrator = createHydrator({
       detailView.render({ deferIfMenuOpen: true });
     }
     refreshFiltersAfterHydration();
+    scheduleSessionCacheSync();
   },
   onProgress: (progress) => filterBar.updateHydrationHint(progress),
   onSessionExpired: (msg) => handleSessionLost(msg),
@@ -435,6 +474,7 @@ async function ensureAttentionDetail(att) {
         if (store.getDisplayedAttentionId() === merged.id) {
           detailView.render({ deferIfMenuOpen: true });
         }
+        if (state.mode === "mine") scheduleSessionCacheSync();
       }
     } catch (err) {
       store.setDetailLoadingState(att.id, {
@@ -456,6 +496,8 @@ async function ensureAttentionDetail(att) {
 function handleSessionLost(message) {
   hydrator.cancel();
   detailInFlight.clear();
+  activeMyRange = null;
+  sessionCache.purge().catch(() => {});
   pdfViewer.clearCache();
   store.resetForLoggedOut();
   showGate({
@@ -468,32 +510,149 @@ function handleSessionLost(message) {
   });
 }
 
-async function loadMyAttentions() {
-  hydrator.cancel();
-  const reqToken = myGate.next();
-  dom.btnRefresh.classList.add("spinning");
-  store.beginLoadMyAttentions();
-
-  let fromDate;
-  let toDate;
+function resolveCurrentMyDateRange() {
   if (state.datePresetDays === -1 && state.customFrom && state.customTo) {
     const f = C.parseInputDate(state.customFrom);
     const t = C.parseInputDate(state.customTo);
     if (f && t) {
-      fromDate = C.formatRayenDateParam(f, false);
-      toDate = C.formatRayenDateParam(t, true);
+      return {
+        fromDate: C.formatRayenDateParam(f, false),
+        toDate: C.formatRayenDateParam(t, true),
+      };
     }
   }
-  if (!fromDate || !toDate) {
-    const range = store.computeDateRange(
-      state.datePresetDays >= 0 ? state.datePresetDays : 30
-    );
-    fromDate = range.fromDate;
-    toDate = range.toDate;
-    store.setCustomDateInputs(range.fromInput, range.toInput);
-    dom.inputFromDate.value = range.fromInput;
-    dom.inputToDate.value = range.toInput;
+  const range = store.computeDateRange(
+    state.datePresetDays >= 0 ? state.datePresetDays : 30
+  );
+  store.setCustomDateInputs(range.fromInput, range.toInput);
+  dom.inputFromDate.value = range.fromInput;
+  dom.inputToDate.value = range.toInput;
+  return { fromDate: range.fromDate, toDate: range.toDate };
+}
+
+function computeIncrementalRevalidationWindow(fromDate, toDate) {
+  const fullFromDate = C.parseRayenDate(fromDate);
+  const fullToDate = C.parseRayenDate(toDate);
+  if (state.datePresetDays >= 0 && state.datePresetDays <= REVALIDATE_RECENT_DAYS) {
+    return {
+      fromDate,
+      toDate,
+      windowFromTs: fullFromDate ? fullFromDate.getTime() : 0,
+    };
   }
+  const recent = store.computeDateRange(REVALIDATE_RECENT_DAYS);
+  const recentFromDate = C.parseRayenDate(recent.fromDate);
+  if (fullToDate && recentFromDate && fullToDate.getTime() < recentFromDate.getTime()) {
+    // Purely historical closed custom date range — no recent overlap to revalidate
+    return null;
+  }
+  const effectiveFrom =
+    fullFromDate && recentFromDate && fullFromDate.getTime() > recentFromDate.getTime()
+      ? fromDate
+      : recent.fromDate;
+  const effDate = C.parseRayenDate(effectiveFrom);
+  return {
+    fromDate: effectiveFrom,
+    toDate,
+    windowFromTs: effDate ? effDate.getTime() : 0,
+  };
+}
+
+function kickOffPostLoadHydration(extraTargets = []) {
+  if (!state.session?.loggedIn) return;
+  if (state.icFilter) {
+    hydrator.hydrateAllRemaining();
+    return;
+  }
+  if (extraTargets.length > 0) {
+    hydrator.enqueueTargets(extraTargets);
+  }
+  hydrator.hydrateVisible(25);
+}
+
+async function loadMyAttentions({ forceFull = false } = {}) {
+  hydrator.cancel();
+  activeMyRange = null;
+  const reqToken = myGate.next();
+  const { fromDate, toDate } = resolveCurrentMyDateRange();
+  const rangeMeta = { datePresetDays: state.datePresetDays, fromDate, toDate };
+
+  // 1. Instant RAM session-cache hit (< 50 ms) + silent incremental revalidation
+  if (!forceFull && state.session?.loggedIn) {
+    const cached = await sessionCache.readRange({
+      session: state.session,
+      ...rangeMeta,
+    });
+    if (!myGate.isCurrent(reqToken)) return;
+
+    if (cached) {
+      showWorkspace();
+      store.applyCachedMyAttentions({
+        session: state.session,
+        activePatient: state.activePatientOnScreen,
+        cachedAttentions: cached.attentions,
+        rawCount: cached.rawCount,
+        hitCap: cached.hitCap,
+      });
+      activeMyRange = rangeMeta;
+
+      const reval = computeIncrementalRevalidationWindow(fromDate, toDate);
+      if (!reval) {
+        const openTargets = store.resetHydrationForOpenAttentions();
+        kickOffPostLoadHydration(openTargets);
+        return;
+      }
+
+      dom.btnRefresh.classList.add("spinning");
+      try {
+        const res = await callEloisaBridge({
+          action: ACTIONS.FETCH_MY_ATTENTIONS,
+          fromDate: reval.fromDate,
+          toDate: reval.toDate,
+        });
+        if (!myGate.isCurrent(reqToken)) return;
+
+        if (!res || !res.ok) {
+          if (res && res.code === ERROR_CODES.ABORTED) return;
+          if (
+            res &&
+            (res.code === ERROR_CODES.NO_ELOISA_TAB ||
+              res.code === ERROR_CODES.NOT_LOGGED_IN ||
+              res.code === ERROR_CODES.SESSION_EXPIRED)
+          ) {
+            handleSessionLost(res.error);
+            return;
+          }
+          showToast("Mostrando caché de sesión · No se pudo actualizar recientes");
+          return;
+        }
+
+        store.mergeRecentMyAttentionsResult({
+          session: res.session,
+          activePatient: res.activePatient,
+          rawAttentions: res.attentions,
+          hitCap: res.hitCap,
+          windowFromTs: reval.windowFromTs,
+        });
+        const openTargets = store.resetHydrationForOpenAttentions();
+        persistActiveMySessionCache();
+        kickOffPostLoadHydration(openTargets);
+      } catch {
+        if (myGate.isCurrent(reqToken)) {
+          showToast("Mostrando caché de sesión · Error temporal al revalidar");
+        }
+      } finally {
+        if (myGate.isCurrent(reqToken)) {
+          dom.btnRefresh.classList.remove("spinning");
+        }
+      }
+      return;
+    }
+  }
+
+  // 2. Full fetch (cache miss or explicit Refresh button)
+  dom.btnRefresh.classList.add("spinning");
+  store.beginLoadMyAttentions();
 
   try {
     const res = await callEloisaBridge({
@@ -526,6 +685,7 @@ async function loadMyAttentions() {
       rawAttentions: res.attentions,
       hitCap: res.hitCap,
     });
+    activeMyRange = rangeMeta;
   } catch (err) {
     if (!myGate.isCurrent(reqToken)) return;
     store.setMyError(`Error inesperado: ${err && err.message ? err.message : err}`);
@@ -533,13 +693,8 @@ async function loadMyAttentions() {
     if (myGate.isCurrent(reqToken)) {
       dom.btnRefresh.classList.remove("spinning");
       store.finishLoadMyAttentions();
-      if (state.session?.loggedIn) {
-        if (state.icFilter) {
-          hydrator.hydrateAllRemaining();
-        } else {
-          hydrator.hydrateVisible(25);
-        }
-      }
+      persistActiveMySessionCache();
+      kickOffPostLoadHydration();
     }
   }
 }
@@ -715,7 +870,9 @@ function bindEvents() {
 
   dom.btnRefresh.addEventListener("click", () => {
     if (!state.session?.loggedIn) return initializeConnection();
-    return state.mode === "patientHistory" ? loadPatientHistory() : loadMyAttentions();
+    return state.mode === "patientHistory"
+      ? loadPatientHistory()
+      : loadMyAttentions({ forceFull: true });
   });
 
   dom.btnOpenEloisa.addEventListener("click", () => {
@@ -874,6 +1031,8 @@ function bindEvents() {
         (state.session.fnpId !== s.fnpId || state.session.nodeId !== s.nodeId);
       if (wasLoggedOut || userChanged) {
         detailInFlight.clear();
+        activeMyRange = null;
+        if (userChanged) sessionCache.purge().catch(() => {});
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);

@@ -145,3 +145,101 @@ test("reactive store actions emit exact dirty slices without external state writ
   ]);
   assert.equal(store.state.privacyMode, false);
 });
+
+test("applyCachedMyAttentions and mergeRecentMyAttentionsResult preserve hydrated history while refreshing recent/open encounters", () => {
+  const store = createStore({ LruCache, RequestGate, clinical });
+  const session = { loggedIn: true, nodeId: 5576, fnpId: 100001 };
+
+  const oldClosed = {
+    ...clinical.normalizeAttention({
+      Id: 10,
+      Fecha: "20261001 100000",
+      RutPaciente: "111111111",
+      NombreCompleto: "Paciente Histórico",
+      EstadoAtencion: 2,
+      Recetas: [{ Id: 700, TipoReceta: "Crónica" }],
+    }),
+    docsHydrated: true,
+  };
+  const recentClosed = {
+    ...clinical.normalizeAttention({
+      Id: 20,
+      Fecha: "20261202 100000",
+      RutPaciente: "222222222",
+      NombreCompleto: "Paciente Reciente Cerrado",
+      EstadoAtencion: 2,
+      Recetas: [{ Id: 701, TipoReceta: "Crónica" }],
+    }),
+    docsHydrated: true,
+  };
+  const recentOpen = {
+    ...clinical.normalizeAttention({
+      Id: 30,
+      Fecha: "20261203 100000",
+      RutPaciente: "333333333",
+      NombreCompleto: "Paciente Reciente Abierto",
+      EstadoAtencion: 1,
+    }),
+    docsHydrated: true,
+  };
+
+  store.applyCachedMyAttentions({
+    session,
+    activePatient: null,
+    cachedAttentions: [oldClosed, recentClosed, recentOpen],
+    rawCount: 3,
+    hitCap: false,
+  });
+  assert.equal(store.state.myAttentions.length, 3);
+
+  // Revalidate last 7 days: Id 20 still closed (returns without Recetas in bulk),
+  // Id 30 now closed (must re-hydrate), Id 40 brand-new today!
+  const windowFromTs = clinical.parseRayenDate("20261127 000000").getTime();
+  store.mergeRecentMyAttentionsResult({
+    session,
+    activePatient: null,
+    windowFromTs,
+    hitCap: false,
+    rawAttentions: [
+      {
+        Id: 20,
+        Fecha: "20261202 100000",
+        RutPaciente: "222222222",
+        NombreCompleto: "Paciente Reciente Cerrado",
+        EstadoAtencion: 2,
+        Recetas: [],
+      },
+      {
+        Id: 30,
+        Fecha: "20261203 100000",
+        RutPaciente: "333333333",
+        NombreCompleto: "Paciente Reciente Abierto",
+        EstadoAtencion: 2, // closed now!
+      },
+      {
+        Id: 40,
+        Fecha: "20261204 090000",
+        RutPaciente: "444444444",
+        NombreCompleto: "Paciente Nuevo Hoy",
+        EstadoAtencion: 1,
+      },
+    ],
+  });
+
+  assert.equal(store.state.myAttentions.length, 4);
+  // Historical record preserved untouched with its hydrated Rx
+  assert.equal(store.findAttentionById(10).recetas.length, 1);
+  // Recent closed encounter kept its hydrated Rx despite bulk omission
+  assert.equal(store.findAttentionById(20).docsHydrated, true);
+  assert.equal(store.findAttentionById(20).recetas.length, 1);
+  // Previously open encounter updated padlock to closed & queued for fresh re-hydration
+  assert.equal(store.findAttentionById(30).flags.abierta, false);
+  assert.equal(store.findAttentionById(30).docsHydrated, false);
+  // Brand new encounter added at top
+  assert.equal(store.state.myAttentions[0].id, 40);
+  assert.equal(store.state.myAttentions[0].flags.abierta, true);
+
+  const openTargets = store.resetHydrationForOpenAttentions();
+  assert.equal(openTargets.length, 1);
+  assert.equal(openTargets[0].id, 40);
+});
