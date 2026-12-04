@@ -1,5 +1,7 @@
 /**
- * Thin Side Panel orchestrator wiring store, views, PDF viewer, hydrator, and shortcuts.
+ * Thin reactive Side Panel orchestrator.
+ * All state flows through `store.*` actions -> reactive dirty-slice renders,
+ * and all browser extension APIs flow through `ui/bridge.js`.
  */
 import * as C from "./lib/clinical/index.js";
 import { debounce, copyTextToClipboard } from "./ui/dom.js";
@@ -10,17 +12,9 @@ import {
   saveStoredValue,
   subscribeSessionBroadcast,
 } from "./ui/bridge.js";
-
-const { ACTIONS, ERROR_CODES } = C;
 import { createStore, PREFS_KEY } from "./ui/store.js";
-import {
-  renderAttentionList,
-  syncListSelectionClasses,
-  updateRowIndicators,
-  appendMoreIfNearBottom,
-  ensureAttentionRendered,
-} from "./ui/list-view.js";
-import { renderDetailView } from "./ui/detail-view.js";
+import { createListView } from "./ui/list-view.js";
+import { createDetailView } from "./ui/detail-view.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
 import { createHydrator } from "./ui/hydrator.js";
 import {
@@ -29,6 +23,7 @@ import {
   bindKeyboardShortcuts,
 } from "./ui/shortcuts.js";
 
+const { ACTIONS, ERROR_CODES } = C;
 const { LruCache, RequestGate } = window.EloisaReliability;
 
 const HOVER_DELAY_MS = 160;
@@ -37,10 +32,14 @@ const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
 const store = createStore({ LruCache, RequestGate, clinical: C });
 const { state, myGate, patientGate } = store;
 
+/** @type {ReturnType<typeof setTimeout>|null} */
 let hoverTimer = null;
+/** @type {ReturnType<typeof setTimeout>|null} */
 let toastTimer = null;
+/** @type {ReturnType<typeof setInterval>|null} */
 let activePatientPollTimer = null;
 
+/** @param {string} id @returns {any} */
 const $ = (id) => document.getElementById(id);
 
 const dom = {
@@ -125,7 +124,7 @@ const dom = {
 function showToast(msg) {
   dom.toast.textContent = msg;
   dom.toast.classList.remove("hidden");
-  clearTimeout(toastTimer);
+  if (toastTimer != null) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => dom.toast.classList.add("hidden"), 2000);
 }
 
@@ -143,6 +142,44 @@ const pdfViewer = createPdfViewer({
   showToast,
 });
 
+const listView = createListView({
+  dom,
+  store,
+  clinical: C,
+  callbacks: {
+    onPin: handleTogglePin,
+    onExpand: handleExpandAttention,
+    onHover: scheduleHoverPreview,
+    onLeave: cancelHoverPreview,
+    onOpenDocGroup: handleListDocIconClick,
+    onTogglePatientGroup: (key) => store.togglePatientGroup(key),
+  },
+});
+
+const detailView = createDetailView({
+  dom,
+  store,
+  clinical: C,
+  callbacks: {
+    onCopy: copyWithToast,
+    onOpenHistory: openPatientFullHistory,
+    onOpenDoc: (doc, actionMode) => {
+      if (actionMode === "download") pdfViewer.downloadDoc(doc);
+      else pdfViewer.openDocs([doc], 0);
+    },
+    onOpenDocGroup: (docs) => pdfViewer.openDocs(docs, 0),
+    onGoToEloisaWithRut: async (rut) => {
+      await copyTextToClipboard(rut);
+      await openOrFocusEloisaTab().catch(() => {});
+      showToast("RUN copiado · Pestaña de Eloísa enfocada");
+    },
+    onSelectFromTimeline: (att) => {
+      store.selectFromTimeline(att.id);
+      ensureAttentionDetail(att);
+    },
+  },
+});
+
 function getViewportAttentionIds() {
   const listRect = dom.attentionList.getBoundingClientRect();
   if (!(listRect.height > 0)) return [];
@@ -151,7 +188,7 @@ function getViewportAttentionIds() {
   for (const card of cards) {
     const r = card.getBoundingClientRect();
     if (r.bottom >= listRect.top - 120 && r.top <= listRect.bottom + 240) {
-      ids.push(Number(card.dataset.id));
+      ids.push(Number(/** @type {HTMLElement} */ (card).dataset.id));
     }
   }
   return ids;
@@ -164,12 +201,9 @@ const hydrator = createHydrator({
   RequestGate,
   getViewportAttentionIds,
   onRowUpdated: (att) => {
-    updateRowIndicators(dom.attentionList, att, {
-      clinical: C,
-      onOpenDocGroup: handleListDocIconClick,
-    });
+    listView.updateRow(att);
     if (store.getDisplayedAttentionId() === att.id) {
-      renderDetail();
+      detailView.render();
     }
   },
   onSessionExpired: (msg) => handleSessionLost(msg),
@@ -177,37 +211,11 @@ const hydrator = createHydrator({
 });
 
 const inactivityPrivacy = setupInactivityPrivacy({
-  state,
+  isActiveSession: () => Boolean(state.session?.loggedIn),
+  isPrivacyOn: () => state.privacyMode,
   inactivityMs: INACTIVITY_PRIVACY_MS,
-  onActivate: () => updateHeaderUI(),
+  onActivate: () => store.setPrivacyMode(true),
 });
-
-async function loadPreferences() {
-  const stored = await loadStoredValue(PREFS_KEY);
-  store.applyPreferences(stored);
-}
-
-function savePreferences() {
-  saveStoredValue(PREFS_KEY, store.serializePreferences());
-}
-
-function showGate({ icon, title, message, showOpenBtn = true }) {
-  dom.gateIcon.textContent = icon;
-  dom.gateTitle.textContent = title;
-  dom.gateMessage.textContent = message;
-  dom.btnOpenEloisa.classList.toggle("hidden", !showOpenBtn);
-  dom.gateView.classList.remove("hidden");
-  dom.workspace.classList.add("hidden");
-  dom.filtersSection.classList.add("hidden");
-  dom.patientHistoryBar.classList.add("hidden");
-  dom.activePatientBar.classList.add("hidden");
-}
-
-function showWorkspace() {
-  dom.gateView.classList.add("hidden");
-  dom.workspace.classList.remove("hidden");
-  dom.filtersSection.classList.remove("hidden");
-}
 
 function applySplitRatio() {
   const isWide = window.innerWidth >= 520;
@@ -297,66 +305,42 @@ function updateHeaderUI() {
   applySplitRatio();
 }
 
+// Reactive store subscription: UI slices stay automatically synchronized
+store.subscribe((slices) => {
+  if (slices.has("header")) updateHeaderUI();
+  else if (slices.has("split")) applySplitRatio();
+
+  if (slices.has("list")) listView.render();
+  else if (slices.has("selection")) listView.syncSelection();
+
+  if (slices.has("detail")) detailView.render();
+  if (slices.has("prefs")) saveStoredValue(PREFS_KEY, store.serializePreferences());
+});
+
+function showGate({ icon, title, message, showOpenBtn = true }) {
+  dom.gateIcon.textContent = icon;
+  dom.gateTitle.textContent = title;
+  dom.gateMessage.textContent = message;
+  dom.btnOpenEloisa.classList.toggle("hidden", !showOpenBtn);
+  dom.gateView.classList.remove("hidden");
+  dom.workspace.classList.add("hidden");
+  dom.filtersSection.classList.add("hidden");
+  dom.patientHistoryBar.classList.add("hidden");
+  dom.activePatientBar.classList.add("hidden");
+}
+
+function showWorkspace() {
+  dom.gateView.classList.add("hidden");
+  dom.workspace.classList.remove("hidden");
+  dom.filtersSection.classList.remove("hidden");
+}
+
 function handleListDocIconClick(att, docs) {
   if (!att || !docs || !docs.length) return;
-  clearTimeout(hoverTimer);
-  state.pinnedId = att.id;
-  state.previewedId = null;
-  syncListSelectionClasses(dom.attentionList, state);
-  renderDetail();
+  if (hoverTimer != null) clearTimeout(hoverTimer);
+  store.pinAttention(att.id);
   ensureAttentionDetail(att);
   pdfViewer.openDocs(docs, 0);
-}
-
-function renderList() {
-  renderAttentionList({
-    dom,
-    store,
-    clinical: C,
-    callbacks: {
-      onPin: pinAttention,
-      onExpand: expandAttention,
-      onHover: scheduleHoverPreview,
-      onLeave: cancelHoverPreview,
-      onOpenDocGroup: handleListDocIconClick,
-      onTogglePatientGroup: (key) => {
-        if (state.expandedPatients.has(key)) state.expandedPatients.delete(key);
-        else state.expandedPatients.add(key);
-        renderList();
-      },
-    },
-  });
-}
-
-function renderDetail() {
-  renderDetailView({
-    dom,
-    store,
-    clinical: C,
-    callbacks: {
-      onCopy: copyWithToast,
-      onOpenHistory: openPatientFullHistory,
-      onOpenDoc: (doc, actionMode) => {
-        if (actionMode === "download") pdfViewer.downloadDoc(doc);
-        else pdfViewer.openDocs([doc], 0);
-      },
-      onOpenDocGroup: (docs) => pdfViewer.openDocs(docs, 0),
-      onGoToEloisaWithRut: async (rut) => {
-        await copyTextToClipboard(rut);
-        await openOrFocusEloisaTab().catch(() => {});
-        showToast("RUN copiado · Pestaña de Eloísa enfocada");
-      },
-      onSelectFromTimeline: (att) => {
-        state.patientHistoryView = "individual";
-        state.pinnedId = att.id;
-        state.previewedId = null;
-        updateHeaderUI();
-        renderList();
-        renderDetail();
-        ensureAttentionDetail(att);
-      },
-    },
-  });
 }
 
 async function ensureAttentionDetail(att) {
@@ -373,11 +357,8 @@ async function ensureAttentionDetail(att) {
   if (state.detailCache.has(att.id) && (att.docsHydrated || state.fullAttCache.has(att.id))) {
     const merged = store.applyCachedDataToAttention(att);
     store.replaceAttention(merged);
-    updateRowIndicators(dom.attentionList, merged, {
-      clinical: C,
-      onOpenDocGroup: handleListDocIconClick,
-    });
-    if (store.getDisplayedAttentionId() === att.id) renderDetail();
+    listView.updateRow(merged);
+    if (store.getDisplayedAttentionId() === att.id) detailView.render();
     return;
   }
 
@@ -386,7 +367,7 @@ async function ensureAttentionDetail(att) {
   }
 
   store.setDetailLoadingState(att.id, { loading: true, error: "" });
-  if (store.getDisplayedAttentionId() === att.id) renderDetail();
+  if (store.getDisplayedAttentionId() === att.id) detailView.render();
 
   const promise = (async () => {
     try {
@@ -409,38 +390,25 @@ async function ensureAttentionDetail(att) {
           loading: false,
           error: (res && res.error) || "No se pudo cargar el detalle complementario.",
         });
-        if (store.getDisplayedAttentionId() === current.id) renderDetail();
+        if (store.getDisplayedAttentionId() === current.id) detailView.render();
         return;
       }
 
-      const resolvedUid = res.idUsuario || current.idUsuario || 0;
-      let merged = current;
-
-      if (res.fullAttention) {
-        merged = store.applyFullAttention(current.id, res.fullAttention, resolvedUid) || current;
-      } else if (!current.docsHydrated) {
-        merged = store.markDocsHydrated(current.id, resolvedUid) || current;
-      }
-
-      if (res.detail) {
-        state.detailCache.set(current.id, { detail: res.detail, idUsuario: resolvedUid });
-        merged = C.mergeAttentionDetail(merged, res.detail, resolvedUid);
-      } else {
-        merged = { ...merged, detailLoaded: true, detailLoading: false, detailError: "" };
-      }
-
-      store.replaceAttention(merged);
-      updateRowIndicators(dom.attentionList, merged, {
-        clinical: C,
-        onOpenDocGroup: handleListDocIconClick,
+      const merged = store.applyDetailResponse(current.id, {
+        detail: res.detail,
+        fullAttention: res.fullAttention,
+        idUsuario: res.idUsuario || 0,
       });
-      if (store.getDisplayedAttentionId() === merged.id) renderDetail();
+      if (merged) {
+        listView.updateRow(merged);
+        if (store.getDisplayedAttentionId() === merged.id) detailView.render();
+      }
     } catch (err) {
       store.setDetailLoadingState(att.id, {
         loading: false,
         error: String(err && err.message ? err.message : err),
       });
-      if (store.getDisplayedAttentionId() === att.id) renderDetail();
+      if (store.getDisplayedAttentionId() === att.id) detailView.render();
     } finally {
       state.detailInFlight.delete(att.id);
     }
@@ -453,9 +421,7 @@ async function ensureAttentionDetail(att) {
 function handleSessionLost(message) {
   hydrator.cancel();
   pdfViewer.clearCache();
-  store.clearClinicalMemory();
-  state.session = null;
-  updateHeaderUI();
+  store.resetForLoggedOut();
   showGate({
     icon: "🔐",
     title: "Sesión de Eloísa no activa",
@@ -469,10 +435,8 @@ function handleSessionLost(message) {
 async function loadMyAttentions() {
   hydrator.cancel();
   const reqToken = myGate.next();
-  state.myLoading = true;
-  state.myError = "";
   dom.btnRefresh.classList.add("spinning");
-  renderList();
+  store.beginLoadMyAttentions();
 
   let fromDate;
   let toDate;
@@ -490,10 +454,9 @@ async function loadMyAttentions() {
     );
     fromDate = range.fromDate;
     toDate = range.toDate;
-    state.customFrom = range.fromInput;
-    state.customTo = range.toInput;
-    dom.inputFromDate.value = state.customFrom;
-    dom.inputToDate.value = state.customTo;
+    store.setCustomDateInputs(range.fromInput, range.toInput);
+    dom.inputFromDate.value = range.fromInput;
+    dom.inputToDate.value = range.toInput;
   }
 
   try {
@@ -516,34 +479,25 @@ async function loadMyAttentions() {
         handleSessionLost(res.error);
         return;
       }
-      state.myError = (res && res.error) || "Error al consultar atenciones.";
+      store.setMyError((res && res.error) || "Error al consultar atenciones.");
       return;
     }
 
-    state.session = res.session;
-    state.activePatientOnScreen = res.activePatient || null;
-    const rawList = Array.isArray(res.attentions) ? res.attentions : [];
-    state.myRawCount = rawList.length;
-    state.myHitCap = Boolean(res.hitCap);
-
-    state.myAttentions = rawList
-      .map(C.normalizeAttention)
-      .filter(Boolean)
-      .sort((a, b) => b.fechaTs - a.fechaTs)
-      .map((att) => store.applyCachedDataToAttention(att));
-
     showWorkspace();
-    updateHeaderUI();
+    store.applyMyAttentionsResult({
+      session: res.session,
+      activePatient: res.activePatient,
+      rawAttentions: res.attentions,
+      hitCap: res.hitCap,
+    });
   } catch (err) {
     if (!myGate.isCurrent(reqToken)) return;
-    state.myError = `Error inesperado: ${err && err.message ? err.message : err}`;
+    store.setMyError(`Error inesperado: ${err && err.message ? err.message : err}`);
   } finally {
     if (myGate.isCurrent(reqToken)) {
-      state.myLoading = false;
       dom.btnRefresh.classList.remove("spinning");
+      store.finishLoadMyAttentions();
       if (state.session?.loggedIn) {
-        renderList();
-        renderDetail();
         hydrator.hydrateVisible(25);
       }
     }
@@ -553,37 +507,16 @@ async function loadMyAttentions() {
 async function openPatientFullHistory(att) {
   if (!att) return;
   hydrator.cancel();
-  patientGate.invalidate();
-  state.mode = "patientHistory";
-  state.patientContext = {
-    idUsuario: att.idUsuario || 0,
-    attentionId: att.id,
-    idCita: att.idCita,
-    patientName: att.patientName,
-    rutFormatted: att.rutFormatted,
-    rutRaw: att.rutRaw,
-    ageText: att.ageText,
-    sexLabel: att.sexLabel,
-  };
-  state.patientHistoryOnlyMine = false;
-  state.patientHistoryView = "individual";
-  state.patientAttentions = [];
-  state.patientRawCount = 0;
-  state.searchQuery = "";
   dom.searchInput.value = "";
   dom.btnClearSearch.classList.add("hidden");
-  state.pinnedId = att.id;
-  state.previewedId = null;
-  updateHeaderUI();
+  store.enterPatientHistory(att);
   await loadPatientHistory();
 }
 
 async function loadPatientHistory() {
   if (!state.patientContext) return;
   const reqToken = patientGate.next();
-  state.patientLoading = true;
-  state.patientError = "";
-  renderList();
+  store.beginLoadPatientHistory();
 
   const range = store.computeDateRange(state.patientHistoryRangeDays || 365);
 
@@ -605,56 +538,26 @@ async function loadPatientHistory() {
         handleSessionLost(res.error);
         return;
       }
-      state.patientError =
-        (res && res.error) || "No se pudo cargar el historial del paciente.";
+      store.setPatientError(
+        (res && res.error) || "No se pudo cargar el historial del paciente."
+      );
       return;
     }
 
-    if (res.idUsuario && state.patientContext) {
-      state.patientContext.idUsuario = res.idUsuario;
-    }
-
-    const rawList = Array.isArray(res.attentions) ? res.attentions : [];
-    state.patientRawCount = rawList.length;
-    state.patientHitCap = Boolean(res.hitCap);
-
-    const normalized = rawList
-      .map((raw) => {
-        const att = C.normalizeAttention(raw);
-        if (!att) return null;
-        const uid = att.idUsuario || res.idUsuario || 0;
-        const hydrated = { ...att, idUsuario: uid, docsHydrated: true };
-
-        state.fullAttCache.set(hydrated.id, { fullAttention: raw, idUsuario: uid });
-        const inMine = state.myAttentions.find((a) => a.id === hydrated.id);
-        if (inMine && !inMine.docsHydrated) {
-          store.applyFullAttention(inMine.id, raw, uid);
-        }
-
-        if (state.detailCache.has(hydrated.id)) {
-          const cached = state.detailCache.get(hydrated.id);
-          return C.mergeAttentionDetail(hydrated, cached.detail, cached.idUsuario);
-        }
-        return hydrated;
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.fechaTs - a.fechaTs);
-
-    state.patientAttentions = normalized;
-    if (normalized.length && !normalized.some((a) => a.id === state.pinnedId)) {
-      state.pinnedId = normalized[0].id;
-    }
+    store.applyPatientHistoryResult({
+      idUsuario: res.idUsuario || 0,
+      rawAttentions: res.attentions,
+      hitCap: res.hitCap,
+    });
 
     const current = store.findAttentionById(state.pinnedId);
     if (current) ensureAttentionDetail(current);
   } catch (err) {
     if (!patientGate.isCurrent(reqToken)) return;
-    state.patientError = String(err && err.message ? err.message : err);
+    store.setPatientError(String(err && err.message ? err.message : err));
   } finally {
     if (patientGate.isCurrent(reqToken)) {
-      state.patientLoading = false;
-      renderList();
-      renderDetail();
+      store.finishLoadPatientHistory();
     }
   }
 }
@@ -676,10 +579,8 @@ async function initializeConnection() {
       );
       return;
     }
-    state.session = res.session;
-    state.activePatientOnScreen = res.activePatient || null;
     showWorkspace();
-    updateHeaderUI();
+    store.setSession(res.session, res.activePatient || null);
     inactivityPrivacy.reset();
     await loadMyAttentions();
   } catch (err) {
@@ -691,47 +592,32 @@ async function initializeConnection() {
   }
 }
 
-function pinAttention(att) {
+function handleTogglePin(att) {
   if (!att) return;
-  clearTimeout(hoverTimer);
-  if (state.pinnedId === att.id) {
-    state.pinnedId = null;
-    state.previewedId = att.id;
-  } else {
-    state.pinnedId = att.id;
-    state.previewedId = null;
-  }
-  syncListSelectionClasses(dom.attentionList, state);
-  renderDetail();
+  if (hoverTimer != null) clearTimeout(hoverTimer);
+  store.togglePin(att.id);
   ensureAttentionDetail(att);
 }
 
-function expandAttention(att) {
+function handleExpandAttention(att) {
   if (!att) return;
-  clearTimeout(hoverTimer);
-  state.pinnedId = att.id;
-  state.previewedId = null;
-  state.readerExpanded = true;
-  updateHeaderUI();
-  syncListSelectionClasses(dom.attentionList, state);
-  renderDetail();
+  if (hoverTimer != null) clearTimeout(hoverTimer);
+  store.expandAttention(att.id);
   ensureAttentionDetail(att);
 }
 
 function scheduleHoverPreview(att) {
   if (!state.hoverPreviewEnabled || state.pinnedId != null) return;
-  clearTimeout(hoverTimer);
+  if (hoverTimer != null) clearTimeout(hoverTimer);
   hoverTimer = setTimeout(() => {
-    if (state.pinnedId != null || state.previewedId === att.id) return;
-    state.previewedId = att.id;
-    syncListSelectionClasses(dom.attentionList, state);
-    renderDetail();
-    ensureAttentionDetail(att);
+    if (store.setPreviewed(att.id)) {
+      ensureAttentionDetail(att);
+    }
   }, HOVER_DELAY_MS);
 }
 
 function cancelHoverPreview() {
-  clearTimeout(hoverTimer);
+  if (hoverTimer != null) clearTimeout(hoverTimer);
 }
 
 function stepSelection(delta) {
@@ -742,11 +628,8 @@ function stepSelection(delta) {
   const nextIdx = Math.max(0, Math.min(visible.length - 1, idx === -1 ? 0 : idx + delta));
   const nextAtt = visible[nextIdx];
   if (!nextAtt) return;
-  state.pinnedId = nextAtt.id;
-  state.previewedId = null;
-  ensureAttentionRendered(nextAtt.id);
-  syncListSelectionClasses(dom.attentionList, state);
-  renderDetail();
+  listView.ensureRendered(nextAtt.id);
+  store.pinAttention(nextAtt.id);
   ensureAttentionDetail(nextAtt);
   const card = dom.attentionList.querySelector(`.att-card[data-id="${nextAtt.id}"]`);
   if (card) card.scrollIntoView({ block: "nearest" });
@@ -763,16 +646,7 @@ async function syncActivePatientOnce() {
   try {
     const res = await callEloisaBridge({ action: ACTIONS.GET_ACTIVE_PATIENT });
     if (res && res.ok) {
-      const prevKey = `${state.activePatientOnScreen?.rutRaw || ""}|${
-        state.activePatientOnScreen?.name || ""
-      }`;
-      const nextAp = res.activePatient || null;
-      const nextKey = `${nextAp?.rutRaw || ""}|${nextAp?.name || ""}`;
-      if (nextKey !== prevKey) {
-        state.activePatientOnScreen = nextAp;
-        state.activePatientDismissed = false;
-        updateHeaderUI();
-      }
+      store.setActivePatient(res.activePatient || null);
     }
   } catch {
     // Non-critical background sync
@@ -781,29 +655,21 @@ async function syncActivePatientOnce() {
 
 function bindEvents() {
   dom.btnHoverToggle.addEventListener("click", () => {
-    state.hoverPreviewEnabled = !state.hoverPreviewEnabled;
-    if (!state.hoverPreviewEnabled && state.pinnedId == null) {
-      state.previewedId = null;
-      renderDetail();
-    }
-    savePreferences();
-    updateHeaderUI();
+    const enabled = store.toggleHoverPreview();
     showToast(
-      state.hoverPreviewEnabled
+      enabled
         ? "Vista previa al pasar el cursor activada"
         : "Vista previa hover desactivada (solo clic)"
     );
   });
 
   dom.btnPrivacy.addEventListener("click", () => {
-    state.privacyMode = !state.privacyMode;
-    updateHeaderUI();
-    if (!state.privacyMode) inactivityPrivacy.reset();
+    const isNowPrivate = store.togglePrivacyMode();
+    if (!isNowPrivate) inactivityPrivacy.reset();
   });
 
   dom.btnDisablePrivacy.addEventListener("click", () => {
-    state.privacyMode = false;
-    updateHeaderUI();
+    store.setPrivacyMode(false);
     inactivityPrivacy.reset();
   });
 
@@ -821,65 +687,37 @@ function bindEvents() {
   dom.btnFilterActivePatient.addEventListener("click", () => {
     const ap = state.activePatientOnScreen;
     if (!ap) return;
-    const q = ap.rutRaw ? C.formatRut(ap.rutRaw) : ap.name;
-    state.searchQuery = q;
+    const q = ap.rutRaw ? C.formatRut(ap.rutRaw) : ap.name || "";
     dom.searchInput.value = q;
     dom.btnClearSearch.classList.toggle("hidden", !q);
-    renderList();
+    store.setSearchQuery(q);
     const first = store.getVisibleAttentions()[0];
     if (first) {
-      state.pinnedId = first.id;
-      state.previewedId = null;
-      syncListSelectionClasses(dom.attentionList, state);
-      renderDetail();
+      store.pinAttention(first.id);
       ensureAttentionDetail(first);
     }
   });
 
-  dom.btnDismissActivePatient.addEventListener("click", () => {
-    state.activePatientDismissed = true;
-    updateHeaderUI();
-  });
+  dom.btnDismissActivePatient.addEventListener("click", () => store.dismissActivePatient());
 
   dom.btnBackToMine.addEventListener("click", () => {
-    patientGate.invalidate();
     hydrator.cancel();
-    state.mode = "mine";
-    state.patientHistoryView = "individual";
-    state.patientContext = null;
-    state.patientAttentions = [];
-    state.searchQuery = "";
     dom.searchInput.value = "";
     dom.btnClearSearch.classList.add("hidden");
-    state.readerExpanded = false;
-    updateHeaderUI();
-    renderList();
-    renderDetail();
+    store.exitPatientHistory();
     hydrator.hydrateVisible(25);
   });
 
-  dom.btnHistoryTimeline.addEventListener("click", () => {
-    state.patientHistoryView =
-      state.patientHistoryView === "timeline" ? "individual" : "timeline";
-    updateHeaderUI();
-    renderDetail();
-  });
-
-  dom.btnHistoryOnlyMine.addEventListener("click", () => {
-    state.patientHistoryOnlyMine = !state.patientHistoryOnlyMine;
-    updateHeaderUI();
-    renderList();
-    if (state.patientHistoryView === "timeline") renderDetail();
-  });
+  dom.btnHistoryTimeline.addEventListener("click", () => store.togglePatientHistoryView());
+  dom.btnHistoryOnlyMine.addEventListener("click", () => store.togglePatientHistoryOnlyMine());
 
   dom.selectPatientRange.addEventListener("change", () => {
-    state.patientHistoryRangeDays = Number(dom.selectPatientRange.value) || 365;
+    store.setPatientHistoryRange(Number(dom.selectPatientRange.value) || 365);
     loadPatientHistory();
   });
 
   const applySearch = debounce(() => {
-    renderList();
-    renderDetail();
+    store.setSearchQuery(dom.searchInput.value);
     hydrator.hydrateVisible(20);
   }, 110);
 
@@ -889,24 +727,21 @@ function bindEvents() {
   dom.attentionList.addEventListener(
     "scroll",
     () => {
-      appendMoreIfNearBottom(dom.attentionList);
+      listView.appendMoreIfNearBottom();
       onListScrollHydrate();
     },
     { passive: true }
   );
 
   dom.searchInput.addEventListener("input", () => {
-    state.searchQuery = dom.searchInput.value;
-    dom.btnClearSearch.classList.toggle("hidden", !state.searchQuery);
+    dom.btnClearSearch.classList.toggle("hidden", !dom.searchInput.value);
     applySearch();
   });
 
   dom.btnClearSearch.addEventListener("click", () => {
-    state.searchQuery = "";
     dom.searchInput.value = "";
     dom.btnClearSearch.classList.add("hidden");
-    renderList();
-    renderDetail();
+    store.setSearchQuery("");
     hydrator.hydrateVisible(20);
     dom.searchInput.focus();
   });
@@ -919,10 +754,8 @@ function bindEvents() {
       dom.customDateRow.classList.remove("hidden");
       return;
     }
-    state.datePresetDays = val;
     dom.customDateRow.classList.add("hidden");
-    savePreferences();
-    updateHeaderUI();
+    store.setDatePreset(val);
     loadMyAttentions();
   });
 
@@ -937,75 +770,39 @@ function bindEvents() {
     const toVal = dom.inputToDate.value;
     if (!fromVal || !toVal) return showToast("Selecciona fecha de inicio y término");
     if (fromVal > toVal) return showToast("La fecha inicial no puede ser mayor a la final");
-    state.datePresetDays = -1;
-    state.customFrom = fromVal;
-    state.customTo = toVal;
     dom.optionsDrawer.classList.add("hidden");
     dom.btnToggleOptions.setAttribute("aria-expanded", "false");
-    updateHeaderUI();
+    store.setCustomDateRange(fromVal, toVal);
     loadMyAttentions();
   });
 
-  dom.btnViewChrono.addEventListener("click", () => {
-    state.viewMode = "chrono";
-    savePreferences();
-    updateHeaderUI();
-    renderList();
-  });
-
-  dom.btnViewPatients.addEventListener("click", () => {
-    state.viewMode = "patients";
-    savePreferences();
-    updateHeaderUI();
-    renderList();
-  });
-
-  dom.btnFilterAnamnesis.addEventListener("click", () => {
-    state.onlyWithAnamnesis = !state.onlyWithAnamnesis;
-    updateHeaderUI();
-    renderList();
-  });
-
-  dom.btnUnpin.addEventListener("click", () => {
-    state.pinnedId = null;
-    syncListSelectionClasses(dom.attentionList, state);
-    renderDetail();
-  });
-
+  dom.btnViewChrono.addEventListener("click", () => store.setViewMode("chrono"));
+  dom.btnViewPatients.addEventListener("click", () => store.setViewMode("patients"));
+  dom.btnFilterAnamnesis.addEventListener("click", () => store.toggleOnlyWithAnamnesis());
+  dom.btnUnpin.addEventListener("click", () => store.unpin());
   dom.btnPrevAtt.addEventListener("click", () => stepSelection(-1));
   dom.btnNextAtt.addEventListener("click", () => stepSelection(1));
-
-  dom.btnToggleExpand.addEventListener("click", () => {
-    state.readerExpanded = !state.readerExpanded;
-    updateHeaderUI();
-  });
+  dom.btnToggleExpand.addEventListener("click", () => store.toggleReaderExpanded());
 
   pdfViewer.bindEvents();
-  bindSplitResize({ dom, state, applySplitRatio, onCommit: savePreferences });
+  bindSplitResize({
+    dom,
+    onDragRatio: (ratio) => store.setSplitRatio(ratio),
+    onCommit: () => store.commitSplitRatio(),
+    onWindowResize: applySplitRatio,
+  });
   bindKeyboardShortcuts({
     dom,
-    state,
+    getState: () => state,
     pdfViewer,
     onStepSelection: stepSelection,
     onResetPrivacy: () => {
-      state.privacyMode = false;
-      updateHeaderUI();
+      store.setPrivacyMode(false);
       inactivityPrivacy.reset();
     },
-    onExitTimeline: () => {
-      state.patientHistoryView = "individual";
-      updateHeaderUI();
-      renderDetail();
-    },
-    onCollapseReader: () => {
-      state.readerExpanded = false;
-      updateHeaderUI();
-    },
-    onUnpin: () => {
-      state.pinnedId = null;
-      syncListSelectionClasses(dom.attentionList, state);
-      renderDetail();
-    },
+    onExitTimeline: () => store.setPatientHistoryView("individual"),
+    onCollapseReader: () => store.setReaderExpanded(false),
+    onUnpin: () => store.unpin(),
   });
 
   subscribeSessionBroadcast((s) => {
@@ -1014,14 +811,14 @@ function bindEvents() {
       const userChanged =
         state.session &&
         (state.session.fnpId !== s.fnpId || state.session.nodeId !== s.nodeId);
-      state.session = s;
       if (wasLoggedOut || userChanged) {
         store.clearClinicalMemory();
-        state.session = s;
         showWorkspace();
-        updateHeaderUI();
+        store.setSession(s);
         inactivityPrivacy.reset();
         loadMyAttentions();
+      } else {
+        store.setSession(s);
       }
     } else {
       handleSessionLost(
@@ -1032,12 +829,13 @@ function bindEvents() {
 }
 
 async function boot() {
-  await loadPreferences();
+  const stored = await loadStoredValue(PREFS_KEY);
+  store.applyPreferences(stored);
   bindEvents();
   updateHeaderUI();
   await initializeConnection();
 
-  clearInterval(activePatientPollTimer);
+  if (activePatientPollTimer != null) clearInterval(activePatientPollTimer);
   activePatientPollTimer = setInterval(syncActivePatientOnce, 8000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") syncActivePatientOnce();

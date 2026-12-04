@@ -4,14 +4,26 @@
  * into a single HistorialAtencion call, and routes all mutations cleanly through store actions.
  */
 
+/**
+ * @param {{
+ *   store: any,
+ *   callBridge: (msg: any) => Promise<any>,
+ *   clinical: any,
+ *   RequestGate: any,
+ *   getViewportAttentionIds?: () => number[],
+ *   onRowUpdated?: (att: any, opts?: any) => void,
+ *   onSessionExpired?: (msg: string) => void,
+ *   maxConcurrency?: number,
+ * }} opts
+ */
 export function createHydrator({
   store,
   callBridge,
   clinical,
   RequestGate,
   getViewportAttentionIds = () => [],
-  onRowUpdated = () => {},
-  onSessionExpired = () => {},
+  onRowUpdated = (_att, _opts) => {},
+  onSessionExpired = (_msg) => {},
   maxConcurrency = 3,
 }) {
   const { state } = store;

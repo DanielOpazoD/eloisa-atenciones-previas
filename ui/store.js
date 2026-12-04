@@ -1,6 +1,7 @@
 /**
- * Pure side-panel state store (testable in Node without Chrome/DOM APIs).
- * All encounter mutations flow through immutable store actions.
+ * Pure reactive side-panel state store (testable in Node without Chrome/DOM APIs).
+ * All state mutations flow through explicit store actions that emit dirty UI slices:
+ * "header" | "list" | "detail" | "selection" | "split" | "prefs".
  */
 
 export const PREFS_KEY = "eloisa_ap_prefs_v1";
@@ -9,19 +10,23 @@ export const ELOISA_SERVER_CAP = 600;
 export function createStore({ LruCache, RequestGate, clinical }) {
   const myGate = new RequestGate();
   const patientGate = new RequestGate();
+  const listeners = new Set();
 
   const state = {
+    /** @type {any} */
     session: null,
+    /** @type {{rutRaw?: string, name?: string}|null} */
     activePatientOnScreen: null,
     activePatientDismissed: false,
 
-    // "mine" | "patientHistory"
+    /** @type {"mine"|"patientHistory"} */
     mode: "mine",
 
     // My attentions
     datePresetDays: 30,
     customFrom: "",
     customTo: "",
+    /** @type {any[]} */
     myAttentions: [],
     myRawCount: 0,
     myHitCap: false,
@@ -29,10 +34,13 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     myError: "",
 
     // Patient full history drill-down
+    /** @type {any} */
     patientContext: null,
     patientHistoryRangeDays: 365,
     patientHistoryOnlyMine: false,
-    patientHistoryView: "individual", // "individual" | "timeline"
+    /** @type {"individual"|"timeline"} */
+    patientHistoryView: "individual",
+    /** @type {any[]} */
     patientAttentions: [],
     patientRawCount: 0,
     patientHitCap: false,
@@ -41,13 +49,17 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
     // Filters & view
     searchQuery: "",
-    viewMode: "chrono", // "chrono" | "patients"
+    /** @type {"chrono"|"patients"} */
+    viewMode: "chrono",
     onlyWithAnamnesis: false,
+    /** @type {Set<string>} */
     expandedPatients: new Set(),
 
     // Selection / Hover / Reader
     hoverPreviewEnabled: true,
+    /** @type {number|null} */
     pinnedId: null,
+    /** @type {number|null} */
     previewedId: null,
     readerExpanded: false,
     privacyMode: false,
@@ -58,6 +70,19 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     fullAttCache: new LruCache(160),
     detailInFlight: new Map(),
   };
+
+  function emit(...sliceNames) {
+    if (!listeners.size || !sliceNames.length) return;
+    const slices = new Set(sliceNames);
+    for (const fn of listeners) {
+      fn(slices, state);
+    }
+  }
+
+  function subscribe(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
 
   function clearClinicalMemory() {
     myGate.invalidate();
@@ -136,6 +161,315 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return out;
   }
 
+  // --- Explicit State Actions (zero external state.* writes) ---
+
+  function setSession(session, activePatient = undefined) {
+    state.session = session || null;
+    if (activePatient !== undefined) {
+      state.activePatientOnScreen = activePatient || null;
+    }
+    emit("header");
+  }
+
+  function resetForLoggedOut() {
+    clearClinicalMemory();
+    state.session = null;
+    emit("header");
+  }
+
+  function setActivePatient(nextAp) {
+    const prevKey = `${state.activePatientOnScreen?.rutRaw || ""}|${
+      state.activePatientOnScreen?.name || ""
+    }`;
+    const nextKey = `${nextAp?.rutRaw || ""}|${nextAp?.name || ""}`;
+    if (nextKey === prevKey) return false;
+    state.activePatientOnScreen = nextAp || null;
+    state.activePatientDismissed = false;
+    emit("header");
+    return true;
+  }
+
+  function dismissActivePatient() {
+    state.activePatientDismissed = true;
+    emit("header");
+  }
+
+  function beginLoadMyAttentions() {
+    state.myLoading = true;
+    state.myError = "";
+    emit("list");
+  }
+
+  function setCustomDateInputs(fromInput, toInput) {
+    state.customFrom = fromInput;
+    state.customTo = toInput;
+  }
+
+  function applyMyAttentionsResult({ session, activePatient, rawAttentions, hitCap }) {
+    state.session = session;
+    state.activePatientOnScreen = activePatient || null;
+    const rawList = Array.isArray(rawAttentions) ? rawAttentions : [];
+    state.myRawCount = rawList.length;
+    state.myHitCap = Boolean(hitCap);
+    state.myAttentions = rawList
+      .map(clinical.normalizeAttention)
+      .filter(Boolean)
+      .sort((a, b) => b.fechaTs - a.fechaTs)
+      .map((att) => applyCachedDataToAttention(att));
+    emit("header");
+  }
+
+  function setMyError(errorMsg) {
+    state.myError = errorMsg || "";
+  }
+
+  function finishLoadMyAttentions() {
+    state.myLoading = false;
+    if (state.session?.loggedIn) {
+      emit("list", "detail");
+    } else {
+      emit("list");
+    }
+  }
+
+  function enterPatientHistory(att) {
+    if (!att) return;
+    patientGate.invalidate();
+    state.mode = "patientHistory";
+    state.patientContext = {
+      idUsuario: att.idUsuario || 0,
+      attentionId: att.id,
+      idCita: att.idCita,
+      patientName: att.patientName,
+      rutFormatted: att.rutFormatted,
+      rutRaw: att.rutRaw,
+      ageText: att.ageText,
+      sexLabel: att.sexLabel,
+    };
+    state.patientHistoryOnlyMine = false;
+    state.patientHistoryView = "individual";
+    state.patientAttentions = [];
+    state.patientRawCount = 0;
+    state.patientHitCap = false;
+    state.searchQuery = "";
+    state.pinnedId = att.id;
+    state.previewedId = null;
+    emit("header");
+  }
+
+  function exitPatientHistory() {
+    patientGate.invalidate();
+    state.mode = "mine";
+    state.patientHistoryView = "individual";
+    state.patientContext = null;
+    state.patientAttentions = [];
+    state.patientRawCount = 0;
+    state.patientHitCap = false;
+    state.searchQuery = "";
+    state.readerExpanded = false;
+    emit("header", "list", "detail");
+  }
+
+  function beginLoadPatientHistory() {
+    state.patientLoading = true;
+    state.patientError = "";
+    emit("list");
+  }
+
+  function applyPatientHistoryResult({ idUsuario, rawAttentions, hitCap }) {
+    if (idUsuario && state.patientContext) {
+      state.patientContext = { ...state.patientContext, idUsuario };
+    }
+    const rawList = Array.isArray(rawAttentions) ? rawAttentions : [];
+    state.patientRawCount = rawList.length;
+    state.patientHitCap = Boolean(hitCap);
+
+    const normalized = rawList
+      .map((raw) => {
+        const att = clinical.normalizeAttention(raw);
+        if (!att) return null;
+        const uid = att.idUsuario || idUsuario || 0;
+        const hydrated = { ...att, idUsuario: uid, docsHydrated: true };
+
+        state.fullAttCache.set(hydrated.id, { fullAttention: raw, idUsuario: uid });
+        const inMine = state.myAttentions.find((a) => a.id === hydrated.id);
+        if (inMine && !inMine.docsHydrated) {
+          applyFullAttention(inMine.id, raw, uid);
+        }
+
+        if (state.detailCache.has(hydrated.id)) {
+          const cached = state.detailCache.get(hydrated.id);
+          return clinical.mergeAttentionDetail(hydrated, cached.detail, cached.idUsuario);
+        }
+        return hydrated;
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.fechaTs - a.fechaTs);
+
+    state.patientAttentions = normalized;
+    if (normalized.length && !normalized.some((a) => a.id === state.pinnedId)) {
+      state.pinnedId = normalized[0].id;
+    }
+  }
+
+  function setPatientError(errorMsg) {
+    state.patientError = errorMsg || "";
+  }
+
+  function finishLoadPatientHistory() {
+    state.patientLoading = false;
+    emit("list", "detail");
+  }
+
+  function setSearchQuery(query, { silent = false } = {}) {
+    state.searchQuery = String(query ?? "");
+    if (!silent) emit("list", "detail");
+  }
+
+  function setDatePreset(days) {
+    state.datePresetDays = Number(days);
+    emit("header", "prefs");
+  }
+
+  function setCustomDateRange(fromVal, toVal) {
+    state.datePresetDays = -1;
+    state.customFrom = fromVal;
+    state.customTo = toVal;
+    emit("header");
+  }
+
+  function setViewMode(viewMode) {
+    if (viewMode !== "chrono" && viewMode !== "patients") return;
+    state.viewMode = viewMode;
+    emit("header", "list", "prefs");
+  }
+
+  function toggleOnlyWithAnamnesis() {
+    state.onlyWithAnamnesis = !state.onlyWithAnamnesis;
+    emit("header", "list");
+  }
+
+  function togglePatientGroup(key) {
+    if (state.expandedPatients.has(key)) state.expandedPatients.delete(key);
+    else state.expandedPatients.add(key);
+    emit("list");
+  }
+
+  function toggleHoverPreview() {
+    state.hoverPreviewEnabled = !state.hoverPreviewEnabled;
+    if (!state.hoverPreviewEnabled && state.pinnedId == null) {
+      state.previewedId = null;
+      emit("header", "detail", "prefs");
+    } else {
+      emit("header", "prefs");
+    }
+    return state.hoverPreviewEnabled;
+  }
+
+  function setPrivacyMode(enabled) {
+    const next = Boolean(enabled);
+    if (state.privacyMode === next) return false;
+    state.privacyMode = next;
+    emit("header");
+    return true;
+  }
+
+  function togglePrivacyMode() {
+    state.privacyMode = !state.privacyMode;
+    emit("header");
+    return state.privacyMode;
+  }
+
+  function setReaderExpanded(expanded) {
+    const next = Boolean(expanded);
+    if (state.readerExpanded === next) return;
+    state.readerExpanded = next;
+    emit("header");
+  }
+
+  function toggleReaderExpanded() {
+    state.readerExpanded = !state.readerExpanded;
+    emit("header");
+  }
+
+  function setPatientHistoryView(view) {
+    if (view !== "individual" && view !== "timeline") return;
+    state.patientHistoryView = view;
+    emit("header", "detail");
+  }
+
+  function togglePatientHistoryView() {
+    setPatientHistoryView(
+      state.patientHistoryView === "timeline" ? "individual" : "timeline"
+    );
+  }
+
+  function togglePatientHistoryOnlyMine() {
+    state.patientHistoryOnlyMine = !state.patientHistoryOnlyMine;
+    if (state.patientHistoryView === "timeline") {
+      emit("header", "list", "detail");
+    } else {
+      emit("header", "list");
+    }
+  }
+
+  function setPatientHistoryRange(days) {
+    state.patientHistoryRangeDays = Number(days) || 365;
+  }
+
+  function setSplitRatio(ratio, { persist = false } = {}) {
+    state.splitRatio = Math.max(0.22, Math.min(0.68, Number(ratio) || 0.36));
+    if (persist) emit("split", "prefs");
+    else emit("split");
+  }
+
+  function commitSplitRatio() {
+    emit("prefs");
+  }
+
+  function togglePin(attId) {
+    if (state.pinnedId === attId) {
+      state.pinnedId = null;
+      state.previewedId = attId;
+    } else {
+      state.pinnedId = attId;
+      state.previewedId = null;
+    }
+    emit("selection", "detail");
+  }
+
+  function pinAttention(attId) {
+    state.pinnedId = attId;
+    state.previewedId = null;
+    emit("selection", "detail");
+  }
+
+  function expandAttention(attId) {
+    state.pinnedId = attId;
+    state.previewedId = null;
+    state.readerExpanded = true;
+    emit("header", "selection", "detail");
+  }
+
+  function selectFromTimeline(attId) {
+    state.patientHistoryView = "individual";
+    state.pinnedId = attId;
+    state.previewedId = null;
+    emit("header", "list", "detail");
+  }
+
+  function unpin() {
+    state.pinnedId = null;
+    emit("selection", "detail");
+  }
+
+  function setPreviewed(attId) {
+    if (state.pinnedId != null || state.previewedId === attId) return false;
+    state.previewedId = attId;
+    emit("selection", "detail");
+    return true;
+  }
+
   /**
    * Immutably updates resolved userId and/or open-attention state for an encounter.
    */
@@ -204,6 +538,29 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return updated;
   }
 
+  function applyDetailResponse(attId, { detail, fullAttention, idUsuario = 0 }) {
+    const current = findAttentionById(attId);
+    if (!current) return null;
+    const resolvedUid = idUsuario || current.idUsuario || 0;
+    let merged = current;
+
+    if (fullAttention) {
+      merged = applyFullAttention(current.id, fullAttention, resolvedUid) || current;
+    } else if (!current.docsHydrated) {
+      merged = markDocsHydrated(current.id, resolvedUid) || current;
+    }
+
+    if (detail) {
+      state.detailCache.set(current.id, { detail, idUsuario: resolvedUid });
+      merged = clinical.mergeAttentionDetail(merged, detail, resolvedUid);
+    } else {
+      merged = { ...merged, detailLoaded: true, detailLoading: false, detailError: "" };
+    }
+
+    replaceAttention(merged);
+    return merged;
+  }
+
   function setDetailLoadingState(attId, { loading, error = "" }) {
     const existing = findAttentionById(attId);
     if (!existing) return null;
@@ -219,9 +576,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   function computeDateRange(days, now = new Date()) {
     const to = new Date(now.getTime());
     const from = new Date(to.getFullYear(), to.getMonth(), to.getDate());
-    if (days > 0) {
-      from.setDate(from.getDate() - days);
-    }
+    if (days > 0) from.setDate(from.getDate() - days);
     return {
       fromDate: clinical.formatRayenDateParam(from, false),
       toDate: clinical.formatRayenDateParam(to, true),
@@ -263,6 +618,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state,
     myGate,
     patientGate,
+    subscribe,
     clearClinicalMemory,
     getActiveSourceList,
     getVisibleAttentions,
@@ -270,9 +626,48 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     findAttentionById,
     replaceAttention,
     applyCachedDataToAttention,
+    setSession,
+    resetForLoggedOut,
+    setActivePatient,
+    dismissActivePatient,
+    beginLoadMyAttentions,
+    setCustomDateInputs,
+    applyMyAttentionsResult,
+    setMyError,
+    finishLoadMyAttentions,
+    enterPatientHistory,
+    exitPatientHistory,
+    beginLoadPatientHistory,
+    applyPatientHistoryResult,
+    setPatientError,
+    finishLoadPatientHistory,
+    setSearchQuery,
+    setDatePreset,
+    setCustomDateRange,
+    setViewMode,
+    toggleOnlyWithAnamnesis,
+    togglePatientGroup,
+    toggleHoverPreview,
+    setPrivacyMode,
+    togglePrivacyMode,
+    setReaderExpanded,
+    toggleReaderExpanded,
+    setPatientHistoryView,
+    togglePatientHistoryView,
+    togglePatientHistoryOnlyMine,
+    setPatientHistoryRange,
+    setSplitRatio,
+    commitSplitRatio,
+    togglePin,
+    pinAttention,
+    expandAttention,
+    selectFromTimeline,
+    unpin,
+    setPreviewed,
     patchAttentionMeta,
     applyFullAttention,
     markDocsHydrated,
+    applyDetailResponse,
     setDetailLoadingState,
     computeDateRange,
     applyPreferences,

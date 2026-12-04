@@ -424,7 +424,7 @@
     function readActivePatientFromDom() {
       if (!doc) return null;
       try {
-        const rutInput = doc.querySelector("#patientRut");
+        const rutInput = /** @type {HTMLInputElement|null} */ (doc.querySelector("#patientRut"));
         if (rutInput && rutInput.value && rutInput.value.trim().length >= 7) {
           const rut = rutInput.value.trim();
           let name = "";

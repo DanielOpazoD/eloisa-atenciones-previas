@@ -1,17 +1,18 @@
 /**
  * Keyboard shortcuts, split-pane resize drag controller, and inactivity auto-privacy.
+ * Zero direct state mutations: all updates route cleanly through callbacks/store actions.
  */
 
-export function setupInactivityPrivacy({ state, inactivityMs, onActivate }) {
+export function setupInactivityPrivacy({ isActiveSession, isPrivacyOn, inactivityMs, onActivate }) {
+  /** @type {ReturnType<typeof setTimeout>|null} */
   let timer = null;
   let lastTouch = 0;
 
   function reset() {
-    clearTimeout(timer);
-    if (!state.session?.loggedIn || state.privacyMode) return;
+    if (timer != null) clearTimeout(timer);
+    if (!isActiveSession() || isPrivacyOn()) return;
     timer = setTimeout(() => {
-      if (state.session?.loggedIn && !state.privacyMode) {
-        state.privacyMode = true;
+      if (isActiveSession() && !isPrivacyOn()) {
         onActivate();
       }
     }, inactivityMs);
@@ -31,7 +32,7 @@ export function setupInactivityPrivacy({ state, inactivityMs, onActivate }) {
   return { reset };
 }
 
-export function bindSplitResize({ dom, state, applySplitRatio, onCommit }) {
+export function bindSplitResize({ dom, onDragRatio, onCommit, onWindowResize }) {
   let isDragging = false;
 
   dom.splitHandle.addEventListener("pointerdown", (e) => {
@@ -47,8 +48,7 @@ export function bindSplitResize({ dom, state, applySplitRatio, onCommit }) {
     const ratio = isWide
       ? (e.clientX - rect.left) / Math.max(1, rect.width)
       : (e.clientY - rect.top) / Math.max(1, rect.height);
-    state.splitRatio = Math.max(0.22, Math.min(0.68, ratio));
-    applySplitRatio();
+    onDragRatio(ratio);
   });
 
   const endDrag = () => {
@@ -60,12 +60,12 @@ export function bindSplitResize({ dom, state, applySplitRatio, onCommit }) {
 
   dom.splitHandle.addEventListener("pointerup", endDrag);
   dom.splitHandle.addEventListener("pointercancel", endDrag);
-  window.addEventListener("resize", applySplitRatio);
+  window.addEventListener("resize", onWindowResize);
 }
 
 export function bindKeyboardShortcuts({
   dom,
-  state,
+  getState,
   pdfViewer,
   onStepSelection,
   onResetPrivacy,
@@ -74,7 +74,8 @@ export function bindKeyboardShortcuts({
   onUnpin,
 }) {
   document.addEventListener("keydown", (e) => {
-    const tag = (e.target && e.target.tagName) || "";
+    const target = /** @type {HTMLElement|null} */ (e.target);
+    const tag = (target && target.tagName) || "";
     const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
     if (e.key === "/" && !isTyping) {
@@ -94,6 +95,7 @@ export function bindKeyboardShortcuts({
         dom.btnToggleOptions.setAttribute("aria-expanded", "false");
         return;
       }
+      const state = getState();
       if (state.privacyMode) {
         onResetPrivacy();
         return;
