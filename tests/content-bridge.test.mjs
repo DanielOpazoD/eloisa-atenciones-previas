@@ -1,0 +1,309 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const Contracts = require("../lib/rayen-contracts.js");
+const { createContentBridge } = require("../content.js");
+
+function makeSessionStorage(loggedIn = true) {
+  const payload = loggedIn
+    ? JSON.stringify({
+        accessToken: "secret-jwt-token-must-never-leak",
+        nombre: "Profesional",
+        apellidoPaterno: "Prueba",
+        nodo: JSON.stringify({ id: 5576, razonSocial: "Hospital Prueba" }),
+        funcionarioPrestador: JSON.stringify({
+          id: 100001,
+          instrumentos: [{ Nombre: "Médico" }],
+        }),
+      })
+    : null;
+  return {
+    getItem: (key) => (key === "userSession" ? payload : null),
+  };
+}
+
+function makeJsonResponse(status, body) {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status === 200 ? "OK" : "Error",
+    headers: new Map([["content-type", "application/json"]]),
+    text: async () => text,
+    json: async () => (typeof body === "string" ? JSON.parse(body) : body),
+  };
+}
+
+test("content bridge sanitizes session and never exposes accessToken", async () => {
+  const loggedOut = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(false),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    getHref: () => "https://clinicohangaroa.eloisa.cl/main",
+  });
+
+  const outRes = await loggedOut.handleAction({ action: "GET_SESSION" });
+  assert.equal(outRes.ok, true);
+  assert.equal(outRes.session.loggedIn, false);
+
+  const authRes = await loggedOut.handleAction({ action: "FETCH_MY_ATTENTIONS" });
+  assert.equal(authRes.ok, false);
+  assert.equal(authRes.code, "NOT_LOGGED_IN");
+
+  const loggedIn = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    getHref: () => "https://clinicohangaroa.eloisa.cl/main",
+  });
+
+  const inRes = await loggedIn.handleAction({ action: "GET_SESSION" });
+  assert.equal(inRes.ok, true);
+  assert.equal(inRes.session.loggedIn, true);
+  assert.equal(inRes.session.nodeId, 5576);
+  assert.equal(inRes.session.fnpId, 100001);
+  assert.equal("accessToken" in inRes.session, false);
+});
+
+test("FETCH_MY_ATTENTIONS chunks >100-day ranges into <=90-day slices and deduplicates", async () => {
+  const calls = [];
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
+      calls.push({ url, from: body.FechaInicio, to: body.FechaTermino });
+      // Return overlapping item Id: 500 across chunks to verify dedupe
+      return makeJsonResponse(200, [
+        { Id: 500, Fecha: "20261110 100000" },
+        { Id: 500 + calls.length, Fecha: "20261001 100000" },
+      ]);
+    },
+  });
+
+  const res = await bridge.handleAction({
+    action: "FETCH_MY_ATTENTIONS",
+    fromDate: "20260606 000000",
+    toDate: "20261203 235959",
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.chunked, true);
+  assert.equal(calls.length, 3);
+  // 1 shared Id (500) + 3 unique chunk Ids = 4 total
+  assert.equal(res.attentions.length, 4);
+});
+
+test("FETCH_MY_ATTENTIONS falls back to lightweight mode and surfaces 401 as SESSION_EXPIRED", async () => {
+  let attempt = 0;
+  const fallbackBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (_url, init) => {
+      attempt += 1;
+      const body = JSON.parse(init.body);
+      if (body.TraerAnamnesis === true) {
+        return makeJsonResponse(500, { Message: "Internal error" });
+      }
+      return makeJsonResponse(200, [{ Id: 701, Fecha: "20261203 110000" }]);
+    },
+  });
+
+  const fbRes = await fallbackBridge.handleAction({
+    action: "FETCH_MY_ATTENTIONS",
+    fromDate: "20261115 000000",
+    toDate: "20261203 235959",
+  });
+  assert.equal(fbRes.ok, true);
+  assert.equal(fbRes.lightweight, true);
+  assert.equal(fbRes.attentions.length, 1);
+  assert.equal(attempt, 2);
+
+  const expiredBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async () => makeJsonResponse(401, { Message: "Unauthorized" }),
+  });
+
+  const expRes = await expiredBridge.handleAction({
+    action: "FETCH_MY_ATTENTIONS",
+    fromDate: "20261115 000000",
+    toDate: "20261203 235959",
+  });
+  assert.equal(expRes.ok, false);
+  assert.equal(expRes.code, "SESSION_EXPIRED");
+});
+
+test("FETCH_PATIENT_HISTORY auto-chunks when Rayen rejects >100 days with HTTP 400", async () => {
+  const calls = [];
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      calls.push({ from: body.FechaInicio, to: body.FechaTermino });
+      if (calls.length === 1) {
+        return makeJsonResponse(400, { Message: "Rango de fechas supera los 100 días." });
+      }
+      return makeJsonResponse(200, [{ Id: 800 + calls.length }]);
+    },
+  });
+
+  const res = await bridge.handleAction({
+    action: "FETCH_PATIENT_HISTORY",
+    idUsuario: 99901,
+    fromDate: "20260606 000000",
+    toDate: "20261203 235959",
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(calls.length, 4); // 1 rejected full call + 3 chunk calls
+  assert.equal(res.attentions.length, 3);
+});
+
+test("BATCH_RESOLVE_USER_IDS resolves IdUsuario and EstadoAtencion via IdsCita", async () => {
+  let requestedUrl = "";
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url) => {
+      requestedUrl = url;
+      return makeJsonResponse(200, [
+        { Id: 10, IdCita: 100, IdUsuarioAps: 5001, Estado: 1 },
+        { Id: 11, IdCita: 101, IdUsuarioAps: 5002, Estado: 2 },
+      ]);
+    },
+  });
+
+  const res = await bridge.handleAction({
+    action: "BATCH_RESOLVE_USER_IDS",
+    items: [
+      { attentionId: 10, idCita: 100 },
+      { attentionId: 11, idCita: 101 },
+    ],
+  });
+
+  assert.equal(res.ok, true);
+  assert.ok(requestedUrl.includes("FichaClinica/Atencion/?paramsFiltro=IdsCita=100%2C101"));
+  assert.equal(res.byAttentionId[10], 5001);
+  assert.equal(res.byCitaId[101], 5002);
+  assert.equal(res.estadoByAttentionId[10], 1);
+  assert.equal(res.estadoByCitaId[101], 2);
+});
+
+test("FETCH_ATTENTION_DETAIL runs detail and ±1 day full hydration in parallel", async () => {
+  const urls = [];
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url, init) => {
+      urls.push(url);
+      if (url.includes("HistorialAtencionDetalle")) {
+        return makeJsonResponse(200, { Indicaciones: [{ Descripcion: "Control PA" }] });
+      }
+      if (url.includes("HistorialAtencion")) {
+        const body = JSON.parse(init.body);
+        assert.equal(body.IdUsuario, 777);
+        assert.equal(body.FechaInicio, "20261202 000000");
+        assert.equal(body.FechaTermino, "20261204 235959");
+        return makeJsonResponse(200, [
+          { Id: 901, Recetas: [{ Id: 40001, TipoReceta: "Crónica" }] },
+        ]);
+      }
+      return makeJsonResponse(404, {});
+    },
+  });
+
+  const res = await bridge.handleAction({
+    action: "FETCH_ATTENTION_DETAIL",
+    attentionId: 901,
+    idCita: 801,
+    idUsuario: 777,
+    fechaRaw: "20261203 144300",
+    skipFullHydrate: false,
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(urls.length, 2);
+  assert.equal(res.detail.Indicaciones.length, 1);
+  assert.equal(res.fullAttention.Recetas[0].Id, 40001);
+});
+
+test("FETCH_DOCUMENT_PDF builds exact ReportePDF URL and handles JSON or empty errors", async () => {
+  let pdfUrl = "";
+  const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]); // "%PDF-"
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url) => {
+      pdfUrl = url;
+      if (url.includes("IdReceta=999")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([["content-type", "application/json"]]),
+          json: async () => ({ Message: "Receta no encontrada" }),
+        };
+      }
+      if (url.includes("IdReceta=998")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([["content-type", "application/pdf"]]),
+          arrayBuffer: async () => new Uint8Array([]).buffer,
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Map([["content-type", "application/pdf"]]),
+        arrayBuffer: async () => pdfBytes.buffer,
+      };
+    },
+  });
+
+  const okRes = await bridge.handleAction({
+    action: "FETCH_DOCUMENT_PDF",
+    doc: { kind: "receta", id: 301, attId: 901, esExterna: false, fileName: "rx.pdf" },
+  });
+  assert.equal(okRes.ok, true);
+  assert.ok(
+    pdfUrl.endsWith(
+      "/reporte/ReportePDF/Nombre=RecetaEmitida;IdNodo=5576;IdAtencion=901;IdReceta=301;IdFuncionarioPrestador=100001;EsExterna=2"
+    )
+  );
+  assert.equal(okRes.size, 5);
+  assert.equal(Buffer.from(okRes.base64, "base64").toString("ascii"), "%PDF-");
+
+  const jsonErr = await bridge.handleAction({
+    action: "FETCH_DOCUMENT_PDF",
+    doc: { kind: "receta", id: 999, attId: 901, esExterna: false },
+  });
+  assert.equal(jsonErr.ok, false);
+  assert.equal(jsonErr.code, "PDF_ERROR");
+
+  const emptyErr = await bridge.handleAction({
+    action: "FETCH_DOCUMENT_PDF",
+    doc: { kind: "receta", id: 998, attId: 901, esExterna: false },
+  });
+  assert.equal(emptyErr.ok, false);
+  assert.equal(emptyErr.code, "EMPTY_PDF");
+});
