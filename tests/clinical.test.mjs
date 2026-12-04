@@ -393,10 +393,14 @@ test("diagnoses are simplified without Confirmada/Sospecha or duplication", () =
   });
   assert.equal(merged.diagnosticos.length, 3);
   const dxCopy = C.buildSectionPlainText(merged, "diagnosticos");
-  assert.ok(dxCopy.includes("Diabetes mellitus tipo 2 (GES)"));
+  assert.ok(dxCopy.includes("Diabetes mellitus tipo 2"));
+  assert.ok(!dxCopy.includes("GES"));
   assert.ok(!dxCopy.includes("Confirmada"));
   assert.ok(!dxCopy.includes("Sospecha"));
   assert.ok(!dxCopy.includes("Repetida"));
+
+  assert.equal(C.isOwnAttention({ funcionarios: [{ id: 100001 }] }, 100001), true);
+  assert.equal(C.isOwnAttention({ funcionarios: [{ id: 200002 }] }, 100001), false);
 });
 
 test("getEmittedDocuments and buildReportParams build exact Eloisa ReportePDF contracts", () => {
