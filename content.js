@@ -384,6 +384,177 @@
     return null;
   }
 
+  function serializeReportParams(params) {
+    return Object.keys(params || {})
+      .filter((k) => params[k] !== undefined && params[k] !== null && params[k] !== "")
+      .map((k) => `${k}=${encodeURIComponent(params[k])}`)
+      .join(";");
+  }
+
+  function buildDocumentReportParams(doc, session, resolvedUserId = 0) {
+    if (!doc) return null;
+    if (doc.kind === "receta") {
+      return {
+        Nombre: "RecetaEmitida",
+        IdNodo: session.nodeId,
+        IdAtencion: Number(doc.attId) === Number(doc.id) ? 0 : Number(doc.attId || 0),
+        IdReceta: Number(doc.id),
+        IdFuncionarioPrestador: session.fnpId,
+        EsExterna: doc.esExterna ? 1 : 2,
+      };
+    }
+    if (doc.kind === "orden") {
+      return {
+        Nombre: "OrdenAtencionInterna",
+        IdNodo: session.nodeId,
+        IdOrdenAtencion: Number(doc.id),
+      };
+    }
+    if (doc.kind === "interconsulta") {
+      return {
+        Nombre: "SolicitudInterconsulta",
+        IdNodo: session.nodeId,
+        IdNodoQueSolicitaInforme: session.nodeId,
+        IdSolicitud: Number(doc.id),
+      };
+    }
+    if (doc.kind === "examen") {
+      if (doc.subkind === "prueba") {
+        return {
+          Nombre: "OrdenAtencionPruebaDiagnostica",
+          IdNodo: session.nodeId,
+          IdOrdenAtencionPruebaDiagnostica: Number(doc.id),
+        };
+      }
+      if (doc.subkind === "lab") {
+        return {
+          Nombre: doc.reportName || "OrdenDeExamenesReporte",
+          IdNodo: session.nodeId,
+          IdFuncionarioPrestador: session.fnpId,
+          IdOrdenAtencionLaboratorio: Number(doc.id),
+        };
+      }
+      return {
+        Nombre: "OrdenDeExamenesReporte",
+        IdNodo: session.nodeId,
+        IdUsuario: Number(resolvedUserId || doc.idUsuario || 0),
+        IdOrdenExamen: Number(doc.id),
+      };
+    }
+    if (doc.kind === "atencion") {
+      return {
+        Nombre: "ImpresionAtencion",
+        IdAtencion: Number(doc.attId || doc.id),
+      };
+    }
+    return null;
+  }
+
+  function uint8ToBase64(bytes) {
+    const CHUNK = 0x8000;
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(binary);
+  }
+
+  async function fetchReportPdf(session, doc) {
+    let resolvedUserId = Number(doc?.idUsuario || 0);
+    if (doc?.kind === "examen" && doc?.subkind === "ordenExamen" && !(resolvedUserId > 0)) {
+      resolvedUserId = await resolveUserId(session, {
+        idUsuario: doc.idUsuario,
+        attentionId: doc.attId,
+        idCita: doc.idCita,
+      });
+    }
+
+    const params = buildDocumentReportParams(doc, session, resolvedUserId);
+    if (!params) {
+      return { ok: false, code: "INVALID_DOC", error: "Tipo de documento no soportado." };
+    }
+
+    const serialized = serializeReportParams(params);
+    const url = `${API_BASE}/reporte/ReportePDF/${serialized}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+
+    try {
+      const headers = buildHeaders(session);
+      headers.Accept = "application/pdf, application/json, */*";
+
+      const response = await fetch(url, {
+        method: "GET",
+        headers,
+        credentials: "same-origin",
+        signal: controller.signal,
+      });
+
+      if (response.status === 401 || response.status === 410) {
+        return {
+          ok: false,
+          code: "SESSION_EXPIRED",
+          status: response.status,
+          error: "Tu sesión en Eloísa expiró. Vuelve a iniciar sesión para obtener el PDF.",
+        };
+      }
+
+      if (!response.ok) {
+        const errText = await response.text().catch(() => "");
+        const parsed = safeJsonParse(errText);
+        const msg = parsed?.Message || parsed?.CustomMessage || response.statusText || `HTTP ${response.status}`;
+        return {
+          ok: false,
+          code: "PDF_ERROR",
+          status: response.status,
+          error: `No se pudo generar el PDF (${response.status}): ${msg}`,
+        };
+      }
+
+      const contentType = (response.headers.get("content-type") || "").toLowerCase();
+      if (contentType.includes("application/json")) {
+        const errJson = await response.json().catch(() => null);
+        return {
+          ok: false,
+          code: "PDF_ERROR",
+          error:
+            errJson?.Message ||
+            errJson?.CustomMessage ||
+            "Eloísa no devolvió un archivo PDF válido para este documento.",
+        };
+      }
+
+      const buffer = await response.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      if (bytes.length === 0) {
+        return {
+          ok: false,
+          code: "EMPTY_PDF",
+          error: "Eloísa devolvió un PDF vacío para este documento.",
+        };
+      }
+
+      return {
+        ok: true,
+        base64: uint8ToBase64(bytes),
+        mimeType: contentType.includes("pdf") ? "application/pdf" : contentType || "application/pdf",
+        fileName: doc.fileName || "documento_eloisa.pdf",
+        size: bytes.length,
+      };
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        return { ok: false, code: "TIMEOUT", error: "La descarga del PDF tardó demasiado." };
+      }
+      return {
+        ok: false,
+        code: "NETWORK_ERROR",
+        error: `Error al descargar PDF: ${err && err.message ? err.message : String(err)}`,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function handleAction(message) {
     if (!message || !message.action) {
       return { ok: false, error: "Acción inválida." };
@@ -556,6 +727,10 @@
         idUsuario: resolvedUserId,
         attentions: Array.isArray(res.data) ? res.data : [],
       };
+    }
+
+    if (message.action === "FETCH_DOCUMENT_PDF") {
+      return await fetchReportPdf(session, message.doc);
     }
 
     return { ok: false, error: `Acción desconocida: ${message.action}` };

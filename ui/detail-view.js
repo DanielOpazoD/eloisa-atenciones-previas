@@ -44,7 +44,10 @@ function makeSection(
   ]);
 }
 
-function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory, onGoToEloisaWithRut }) {
+function renderPatientBanner(
+  att,
+  { state, clinical, onCopy, onOpenHistory, onGoToEloisaWithRut, onOpenDoc }
+) {
   const metaBadges = [];
   if (att.rutFormatted) {
     metaBadges.push(el("span", { className: "phi", text: `RUN ${att.rutFormatted}` }));
@@ -54,7 +57,7 @@ function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory, onGo
 
   const encBadges = [];
   if (att.flags.esUrgencia) encBadges.push(el("span", { className: "badge badge-red", text: "Urgencia" }));
-  if (att.flags.esAuge) encBadges.push(el("span", { className: "badge badge-blue", text: "GES / AUGE" }));
+  if (att.flags.esAuge) encBadges.push(el("span", { className: "badge badge-blue", text: "GES" }));
   if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
   if (att.flags.esEspontanea) encBadges.push(el("span", { className: "badge badge-slate", text: "Espontánea" }));
   if (att.flags.esGrupal) encBadges.push(el("span", { className: "badge badge-slate", text: "Grupal" }));
@@ -93,6 +96,25 @@ function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory, onGo
           "Resumen clínico copiado al portapapeles"
         ),
     }),
+    onOpenDoc &&
+      el("button", {
+        className: "action-chip secondary",
+        type: "button",
+        text: "PDF",
+        title: "Ver / imprimir PDF completo de esta atención",
+        onClick: () =>
+          onOpenDoc(
+            {
+              kind: "atencion",
+              id: att.id,
+              attId: att.id,
+              label: `Atención ${att.fechaDisplay}`,
+              patientName: att.patientName,
+              fileName: `Atencion_${att.id}.pdf`,
+            },
+            "preview"
+          ),
+      }),
     state.mode !== "patientHistory" &&
       el("button", {
         className: "action-chip secondary",
@@ -118,6 +140,51 @@ function renderPatientBanner(att, { state, clinical, onCopy, onOpenHistory, onGo
   ]);
 }
 
+function renderEmittedDocumentsSection(att, { clinical, onOpenDoc }) {
+  const docs = clinical.getEmittedDocuments(att);
+  if (!docs.length) return null;
+
+  const clsByKind = {
+    receta: "doc-icon-rx",
+    orden: "doc-icon-oa",
+    interconsulta: "doc-icon-ic",
+    examen: "doc-icon-ex",
+  };
+
+  const rows = docs.map((doc) =>
+    el("li", { className: "doc-row" }, [
+      el("span", {
+        className: `doc-pill ${clsByKind[doc.kind] || "doc-icon-ex"}`,
+        text: doc.code,
+      }),
+      el("div", { className: "doc-row-text" }, [
+        el("div", { className: "doc-row-label phi", text: doc.label }),
+        doc.sublabel && el("div", { className: "doc-row-sub", text: doc.sublabel }),
+      ]),
+      el("div", { className: "doc-row-actions" }, [
+        el("button", {
+          className: "doc-act-btn primary",
+          type: "button",
+          text: "Imprimir",
+          title: `Ver e imprimir ${doc.label}`,
+          onClick: () => onOpenDoc(doc, "preview"),
+        }),
+        el("button", {
+          className: "doc-act-btn",
+          type: "button",
+          text: "⬇",
+          title: `Descargar ${doc.fileName}`,
+          onClick: () => onOpenDoc(doc, "download"),
+        }),
+      ]),
+    ])
+  );
+
+  return makeSection(`Documentos emitidos (${docs.length})`, [
+    el("ul", { className: "doc-list" }, rows),
+  ]);
+}
+
 function renderAmendedSection(att) {
   if (!att.enmendaciones.length) return null;
   const items = att.enmendaciones.map((en) =>
@@ -140,9 +207,9 @@ function renderAnamnesisSection(att, query, { clinical, onCopy }) {
   for (const a of att.anamnesis) {
     if (a.motivo) {
       nodes.push(
-        el("div", { className: "motivo-box" }, [
-          el("div", { className: "motivo-label", text: "Motivo de consulta" }),
-          el("div", { className: "phi" }, buildHighlightedNodes(a.motivo, query)),
+        el("div", { className: "motivo-inline" }, [
+          el("strong", { className: "mc-tag", text: "MC: " }),
+          el("span", { className: "phi" }, buildHighlightedNodes(a.motivo, query)),
         ])
       );
     }
@@ -164,19 +231,14 @@ function renderAnamnesisSection(att, query, { clinical, onCopy }) {
 function renderDiagnosesSection(att, query, { clinical, onCopy }) {
   if (!att.diagnosticos.length) return null;
   const items = att.diagnosticos.map((d) => {
-    const badges = [];
-    if (d.status) badges.push(el("span", { className: "badge badge-teal", text: d.status }));
-    if (d.incidence) badges.push(el("span", { className: "badge badge-slate", text: d.incidence }));
-    if (d.esAuge) badges.push(el("span", { className: "badge badge-blue", text: "GES" }));
-    if (d.esENO) badges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
+    const label = clinical.getPrimaryDiagnosisLabel(d);
+    const inlineFlags = [];
+    if (d.esAuge) inlineFlags.push(el("span", { className: "badge badge-blue", text: "GES" }));
+    if (d.esENO) inlineFlags.push(el("span", { className: "badge badge-amber", text: "ENO" }));
 
-    return el("li", { className: "item-row" }, [
-      d.clasificacion &&
-        el("div", { className: "item-main phi" }, buildHighlightedNodes(d.clasificacion, query)),
-      d.descripcion &&
-        d.descripcion !== d.clasificacion &&
-        el("div", { className: "item-sub phi" }, buildHighlightedNodes(d.descripcion, query)),
-      badges.length > 0 && el("div", { className: "item-badges" }, badges),
+    return el("li", { className: "dx-row" }, [
+      el("span", { className: "item-main phi" }, buildHighlightedNodes(label, query)),
+      inlineFlags.length > 0 && el("span", { className: "dx-flags" }, inlineFlags),
     ]);
   });
   const text = clinical.buildSectionPlainText(att, "diagnosticos");
@@ -312,9 +374,10 @@ function renderExamsSection(att, query) {
     );
   }
   for (const lab of att.ordenesLaboratorio) {
+    const labText = typeof lab === "string" ? lab : lab.descripcion;
     list.push(
       el("li", { className: "item-row" }, [
-        el("div", { className: "item-main phi" }, buildHighlightedNodes(lab, query)),
+        el("div", { className: "item-main phi" }, buildHighlightedNodes(labText, query)),
       ])
     );
   }
@@ -536,15 +599,14 @@ export function renderTimelineView({ dom, store, clinical, callbacks }) {
   ]);
 
   const entries = visible.map((att) => {
-    const plan = clinical.extractAttentionPlan(att);
     const diagText = att.diagnosticos
-      .map((d) => [d.clasificacion, d.descripcion].filter(Boolean).join(" — "))
+      .map((d) => clinical.getPrimaryDiagnosisLabel(d))
       .filter(Boolean)
       .join(" · ");
     const activeRx = att.prescripciones
       .filter((p) => !p.suspendido)
       .map((p) => p.descripcion);
-    const signals = clinical.getFollowUpSignals(att);
+    const docs = clinical.getEmittedDocuments(att);
 
     return el("div", { className: "timeline-entry" }, [
       el("div", { className: "timeline-entry-head" }, [
@@ -568,14 +630,10 @@ export function renderTimelineView({ dom, store, clinical, callbacks }) {
           { className: "timeline-diag phi" },
           buildHighlightedNodes(diagText, query)
         ),
-      plan &&
-        el("div", { className: "timeline-plan" }, [
-          el("span", { className: "motivo-label", text: "Plan / Conducta" }),
-          el(
-            "p",
-            { className: "clinical-prose phi" },
-            buildHighlightedNodes(plan, query)
-          ),
+      att.anamnesis[0]?.motivo &&
+        el("div", { className: "motivo-inline" }, [
+          el("strong", { className: "mc-tag", text: "MC: " }),
+          el("span", { className: "phi" }, buildHighlightedNodes(att.anamnesis[0].motivo, query)),
         ]),
       att.anamnesis[0]?.historia &&
         el(
@@ -588,12 +646,18 @@ export function renderTimelineView({ dom, store, clinical, callbacks }) {
           el("strong", { text: "Fármacos: " }),
           ...buildHighlightedNodes(activeRx.join(" · "), query),
         ]),
-      signals.length > 0 &&
+      docs.length > 0 &&
         el(
           "div",
           { className: "item-badges" },
-          signals.map((s) =>
-            el("span", { className: `badge badge-${s.tone}`, text: s.label })
+          docs.map((doc) =>
+            el("button", {
+              className: "doc-act-btn",
+              type: "button",
+              text: `${doc.code} PDF`,
+              title: `Ver / imprimir ${doc.label}`,
+              onClick: () => callbacks.onOpenDoc(doc, "preview"),
+            })
           )
         ),
     ]);
@@ -647,6 +711,7 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
       onCopy: callbacks.onCopy,
       onOpenHistory: callbacks.onOpenHistory,
       onGoToEloisaWithRut: callbacks.onGoToEloisaWithRut,
+      onOpenDoc: callbacks.onOpenDoc,
     }),
   ];
 
@@ -654,7 +719,7 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
     nodes.push(
       el("div", { className: "detail-loading-pill" }, [
         el("span", { className: "spinner" }),
-        el("span", { text: "Cargando detalle completo (indicaciones, exámenes, formularios)…" }),
+        el("span", { text: "Cargando detalle completo…" }),
       ])
     );
   } else if (att.detailError) {
@@ -666,29 +731,10 @@ export function renderDetailView({ dom, store, clinical, callbacks }) {
     );
   }
 
-  const extractedPlan = clinical.extractAttentionPlan(att);
-  const planSection = extractedPlan
-    ? makeSection(
-        "Plan / Conducta detectado",
-        [
-          el(
-            "p",
-            { className: "clinical-prose phi" },
-            buildHighlightedNodes(extractedPlan, query)
-          ),
-        ],
-        {
-          variant: "plan-highlight",
-          onCopyAction: () => callbacks.onCopy(extractedPlan, "Plan copiado"),
-          copyLabel: "Copiar plan",
-        }
-      )
-    : null;
-
   const sections = [
     renderAmendedSection(att),
+    renderEmittedDocumentsSection(att, { clinical, onOpenDoc: callbacks.onOpenDoc }),
     renderDiagnosesSection(att, query, copyCtx),
-    planSection,
     renderAnamnesisSection(att, query, copyCtx),
     renderPrescriptionsSection(att, query, copyCtx),
     renderIndicationsSection(att, query),

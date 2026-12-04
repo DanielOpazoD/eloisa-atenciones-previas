@@ -1,4 +1,4 @@
-import { debounce, copyTextToClipboard } from "./ui/dom.js";
+import { el, debounce, copyTextToClipboard } from "./ui/dom.js";
 import { callEloisaBridge, openOrFocusEloisaTab } from "./ui/bridge.js";
 import { createStore, PREFS_KEY } from "./ui/store.js";
 import { renderAttentionList, syncListSelectionClasses } from "./ui/list-view.js";
@@ -12,6 +12,9 @@ const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
 
 const store = createStore({ LruCache, RequestGate, clinical: C });
 const { state, myGate, patientGate } = store;
+const pdfGate = new RequestGate();
+const pdfBlobCache = new Map(); // cacheKey -> { blobUrl, fileName }
+let activePdfState = { docs: [], index: 0, blobUrl: "", fileName: "" };
 
 let hoverTimer = null;
 let toastTimer = null;
@@ -86,6 +89,17 @@ const dom = {
   privacyBanner: $("privacyBanner"),
   btnDisablePrivacy: $("btnDisablePrivacy"),
   toast: $("toast"),
+
+  pdfModal: $("pdfModal"),
+  pdfModalTitle: $("pdfModalTitle"),
+  pdfDocTabs: $("pdfDocTabs"),
+  pdfLoading: $("pdfLoading"),
+  pdfError: $("pdfError"),
+  pdfFrame: $("pdfFrame"),
+  btnPdfPrint: $("btnPdfPrint"),
+  btnPdfDownload: $("btnPdfDownload"),
+  btnPdfNewTab: $("btnPdfNewTab"),
+  btnPdfClose: $("btnPdfClose"),
 };
 
 function showToast(msg) {
@@ -234,6 +248,15 @@ function renderList() {
       onExpand: expandAttention,
       onHover: scheduleHoverPreview,
       onLeave: cancelHoverPreview,
+      onOpenDocGroup: (att, docs) => {
+        if (att) {
+          state.pinnedId = att.id;
+          state.previewedId = null;
+          syncListSelectionClasses(dom.attentionList, state);
+          renderDetail();
+        }
+        openPdfModalWithDocs(docs, 0);
+      },
       onTogglePatientGroup: (key) => {
         if (state.expandedPatients.has(key)) state.expandedPatients.delete(key);
         else state.expandedPatients.add(key);
@@ -251,6 +274,13 @@ function renderDetail() {
     callbacks: {
       onCopy: copyWithToast,
       onOpenHistory: openPatientFullHistory,
+      onOpenDoc: (doc, actionMode) => {
+        if (actionMode === "download") {
+          downloadDocumentPdf(doc);
+        } else {
+          openPdfModalWithDocs([doc], 0);
+        }
+      },
       onGoToEloisaWithRut: async (rut) => {
         await copyTextToClipboard(rut);
         await openOrFocusEloisaTab().catch(() => {});
@@ -267,6 +297,148 @@ function renderDetail() {
       },
     },
   });
+}
+
+function base64ToBlobUrl(base64, mimeType = "application/pdf") {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType || "application/pdf" });
+  return URL.createObjectURL(blob);
+}
+
+function triggerBlobDownload(blobUrl, fileName) {
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = fileName || "documento_eloisa.pdf";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function clearPdfCache() {
+  pdfGate.invalidate();
+  for (const entry of pdfBlobCache.values()) {
+    try {
+      URL.revokeObjectURL(entry.blobUrl);
+    } catch {
+      // Ignore
+    }
+  }
+  pdfBlobCache.clear();
+  closePdfModal();
+}
+
+function closePdfModal() {
+  pdfGate.invalidate();
+  dom.pdfModal.classList.add("hidden");
+  dom.pdfFrame.src = "about:blank";
+  dom.pdfFrame.classList.add("hidden");
+  dom.pdfError.classList.add("hidden");
+  dom.pdfLoading.classList.add("hidden");
+  activePdfState = { docs: [], index: 0, blobUrl: "", fileName: "" };
+}
+
+async function fetchPdfEntry(doc) {
+  const key = `${doc.kind}:${doc.subkind || ""}:${doc.id}:${doc.attId || 0}`;
+  if (pdfBlobCache.has(key)) {
+    return { ok: true, ...pdfBlobCache.get(key) };
+  }
+
+  const res = await callEloisaBridge({
+    action: "FETCH_DOCUMENT_PDF",
+    doc,
+  });
+
+  if (!res || !res.ok) {
+    if (res && res.code === "SESSION_EXPIRED") {
+      handleSessionLost(res.error);
+    }
+    return {
+      ok: false,
+      error: (res && res.error) || "No se pudo obtener el PDF desde Eloísa.",
+    };
+  }
+
+  const blobUrl = base64ToBlobUrl(res.base64, res.mimeType);
+  const entry = { blobUrl, fileName: res.fileName || doc.fileName || "documento.pdf" };
+  if (pdfBlobCache.size >= 25) {
+    const oldestKey = pdfBlobCache.keys().next().value;
+    const old = pdfBlobCache.get(oldestKey);
+    if (old) URL.revokeObjectURL(old.blobUrl);
+    pdfBlobCache.delete(oldestKey);
+  }
+  pdfBlobCache.set(key, entry);
+  return { ok: true, ...entry };
+}
+
+async function downloadDocumentPdf(doc) {
+  showToast(`Descargando ${doc.label}…`);
+  const result = await fetchPdfEntry(doc);
+  if (!result.ok) {
+    showToast(result.error);
+    return;
+  }
+  triggerBlobDownload(result.blobUrl, result.fileName);
+  showToast(`PDF descargado: ${result.fileName}`);
+}
+
+function renderPdfDocTabs() {
+  const { docs, index } = activePdfState;
+  if (!docs || docs.length <= 1) {
+    dom.pdfDocTabs.classList.add("hidden");
+    dom.pdfDocTabs.replaceChildren();
+    return;
+  }
+  dom.pdfDocTabs.classList.remove("hidden");
+  const tabs = docs.map((d, i) =>
+    el("button", {
+      className: `pdf-doc-tab ${i === index ? "active" : ""}`.trim(),
+      type: "button",
+      text: d.label,
+      onClick: () => openPdfModalWithDocs(docs, i),
+    })
+  );
+  dom.pdfDocTabs.replaceChildren(...tabs);
+}
+
+async function openPdfModalWithDocs(docs, index = 0) {
+  if (!docs || !docs.length) return;
+  const safeIdx = Math.max(0, Math.min(docs.length - 1, index));
+  const doc = docs[safeIdx];
+  const token = pdfGate.next();
+
+  activePdfState = { docs, index: safeIdx, blobUrl: "", fileName: doc.fileName };
+  dom.pdfModalTitle.textContent = [doc.label, doc.patientName].filter(Boolean).join(" · ");
+  renderPdfDocTabs();
+
+  dom.pdfModal.classList.remove("hidden");
+  dom.pdfLoading.classList.remove("hidden");
+  dom.pdfError.classList.add("hidden");
+  dom.pdfFrame.classList.add("hidden");
+  dom.btnPdfPrint.disabled = true;
+  dom.btnPdfDownload.disabled = true;
+  dom.btnPdfNewTab.disabled = true;
+
+  const result = await fetchPdfEntry(doc);
+  if (!pdfGate.isCurrent(token)) return;
+
+  dom.pdfLoading.classList.add("hidden");
+  if (!result.ok) {
+    dom.pdfError.textContent = result.error;
+    dom.pdfError.classList.remove("hidden");
+    return;
+  }
+
+  activePdfState.blobUrl = result.blobUrl;
+  activePdfState.fileName = result.fileName;
+  dom.pdfFrame.src = result.blobUrl;
+  dom.pdfFrame.classList.remove("hidden");
+  dom.btnPdfPrint.disabled = false;
+  dom.btnPdfDownload.disabled = false;
+  dom.btnPdfNewTab.disabled = false;
 }
 
 async function ensureAttentionDetail(att) {
@@ -318,8 +490,12 @@ async function ensureAttentionDetail(att) {
         idUsuario: res.idUsuario || current.idUsuario || 0,
       });
 
+      const prevDocCount = C.getEmittedDocuments(current).length;
       const merged = C.mergeAttentionDetail(current, res.detail, res.idUsuario || 0);
       store.replaceAttention(merged);
+      if (C.getEmittedDocuments(merged).length !== prevDocCount) {
+        renderList();
+      }
       if (store.getDisplayedAttentionId() === merged.id) renderDetail();
     } catch (err) {
       const current = store.findAttentionById(att.id) || att;
@@ -337,6 +513,7 @@ async function ensureAttentionDetail(att) {
 }
 
 function handleSessionLost(message) {
+  clearPdfCache();
   store.clearClinicalMemory();
   state.session = null;
   updateHeaderUI();
@@ -895,6 +1072,33 @@ function bindEvents() {
 
   window.addEventListener("resize", applySplitRatio);
 
+  dom.btnPdfClose.addEventListener("click", () => closePdfModal());
+
+  dom.btnPdfPrint.addEventListener("click", () => {
+    if (!activePdfState.blobUrl) return;
+    try {
+      dom.pdfFrame.contentWindow.focus();
+      dom.pdfFrame.contentWindow.print();
+    } catch {
+      chrome.tabs.create({ url: activePdfState.blobUrl }).catch(() => {
+        window.open(activePdfState.blobUrl, "_blank");
+      });
+    }
+  });
+
+  dom.btnPdfDownload.addEventListener("click", () => {
+    if (!activePdfState.blobUrl) return;
+    triggerBlobDownload(activePdfState.blobUrl, activePdfState.fileName);
+    showToast(`PDF descargado: ${activePdfState.fileName}`);
+  });
+
+  dom.btnPdfNewTab.addEventListener("click", () => {
+    if (!activePdfState.blobUrl) return;
+    chrome.tabs.create({ url: activePdfState.blobUrl }).catch(() => {
+      window.open(activePdfState.blobUrl, "_blank");
+    });
+  });
+
   document.addEventListener("keydown", (e) => {
     const tag = (e.target && e.target.tagName) || "";
     const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
@@ -907,6 +1111,10 @@ function bindEvents() {
     }
 
     if (e.key === "Escape") {
+      if (!dom.pdfModal.classList.contains("hidden")) {
+        closePdfModal();
+        return;
+      }
       if (!dom.optionsDrawer.classList.contains("hidden")) {
         dom.optionsDrawer.classList.add("hidden");
         dom.btnToggleOptions.setAttribute("aria-expanded", "false");
