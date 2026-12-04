@@ -285,16 +285,17 @@ function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGrou
             },
             [svgIcon("printer", 12)]
           ),
-          el(
-            "button",
-            {
-              className: "icon-act-btn",
-              type: "button",
-              title: `Descargar ${doc.fileName}`,
-              onClick: () => onOpenDoc(doc, "download"),
-            },
-            [svgIcon("download", 12)]
-          ),
+          doc.kind !== "receta" &&
+            el(
+              "button",
+              {
+                className: "icon-act-btn",
+                type: "button",
+                title: `Descargar ${doc.fileName}`,
+                onClick: () => onOpenDoc(doc, "download"),
+              },
+              [svgIcon("download", 12)]
+            ),
         ]),
       ])
     );
@@ -386,14 +387,36 @@ function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
   if (!att.prescripciones.length && !att.tratamientoPaciente.length && !att.recetas.length) {
     return null;
   }
+  const emittedRecetaById = new Map();
+  const emittedRecetaTipos = new Set();
+  for (const r of att.recetas || []) {
+    if (r && r.id > 0) {
+      emittedRecetaById.set(r.id, r);
+      if (r.tipo) emittedRecetaTipos.add(clinical.stripAccents(r.tipo));
+    }
+  }
+
   const list = [];
   for (const p of att.prescripciones) {
     const badges = [];
+    const emittedReceta = p.idReceta > 0 ? emittedRecetaById.get(p.idReceta) || null : null;
+    const tipoNorm = clinical.stripAccents(p.receta?.tipo || "");
+    const tipoAlreadyShownInReceta = Boolean(
+      emittedReceta || (tipoNorm && emittedRecetaTipos.has(tipoNorm))
+    );
     const safeEstado = clinical.sanitizeRecetaEstado(p.receta?.estado);
-    if (p.receta?.tipo) badges.push(el("span", { className: "badge badge-teal", text: p.receta.tipo }));
-    if (safeEstado) badges.push(el("span", { className: "badge badge-slate", text: safeEstado }));
-    if (p.esExterna) badges.push(el("span", { className: "badge badge-blue", text: "Externa" }));
-    if (p.receta?.esHearts) badges.push(el("span", { className: "badge badge-red", text: "HEARTS" }));
+    if (p.receta?.tipo && !tipoAlreadyShownInReceta) {
+      badges.push(el("span", { className: "badge badge-teal", text: p.receta.tipo }));
+    }
+    if (safeEstado && !emittedReceta) {
+      badges.push(el("span", { className: "badge badge-slate", text: safeEstado }));
+    }
+    if (p.esExterna && !emittedReceta?.esExterna) {
+      badges.push(el("span", { className: "badge badge-blue", text: "Externa" }));
+    }
+    if (p.receta?.esHearts && !emittedReceta?.esHearts) {
+      badges.push(el("span", { className: "badge badge-red", text: "HEARTS" }));
+    }
     if (p.suspendido) badges.push(el("span", { className: "badge badge-red", text: "Suspendido" }));
 
     const cleanLine = clinical.formatSimplifiedPrescription(p);
@@ -436,9 +459,10 @@ function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
   }
   const activeRxText = clinical.buildSectionPlainText(att, "prescripciones");
   return makeSection(
-    "Recetas y prescripciones",
+    "Recetas",
     [el("ul", { className: "item-list" }, list)],
     {
+      variant: "section-recetas",
       onCopyAction: activeRxText
         ? () => onCopy(activeRxText, "Fármacos activos copiados")
         : null,

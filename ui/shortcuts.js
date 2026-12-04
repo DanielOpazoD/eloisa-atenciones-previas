@@ -1,36 +1,7 @@
 /**
- * Keyboard shortcuts, split-pane resize drag controller, and inactivity auto-privacy.
+ * Keyboard shortcuts and split-pane resize drag controller.
  * Zero direct state mutations: all updates route cleanly through callbacks/store actions.
  */
-
-export function setupInactivityPrivacy({ isActiveSession, isPrivacyOn, inactivityMs, onActivate }) {
-  /** @type {ReturnType<typeof setTimeout>|null} */
-  let timer = null;
-  let lastTouch = 0;
-
-  function reset() {
-    if (timer != null) clearTimeout(timer);
-    if (!isActiveSession() || isPrivacyOn()) return;
-    timer = setTimeout(() => {
-      if (isActiveSession() && !isPrivacyOn()) {
-        onActivate();
-      }
-    }, inactivityMs);
-  }
-
-  const onActivity = () => {
-    const now = Date.now();
-    if (now - lastTouch < 2000) return;
-    lastTouch = now;
-    reset();
-  };
-
-  for (const evt of ["pointerdown", "keydown", "wheel", "mousemove"]) {
-    document.addEventListener(evt, onActivity, { passive: true });
-  }
-
-  return { reset };
-}
 
 export function bindSplitResize({ dom, onDragRatio, onCommit, onWindowResize }) {
   let isDragging = false;
@@ -69,10 +40,8 @@ export function bindKeyboardShortcuts({
   pdfViewer,
   detailView,
   onStepSelection,
-  onResetPrivacy,
   onExitTimeline,
   onCollapseReader,
-  onUnpin,
 }) {
   document.addEventListener("keydown", (e) => {
     const target = /** @type {HTMLElement|null} */ (e.target);
@@ -100,20 +69,12 @@ export function bindKeyboardShortcuts({
         return;
       }
       const state = getState();
-      if (state.privacyMode) {
-        onResetPrivacy();
-        return;
-      }
       if (state.mode === "patientHistory" && state.patientHistoryView === "timeline") {
         onExitTimeline();
         return;
       }
       if (state.readerExpanded) {
         onCollapseReader();
-        return;
-      }
-      if (state.pinnedId != null) {
-        onUnpin();
         return;
       }
     }

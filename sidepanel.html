@@ -20,16 +20,6 @@
 
         <div class="topbar-actions">
           <button
-            id="btnHoverToggle"
-            class="icon-btn"
-            type="button"
-            title="Activar/desactivar vista previa al pasar el cursor (hover)"
-            aria-pressed="true"
-          >
-            <span class="btn-glyph" aria-hidden="true">👁</span>
-            <span class="btn-label">Hover</span>
-          </button>
-          <button
             id="btnToggleExpand"
             class="icon-btn"
             type="button"
@@ -37,15 +27,6 @@
             aria-pressed="false"
           >
             <span id="expandGlyph" class="btn-glyph" aria-hidden="true">⤢</span>
-          </button>
-          <button
-            id="btnPrivacy"
-            class="icon-btn"
-            type="button"
-            title="Ocultar temporalmente datos sensibles (privacidad)"
-            aria-pressed="false"
-          >
-            <span class="btn-glyph" aria-hidden="true">🔒</span>
           </button>
           <button
             id="btnRefresh"
@@ -289,10 +270,10 @@
         <section id="detailPane" class="detail-pane" aria-label="Contenido clínico de la atención">
           <div id="detailEmpty" class="detail-empty">
             <div class="detail-empty-icon" aria-hidden="true">📋</div>
-            <p class="detail-empty-title">Selecciona o pasa el cursor sobre una atención</p>
+            <p class="detail-empty-title">Selecciona una atención</p>
             <p class="detail-empty-sub">
               Verás al instante la anamnesis, diagnósticos, indicaciones, recetas y exámenes del
-              paciente. Haz clic para fijar la nota y copiar texto cómodamente.
+              paciente.
             </p>
           </div>
 
@@ -331,12 +312,6 @@
         </div>
         <div id="pdfError" class="inline-error hidden"></div>
         <iframe id="pdfFrame" class="pdf-frame hidden" title="Vista previa PDF"></iframe>
-      </div>
-
-      <!-- Privacy Overlay Notice -->
-      <div id="privacyBanner" class="privacy-banner hidden">
-        <span>Modo privacidad activo — datos difuminados</span>
-        <button id="btnDisablePrivacy" type="button">Mostrar</button>
       </div>
 
       <!-- Toast Feedback -->

@@ -56,19 +56,23 @@ test("store filters, replaces, and clears clinical memory cleanly", () => {
   assert.equal(store.patientGate.isCurrent(tok), false);
 });
 
-test("store applyPreferences validates bounds and ignores invalid values", () => {
+test("store applyPreferences validates bounds and ignores legacy/invalid values", () => {
   const store = createStore({ LruCache, RequestGate, clinical });
   store.applyPreferences({
-    hoverPreviewEnabled: false,
+    hoverPreviewEnabled: false, // legacy preference safely ignored
     datePresetDays: 90,
     viewMode: "patients",
     splitRatio: 0.99, // out of bounds, should be ignored
   });
 
-  assert.equal(store.state.hoverPreviewEnabled, false);
   assert.equal(store.state.datePresetDays, 90);
   assert.equal(store.state.viewMode, "patients");
   assert.equal(store.state.splitRatio, 0.36);
+  assert.deepEqual(store.serializePreferences(), {
+    datePresetDays: 90,
+    viewMode: "patients",
+    splitRatio: 0.36,
+  });
 });
 
 test("store patchAttentionMeta and applyFullAttention update state immutably", () => {
@@ -121,15 +125,14 @@ test("reactive store actions emit exact dirty slices without external state writ
   store.setAttentionTypeFilter("tlm:nefrologia");
   store.setIcFilter("__ANY__");
   store.clearClinicalFilters();
-  store.togglePin(501);
+  store.pinAttention(501);
   store.setSplitRatio(0.45);
   store.commitSplitRatio();
-  store.toggleHoverPreview();
-  store.setPrivacyMode(true);
+  store.setReaderExpanded(true);
   store.exitPatientHistory();
 
   unsub();
-  store.setPrivacyMode(false); // unsubscribed: must not fire
+  store.setReaderExpanded(false); // unsubscribed: must not fire
 
   assert.deepEqual(emitted, [
     ["detail", "list"],
@@ -139,11 +142,10 @@ test("reactive store actions emit exact dirty slices without external state writ
     ["detail", "selection"],
     ["split"],
     ["prefs"],
-    ["header", "prefs"],
     ["header"],
     ["detail", "header", "list"],
   ]);
-  assert.equal(store.state.privacyMode, false);
+  assert.equal(store.state.readerExpanded, false);
 });
 
 test("applyCachedMyAttentions and mergeRecentMyAttentionsResult preserve hydrated history while refreshing recent/open encounters", () => {

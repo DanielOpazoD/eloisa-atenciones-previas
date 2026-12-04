@@ -56,14 +56,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     /** @type {Set<string>} */
     expandedPatients: new Set(),
 
-    // Selection / Hover / Reader
-    hoverPreviewEnabled: true,
+    // Selection & Reader
     /** @type {number|null} */
     pinnedId: null,
-    /** @type {number|null} */
-    previewedId: null,
     readerExpanded: false,
-    privacyMode: false,
     splitRatio: 0.36,
 
     // Bounded in-memory LRU caches (never persisted to disk)
@@ -99,7 +95,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.attentionTypeFilter = "";
     state.icFilter = "";
     state.pinnedId = null;
-    state.previewedId = null;
     state.detailCache.clear();
     state.fullAttCache.clear();
     state.activePatientOnScreen = null;
@@ -127,7 +122,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function getDisplayedAttentionId() {
-    return state.pinnedId != null ? state.pinnedId : state.previewedId;
+    return state.pinnedId;
   }
 
   function findAttentionById(id) {
@@ -403,7 +398,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.attentionTypeFilter = "";
     state.icFilter = "";
     state.pinnedId = att.id;
-    state.previewedId = null;
     emit("header");
   }
 
@@ -523,31 +517,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("list");
   }
 
-  function toggleHoverPreview() {
-    state.hoverPreviewEnabled = !state.hoverPreviewEnabled;
-    if (!state.hoverPreviewEnabled && state.pinnedId == null) {
-      state.previewedId = null;
-      emit("header", "detail", "prefs");
-    } else {
-      emit("header", "prefs");
-    }
-    return state.hoverPreviewEnabled;
-  }
-
-  function setPrivacyMode(enabled) {
-    const next = Boolean(enabled);
-    if (state.privacyMode === next) return false;
-    state.privacyMode = next;
-    emit("header");
-    return true;
-  }
-
-  function togglePrivacyMode() {
-    state.privacyMode = !state.privacyMode;
-    emit("header");
-    return state.privacyMode;
-  }
-
   function setReaderExpanded(expanded) {
     const next = Boolean(expanded);
     if (state.readerExpanded === next) return;
@@ -595,26 +564,14 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("prefs");
   }
 
-  function togglePin(attId) {
-    if (state.pinnedId === attId) {
-      state.pinnedId = null;
-      state.previewedId = attId;
-    } else {
-      state.pinnedId = attId;
-      state.previewedId = null;
-    }
-    emit("selection", "detail");
-  }
-
   function pinAttention(attId) {
+    if (state.pinnedId === attId) return;
     state.pinnedId = attId;
-    state.previewedId = null;
     emit("selection", "detail");
   }
 
   function expandAttention(attId) {
     state.pinnedId = attId;
-    state.previewedId = null;
     state.readerExpanded = true;
     emit("header", "selection", "detail");
   }
@@ -622,20 +579,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   function selectFromTimeline(attId) {
     state.patientHistoryView = "individual";
     state.pinnedId = attId;
-    state.previewedId = null;
     emit("header", "list", "detail");
-  }
-
-  function unpin() {
-    state.pinnedId = null;
-    emit("selection", "detail");
-  }
-
-  function setPreviewed(attId) {
-    if (state.pinnedId != null || state.previewedId === attId) return false;
-    state.previewedId = attId;
-    emit("selection", "detail");
-    return true;
   }
 
   /**
@@ -755,9 +699,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   function applyPreferences(prefs) {
     if (!prefs || typeof prefs !== "object") return;
-    if (typeof prefs.hoverPreviewEnabled === "boolean") {
-      state.hoverPreviewEnabled = prefs.hoverPreviewEnabled;
-    }
     if (typeof prefs.datePresetDays === "number") {
       state.datePresetDays = prefs.datePresetDays;
     }
@@ -775,7 +716,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   function serializePreferences() {
     return {
-      hoverPreviewEnabled: state.hoverPreviewEnabled,
       datePresetDays: state.datePresetDays,
       viewMode: state.viewMode,
       splitRatio: state.splitRatio,
@@ -821,9 +761,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     setIcFilter,
     clearClinicalFilters,
     togglePatientGroup,
-    toggleHoverPreview,
-    setPrivacyMode,
-    togglePrivacyMode,
     setReaderExpanded,
     toggleReaderExpanded,
     setPatientHistoryView,
@@ -832,12 +769,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     setPatientHistoryRange,
     setSplitRatio,
     commitSplitRatio,
-    togglePin,
     pinAttention,
     expandAttention,
     selectFromTimeline,
-    unpin,
-    setPreviewed,
     patchAttentionMeta,
     applyFullAttention,
     markDocsHydrated,
