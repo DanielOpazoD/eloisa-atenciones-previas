@@ -2,7 +2,12 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.0.0`)
+## Funcionalidades principales (`v4.1.0`)
+
+- **Renovación rápida de recetas dentro de la propia página de Eloísa (`📋 Copiar receta previa`):**
+  - Al abrir **Agregar receta** o **Modificar receta** directamente dentro de Eloísa (sin necesidad de abrir el Panel Lateral), aparece el botón **`📋 Copiar receta previa`** junto al encabezado *Prescripciones*.
+  - Permite elegir desde un menú desplegable entre **todas las recetas previas consolidadas (sin duplicados)** o **cualquier receta previa específica** (de cualquier médico o nodo), buscar/filtrar fármacos, seleccionar individualmente qué medicamentos renovar con checkboxes, ocultar o mostrar suspendidos, detectar fármacos ya agregados en la receta actual y opcionalmente aplicar una duración común (`1m`, `3m`, `6m`, `12m`, `30d`) y tipo de receta destino.
+  - Carga cada fármaco seleccionado usando el propio formulario oficial *Agregar prescripción* de Eloísa (respetando stock, Vademécum, restricciones GES y cálculos farmacéuticos) sin cerrar ni guardar la receta automáticamente para que siempre revises antes de confirmar.
 
 - **Búsqueda dirigida global por RUN/RUT en todo Eloísa (`Enter ↵`):**
   - Escribe el RUN de **cualquier paciente registrado en Eloísa** (hayas tenido atenciones previas con él o nunca antes) en el buscador superior y presiona **`Enter`** o pulsa **Buscar RUN en todo Eloísa**.
@@ -49,6 +54,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 ├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (APIs IA)
 ├── background.js            # Service Worker: selección de pestaña Eloísa, auto-inyección y gateway directo IA
 ├── content.js               # Puente same-origin inyectable (token Rayen confinado; nunca accede a claves IA)
+├── content-recipe-copier.js # Asistente in-page en Eloísa para copiar fármacos desde recetas previas
+├── eloisa-recipe-copier.css # Estilos aislados (.eap-rc-*) del selector in-page de renovación de recetas
 ├── eloisa-compat.css        # Elimina bloqueo de ancho mínimo (.rescheck-modal) en Eloísa
 ├── lib/
 │   ├── lru.js               # LruCache acotado con onEvict + RequestGate anti-race-condition

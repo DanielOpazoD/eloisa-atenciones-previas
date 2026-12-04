@@ -17,6 +17,7 @@
     "types/**/*.d.ts",
     "background.js",
     "content.js",
+    "content-recipe-copier.js",
     "sidepanel.js",
     "lib/**/*.js",
     "ui/**/*.js"

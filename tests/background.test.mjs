@@ -72,8 +72,12 @@ test("handleBridgeCall auto-injects contracts + content.js when receiving end do
   assert.equal(res.ok, true);
   assert.equal(res.tabId, 42);
   assert.equal(sendCount, 2);
-  assert.deepEqual(injectedCss[0].files, ["eloisa-compat.css"]);
-  assert.deepEqual(injectedScripts[0].files, ["lib/rayen-contracts.js", "content.js"]);
+  assert.deepEqual(injectedCss[0].files, ["eloisa-compat.css", "eloisa-recipe-copier.css"]);
+  assert.deepEqual(injectedScripts[0].files, [
+    "lib/rayen-contracts.js",
+    "content.js",
+    "content-recipe-copier.js",
+  ]);
 });
 
 test("handleBridgeCall tries next tab only on NOT_LOGGED_IN, not on SESSION_EXPIRED", async () => {
