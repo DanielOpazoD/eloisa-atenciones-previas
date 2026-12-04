@@ -181,6 +181,14 @@
       }
 
       if (message.type === RUNTIME_EVENTS.SESSION_CHANGED) {
+        if (!message.session || !message.session.loggedIn) {
+          try {
+            const p = chromeApi.storage?.session?.clear?.();
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          } catch {
+            // Best-effort RAM session purge even when side panel is closed
+          }
+        }
         chromeApi.runtime
           .sendMessage({
             type: RUNTIME_EVENTS.SESSION_BROADCAST,

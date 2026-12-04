@@ -2,7 +2,7 @@
 
 Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo de Chrome** minimalista para revisar las **atenciones previas y el contenido clínico completo** de los pacientes que has atendido.
 
-## Funcionalidades principales (`v2.2.1`)
+## Funcionalidades principales (`v2.3.0`)
 
 - **Compatible con Eloísa a cualquier ancho (`eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para trabajar junto al Panel Lateral sin cortes.
 - **Lista principal ultra-compacta con iconos PDF, candado y renderizado progresivo:** cada fila muestra **Nombre + 1 apellido** (nombre legal completo en tooltip y cabecera clínica), **candado abierto (`🔓`)** justo al lado del nombre si la atención no ha sido cerrada, **Fecha y Hora**, **RUN · Edad compacta (`53a`)** e **iconos pequeños clicables (`Rx`, `OA`, `IC`, `Ex`)** sin contadores para abrir e imprimir el PDF asociado al episodio. Renderiza en bloques progresivos de 80 filas al hacer scroll para mantener fluidez incluso con 500–1.000 atenciones.
@@ -24,6 +24,7 @@ Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa
   - Botones de copia en 1 clic por sección (*Copiar diagnósticos*, *Copiar anamnesis*, *Copiar activos*) y *RUN* / *Ir a Eloísa + RUN*.
 - **Historial completo del paciente + Cronología continua**:
   - Desde cualquier atención puedes abrir el historial del paciente (1, 2 o 5 años), filtrar *Solo mías* o activar **Cronología** para leer todas las evoluciones en un solo scroll continuo (y copiar un resumen longitudinal de las últimas 5 atenciones).
+- **Caché de sesión solo en RAM (`chrome.storage.session`) + revalidación incremental:** al reabrir el Panel Lateral durante tu jornada, tus atenciones y documentos hidratados (`Rx`, `OA`, `IC`, filtros de Telemedicina) aparecen al instante (< 50 ms) sin escribir jamás datos clínicos al disco duro. En segundo plano revalida únicamente los últimos 7 días y cualquier atención que haya quedado abierta (`🔓`); el botón `↻` fuerza recarga completa. Se aísla por `nodeId + fnpId`, expira tras 4 h y se purga al instante al cerrar sesión en Eloísa (incluso con el panel cerrado) o al cerrar Chrome.
 - **Resguardo clínico y privacidad**:
   - **Modo privacidad (`🔒`)** manual + **auto-difuminado tras 10 minutos de inactividad**.
   - Protección contra *race conditions* (`RequestGate` + `AbortController`) para no mezclar nunca datos entre pacientes al navegar rápido.
@@ -53,6 +54,7 @@ Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa
 │   ├── bridge.js            # Cliente RPC hacia background.js
 │   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, debounce y resaltado
 │   ├── store.js             # Estado canónico reactivo del panel lateral (testeable en Node)
+│   ├── session-cache.js     # Caché RAM de sesión (TTL 4h, aislamiento por profesional, cero disco)
 │   ├── filter-bar.js        # Filtros clínicos dinámicos (Telemedicina/tipo, IC, píldoras y progreso)
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
 │   ├── pdf-viewer.js        # Modal PDF/impresión, pestañas, descarga y caché LRU de Blobs
