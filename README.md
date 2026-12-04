@@ -76,6 +76,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   └── detail-view.js       # Visor clínico modular
 ├── styles/                  # CSS por capas (tokens, layout, list, detail, modal, orders, ai)
 ├── sidepanel.html / .css / .js
+├── docs/
+│   └── ARCHITECTURE_MAP.md  # Mapa completo de capas, contratos de escritura (Anamnesis/Receta/OA/Cierre) y hoja de ruta v4.x
 └── tests/                   # Suite unitaria en Node 22 + fake-dom compartido (sin build step ni deps)
 ```
 
