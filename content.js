@@ -35,6 +35,7 @@
     contracts,
     fetchImpl = globalThis.fetch?.bind(globalThis),
     storage = typeof window !== "undefined" ? window.localStorage : null,
+    sessionStore = typeof window !== "undefined" ? window.sessionStorage : null,
     doc = typeof document !== "undefined" ? document : null,
     origin = typeof window !== "undefined" ? window.location.origin : "",
     getHref = () => (typeof window !== "undefined" ? window.location.href : ""),
@@ -53,6 +54,8 @@
 
     const API_BASE = `${origin}/API/api/rayen`;
     const activeControllers = new Map();
+    /** @type {Promise<any>|null} */
+    let refreshInFlight = null;
 
     function abortInFlight(key) {
       const prev = activeControllers.get(key);
@@ -62,21 +65,45 @@
       }
     }
 
-    function readRayenSession() {
-      const raw = storage ? storage.getItem("userSession") : null;
-      if (!raw) return null;
-      const data = safeJsonParse(raw);
-      if (!data || typeof data !== "object" || data.error) return null;
+    function readRawUserSession() {
+      const candidates = [storage, sessionStore];
+      for (const storeObj of candidates) {
+        if (!storeObj || typeof storeObj.getItem !== "function") continue;
+        try {
+          const raw = storeObj.getItem("userSession");
+          if (!raw) continue;
+          const data = safeJsonParse(raw);
+          if (data && typeof data === "object" && !data.error) {
+            return { data, storeObj };
+          }
+        } catch {
+          // Ignore storage access errors
+        }
+      }
+      return null;
+    }
 
-      const accessToken = data.accessToken || data.access_token || "";
+    function readRayenSession() {
+      const found = readRawUserSession();
+      if (!found) return null;
+      const { data } = found;
+
+      const accessToken = data.accessToken || data.access_token || data.AccessToken || "";
+      const refreshToken = data.refreshToken || data.refresh_token || data.RefreshToken || "";
       const nodo = safeJsonParse(data.nodo);
       const fnp = safeJsonParse(data.funcionarioPrestador);
       const perfil = safeJsonParse(data.perfil);
       const roles = safeJsonParse(data.roles) || [];
 
-      const nodeId = Number(nodo?.id ?? nodo?.Id ?? -1);
+      const nodeId = Number(nodo?.id ?? nodo?.Id ?? data.idNodo ?? data.IdNodo ?? -1);
       const fnpId = Number(
-        fnp?.id ?? fnp?.Id ?? perfil?.idFuncionario ?? perfil?.IdFuncionario ?? -1
+        fnp?.id ??
+          fnp?.Id ??
+          perfil?.idFuncionario ??
+          perfil?.IdFuncionario ??
+          data.idFuncionario ??
+          data.IdFuncionario ??
+          -1
       );
 
       if (!accessToken || !(nodeId > 0) || !(fnpId > 0)) return null;
@@ -93,6 +120,7 @@
 
       return {
         accessToken,
+        refreshToken,
         nodeId,
         nodeName: nodo?.razonSocial || nodo?.RazonSocial || "Hospital Hanga Roa",
         fnpId,
@@ -101,6 +129,82 @@
         roles: Array.isArray(roles) ? roles : [],
         url: getHref(),
       };
+    }
+
+    async function performTokenRefresh(refreshToken) {
+      const body = `grant_type=refresh_token&refresh_token=${encodeURIComponent(refreshToken)}`;
+      const endpoints = [`${origin}/API/tokenAcceso`, `${origin}/API/token`];
+
+      for (const endpoint of endpoints) {
+        try {
+          const response = await fetchImpl(endpoint, {
+            method: "POST",
+            headers: {
+              Accept: "application/json",
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            credentials: "same-origin",
+            body,
+          });
+          if (response.status === 404 || response.status === 405) continue;
+          if (!response.ok) return null;
+          const rawText = await response.text();
+          const parsed = rawText ? safeJsonParse(rawText) : null;
+          if (!parsed || typeof parsed !== "object" || parsed.error) return null;
+
+          const newAccess =
+            parsed.accessToken || parsed.access_token || parsed.AccessToken || "";
+          if (!newAccess) return null;
+
+          const newRefresh =
+            parsed.refreshToken || parsed.refresh_token || parsed.RefreshToken || refreshToken;
+          const newExpiresIn = parsed.expiresIn ?? parsed.expires_in;
+
+          const existing = readRawUserSession();
+          if (existing && typeof existing.storeObj.setItem === "function") {
+            const mergedRaw = {
+              ...existing.data,
+              ...parsed,
+              accessToken: newAccess,
+              refreshToken: newRefresh,
+              ...(newExpiresIn !== undefined ? { expiresIn: newExpiresIn } : {}),
+              funcionarioPrestador: existing.data.funcionarioPrestador,
+              nodo: existing.data.nodo,
+            };
+            delete mergedRaw.error;
+            try {
+              existing.storeObj.setItem("userSession", JSON.stringify(mergedRaw));
+            } catch {
+              // Ignore storage write errors
+            }
+          }
+          return readRayenSession();
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    }
+
+    /**
+     * Recovers from Eloísa HTTP 412 (token expired) or stale-token 401 by first
+     * re-reading localStorage (in case Eloísa already rotated it) and otherwise
+     * running a single-flight refresh_token request identical to Eloísa's own client.
+     */
+    async function tryRecoverSessionToken(failedSession) {
+      const latest = readRayenSession();
+      if (latest && failedSession && latest.accessToken !== failedSession.accessToken) {
+        return latest;
+      }
+      const rt = (latest && latest.refreshToken) || (failedSession && failedSession.refreshToken);
+      if (!rt) return null;
+
+      if (!refreshInFlight) {
+        refreshInFlight = performTokenRefresh(rt).finally(() => {
+          refreshInFlight = null;
+        });
+      }
+      return await refreshInFlight;
     }
 
     function sanitizeSession(session) {
@@ -166,7 +270,24 @@
           signal: controller.signal,
         });
 
-        if (response.status === 401 || response.status === 410) {
+        if (response.status === 410) {
+          return {
+            ok: false,
+            code: ERROR_CODES.SESSION_EXPIRED,
+            status: response.status,
+            error:
+              "Tu sesión en Eloísa expiró o requiere reingreso. Inicia sesión nuevamente en Eloísa.",
+          };
+        }
+
+        if (response.status === 401 || response.status === 412) {
+          if (!options._retriedAuth) {
+            const recovered = await tryRecoverSessionToken(session);
+            if (recovered && recovered.accessToken) {
+              clearTimeout(timer);
+              return await rayenFetch(recovered, path, { ...options, _retriedAuth: true });
+            }
+          }
           return {
             ok: false,
             code: ERROR_CODES.SESSION_EXPIRED,
@@ -485,7 +606,7 @@
       return null;
     }
 
-    async function fetchReportPdf(session, docReq) {
+    async function fetchReportPdf(session, docReq, _retriedAuth = false) {
       let resolvedUserId = Number(docReq?.idUsuario || 0);
       if (
         docReq?.kind === "examen" &&
@@ -528,7 +649,23 @@
           signal: controller.signal,
         });
 
-        if (response.status === 401 || response.status === 410) {
+        if (response.status === 410) {
+          return {
+            ok: false,
+            code: ERROR_CODES.SESSION_EXPIRED,
+            status: response.status,
+            error: "Tu sesión en Eloísa expiró. Vuelve a iniciar sesión para obtener el PDF.",
+          };
+        }
+
+        if (response.status === 401 || response.status === 412) {
+          if (!_retriedAuth) {
+            const recovered = await tryRecoverSessionToken(session);
+            if (recovered && recovered.accessToken) {
+              clearTimeout(timer);
+              return await fetchReportPdf(recovered, docReq, true);
+            }
+          }
           return {
             ok: false,
             code: ERROR_CODES.SESSION_EXPIRED,
@@ -935,4 +1072,9 @@
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") checkSessionChange();
   });
+  // HTML5 `storage` event does NOT fire in the same tab that wrote localStorage.userSession.
+  // Lightweight same-tab check (only when tab is visible) detects SPA login/logout immediately.
+  setInterval(() => {
+    if (document.visibilityState === "visible") checkSessionChange();
+  }, 2500);
 })(typeof globalThis !== "undefined" ? globalThis : window);

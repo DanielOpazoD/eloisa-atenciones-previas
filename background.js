@@ -11,10 +11,13 @@
     return [...(Array.isArray(tabs) ? tabs : [])].sort((a, b) => {
       const score = (tab) => {
         let s = 0;
-        if (focusedWindowId != null && tab.windowId === focusedWindowId && tab.active) s += 1000;
-        else if (focusedWindowId != null && tab.windowId === focusedWindowId) s += 400;
-        if (tab.active) s += 200;
-        if (tab.url && tab.url.includes("/main")) s += 100;
+        const url = String(tab.url || "").toLowerCase();
+        if (tab.discarded) s -= 2500;
+        if (url.includes("/login")) s -= 1500;
+        if (url.includes("/main")) s += 500;
+        if (focusedWindowId != null && tab.windowId === focusedWindowId && tab.active) s += 400;
+        else if (focusedWindowId != null && tab.windowId === focusedWindowId) s += 200;
+        if (tab.active) s += 100;
         return s;
       };
       const diff = score(b) - score(a);
@@ -85,8 +88,20 @@
             target: { tabId },
             files: ["lib/rayen-contracts.js", "content.js"],
           });
-          await delay(60);
-          return await chromeApi.tabs.sendMessage(tabId, payload);
+          await delay(80);
+          try {
+            return await chromeApi.tabs.sendMessage(tabId, payload);
+          } catch (retryErr) {
+            const retryMsg = String(retryErr && retryErr.message ? retryErr.message : retryErr);
+            if (
+              retryMsg.includes("Receiving end does not exist") ||
+              retryMsg.includes("Could not establish connection")
+            ) {
+              await delay(140);
+              return await chromeApi.tabs.sendMessage(tabId, payload);
+            }
+            throw retryErr;
+          }
         }
         throw err;
       }
@@ -102,12 +117,19 @@
         };
       }
 
+      const isGetSession = payload && payload.action === contracts.ACTIONS.GET_SESSION;
       let lastResponse = null;
+
       for (const tab of tabs) {
         if (!tab.id) continue;
         try {
           const response = await sendToTabWithAutoInject(tab.id, payload);
           if (response && response.ok) {
+            // For GET_SESSION, keep checking remaining tabs if this tab is not logged in
+            if (isGetSession && !response.session?.loggedIn) {
+              lastResponse = { ...response, tabId: tab.id, tabUrl: tab.url };
+              continue;
+            }
             return { ...response, tabId: tab.id, tabUrl: tab.url };
           }
           lastResponse = {
@@ -241,4 +263,20 @@
 
   controller.configureSidePanelBehavior();
   chrome.runtime.onMessage.addListener(controller.onMessage);
+
+  // When an Eloísa tab finishes loading or navigates to /main, ensure the bridge is injected
+  if (chrome.tabs?.onUpdated?.addListener) {
+    chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+      const url = String(tab?.url || changeInfo?.url || "");
+      if (changeInfo.status !== "complete" || !url.startsWith("https://clinicohangaroa.eloisa.cl/")) {
+        return;
+      }
+      chrome.scripting
+        .insertCSS({ target: { tabId }, files: ["eloisa-compat.css"] })
+        .catch(() => {});
+      chrome.scripting
+        .executeScript({ target: { tabId }, files: ["lib/rayen-contracts.js", "content.js"] })
+        .catch(() => {});
+    });
+  }
 })(typeof globalThis !== "undefined" ? globalThis : self);

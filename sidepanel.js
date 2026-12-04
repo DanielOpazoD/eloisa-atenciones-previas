@@ -50,6 +50,7 @@ const sessionCache = createSessionCache({
 const detailInFlight = new Map();
 /** @type {{ datePresetDays: number, fromDate: string, toDate: string }|null} */
 let activeMyRange = null;
+let isConnecting = false;
 
 /** @type {ReturnType<typeof setTimeout>|null} */
 let hoverTimer = null;
@@ -757,33 +758,53 @@ async function loadPatientHistory() {
   }
 }
 
-async function initializeConnection() {
-  showGate({
-    icon: "⏳",
-    title: "Conectando con Eloísa…",
-    message: "Verificando sesión activa en clinicohangaroa.eloisa.cl/main.",
-    showOpenBtn: false,
-  });
+async function initializeConnection({ silent = false } = {}) {
+  if (isConnecting) return;
+  isConnecting = true;
+
+  if (!silent) {
+    showGate({
+      icon: "⏳",
+      title: "Conectando con Eloísa…",
+      message: "Verificando sesión activa en clinicohangaroa.eloisa.cl/main.",
+      showOpenBtn: false,
+    });
+  }
 
   try {
-    const res = await callEloisaBridge({ action: ACTIONS.GET_SESSION });
+    let res = await callEloisaBridge({ action: ACTIONS.GET_SESSION });
+    // Single brief retry on initial connect in case Eloísa tab just woke/finished booting
+    if (!silent && (!res || !res.ok || !res.session?.loggedIn)) {
+      if (res?.code !== ERROR_CODES.NO_ELOISA_TAB) {
+        await new Promise((r) => setTimeout(r, 350));
+        res = await callEloisaBridge({ action: ACTIONS.GET_SESSION });
+      }
+    }
+
     if (!res || !res.ok || !res.session?.loggedIn) {
-      handleSessionLost(
-        (res && res.error) ||
-          "Inicia sesión en clinicohangaroa.eloisa.cl/main. El panel detectará tu sesión automáticamente."
-      );
+      if (!silent) {
+        handleSessionLost(
+          (res && res.error) ||
+            "Inicia sesión en clinicohangaroa.eloisa.cl/main. El panel detectará tu sesión automáticamente."
+        );
+      }
       return;
     }
+
     showWorkspace();
     store.setSession(res.session, res.activePatient || null);
     inactivityPrivacy.reset();
     await loadMyAttentions();
   } catch (err) {
-    handleSessionLost(
-      `No se pudo conectar con la pestaña de Eloísa (${
-        err && err.message ? err.message : err
-      }).`
-    );
+    if (!silent) {
+      handleSessionLost(
+        `No se pudo conectar con la pestaña de Eloísa (${
+          err && err.message ? err.message : err
+        }).`
+      );
+    }
+  } finally {
+    isConnecting = false;
   }
 }
 
@@ -831,13 +852,12 @@ function stepSelection(delta) {
 }
 
 async function syncActivePatientOnce() {
-  if (
-    document.visibilityState !== "visible" ||
-    !state.session?.loggedIn ||
-    state.mode !== "mine"
-  ) {
+  if (document.visibilityState !== "visible") return;
+  if (!state.session?.loggedIn) {
+    await initializeConnection({ silent: true });
     return;
   }
+  if (state.mode !== "mine") return;
   try {
     const res = await callEloisaBridge({ action: ACTIONS.GET_ACTIVE_PATIENT });
     if (res && res.ok) {

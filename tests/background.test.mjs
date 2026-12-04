@@ -83,8 +83,8 @@ test("handleBridgeCall tries next tab only on NOT_LOGGED_IN, not on SESSION_EXPI
     chromeApi: {
       tabs: {
         query: async () => [
-          { id: 1, windowId: 1, active: true, url: "https://clinicohangaroa.eloisa.cl/login" },
-          { id: 2, windowId: 1, active: false, url: "https://clinicohangaroa.eloisa.cl/main" },
+          { id: 1, windowId: 1, active: true, url: "https://clinicohangaroa.eloisa.cl/main?tab=1" },
+          { id: 2, windowId: 1, active: false, url: "https://clinicohangaroa.eloisa.cl/main?tab=2" },
         ],
         sendMessage: async (tabId) => {
           triedTabs.push(tabId);
@@ -167,4 +167,49 @@ test("onMessage purges session RAM cache on logout SESSION_CHANGED even when sid
   );
   assert.equal(cleared, 1);
   assert.equal(broadcasts.length, 2);
+});
+
+test("handleBridgeCall(GET_SESSION) continues past non-logged-in tabs and rankCandidateTabs penalizes /login and discarded tabs", async () => {
+  const ranked = rankCandidateTabs(
+    [
+      { id: 1, windowId: 10, active: true, discarded: true, url: "https://clinicohangaroa.eloisa.cl/main", lastAccessed: 999 },
+      { id: 2, windowId: 10, active: true, discarded: false, url: "https://clinicohangaroa.eloisa.cl/login", lastAccessed: 950 },
+      { id: 3, windowId: 10, active: false, discarded: false, url: "https://clinicohangaroa.eloisa.cl/main", lastAccessed: 900 },
+    ],
+    10
+  );
+  // Live /main beats both active /login and discarded /main; discarded tab is strictly last
+  assert.deepEqual(
+    ranked.map((t) => t.id),
+    [3, 2, 1]
+  );
+
+  // Even when /login is queried first (e.g. non-/main URL without /login penalty), GET_SESSION falls through
+  const tried = [];
+  const ctrl = createBackgroundController({
+    contracts: Contracts,
+    delay: async () => {},
+    chromeApi: {
+      tabs: {
+        query: async () => [
+          { id: 10, windowId: 1, active: true, url: "https://clinicohangaroa.eloisa.cl/main?empty" },
+          { id: 11, windowId: 1, active: false, url: "https://clinicohangaroa.eloisa.cl/main" },
+        ],
+        sendMessage: async (tabId) => {
+          tried.push(tabId);
+          if (tabId === 10) {
+            return { ok: true, session: { loggedIn: false, url: "https://clinicohangaroa.eloisa.cl/main?empty" } };
+          }
+          return { ok: true, session: { loggedIn: true, nodeId: 5576, fnpId: 100001 } };
+        },
+      },
+      windows: { getLastFocused: async () => ({ id: 1 }) },
+    },
+  });
+
+  const res = await ctrl.handleBridgeCall({ action: Contracts.ACTIONS.GET_SESSION });
+  assert.equal(res.ok, true);
+  assert.equal(res.session.loggedIn, true);
+  assert.equal(res.tabId, 11);
+  assert.deepEqual(tried, [10, 11]);
 });
