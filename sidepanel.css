@@ -845,10 +845,6 @@ body {
   flex-shrink: 0;
 }
 
-.open-lock-badge {
-  gap: 3px;
-}
-
 .att-date {
   font-size: 10px;
   color: var(--slate-500);
@@ -1367,11 +1363,6 @@ body {
   background: #fffbeb;
 }
 
-.section-card.plan-highlight {
-  border-color: #99d5cf;
-  background: #f5fbfa;
-}
-
 .section-header {
   display: flex;
   align-items: center;
@@ -1392,12 +1383,6 @@ body {
   background: var(--amber-100);
   border-bottom-color: #fde68a;
   color: var(--amber-800);
-}
-
-.section-card.plan-highlight .section-header {
-  background: var(--teal-100);
-  border-bottom-color: #b2dfdb;
-  color: var(--teal-700);
 }
 
 .section-copy-btn {
@@ -1903,13 +1888,6 @@ details.section-card:not([open]) summary.section-header {
   font-size: 12px;
   font-weight: 650;
   color: var(--slate-900);
-}
-
-.timeline-plan {
-  background: #f5fbfa;
-  border-left: 3px solid var(--teal-500);
-  padding: 4px 7px;
-  border-radius: 0 4px 4px 0;
 }
 
 .timeline-rx {

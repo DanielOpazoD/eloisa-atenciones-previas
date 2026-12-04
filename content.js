@@ -2,22 +2,15 @@
   if (window.__ELOISA_ATENCIONES_PREVIAS_BRIDGE__) return;
   window.__ELOISA_ATENCIONES_PREVIAS_BRIDGE__ = true;
 
-  function ensureCompatStyles() {
-    if (document.getElementById("eloisa-ap-compat-style")) return;
-    const style = document.createElement("style");
-    style.id = "eloisa-ap-compat-style";
-    style.textContent = [
-      ".rescheck-modal, .rescheck-modal.rescheck-modal-enable {",
-      "  display: none !important;",
-      "  visibility: hidden !important;",
-      "  pointer-events: none !important;",
-      "}",
-      "html, body { overflow-x: auto !important; }",
-    ].join("\n");
-    (document.head || document.documentElement).appendChild(style);
-  }
-
-  ensureCompatStyles();
+  const Contracts = globalThis.EloisaContracts;
+  const {
+    buildHistorialPayload,
+    extractUserIdFromRecord,
+    splitRayenDateRange,
+    buildDayWindowAroundRayenDate,
+    serializeReportParams,
+    buildReportParams,
+  } = Contracts;
 
   const API_BASE = `${window.location.origin}/API/api/rayen`;
   const PRODUCTO = "5";
@@ -230,136 +223,6 @@
     }
   }
 
-  function buildHistorialPayload({
-    nodeId = 0,
-    fromDate,
-    toDate,
-    fnpId = null,
-    userId = null,
-    mode = "standard",
-  }) {
-    if (mode === "lightweight") {
-      const payload = {
-        FechaInicio: fromDate,
-        FechaTermino: toDate,
-        TraerActividades: true,
-        TraerDiagnosticos: true,
-        TraerPrescripciones: false,
-        TraerExamenesSolicitados: false,
-        TraerEspecialidadesDerivadas: false,
-        TraerExamenesFisicos: false,
-        TraerItemsExamenesSegmentarios: false,
-        TraerIndicaciones: false,
-        TraerPrescripcionesExtraConsultorio: false,
-        TraerOrdenesAtencionInterna: false,
-        TraerAnamnesis: false,
-        TraerFuncionariosPrestadores: true,
-        TraerRecetas: false,
-        TraerOrdenAtencionPruebaDiagnostica: false,
-        TraerEpisodioAtencion: false,
-        TraerEnmendaciones: false,
-        TraerLicenciasMedicasElectronicasOtorgadas: false,
-      };
-      if (nodeId > 0) payload.IdNodo = nodeId;
-      if (fnpId != null) payload.IdFuncionarioPrestador = fnpId;
-      if (userId > 0) payload.IdUsuario = userId;
-      return payload;
-    }
-
-    // Standard payload matching Eloísa's own HistorialAtencion call
-    const payload = {
-      FechaInicio: fromDate,
-      FechaTermino: toDate,
-      TraerOrdenAtencionPruebaDiagnostica: true,
-      TraerOrdenesAtencionInterna: true,
-      TraerFuncionariosPrestadores: true,
-      TraerEspecialidadesDerivadas: true,
-      TraerExamenesSolicitados: true,
-      TraerPrescripciones: true,
-      TraerEnmendaciones: true,
-      TraerDiagnosticos: true,
-      TraerActividades: true,
-      TraerAnamnesis: true,
-      TraerRecetas: true,
-      TraerEpisodioAtencion: true,
-      TraerLicenciasMedicasElectronicasOtorgadas: true,
-      IdFuncionarioPrestador: fnpId,
-    };
-
-    if (nodeId > 0) {
-      payload.IdNodo = nodeId;
-    }
-    if (userId > 0) {
-      payload.IdUsuario = userId;
-    }
-    return payload;
-  }
-
-  function extractUserIdFromRecord(obj) {
-    if (!obj) return 0;
-    const item = Array.isArray(obj) ? obj[0] : obj;
-    if (!item || typeof item !== "object") return 0;
-    const candidate =
-      item.IdUsuarioAps ??
-      item.idUsuarioAps ??
-      item.IdUsuario ??
-      item.idUsuario ??
-      item.IdUsuarioAPS ??
-      0;
-    return Number(candidate) > 0 ? Number(candidate) : 0;
-  }
-
-  function formatRayenDay(date, endOfDay = false) {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    return `${y}${m}${d} ${endOfDay ? "235959" : "000000"}`;
-  }
-
-  function parseRayenDay(str) {
-    const m = String(str || "").trim().match(/^(\d{4})(\d{2})(\d{2})/);
-    if (!m) return null;
-    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  }
-
-  /**
-   * Splits ranges > 90 days into contiguous <= 90-day chunks (newest first)
-   * because Eloísa rejects multi-patient HistorialAtencion queries > 100 days (HTTP 400).
-   */
-  function splitRayenDateRange(fromStr, toStr, maxDays = 90) {
-    const startDay = parseRayenDay(fromStr);
-    const endDay = parseRayenDay(toStr);
-    if (!startDay || !endDay || startDay > endDay) {
-      return [{ fromDate: fromStr, toDate: toStr }];
-    }
-    const totalDays = Math.round((endDay - startDay) / 86400000) + 1;
-    if (totalDays <= maxDays) {
-      return [{ fromDate: fromStr, toDate: toStr }];
-    }
-
-    const chunks = [];
-    let cursorEnd = endDay;
-    while (cursorEnd >= startDay && chunks.length < 24) {
-      let cursorStart = new Date(
-        cursorEnd.getFullYear(),
-        cursorEnd.getMonth(),
-        cursorEnd.getDate() - (maxDays - 1)
-      );
-      if (cursorStart < startDay) cursorStart = startDay;
-      chunks.push({
-        fromDate: formatRayenDay(cursorStart, false),
-        toDate: formatRayenDay(cursorEnd, true),
-      });
-      if (cursorStart <= startDay) break;
-      cursorEnd = new Date(
-        cursorStart.getFullYear(),
-        cursorStart.getMonth(),
-        cursorStart.getDate() - 1
-      );
-    }
-    return chunks;
-  }
-
   async function fetchHistorialChunk(
     session,
     { nodeId, fnpId, userId, fromDate, toDate, signal, allowLightweightFallback }
@@ -495,28 +358,6 @@
     }
   }
 
-  function buildDayWindowAroundRayenDate(fechaRaw, padDays = 1) {
-    const match = String(fechaRaw || "").trim().match(/^(\d{4})(\d{2})(\d{2})/);
-    if (match) {
-      const base = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-      const from = new Date(base.getTime());
-      from.setDate(from.getDate() - padDays);
-      const to = new Date(base.getTime());
-      to.setDate(to.getDate() + padDays);
-      return {
-        fromDate: formatRayenDay(from, false),
-        toDate: formatRayenDay(to, true),
-      };
-    }
-    const now = new Date();
-    const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 365);
-    const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    return {
-      fromDate: formatRayenDay(from, false),
-      toDate: formatRayenDay(to, true),
-    };
-  }
-
   async function fetchSinglePatientFullHistory(
     session,
     userId,
@@ -634,72 +475,6 @@
     return null;
   }
 
-  function serializeReportParams(params) {
-    return Object.keys(params || {})
-      .filter((k) => params[k] !== undefined && params[k] !== null && params[k] !== "")
-      .map((k) => `${k}=${encodeURIComponent(params[k])}`)
-      .join(";");
-  }
-
-  function buildDocumentReportParams(doc, session, resolvedUserId = 0) {
-    if (!doc) return null;
-    if (doc.kind === "receta") {
-      return {
-        Nombre: "RecetaEmitida",
-        IdNodo: session.nodeId,
-        IdAtencion: Number(doc.attId) === Number(doc.id) ? 0 : Number(doc.attId || 0),
-        IdReceta: Number(doc.id),
-        IdFuncionarioPrestador: session.fnpId,
-        EsExterna: doc.esExterna ? 1 : 2,
-      };
-    }
-    if (doc.kind === "orden") {
-      return {
-        Nombre: "OrdenAtencionInterna",
-        IdNodo: session.nodeId,
-        IdOrdenAtencion: Number(doc.id),
-      };
-    }
-    if (doc.kind === "interconsulta") {
-      return {
-        Nombre: "SolicitudInterconsulta",
-        IdNodo: session.nodeId,
-        IdNodoQueSolicitaInforme: session.nodeId,
-        IdSolicitud: Number(doc.id),
-      };
-    }
-    if (doc.kind === "examen") {
-      if (doc.subkind === "prueba") {
-        return {
-          Nombre: "OrdenAtencionPruebaDiagnostica",
-          IdNodo: session.nodeId,
-          IdOrdenAtencionPruebaDiagnostica: Number(doc.id),
-        };
-      }
-      if (doc.subkind === "lab") {
-        return {
-          Nombre: doc.reportName || "OrdenDeExamenesReporte",
-          IdNodo: session.nodeId,
-          IdFuncionarioPrestador: session.fnpId,
-          IdOrdenAtencionLaboratorio: Number(doc.id),
-        };
-      }
-      return {
-        Nombre: "OrdenDeExamenesReporte",
-        IdNodo: session.nodeId,
-        IdUsuario: Number(resolvedUserId || doc.idUsuario || 0),
-        IdOrdenExamen: Number(doc.id),
-      };
-    }
-    if (doc.kind === "atencion") {
-      return {
-        Nombre: "ImpresionAtencion",
-        IdAtencion: Number(doc.attId || doc.id),
-      };
-    }
-    return null;
-  }
-
   function uint8ToBase64(bytes) {
     const CHUNK = 0x8000;
     let binary = "";
@@ -719,7 +494,11 @@
       });
     }
 
-    const params = buildDocumentReportParams(doc, session, resolvedUserId);
+    const params = buildReportParams(doc, {
+      nodeId: session.nodeId,
+      fnpId: session.fnpId,
+      idUsuario: resolvedUserId,
+    });
     if (!params) {
       return { ok: false, code: "INVALID_DOC", error: "Tipo de documento no soportado." };
     }

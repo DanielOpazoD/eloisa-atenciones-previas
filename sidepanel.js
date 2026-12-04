@@ -15,11 +15,22 @@ const HOVER_DELAY_MS = 160;
 const INACTIVITY_PRIVACY_MS = 10 * 60 * 1000;
 const MAX_HYDRATE_CONCURRENCY = 3;
 
+function revokeBlobUrlSafe(url) {
+  if (!url) return;
+  try {
+    URL.revokeObjectURL(url);
+  } catch {
+    // Ignore already-revoked URLs
+  }
+}
+
 const store = createStore({ LruCache, RequestGate, clinical: C });
 const { state, myGate, patientGate } = store;
 const pdfGate = new RequestGate();
 const hydrateGate = new RequestGate();
-const pdfBlobCache = new Map(); // cacheKey -> { blobUrl, fileName }
+const pdfBlobCache = new LruCache(25, {
+  onEvict: (entry) => revokeBlobUrlSafe(entry?.blobUrl),
+});
 const hydratingAttIds = new Set();
 let activeHydrateToken = 0;
 let hydrationQueue = [];
@@ -336,13 +347,6 @@ function triggerBlobDownload(blobUrl, fileName) {
 
 function clearPdfCache() {
   pdfGate.invalidate();
-  for (const entry of pdfBlobCache.values()) {
-    try {
-      URL.revokeObjectURL(entry.blobUrl);
-    } catch {
-      // Ignore
-    }
-  }
   pdfBlobCache.clear();
   closePdfModal();
 }
@@ -380,12 +384,6 @@ async function fetchPdfEntry(doc) {
 
   const blobUrl = base64ToBlobUrl(res.base64, res.mimeType);
   const entry = { blobUrl, fileName: res.fileName || doc.fileName || "documento.pdf" };
-  if (pdfBlobCache.size >= 25) {
-    const oldestKey = pdfBlobCache.keys().next().value;
-    const old = pdfBlobCache.get(oldestKey);
-    if (old) URL.revokeObjectURL(old.blobUrl);
-    pdfBlobCache.delete(oldestKey);
-  }
   pdfBlobCache.set(key, entry);
   return { ok: true, ...entry };
 }
@@ -623,11 +621,10 @@ async function enqueueHydrationForAttentions(targets) {
           }
           const estado = Number(estByAtt[att.id] || estByCita[att.idCita] || 0);
           if (estado > 0) {
-            const nextAbierta =
-              (estado === 1 || att.idEstadoPacienteCita === 4) &&
-              att.idEstadoPacienteCita !== 5 &&
-              att.idEstadoPacienteCita !== 6 &&
-              att.idEstadoPacienteCita !== 11;
+            const nextAbierta = C.computeIsOpenAttention({
+              estadoAtencion: estado,
+              idEstadoPacienteCita: att.idEstadoPacienteCita,
+            });
             if (att.estadoAtencion !== estado || att.flags.abierta !== nextAbierta) {
               const updated = {
                 ...att,
@@ -1550,6 +1547,7 @@ async function boot() {
     if (document.visibilityState === "visible") syncActivePatientOnce();
   });
   window.addEventListener("focus", syncActivePatientOnce);
+  window.addEventListener("pagehide", clearPdfCache);
 }
 
 boot();

@@ -20,7 +20,10 @@ async function injectCompatIntoOpenEloisaTabs() {
         .insertCSS({ target: { tabId: tab.id }, files: ["eloisa-compat.css"] })
         .catch(() => {});
       chrome.scripting
-        .executeScript({ target: { tabId: tab.id }, files: ["content.js"] })
+        .executeScript({
+          target: { tabId: tab.id },
+          files: ["lib/rayen-contracts.js", "content.js"],
+        })
         .catch(() => {});
     }
   } catch {
@@ -72,9 +75,13 @@ async function sendToTabWithAutoInject(tabId, payload) {
       msg.includes("Receiving end does not exist") ||
       msg.includes("Could not establish connection")
     ) {
+      await chrome.scripting.insertCSS({
+        target: { tabId },
+        files: ["eloisa-compat.css"],
+      }).catch(() => {});
       await chrome.scripting.executeScript({
         target: { tabId },
-        files: ["content.js"],
+        files: ["lib/rayen-contracts.js", "content.js"],
       });
       await new Promise((r) => setTimeout(r, 60));
       return await chrome.tabs.sendMessage(tabId, payload);
