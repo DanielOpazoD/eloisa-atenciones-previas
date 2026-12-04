@@ -1,0 +1,163 @@
+/**
+ * Dynamic clinical filter-bar renderer (attention type / Telemedicina specialties,
+ * emitted interconsultas, removable active filter pills, and IC hydration hint).
+ */
+import { el } from "./dom.js";
+
+export function describeAttentionTypeFilter(value, facets) {
+  if (!value) return "";
+  if (value === "__TLM_ALL__") return "Telemedicina (todas)";
+  const tele = facets.teleSpecialties.find((f) => f.value === value);
+  if (tele) return tele.label;
+  const exact = facets.exactTypes.find((f) => f.value === value);
+  if (exact) return exact.label;
+  return value.replace(/^(?:tlm|type):/, "");
+}
+
+export function describeIcFilter(value, facets) {
+  if (!value) return "";
+  if (value === "__ANY__") return "Con IC emitida";
+  const spec = facets.icSpecialties.find((f) => f.value === value);
+  if (spec) return `IC: ${spec.label}`;
+  return `IC: ${value.replace(/^ic:/, "")}`;
+}
+
+export function createFilterBar({ dom, store }) {
+  function sync() {
+    const { state } = store;
+    const facets = store.getFilterFacets();
+
+    // Populate Tipo / Especialidad select
+    const typeChildren = [el("option", { value: "", text: "Todas las atenciones" })];
+    const typeValues = new Set([""]);
+
+    if (facets.tlmTotal > 0) {
+      const teleOpts = [
+        el("option", {
+          value: "__TLM_ALL__",
+          text: `Todas Telemedicina (${facets.tlmTotal})`,
+        }),
+      ];
+      typeValues.add("__TLM_ALL__");
+      for (const item of facets.teleSpecialties) {
+        typeValues.add(item.value);
+        teleOpts.push(
+          el("option", { value: item.value, text: `${item.label} (${item.count})` })
+        );
+      }
+      typeChildren.push(el("optgroup", { label: "Telemedicina / TLM" }, teleOpts));
+    }
+
+    if (facets.exactTypes.length > 0) {
+      const exactOpts = facets.exactTypes.map((item) => {
+        typeValues.add(item.value);
+        return el("option", { value: item.value, text: `${item.label} (${item.count})` });
+      });
+      typeChildren.push(el("optgroup", { label: "Tipo exacto de atención" }, exactOpts));
+    }
+
+    if (state.attentionTypeFilter && !typeValues.has(state.attentionTypeFilter)) {
+      typeChildren.push(
+        el("option", {
+          value: state.attentionTypeFilter,
+          text: `${describeAttentionTypeFilter(state.attentionTypeFilter, facets)} (0)`,
+        })
+      );
+    }
+    dom.selectAttentionType.replaceChildren(...typeChildren);
+    dom.selectAttentionType.value = state.attentionTypeFilter;
+
+    // Populate Interconsultas (IC) select
+    const icChildren = [
+      el("option", { value: "", text: "Sin filtro IC" }),
+      el("option", {
+        value: "__ANY__",
+        text: `Con cualquier IC emitida (${facets.icTotal})`,
+      }),
+    ];
+    const icValues = new Set(["", "__ANY__"]);
+
+    if (facets.icSpecialties.length > 0) {
+      const icOpts = facets.icSpecialties.map((item) => {
+        icValues.add(item.value);
+        return el("option", { value: item.value, text: `IC · ${item.label} (${item.count})` });
+      });
+      icChildren.push(el("optgroup", { label: "IC por especialidad" }, icOpts));
+    }
+
+    if (state.icFilter && !icValues.has(state.icFilter)) {
+      icChildren.push(
+        el("option", {
+          value: state.icFilter,
+          text: `${describeIcFilter(state.icFilter, facets)} (0)`,
+        })
+      );
+    }
+    dom.selectIcFilter.replaceChildren(...icChildren);
+    dom.selectIcFilter.value = state.icFilter;
+
+    // Active clinical filter chips below search bar
+    const hasClinicalFilter = Boolean(state.attentionTypeFilter || state.icFilter);
+    dom.btnClearFilters.classList.toggle("hidden", !hasClinicalFilter);
+
+    const pills = [];
+    if (state.attentionTypeFilter) {
+      pills.push(
+        el(
+          "button",
+          {
+            className: "active-filter-pill",
+            type: "button",
+            title: "Quitar filtro de tipo/especialidad",
+            onClick: () => store.setAttentionTypeFilter(""),
+          },
+          [
+            el("span", { text: describeAttentionTypeFilter(state.attentionTypeFilter, facets) }),
+            el("span", { className: "pill-x", text: "×" }),
+          ]
+        )
+      );
+    }
+    if (state.icFilter) {
+      pills.push(
+        el(
+          "button",
+          {
+            className: "active-filter-pill ic-pill",
+            type: "button",
+            title: "Quitar filtro de interconsultas",
+            onClick: () => store.setIcFilter(""),
+          },
+          [
+            el("span", { text: describeIcFilter(state.icFilter, facets) }),
+            el("span", { className: "pill-x", text: "×" }),
+          ]
+        )
+      );
+    }
+    dom.activeFiltersStrip.replaceChildren(...pills);
+    dom.activeFiltersStrip.classList.toggle("hidden", pills.length === 0);
+
+    return { hasClinicalFilter };
+  }
+
+  function updateHydrationHint(progress) {
+    const { state } = store;
+    const drawerOpen = !dom.optionsDrawer.classList.contains("hidden");
+    const showHint =
+      state.mode === "mine" &&
+      progress &&
+      progress.pending > 0 &&
+      progress.active &&
+      (drawerOpen || Boolean(state.icFilter));
+
+    if (showHint) {
+      dom.icHydrationHint.textContent = `Verificando IC y documentos emitidos (${progress.hydrated}/${progress.total})…`;
+      dom.icHydrationHint.classList.remove("hidden");
+    } else {
+      dom.icHydrationHint.classList.add("hidden");
+    }
+  }
+
+  return { sync, updateHydrationHint };
+}

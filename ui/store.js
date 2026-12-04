@@ -69,7 +69,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     // Bounded in-memory LRU caches (never persisted to disk)
     detailCache: new LruCache(80),
     fullAttCache: new LruCache(160),
-    detailInFlight: new Map(),
   };
 
   function emit(...sliceNames) {
@@ -103,7 +102,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.previewedId = null;
     state.detailCache.clear();
     state.fullAttCache.clear();
-    state.detailInFlight.clear();
     state.activePatientOnScreen = null;
   }
 

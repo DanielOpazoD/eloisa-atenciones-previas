@@ -608,11 +608,20 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
   let lastRenderedDetailId = null;
   /** @type {{ wrap: HTMLElement, close: () => void }|null} */
   let openPrintMenu = null;
+  let pendingRenderAfterMenuClose = false;
 
-  function closeMenus() {
+  function isMenuOpen() {
+    return Boolean(openPrintMenu);
+  }
+
+  function closeMenus({ flushDeferred = true } = {}) {
     if (!openPrintMenu) return false;
     openPrintMenu.close();
     openPrintMenu = null;
+    if (flushDeferred && pendingRenderAfterMenuClose) {
+      pendingRenderAfterMenuClose = false;
+      render();
+    }
     return true;
   }
 
@@ -621,17 +630,33 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
       openPrintMenu.close();
     }
     openPrintMenu = next;
+    if (!openPrintMenu && pendingRenderAfterMenuClose) {
+      pendingRenderAfterMenuClose = false;
+      render();
+    }
   }
 
-  document.addEventListener("pointerdown", (e) => {
+  function onDocumentPointerDown(e) {
     if (!openPrintMenu) return;
     const target = /** @type {Node|null} */ (e.target);
     if (target && openPrintMenu.wrap && openPrintMenu.wrap.contains(target)) return;
     closeMenus();
-  });
+  }
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("pointerdown", onDocumentPointerDown);
+  }
+
+  function destroy() {
+    closeMenus({ flushDeferred: false });
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("pointerdown", onDocumentPointerDown);
+    }
+  }
 
   function renderTimelineView() {
-    closeMenus();
+    pendingRenderAfterMenuClose = false;
+    closeMenus({ flushDeferred: false });
     const { state } = store;
     const visible = store.getVisibleAttentions();
     const query = state.searchQuery;
@@ -746,8 +771,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     );
   }
 
-  function render() {
-    closeMenus();
+  function render({ deferIfMenuOpen = false } = {}) {
     const { state } = store;
 
     if (state.mode === "patientHistory" && state.patientHistoryView === "timeline") {
@@ -756,6 +780,14 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     }
 
     const displayId = store.getDisplayedAttentionId();
+    if (deferIfMenuOpen && openPrintMenu && displayId === lastRenderedDetailId) {
+      pendingRenderAfterMenuClose = true;
+      return;
+    }
+
+    pendingRenderAfterMenuClose = false;
+    closeMenus({ flushDeferred: false });
+
     const att = store.findAttentionById(displayId);
 
     if (!att) {
@@ -856,5 +888,5 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     dom.detailBody.scrollTop = savedScrollTop;
   }
 
-  return { render, closeMenus };
+  return { render, closeMenus, isMenuOpen, destroy };
 }

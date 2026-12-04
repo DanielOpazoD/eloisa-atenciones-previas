@@ -145,7 +145,7 @@
         if (options.signal.aborted) {
           return {
             ok: false,
-            code: "ABORTED",
+            code: ERROR_CODES.ABORTED,
             error: "Consulta reemplazada por una solicitud más reciente.",
           };
         }
@@ -169,7 +169,7 @@
         if (response.status === 401 || response.status === 410) {
           return {
             ok: false,
-            code: "SESSION_EXPIRED",
+            code: ERROR_CODES.SESSION_EXPIRED,
             status: response.status,
             error:
               "Tu sesión en Eloísa expiró o requiere reingreso. Inicia sesión nuevamente en Eloísa.",
@@ -188,7 +188,7 @@
             `HTTP ${response.status}`;
           return {
             ok: false,
-            code: "API_ERROR",
+            code: ERROR_CODES.API_ERROR,
             status: response.status,
             error: `Error en Eloísa (${response.status}): ${serverMsg}`,
           };
@@ -197,7 +197,7 @@
         if (parsed && !Array.isArray(parsed) && (parsed.Message || parsed.error)) {
           return {
             ok: false,
-            code: "API_ERROR",
+            code: ERROR_CODES.API_ERROR,
             status: response.status,
             error: parsed.Message || parsed.CustomMessage || String(parsed.error),
           };
@@ -209,20 +209,20 @@
           if (!timedOut || externalAborted) {
             return {
               ok: false,
-              code: "ABORTED",
+              code: ERROR_CODES.ABORTED,
               error: "Consulta reemplazada por una solicitud más reciente.",
             };
           }
           return {
             ok: false,
-            code: "TIMEOUT",
+            code: ERROR_CODES.TIMEOUT,
             error:
               "La consulta tardó demasiado en responder. Intenta con un rango de fechas más acotado.",
           };
         }
         return {
           ok: false,
-          code: "NETWORK_ERROR",
+          code: ERROR_CODES.NETWORK_ERROR,
           error: `No fue posible comunicarse con Eloísa: ${
             err && err.message ? err.message : String(err)
           }`,
@@ -262,8 +262,8 @@
       if (
         allowLightweightFallback &&
         !res.ok &&
-        res.code !== "SESSION_EXPIRED" &&
-        res.code !== "ABORTED"
+        res.code !== ERROR_CODES.SESSION_EXPIRED &&
+        res.code !== ERROR_CODES.ABORTED
       ) {
         const lightBody = buildHistorialPayload({
           nodeId,
@@ -309,7 +309,7 @@
           if (groupController.signal.aborted) {
             return {
               ok: false,
-              code: "ABORTED",
+              code: ERROR_CODES.ABORTED,
               error: "Consulta reemplazada por una solicitud más reciente.",
             };
           }
@@ -331,7 +331,10 @@
 
           for (const { res, usedLightweightFallback } of results) {
             if (!res.ok) {
-              if (res.code === "SESSION_EXPIRED" || res.code === "ABORTED") {
+              if (
+                res.code === ERROR_CODES.SESSION_EXPIRED ||
+                res.code === ERROR_CODES.ABORTED
+              ) {
                 groupController.abort();
                 return res;
               }
@@ -502,7 +505,11 @@
         idUsuario: resolvedUserId,
       });
       if (!params) {
-        return { ok: false, code: "INVALID_DOC", error: "Tipo de documento no soportado." };
+        return {
+          ok: false,
+          code: ERROR_CODES.INVALID_DOC,
+          error: "Tipo de documento no soportado.",
+        };
       }
 
       const serialized = serializeReportParams(params);
@@ -524,7 +531,7 @@
         if (response.status === 401 || response.status === 410) {
           return {
             ok: false,
-            code: "SESSION_EXPIRED",
+            code: ERROR_CODES.SESSION_EXPIRED,
             status: response.status,
             error: "Tu sesión en Eloísa expiró. Vuelve a iniciar sesión para obtener el PDF.",
           };
@@ -540,7 +547,7 @@
             `HTTP ${response.status}`;
           return {
             ok: false,
-            code: "PDF_ERROR",
+            code: ERROR_CODES.PDF_ERROR,
             status: response.status,
             error: `No se pudo generar el PDF (${response.status}): ${msg}`,
           };
@@ -551,7 +558,7 @@
           const errJson = await response.json().catch(() => null);
           return {
             ok: false,
-            code: "PDF_ERROR",
+            code: ERROR_CODES.PDF_ERROR,
             error:
               errJson?.Message ||
               errJson?.CustomMessage ||
@@ -564,7 +571,7 @@
         if (bytes.length === 0) {
           return {
             ok: false,
-            code: "EMPTY_PDF",
+            code: ERROR_CODES.EMPTY_PDF,
             error: "Eloísa devolvió un PDF vacío para este documento.",
           };
         }
@@ -580,11 +587,15 @@
         };
       } catch (err) {
         if (err && err.name === "AbortError") {
-          return { ok: false, code: "TIMEOUT", error: "La descarga del PDF tardó demasiado." };
+          return {
+            ok: false,
+            code: ERROR_CODES.TIMEOUT,
+            error: "La descarga del PDF tardó demasiado.",
+          };
         }
         return {
           ok: false,
-          code: "NETWORK_ERROR",
+          code: ERROR_CODES.NETWORK_ERROR,
           error: `Error al descargar PDF: ${err && err.message ? err.message : String(err)}`,
         };
       } finally {

@@ -576,3 +576,137 @@ export function buildPrintableHtmlString(opts) {
   const serialized = new XMLSerializer().serializeToString(htmlDoc);
   return serialized.startsWith("<!DOCTYPE") ? serialized : `<!DOCTYPE html>\n${serialized}`;
 }
+
+/**
+ * Orchestrates the 3 print menu options:
+ * - "current": Eloísa's official ImpresionAtencion PDF
+ * - "medical": All medical encounters of the patient (formatted A4 clinical report)
+ * - "full": Complete clinical record of the patient (formatted A4 clinical report)
+ */
+export function createPrintController({
+  store,
+  pdfViewer,
+  callBridge,
+  clinical,
+  onSessionExpired,
+  buildHtml = buildPrintableHtmlString,
+}) {
+  const { ACTIONS, ERROR_CODES } = clinical;
+
+  function handlePrintOption(att, mode) {
+    if (!att) return;
+    const { state } = store;
+
+    if (mode === "current") {
+      pdfViewer.openDocs(
+        [
+          {
+            kind: "atencion",
+            id: att.id,
+            attId: att.id,
+            label: `Atención ${att.fechaDisplay}`,
+            patientName: att.patientName,
+            fileName: `Atencion_${att.id}.pdf`,
+          },
+        ],
+        0
+      );
+      return;
+    }
+
+    const isMedicalOnly = mode === "medical";
+    const scopeLabel = isMedicalOnly
+      ? "Todas las atenciones médicas"
+      : "Ficha clínica completa";
+    const nameSlug = clinical.sanitizeFilePart(att.patientName || "paciente");
+    const fileName = isMedicalOnly
+      ? `Atenciones_Medicas_${nameSlug}.html`
+      : `Ficha_Clinica_${nameSlug}.html`;
+
+    return pdfViewer.openAsyncHtmlReport({
+      title: `${scopeLabel} · ${att.patientName}`,
+      loadingMessage: isMedicalOnly
+        ? "Obteniendo todas las atenciones médicas del paciente desde Eloísa…"
+        : "Obteniendo toda la ficha clínica del paciente desde Eloísa…",
+      loadReport: async () => {
+        const range = store.computeDateRange(5840);
+        const res = await callBridge({
+          action: ACTIONS.FETCH_PATIENT_HISTORY,
+          idUsuario: att.idUsuario || state.patientContext?.idUsuario || 0,
+          attentionId: att.id,
+          idCita: att.idCita,
+          fromDate: range.fromDate,
+          toDate: range.toDate,
+          abortKey: "printHistory",
+        });
+
+        if (!res || !res.ok) {
+          if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
+            onSessionExpired(res.error);
+          }
+          return {
+            ok: false,
+            error:
+              (res && res.error) ||
+              "No se pudo obtener el historial clínico del paciente desde Eloísa.",
+          };
+        }
+
+        const rawList = Array.isArray(res.attentions) ? res.attentions : [];
+        const allNormalized = rawList
+          .map((raw) => {
+            const norm = clinical.normalizeAttention(raw);
+            if (!norm) return null;
+            if (state.detailCache.has(norm.id)) {
+              const cached = state.detailCache.get(norm.id);
+              return clinical.mergeAttentionDetail(norm, cached.detail, cached.idUsuario);
+            }
+            return norm;
+          })
+          .filter(Boolean)
+          .sort((a, b) => b.fechaTs - a.fechaTs);
+
+        const selected = isMedicalOnly
+          ? allNormalized.filter((a) => clinical.isMedicalAttention(a))
+          : allNormalized;
+
+        if (!selected.length) {
+          return {
+            ok: false,
+            error: isMedicalOnly
+              ? "No se encontraron atenciones médicas registradas para este paciente."
+              : "No se encontraron atenciones registradas en la ficha clínica.",
+          };
+        }
+
+        const generatedAt = clinical.formatDisplayDateTime(new Date());
+        const html = buildHtml({
+          title: scopeLabel,
+          subtitle: isMedicalOnly
+            ? `Filtrado por atenciones médicas (${selected.length} de ${allNormalized.length} atenciones totales)`
+            : `Historial clínico completo (${selected.length} atenciones registradas)`,
+          patient: {
+            patientName: att.patientName,
+            rutFormatted: att.rutFormatted,
+            ageText: att.ageText,
+            sexLabel: att.sexLabel,
+          },
+          attentions: selected,
+          clinical,
+          nodeName: state.session?.nodeName || "Hospital Hanga Roa",
+          doctorName: state.session?.doctorName || "",
+          generatedAt,
+        });
+
+        return {
+          ok: true,
+          title: `${scopeLabel} (${selected.length}) · ${att.patientName}`,
+          fileName,
+          html,
+        };
+      },
+    });
+  }
+
+  return { handlePrintOption };
+}

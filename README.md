@@ -2,7 +2,7 @@
 
 Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo de Chrome** minimalista para revisar las **atenciones previas y el contenido clínico completo** de los pacientes que has atendido.
 
-## Funcionalidades principales (`v2.2.0`)
+## Funcionalidades principales (`v2.2.1`)
 
 - **Compatible con Eloísa a cualquier ancho (`eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para trabajar junto al Panel Lateral sin cortes.
 - **Lista principal ultra-compacta con iconos PDF, candado y renderizado progresivo:** cada fila muestra **Nombre + 1 apellido** (nombre legal completo en tooltip y cabecera clínica), **candado abierto (`🔓`)** justo al lado del nombre si la atención no ha sido cerrada, **Fecha y Hora**, **RUN · Edad compacta (`53a`)** e **iconos pequeños clicables (`Rx`, `OA`, `IC`, `Ex`)** sin contadores para abrir e imprimir el PDF asociado al episodio. Renderiza en bloques progresivos de 80 filas al hacer scroll para mantener fluidez incluso con 500–1.000 atenciones.
@@ -52,10 +52,11 @@ Extensión de Google Chrome (Manifest V3) para **`https://clinicohangaroa.eloisa
 ├── ui/
 │   ├── bridge.js            # Cliente RPC hacia background.js
 │   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, debounce y resaltado
-│   ├── store.js             # Estado canónico inmutable del panel lateral (testeable en Node)
+│   ├── store.js             # Estado canónico reactivo del panel lateral (testeable en Node)
+│   ├── filter-bar.js        # Filtros clínicos dinámicos (Telemedicina/tipo, IC, píldoras y progreso)
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
 │   ├── pdf-viewer.js        # Modal PDF/impresión, pestañas, descarga y caché LRU de Blobs
-│   ├── print-document.js    # Constructor imprimible XSS-safe para atenciones médicas / ficha completa
+│   ├── print-document.js    # Constructor XSS-safe + controlador de impresión (atención / médicas / ficha)
 │   ├── shortcuts.js         # Atajos de teclado, divisor redimensionable y auto-privacidad
 │   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo (bloques de 80)
 │   └── detail-view.js       # Visor clínico modular + cronología longitudinal
