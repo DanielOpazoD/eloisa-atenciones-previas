@@ -318,8 +318,59 @@ test("filter-bar, list-view, and detail-view support Estado filter and scheduled
     assert.equal(store.state.statusFilter, "");
     assert.equal(store.getVisibleAttentions().length, 3);
 
+    // Re-render all 3 patients -> ALL rows including regular HistorialAtencion Completado MUST show status pills!
+    listView.render();
+    const statusBadges = dom.attentionList.querySelectorAll(".att-status-badge");
+    assert.equal(statusBadges.length, 3);
+    assert.deepEqual(
+      statusBadges.map((b) => b.textContent).sort(),
+      ["Agendado", "Completado", "Inasistente"]
+    );
+
+    // Pin the regular HistorialAtencion Completado row -> detail banner MUST show Completado badge too!
+    store.pinAttention(1001);
+    detailView.render();
+    assert.ok(collectText(dom.detailBody).includes("Completado"));
+
+    // Updating row status dynamically via updateRow (e.g. hydration) updates the status slot in place
+    store.patchAttentionMeta(1001, { estadoAtencion: 1 });
+    listView.updateRow(store.findAttentionById(1001));
+    const slot1001 = dom.attentionList.querySelector('[data-status-slot="1001"]');
+    assert.ok(slot1001 && collectText(slot1001).includes("Iniciado"));
+
     detailView.destroy();
   } finally {
     env.restore();
   }
+});
+
+test("mergeAttentionsWithScheduled deduplicates when HistorialAtencion was closed on a later day using FechaCita", () => {
+  const existing = [
+    clinical.normalizeAttention({
+      Id: 9901,
+      IdCita: 0,
+      IdUsuario: 70001,
+      Fecha: "20261203 154300",
+      FechaCita: "20261201 160000",
+      NombreCompleto: "PACIENTE TELECONSULTA DIFERIDA",
+      RutPaciente: "141112223",
+      EstadoAtencion: 2,
+    }),
+  ];
+
+  const scheduled = [
+    {
+      Id: 8810,
+      FechaHoraInicio: "20261201 160000",
+      NombreUsuarioAps: "PACIENTE TELECONSULTA DIFERIDA",
+      UsuarioAps: { Id: 70001, Rut: "141112223" },
+      EstadoCita: { Id: 5, EsCompletado: true, Nombre: "Completado" },
+    },
+  ];
+
+  const merged = clinical.mergeAttentionsWithScheduled(existing, scheduled);
+  assert.equal(merged.length, 1, "Must NOT duplicate when FechaCita matches appointment date");
+  assert.equal(merged[0].id, 9901);
+  assert.equal(merged[0].idCita, 8810);
+  assert.equal(merged[0].appointmentStatus, "completado");
 });

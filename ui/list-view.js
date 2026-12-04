@@ -58,6 +58,32 @@ export function buildDocMiniButtons(att, { clinical, onOpenDocGroup }) {
   return buttons;
 }
 
+function resolveRowStatus(att, clinical) {
+  if (!att) return null;
+  if (att.appointmentStatus && att.appointmentStatusLabel) {
+    return { key: att.appointmentStatus, label: att.appointmentStatusLabel };
+  }
+  if (typeof clinical?.classifyAppointmentStatus === "function") {
+    const meta = clinical.classifyAppointmentStatus({
+      idEstadoPacienteCita: att.idEstadoPacienteCita,
+      estadoAtencion: att.estadoAtencion,
+      isOpen: Boolean(att.flags?.abierta),
+      hasAttention: !att.isScheduledOnly,
+    });
+    if (meta) return { key: meta.key, label: meta.label };
+  }
+  return null;
+}
+
+function buildStatusBadgeNode(att, clinical) {
+  const status = resolveRowStatus(att, clinical);
+  if (!status || !status.label) return null;
+  return el("span", {
+    className: `att-status-badge status-${status.key || "agendado"}`,
+    text: status.label,
+  });
+}
+
 export function updateRowIndicators(listEl, att, { clinical, onOpenDocGroup }) {
   if (!listEl || !att) return;
   const docSlots = listEl.querySelectorAll(`[data-doc-slot="${att.id}"]`);
@@ -68,6 +94,12 @@ export function updateRowIndicators(listEl, att, { clinical, onOpenDocGroup }) {
   const lockSlots = listEl.querySelectorAll(`[data-lock-slot="${att.id}"]`);
   for (const slot of lockSlots) {
     if (att.flags?.abierta) slot.replaceChildren(buildOpenLockNode());
+    else slot.replaceChildren();
+  }
+  const statusSlots = listEl.querySelectorAll(`[data-status-slot="${att.id}"]`);
+  for (const slot of statusSlots) {
+    const badge = buildStatusBadgeNode(att, clinical);
+    if (badge) slot.replaceChildren(badge);
     else slot.replaceChildren();
   }
 }
@@ -145,21 +177,14 @@ function buildCompactRow(
     }
   }
 
-  const statusKey = att.appointmentStatus || "";
-  const showStatusPill = Boolean(
-    att.appointmentStatusLabel &&
-      ((statusKey && statusKey !== "completado") ||
-        att.isScheduledOnly ||
-        state.statusFilter === "completado")
+  const statusBadge = buildStatusBadgeNode(att, clinical);
+  leftMetaNodes.unshift(
+    el(
+      "span",
+      { className: "att-status-slot", dataset: { statusSlot: att.id } },
+      statusBadge ? [statusBadge] : []
+    )
   );
-  if (showStatusPill) {
-    leftMetaNodes.unshift(
-      el("span", {
-        className: `att-status-badge status-${statusKey || "agendado"}`,
-        text: att.appointmentStatusLabel,
-      })
-    );
-  }
 
   const docIcons = buildDocMiniButtons(att, { clinical, onOpenDocGroup });
 

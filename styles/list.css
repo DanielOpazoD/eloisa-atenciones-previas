@@ -115,6 +115,12 @@
   background: #e1f3f1;
 }
 
+.att-status-slot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .att-status-badge {
   display: inline-flex;
   align-items: center;
