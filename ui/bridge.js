@@ -22,7 +22,7 @@ export async function openOrFocusEloisaTab() {
 export function openUrlInNewTab(url) {
   if (!url) return;
   try {
-    chrome.tabs.create({ url }).catch(() => {
+    chrome.tabs.create({ url, active: true }).catch(() => {
       window.open(url, "_blank");
     });
   } catch {

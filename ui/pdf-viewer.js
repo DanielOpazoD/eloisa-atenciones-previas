@@ -16,14 +16,28 @@ function revokeBlobUrlSafe(url) {
   }
 }
 
-function base64ToBlobUrl(base64, mimeType = "application/pdf") {
+function base64ToBlob(base64, mimeType = "application/pdf") {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const blob = new Blob([bytes], { type: mimeType || "application/pdf" });
-  return URL.createObjectURL(blob);
+  return new Blob([bytes], { type: mimeType || "application/pdf" });
+}
+
+function detectOperaBrowser() {
+  try {
+    if (typeof navigator === "undefined") return false;
+    const ua = navigator.userAgent || "";
+    if (/\bOPR\/|\bOpera\b/i.test(ua)) return true;
+    const brands = /** @type {any} */ (navigator)?.userAgentData?.brands;
+    if (Array.isArray(brands) && brands.some((b) => /opera/i.test(b?.brand || ""))) {
+      return true;
+    }
+  } catch {
+    // Ignore non-browser test environments
+  }
+  return false;
 }
 
 function triggerBlobDownload(blobUrl, fileName) {
@@ -42,19 +56,98 @@ export function createPdfViewer({
   callBridge,
   onSessionExpired,
   showToast,
+  loadPdfLib = null,
+  addAutoPrintActionToPdf = null,
+  openNewTab = openUrlInNewTab,
+  isOpera = detectOperaBrowser,
 }) {
   const pdfGate = new RequestGate();
   const pdfBlobCache = new LruCache(25, {
     onEvict: (entry) => revokeBlobUrlSafe(entry?.blobUrl),
   });
+  const detachedTabUrls = new LruCache(15, {
+    onEvict: (url) => revokeBlobUrlSafe(url),
+  });
+  let detachedSeq = 0;
+  let printInFlight = false;
   let activePdfState = {
     docs: [],
     index: 0,
+    /** @type {Blob|null} */
+    blob: null,
     blobUrl: "",
     fileName: "",
     isHtmlReport: false,
     ephemeralBlobUrl: "",
   };
+
+  function createDetachedTabUrl(blob) {
+    if (!blob) return "";
+    const url = URL.createObjectURL(blob);
+    detachedSeq += 1;
+    detachedTabUrls.set(detachedSeq, url);
+    return url;
+  }
+
+  async function preparePrintPdfBlob(blob) {
+    if (
+      !blob ||
+      typeof loadPdfLib !== "function" ||
+      typeof addAutoPrintActionToPdf !== "function" ||
+      typeof blob.arrayBuffer !== "function"
+    ) {
+      return blob;
+    }
+    try {
+      const [pdfLib, rawBuf] = await Promise.all([loadPdfLib(), blob.arrayBuffer()]);
+      if (!pdfLib?.PDFDocument) return blob;
+      const bytes = await addAutoPrintActionToPdf({ pdfLib, pdfBytes: rawBuf });
+      return new Blob([bytes], { type: "application/pdf" });
+    } catch {
+      return blob;
+    }
+  }
+
+  async function openPdfInPrintTab(blob, fallbackUrl = "") {
+    const printBlob = await preparePrintPdfBlob(blob);
+    const detachedUrl = createDetachedTabUrl(printBlob) || fallbackUrl;
+    if (!detachedUrl) return false;
+    openNewTab(detachedUrl);
+    showToast("PDF abierto en pestaña nueva para imprimir (usa 🖨 o Cmd/Ctrl+P)");
+    return true;
+  }
+
+  function openHtmlInPrintTab(blob, fallbackUrl = "") {
+    const detachedUrl = createDetachedTabUrl(blob) || fallbackUrl;
+    if (!detachedUrl) return false;
+    try {
+      const win =
+        typeof window !== "undefined" && typeof window.open === "function"
+          ? window.open(detachedUrl, "_blank")
+          : null;
+      if (win) {
+        const trigger = () => {
+          try {
+            win.focus();
+            win.print();
+          } catch {
+            // Ignore if window was closed before print triggered
+          }
+        };
+        if (typeof win.addEventListener === "function") {
+          win.addEventListener("load", () => setTimeout(trigger, 80), { once: true });
+        } else {
+          setTimeout(trigger, 200);
+        }
+        return true;
+      }
+    } catch {
+      // Fallback to extension tabs API
+    }
+    openNewTab(detachedUrl);
+    showToast("Documento abierto en pestaña nueva para imprimir (Cmd/Ctrl+P)");
+    return true;
+  }
 
   function revokeEphemeral() {
     if (activePdfState.ephemeralBlobUrl) {
@@ -80,6 +173,7 @@ export function createPdfViewer({
     activePdfState = {
       docs: [],
       index: 0,
+      blob: null,
       blobUrl: "",
       fileName: "",
       isHtmlReport: false,
@@ -90,6 +184,7 @@ export function createPdfViewer({
   function clearCache() {
     pdfGate.invalidate();
     pdfBlobCache.clear();
+    detachedTabUrls.clear();
     close();
   }
 
@@ -114,8 +209,9 @@ export function createPdfViewer({
       };
     }
 
-    const blobUrl = base64ToBlobUrl(res.base64, res.mimeType);
-    const entry = { blobUrl, fileName: res.fileName || doc.fileName || "documento.pdf" };
+    const blob = base64ToBlob(res.base64, res.mimeType);
+    const blobUrl = URL.createObjectURL(blob);
+    const entry = { blob, blobUrl, fileName: res.fileName || doc.fileName || "documento.pdf" };
     pdfBlobCache.set(key, entry);
     return { ok: true, ...entry };
   }
@@ -160,6 +256,7 @@ export function createPdfViewer({
     activePdfState = {
       docs,
       index: safeIdx,
+      blob: null,
       blobUrl: "",
       fileName: doc.fileName,
       isHtmlReport: false,
@@ -167,6 +264,9 @@ export function createPdfViewer({
     };
     dom.pdfModalTitle.textContent = [doc.label, doc.patientName].filter(Boolean).join(" · ");
     dom.btnPdfDownload.textContent = "⬇ PDF";
+    dom.btnPdfPrint.title = isOpera()
+      ? "Abrir PDF en pestaña completa para imprimir desde Opera"
+      : "Imprimir este PDF";
     renderTabs();
 
     dom.pdfModal.classList.remove("hidden");
@@ -198,6 +298,7 @@ export function createPdfViewer({
       return;
     }
 
+    activePdfState.blob = result.blob || null;
     activePdfState.blobUrl = result.blobUrl;
     activePdfState.fileName = result.fileName;
     dom.pdfFrame.src = result.blobUrl;
@@ -217,6 +318,7 @@ export function createPdfViewer({
     activePdfState = {
       docs: [],
       index: 0,
+      blob: null,
       blobUrl: "",
       fileName: "ficha_clinica.html",
       isHtmlReport: true,
@@ -227,6 +329,7 @@ export function createPdfViewer({
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
     dom.btnPdfDownload.textContent = "⬇ HTML";
+    dom.btnPdfPrint.title = "Imprimir este documento";
 
     dom.pdfModal.classList.remove("hidden");
     dom.pdfLoading.classList.remove("hidden");
@@ -264,6 +367,7 @@ export function createPdfViewer({
 
       const blob = new Blob([result.html], { type: "text/html;charset=utf-8" });
       const blobUrl = URL.createObjectURL(blob);
+      activePdfState.blob = blob;
       activePdfState.blobUrl = blobUrl;
       activePdfState.ephemeralBlobUrl = blobUrl;
       activePdfState.fileName = result.fileName || "ficha_clinica.html";
@@ -298,6 +402,7 @@ export function createPdfViewer({
     activePdfState = {
       docs: [],
       index: 0,
+      blob,
       blobUrl,
       fileName: fileName || "orden_laboratorio.html",
       isHtmlReport: true,
@@ -308,6 +413,7 @@ export function createPdfViewer({
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
     dom.btnPdfDownload.textContent = "⬇ HTML";
+    dom.btnPdfPrint.title = "Imprimir este documento";
     dom.pdfLoading.classList.add("hidden");
     dom.pdfError.classList.add("hidden");
     dom.pdfFrame.classList.add("is-html-report");
@@ -332,6 +438,7 @@ export function createPdfViewer({
     activePdfState = {
       docs: [],
       index: 0,
+      blob,
       blobUrl,
       fileName: fileName || "orden_imagenes.pdf",
       isHtmlReport: false,
@@ -342,6 +449,9 @@ export function createPdfViewer({
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
     dom.btnPdfDownload.textContent = "⬇ PDF";
+    dom.btnPdfPrint.title = isOpera()
+      ? "Abrir PDF en pestaña completa para imprimir desde Opera"
+      : "Imprimir este PDF";
     dom.pdfLoading.classList.add("hidden");
     dom.pdfError.classList.add("hidden");
     dom.pdfFrame.classList.remove("is-html-report");
@@ -353,17 +463,47 @@ export function createPdfViewer({
     dom.pdfModal.classList.remove("hidden");
   }
 
+  async function handlePrintClick() {
+    if (!activePdfState.blobUrl || printInFlight) return;
+    const opera = Boolean(isOpera());
+
+    if (!activePdfState.isHtmlReport && opera) {
+      printInFlight = true;
+      try {
+        await openPdfInPrintTab(activePdfState.blob, activePdfState.blobUrl);
+      } finally {
+        printInFlight = false;
+      }
+      return;
+    }
+
+    if (activePdfState.isHtmlReport && opera && activePdfState.blob) {
+      openHtmlInPrintTab(activePdfState.blob, activePdfState.blobUrl);
+      return;
+    }
+
+    try {
+      dom.pdfFrame.contentWindow.focus();
+      dom.pdfFrame.contentWindow.print();
+    } catch {
+      if (!activePdfState.isHtmlReport) {
+        printInFlight = true;
+        try {
+          await openPdfInPrintTab(activePdfState.blob, activePdfState.blobUrl);
+        } finally {
+          printInFlight = false;
+        }
+      } else {
+        openHtmlInPrintTab(activePdfState.blob, activePdfState.blobUrl);
+      }
+    }
+  }
+
   function bindEvents() {
     dom.btnPdfClose.addEventListener("click", close);
 
     dom.btnPdfPrint.addEventListener("click", () => {
-      if (!activePdfState.blobUrl) return;
-      try {
-        dom.pdfFrame.contentWindow.focus();
-        dom.pdfFrame.contentWindow.print();
-      } catch {
-        openUrlInNewTab(activePdfState.blobUrl);
-      }
+      handlePrintClick();
     });
 
     dom.btnPdfDownload.addEventListener("click", () => {
@@ -378,7 +518,8 @@ export function createPdfViewer({
 
     dom.btnPdfNewTab.addEventListener("click", () => {
       if (!activePdfState.blobUrl) return;
-      openUrlInNewTab(activePdfState.blobUrl);
+      const url = createDetachedTabUrl(activePdfState.blob) || activePdfState.blobUrl;
+      openNewTab(url);
     });
 
     window.addEventListener("pagehide", clearCache);

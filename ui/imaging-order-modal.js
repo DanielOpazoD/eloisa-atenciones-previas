@@ -362,10 +362,11 @@ export function createImagingOrderModal({
         marks: marksByDoc[selectedDoc],
       });
       if (!openState) return;
-      const nameSlug = clinical.sanitizeFilePart(printable.name || "paciente") || "paciente";
+      const orderName = clinical.formatOrderPatientName(printable.name);
+      const nameSlug = clinical.sanitizeFilePart(orderName || "paciente") || "paciente";
       pdfViewer.openPdfBlob({
         bytes,
-        title: `${doc.title} · ${printable.name || "Sin identificación"}`,
+        title: `${doc.title} · ${orderName || "Sin identificación"}`,
         fileName: `${doc.filePrefix}_${nameSlug}.pdf`,
       });
       setFeedback("PDF generado. Puedes imprimir y volver aquí para completar otro formulario.");
@@ -417,10 +418,11 @@ export function createImagingOrderModal({
         marksByDoc,
       });
       if (!openState) return;
-      const nameSlug = clinical.sanitizeFilePart(printable.name || "paciente") || "paciente";
+      const orderName = clinical.formatOrderPatientName(printable.name);
+      const nameSlug = clinical.sanitizeFilePart(orderName || "paciente") || "paciente";
       pdfViewer.openPdfBlob({
         bytes,
-        title: `Orden de imágenes (3 formularios) · ${printable.name || "Sin identificación"}`,
+        title: `Orden de imágenes (3 formularios) · ${orderName || "Sin identificación"}`,
         fileName: `Orden_Imagenes_Completa_${nameSlug}.pdf`,
       });
       setFeedback("PDF combinado de los 3 formularios listo para imprimir.");

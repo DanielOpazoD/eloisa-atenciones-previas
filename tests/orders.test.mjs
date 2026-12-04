@@ -292,7 +292,7 @@ test("normalizeAttention preserves birthDateRaw and birthDateDisplay and builds 
   assert.equal(att.birthDateDisplay, "14-05-1981");
 
   const draft = clinical.buildOrderPatientDraft(att, { doctorName: "Dr. Sesion Activa" });
-  assert.equal(draft.name, "María José Ñúñez Pérez");
+  assert.equal(draft.name, "María Ñúñez Pérez");
   assert.equal(draft.run, "15.234.567-8");
   assert.equal(draft.birthDate, "1981-05-14");
   assert.equal(draft.diagnosis, "Hipertensión arterial, Hipotiroidismo");
@@ -305,13 +305,33 @@ test("normalizeAttention preserves birthDateRaw and birthDateDisplay and builds 
   assert.equal(urgDraft.physician, "Dr. Clinico Prueba");
 
   const view = clinical.buildImagingPatientView(draft, new Date(2026, 11, 4));
-  assert.equal(view.nombres, "María José");
+  assert.equal(view.nombres, "María");
   assert.equal(view.primerApellido, "Ñúñez");
   assert.equal(view.segundoApellido, "Pérez");
   assert.equal(view.rut, "15.234.567-8");
   assert.equal(view.edad, "45 años");
   assert.equal(view.nacimiento, "14-05-1981");
   assert.equal(view.hoy, "04-12-2026");
+
+  // Direct order-name formatting omits middle names and preserves compound surname particles
+  assert.equal(clinical.formatOrderPatientName("Sofía Elena Vargas Soto"), "Sofía Vargas Soto");
+  assert.equal(
+    clinical.formatOrderPatientName("Juan Carlos Alberto Pérez González"),
+    "Juan Pérez González"
+  );
+  assert.equal(clinical.formatOrderPatientName("Pedro Rojas Silva"), "Pedro Rojas Silva");
+  assert.deepEqual(clinical.splitPatientName("Juan Carlos Pérez De La Cruz"), [
+    "Juan",
+    "Pérez",
+    "De La Cruz",
+  ]);
+  assert.deepEqual(clinical.splitPatientName("María José De La Fuente Rojas"), [
+    "María",
+    "De La Fuente",
+    "Rojas",
+  ]);
+  assert.deepEqual(clinical.splitPatientName("Juan De La Cruz"), ["Juan", "De La Cruz", ""]);
+  assert.equal(clinical.formatOrderPatientName("Ana Pérez"), "Ana Pérez");
 });
 
 test("lab search aliases, group normalization, and official HTML print builder enforce security and copies bounds", () => {
@@ -535,7 +555,8 @@ test("lab-order-modal prefills patient data, selects exams, saves groups, and pr
 
     assert.equal(labModal.isOpen(), true);
     const summaryText = modalEl.querySelector(".order-patient-summary").textContent;
-    assert.ok(summaryText.includes("María José Ñúñez Pérez"));
+    assert.ok(summaryText.includes("María Ñúñez Pérez"));
+    assert.equal(summaryText.includes("José"), false);
     assert.ok(summaryText.includes("15.234.567-8"));
     assert.ok(summaryText.includes("14-05-1981"));
 
@@ -612,9 +633,10 @@ test("imaging-order-modal autofills all 3 forms, preserves per-tab marks, and ge
     assert.equal(tabs[1].dataset.doc, "encuesta");
     assert.equal(tabs[2].dataset.doc, "consentimiento");
 
-    // Verify auto-filled overlays on Solicitud
+    // Verify auto-filled overlays on Solicitud (strictly without middle name)
     const overlaysSolicitud = modalEl.querySelectorAll(".imaging-overlay");
-    assert.ok(overlaysSolicitud.some((n) => n.textContent.includes("MARÍA JOSÉ")));
+    assert.ok(overlaysSolicitud.some((n) => n.textContent === "MARÍA"));
+    assert.equal(overlaysSolicitud.some((n) => n.textContent.includes("JOSÉ")), false);
     assert.ok(overlaysSolicitud.some((n) => n.textContent.includes("15.234.567-8")));
     assert.ok(overlaysSolicitud.some((n) => n.textContent.includes("DR. IMAGENES")));
 
@@ -714,6 +736,106 @@ test("pdf-viewer openHtmlString and openPdfBlob create and revoke ephemeral Blob
     viewer.close();
     assert.deepEqual(revoked, ["blob:test-1", "blob:test-2"]);
     assert.equal(viewer.isOpen(), false);
+  } finally {
+    URL.createObjectURL = prevCreate;
+    URL.revokeObjectURL = prevRevoke;
+    env.restore();
+  }
+});
+
+test("Opera PDF printing injects /OpenAction /Named /Print and opens a detached full tab surviving modal close", async () => {
+  const env = installFakeDom();
+  const PDFLib = loadBundledPdfLib();
+  const prevCreate = URL.createObjectURL;
+  const prevRevoke = URL.revokeObjectURL;
+  const created = [];
+  const revoked = [];
+  URL.createObjectURL = () => {
+    const u = `blob:opera-${created.length + 1}`;
+    created.push(u);
+    return u;
+  };
+  URL.revokeObjectURL = (u) => revoked.push(u);
+
+  try {
+    // 1. Verify addAutoPrintActionToPdf emits valid /OpenAction /Named /Print on real HHR template
+    const templateBytes = fs.readFileSync(path.join(ROOT_DIR, "forms/encuesta-contraste.pdf"));
+    const autoPrintBytes = await clinical.addAutoPrintActionToPdf({
+      pdfLib: PDFLib,
+      pdfBytes: templateBytes,
+    });
+    assert.equal(Buffer.from(autoPrintBytes.slice(0, 5)).toString("ascii"), "%PDF-");
+    const parsedAuto = await PDFLib.PDFDocument.load(autoPrintBytes);
+    const openActionRef = parsedAuto.catalog.get(PDFLib.PDFName.of("OpenAction"));
+    assert.ok(openActionRef, "Catalog must include OpenAction reference");
+    const openActionDict = parsedAuto.context.lookup(openActionRef);
+    assert.equal(openActionDict.get(PDFLib.PDFName.of("S")).toString(), "/Named");
+    assert.equal(openActionDict.get(PDFLib.PDFName.of("N")).toString(), "/Print");
+
+    // 2. Verify pdf-viewer in Opera opens a detached print tab without revoking it on close()
+    const dom = {
+      pdfModal: createFakeElement("div"),
+      pdfModalTitle: createFakeElement("span"),
+      pdfDocTabs: createFakeElement("div"),
+      pdfLoading: createFakeElement("div"),
+      pdfError: createFakeElement("div"),
+      pdfFrame: createFakeElement("iframe"),
+      btnPdfPrint: createFakeElement("button"),
+      btnPdfDownload: createFakeElement("button"),
+      btnPdfNewTab: createFakeElement("button"),
+      btnPdfClose: createFakeElement("button"),
+    };
+    dom.pdfModal.classList.add("hidden");
+
+    const openedTabs = [];
+    let resolveTab = null;
+    const waitTab = () => new Promise((r) => { resolveTab = r; });
+    const toasts = [];
+
+    const viewer = createPdfViewer({
+      dom,
+      LruCache,
+      RequestGate,
+      callBridge: async () => ({ ok: true }),
+      onSessionExpired: () => {},
+      showToast: (m) => toasts.push(m),
+      loadPdfLib: async () => PDFLib,
+      addAutoPrintActionToPdf: clinical.addAutoPrintActionToPdf,
+      openNewTab: (url) => {
+        openedTabs.push(url);
+        if (resolveTab) {
+          const fn = resolveTab;
+          resolveTab = null;
+          fn(url);
+        }
+      },
+      isOpera: () => true,
+    });
+    viewer.bindEvents();
+
+    viewer.openPdfBlob({
+      bytes: new Uint8Array(templateBytes),
+      title: "Encuesta Medio Contraste · Sofía Vargas Soto",
+      fileName: "Encuesta_Contraste_sofia_vargas_soto.pdf",
+    });
+    assert.equal(dom.pdfFrame.src, "blob:opera-1");
+
+    const tabDone = waitTab();
+    dom.btnPdfPrint.click();
+    const printTabUrl = await tabDone;
+
+    assert.equal(printTabUrl, "blob:opera-2");
+    assert.deepEqual(openedTabs, ["blob:opera-2"]);
+    assert.ok(toasts.some((m) => m.includes("pestaña")));
+
+    // Closing the modal revokes ONLY the modal preview URL, keeping the Opera print tab alive!
+    viewer.close();
+    assert.deepEqual(revoked, ["blob:opera-1"]);
+    assert.equal(revoked.includes("blob:opera-2"), false);
+
+    // clearCache() (logout / pagehide) revokes the detached print tab URL too
+    viewer.clearCache();
+    assert.ok(revoked.includes("blob:opera-2"));
   } finally {
     URL.createObjectURL = prevCreate;
     URL.revokeObjectURL = prevRevoke;

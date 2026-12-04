@@ -157,6 +157,8 @@ const pdfViewer = createPdfViewer({
   callBridge: callEloisaBridge,
   onSessionExpired: (msg) => handleSessionLost(msg),
   showToast,
+  loadPdfLib,
+  addAutoPrintActionToPdf: C.addAutoPrintActionToPdf,
 });
 
 const labOrderModal = createLabOrderModal({
