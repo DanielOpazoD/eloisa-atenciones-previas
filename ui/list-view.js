@@ -35,6 +35,11 @@ function buildAttentionCard(att, { state, clinical, compactPatient, onPin, onExp
   if (att.flags.incompleta) {
     badges.push(el("span", { className: "badge badge-amber", text: "En curso" }));
   }
+  for (const sig of clinical.getFollowUpSignals(att)) {
+    badges.push(
+      el("span", { className: `badge badge-${sig.tone}`, text: sig.label })
+    );
+  }
 
   const metaParts = [];
   if (!compactPatient) {

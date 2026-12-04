@@ -36,6 +36,7 @@ const dom = {
   btnBackToMine: $("btnBackToMine"),
   drilldownPatientName: $("drilldownPatientName"),
   drilldownPatientSub: $("drilldownPatientSub"),
+  btnHistoryTimeline: $("btnHistoryTimeline"),
   btnHistoryOnlyMine: $("btnHistoryOnlyMine"),
   selectPatientRange: $("selectPatientRange"),
 
@@ -167,8 +168,12 @@ function updateHeaderUI() {
 
   dom.btnFilterAnamnesis.setAttribute("aria-pressed", String(state.onlyWithAnamnesis));
   dom.btnHistoryOnlyMine.setAttribute("aria-pressed", String(state.patientHistoryOnlyMine));
+  const isTimeline = state.mode === "patientHistory" && state.patientHistoryView === "timeline";
+  dom.btnHistoryTimeline.setAttribute("aria-pressed", String(isTimeline));
 
-  dom.workspace.classList.toggle("reader-expanded", state.readerExpanded);
+  const expandReader = state.readerExpanded || isTimeline;
+  dom.workspace.classList.toggle("reader-expanded", expandReader);
+  dom.btnToggleExpand.classList.toggle("hidden", isTimeline);
   dom.btnToggleExpand.textContent = state.readerExpanded ? "⤡" : "⤢";
   dom.btnToggleExpand.title = state.readerExpanded
     ? "Volver a vista dividida"
@@ -246,6 +251,20 @@ function renderDetail() {
     callbacks: {
       onCopy: copyWithToast,
       onOpenHistory: openPatientFullHistory,
+      onGoToEloisaWithRut: async (rut) => {
+        await copyTextToClipboard(rut);
+        await openOrFocusEloisaTab().catch(() => {});
+        showToast("RUN copiado · Pestaña de Eloísa enfocada");
+      },
+      onSelectFromTimeline: (att) => {
+        state.patientHistoryView = "individual";
+        state.pinnedId = att.id;
+        state.previewedId = null;
+        updateHeaderUI();
+        renderList();
+        renderDetail();
+        ensureAttentionDetail(att);
+      },
     },
   });
 }
@@ -434,6 +453,7 @@ async function openPatientFullHistory(att) {
     sexLabel: att.sexLabel,
   };
   state.patientHistoryOnlyMine = false;
+  state.patientHistoryView = "individual";
   state.patientAttentions = [];
   state.patientRawCount = 0;
   state.searchQuery = "";
@@ -726,6 +746,7 @@ function bindEvents() {
   dom.btnBackToMine.addEventListener("click", () => {
     patientGate.invalidate();
     state.mode = "mine";
+    state.patientHistoryView = "individual";
     state.patientContext = null;
     state.patientAttentions = [];
     state.searchQuery = "";
@@ -737,10 +758,18 @@ function bindEvents() {
     renderDetail();
   });
 
+  dom.btnHistoryTimeline.addEventListener("click", () => {
+    state.patientHistoryView =
+      state.patientHistoryView === "timeline" ? "individual" : "timeline";
+    updateHeaderUI();
+    renderDetail();
+  });
+
   dom.btnHistoryOnlyMine.addEventListener("click", () => {
     state.patientHistoryOnlyMine = !state.patientHistoryOnlyMine;
     updateHeaderUI();
     renderList();
+    if (state.patientHistoryView === "timeline") renderDetail();
   });
 
   dom.selectPatientRange.addEventListener("change", () => {
@@ -887,6 +916,12 @@ function bindEvents() {
         state.privacyMode = false;
         updateHeaderUI();
         resetInactivityTimer();
+        return;
+      }
+      if (state.mode === "patientHistory" && state.patientHistoryView === "timeline") {
+        state.patientHistoryView = "individual";
+        updateHeaderUI();
+        renderDetail();
         return;
       }
       if (state.readerExpanded) {
