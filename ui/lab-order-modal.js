@@ -4,6 +4,7 @@
  * zero direct extension API calls (storage & assets injected), zero direct store mutations.
  */
 import { el, svgIcon } from "./dom.js";
+import { buildOrderPatientCard } from "./order-patient-card.js";
 
 /**
  * @param {{
@@ -109,9 +110,10 @@ export function createLabOrderModal({
         : draft?.name || draft?.run || "Paciente";
     }
 
-    if (refs.patientSummary) {
+    if (refs.patientCard) {
+      let summaryText;
       if (blankMode) {
-        refs.patientSummary.textContent = "Orden en blanco (sin datos de identificación del paciente)";
+        summaryText = "Orden en blanco (sin datos de identificación del paciente)";
       } else {
         const parts = [
           draft?.name,
@@ -120,23 +122,10 @@ export function createLabOrderModal({
           draft?.ficha ? `Ficha: ${draft.ficha}` : "",
           draft?.diagnosis ? `Dx: ${draft.diagnosis}` : "",
         ].filter(Boolean);
-        refs.patientSummary.textContent =
+        summaryText =
           parts.join(" · ") || "Completa al menos un campo de identificación del paciente.";
       }
-    }
-
-    if (refs.patientEditor) {
-      refs.patientEditor.classList.toggle("hidden", blankMode || !editingPatient);
-    }
-    if (refs.btnEditPatient) {
-      refs.btnEditPatient.classList.toggle("hidden", blankMode);
-      refs.btnEditPatient.textContent = editingPatient ? "Ocultar campos" : "Editar datos";
-    }
-    if (refs.btnSourcePatient && refs.btnSourceBlank) {
-      refs.btnSourcePatient.setAttribute("aria-pressed", String(!blankMode));
-      refs.btnSourcePatient.classList.toggle("active", !blankMode);
-      refs.btnSourceBlank.setAttribute("aria-pressed", String(blankMode));
-      refs.btnSourceBlank.classList.toggle("active", blankMode);
+      refs.patientCard.sync({ blankMode, editingPatient, summaryText });
     }
 
     if (refs.btnSaveGroup) {
@@ -360,85 +349,34 @@ export function createLabOrderModal({
       ]),
     ]);
 
-    // Auto-filled Patient Card
-    const btnSourcePatient = el("button", {
-      className: "seg-btn active",
-      type: "button",
-      text: "Paciente",
-      "aria-pressed": "true",
-      onClick: () => {
-        blankMode = false;
+    // Auto-filled Patient Card (shared order component)
+    const patientCardCtrl = buildOrderPatientCard({
+      draft,
+      editing: editingPatient,
+      editHideLabel: "Ocultar campos",
+      fields: [
+        { key: "name", label: "Nombre y apellidos", maxLength: 160, wide: true },
+        { key: "run", label: "RUT o pasaporte", maxLength: 20 },
+        { key: "birthDate", label: "Fecha nacimiento", type: "date" },
+        { key: "ficha", label: "N° Ficha", maxLength: 40, placeholder: "Opcional" },
+        { key: "diagnosis", label: "Diagnóstico", maxLength: 180, wide: true },
+      ],
+      onBlankChange: (isBlank) => {
+        blankMode = isBlank;
         updateSummaryAndCounts();
       },
-    });
-    const btnSourceBlank = el("button", {
-      className: "seg-btn",
-      type: "button",
-      text: "Sin ID",
-      "aria-pressed": "false",
-      onClick: () => {
-        blankMode = true;
+      onFieldInput: (key, val) => {
+        if (!draft) return;
+        draft[key] = val;
         updateSummaryAndCounts();
       },
-    });
-    refs.btnSourcePatient = btnSourcePatient;
-    refs.btnSourceBlank = btnSourceBlank;
-
-    const btnEditPatient = el("button", {
-      className: "order-mini-btn",
-      type: "button",
-      text: editingPatient ? "Ocultar campos" : "Editar datos",
-      onClick: () => {
+      onToggleEdit: () => {
         editingPatient = !editingPatient;
         updateSummaryAndCounts();
       },
     });
-    refs.btnEditPatient = btnEditPatient;
-
-    const patientSummary = el("div", { className: "order-patient-summary phi" });
-    refs.patientSummary = patientSummary;
-
-    const makeDraftInput = (key, label, { type = "text", maxLength = 160, wide = false, placeholder = "" } = {}) => {
-      const input = el("input", {
-        className: "order-field-input phi",
-        type,
-        value: draft?.[key] || "",
-        maxlength: type === "text" ? String(maxLength) : null,
-        autocomplete: type === "text" ? "off" : null,
-        placeholder,
-        dataset: { draftField: key },
-        onInput: (e) => {
-          if (!draft) return;
-          draft[key] = /** @type {HTMLInputElement} */ (e.target).value;
-          updateSummaryAndCounts();
-        },
-      });
-      return el("label", { className: `order-field ${wide ? "is-wide" : ""}`.trim() }, [
-        el("span", { text: label }),
-        input,
-      ]);
-    };
-
-    const patientEditor = el("div", { className: "order-patient-fields" }, [
-      makeDraftInput("name", "Nombre y apellidos", { maxLength: 160, wide: true }),
-      makeDraftInput("run", "RUT o pasaporte", { maxLength: 20 }),
-      makeDraftInput("birthDate", "Fecha nacimiento", { type: "date" }),
-      makeDraftInput("ficha", "N° Ficha", { maxLength: 40, placeholder: "Opcional" }),
-      makeDraftInput("diagnosis", "Diagnóstico", { maxLength: 180, wide: true }),
-    ]);
-    refs.patientEditor = patientEditor;
-
-    const patientCard = el("section", { className: "order-card order-patient-card" }, [
-      el("div", { className: "order-patient-head" }, [
-        el("div", { className: "segmented", role: "group", "aria-label": "Origen de paciente" }, [
-          btnSourcePatient,
-          btnSourceBlank,
-        ]),
-        patientSummary,
-        btnEditPatient,
-      ]),
-      patientEditor,
-    ]);
+    refs.patientCard = patientCardCtrl;
+    const patientCard = patientCardCtrl.card;
 
     // Procedencia + Previsión card
     const procChipNodes = [];
