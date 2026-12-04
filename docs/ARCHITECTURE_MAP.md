@@ -1,0 +1,316 @@
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v3.1.1` → hoja de ruta `v4.x`)
+
+Este documento consolida la arquitectura actual de **`eloisa-atenciones-previas`** y deja documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`) para futuras versiones.
+
+> **Privacidad:** todos los esquemas y ejemplos de este documento son 100 % estructurales y libres de datos identificatorios de pacientes o profesionales (cero PHI, cero tokens).
+
+---
+
+## 1. Mapa actual de capas (`v3.1.1`)
+
+```mermaid
+flowchart TB
+  subgraph ELOISA["Pestaña Eloísa (Same-Origin)"]
+    CS["content.js\nPuente autenticado (token confinado)\n+ Lectura DOM Pacientes citados"]
+  end
+
+  subgraph SW["Service Worker MV3"]
+    BG["background.js\nSelección de pestaña, auto-inyección\ny gateway directo IA (guard PHI)"]
+    AIP["lib/ai/providers.js\nAnthropic Claude · OpenAI · DeepSeek"]
+    BG --> AIP
+  end
+
+  subgraph PANEL["Side Panel (ES Modules nativos, sin build step)"]
+    BR["ui/bridge.js\nFrontera única chrome.*"]
+    ST["ui/store.js\nEstado reactivo + slices sucios"]
+    DL["ui/data-loader.js + session-cache.js + hydrator.js\nSWR en RAM (<50 ms) + revalidación 7d + hidratación ≤3"]
+    DOM["lib/clinical/*\nDominio puro: normalizer, prescriptions, queries,\norders-{common,lab,imaging}, deidentify, ai-context"]
+    UI["Vistas y Modales XSS-safe\nlist-view · detail-view · timeline-view · filter-bar\npdf-viewer · lab/imaging modals · ai-assistant-modal"]
+    BR <--> ST
+    DL <--> ST
+    DOM --> ST
+    ST --> UI
+  end
+
+  CS <--> BG
+  BG <--> BR
+```
+
+### Gates de integridad exigidos por CI (`.github/workflows/ci.yml`)
+1. **Seguridad XSS/CSP:** cero `.innerHTML =`, `.outerHTML =`, `document.write(`, `eval(`, `new Function(`.
+2. **Frontera única MV3:** cero llamadas a `chrome.*` en `sidepanel.js` o `ui/*.js` fuera de `ui/bridge.js`.
+3. **Inmutabilidad de estado:** cero mutaciones directas de `state.*` fuera de `ui/store.js`.
+4. **Tipado estático sin build step:** `tsc -p jsconfig.json --noEmit` con 0 errores y suite Node (`tests/*.test.mjs`) 100 % verde.
+
+---
+
+## 2. Ciclo de Vida de Escritura Clínica y Cierre de Atención (Eloísa / Rayen)
+
+Flujo real capturado en consulta ambulatoria completa (apertura de atención iniciada → edición de anamnesis → consulta de fármacos en uso y guardado de recetas externa y crónica → guardado de orden de atención interna → búsqueda de actividad → guardado consolidado de atención → cierre atómico con cambio de estado de cita):
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant UI as Panel / Cliente Eloísa
+  participant API as /API/api/rayen
+
+  Note over UI,API: Fase A — Apertura y lectura de estado vigente (obtener TimeStamp fresco)
+  UI->>API: GET FichaClinica/Atencion/EsModificado=true;UsarEstado=true;Estado=1;IdCita=<IdCita>;EsPacientesCitados=true
+  API-->>UI: [Atencion] (Id, Estado=1, Anamnesis, TimeStamp_0)
+
+  Note over UI,API: Fase B — Guardado de Anamnesis
+  UI->>API: PUT FichaClinica/Anamnesis/<IdAtencion> [Atencion + Anamnesis + TimeStamp_0]
+  API-->>UI: [Atencion] (TimeStamp_1)
+
+  Note over UI,API: Fase C — Farmacología y Recetas (Externa / Crónica)
+  UI->>API: GET FichaClinica/FarmacoEnUso/IdUsuario=<IdUsuarioAps>
+  UI->>API: GET Abastecimiento/ArticuloValidado/<IdNodo>?paramsFiltro=NombreGenerico=<q>;...
+  UI->>API: GET Farmacia/StockBodega/<IdArticulo>
+  UI->>API: GET Farmacia/Receta/id=<IdReceta>;TraerPrescripciones=true;TraerAnexoReceta=true
+  API-->>UI: { Resultado: [Receta + Prescripciones + TimeStamp_R0] }
+  UI->>API: PUT Farmacia/Receta/<IdReceta> [Receta + Prescripciones + TimeStamp_R0]
+  API-->>UI: [Receta] (TimeStamp_R1)
+
+  Note over UI,API: Fase D — Orden de Atención Interna (OA / Próximo control)
+  UI->>API: PUT FichaClinica/OrdenAtencionInterna/<IdOA> [OA + TimeStamp_OA0]
+  API-->>UI: [OA] (TimeStamp_OA1)
+
+  Note over UI,API: Fase E — Actividad y guardado consolidado de Atención
+  UI->>API: GET General/Actividad/?paramsFiltro=Nombre=<q>;Activo=1;...;IdInstrumento=7
+  UI->>API: PUT FichaClinica/Anamnesis/<IdAtencion> [Anamnesis final + TimeStamp_1]
+  API-->>UI: [Atencion] (TimeStamp_2)
+  UI->>API: PUT FichaClinica/Atencion/<IdAtencion> [Atencion Estado=1 + TimeStamp_2]
+  API-->>UI: [Atencion] (TimeStamp_3)
+
+  Note over UI,API: Fase F — Cierre atómico de Atención + Estado de Cita = Completado (5)
+  UI->>API: PUT FichaClinica/AtencionCambioEstadoCita { IdEstadoCita: 5, Entidades: [{ ...Atencion, Estado: 2, TimeStamp_3 }] }
+  API-->>UI: [Atencion] (Estado=2, TimeStamp_4)
+```
+
+---
+
+## 3. Catálogo Maestro de Endpoints de Lectura / Escritura / Cierre
+
+Base común: `https://<host-eloisa>/API/api/rayen/`  
+Headers estándar (`std`): `Authorization: Bearer <token>`, `NodeId`, `Producto: 5`, `VersionProducto: 2`, `X-Sec-Ch-Nuf: <fnpId>`, `Content-Type: application/json; charset=utf-8`.
+
+| Dominio | Operación | Método y Ruta | Headers observados | Identificador en URL |
+| :--- | :--- | :--- | :---: | :--- |
+| **Agenda** | Pacientes citados del día / rango | `GET Citas/ListaPacientesCitados/<IdNodo>/FechaHoraInicio=<d0>;FechaHoraTermino=<d1>;IdsDeRecursos=<fnpId>;EsAnulado=2;EsGrupal=2;TraerLlamadosPaciente=true;TraerTeleconsulta=true` | `std` + `X-Sec-Ch-Ux` *(acepta `std` en lectura)* | `IdNodo` |
+| **Agenda** | Detalle de cita | `GET Citas/Cita?paramsFiltro=Id=<IdCita>` | `std` + `X-Sec-Ch-Ux` | `IdCita` |
+| **Atención** | Leer atención abierta de la cita | `GET FichaClinica/Atencion/EsModificado=true;UsarEstado=true;Estado=1;IdCita=<IdCita>;EsPacientesCitados=true` | `std` + `X-Sec-Ch-Ux` | `IdCita` |
+| **Anamnesis** | Guardar / actualizar anamnesis | `PUT FichaClinica/Anamnesis/<IdAtencion>` | **`std`** | `IdAtencion` (`Id`) |
+| **Farmacia** | Fármacos en uso del paciente | `GET FichaClinica/FarmacoEnUso/IdUsuario=<IdUsuarioAps>` | **`std`** | `IdUsuarioAps` |
+| **Farmacia** | Buscador de fármacos validados | `GET Abastecimiento/ArticuloValidado/<IdNodo>?paramsFiltro=NombreGenerico=<q>;EsAlimento=2;EsFarmaco=1;EsInsumo=1;UsarBaseEstandar=2;TraerCaracteristicas=true;Activo=1;TraerCodigosArticulos=true;EsFarmaciaPopular=2;TraerProblemasDeSalud=true;TraerRestriccion=1;IdNodo=<IdNodo>` | **`std`** | `IdNodo` |
+| **Farmacia** | Stock por bodega de un artículo | `GET Farmacia/StockBodega/<IdArticulo>` | **`std`** | `IdArticulo` |
+| **Farmacia** | Leer receta + prescripciones | `GET Farmacia/Receta/id=<IdReceta>;TraerPrescripciones=true;TraerAnexoReceta=true` | **`std`** | `IdReceta` |
+| **Farmacia** | Guardar / actualizar receta | `PUT Farmacia/Receta/<IdReceta>` | **`std`** | `IdReceta` (`Id`) |
+| **Control (OA)** | Guardar / actualizar orden de atención interna | `PUT FichaClinica/OrdenAtencionInterna/<IdOA>` | **`std`** | `IdOA` (`Id`) |
+| **Actividades** | Buscar actividad clínica | `GET General/Actividad/?paramsFiltro=Nombre=<q>;Activo=1;EsModificado=true;EsProcedimiento=false;IdFuncionario=<fnpId>;IdInstrumento=7` | **`std`** | query |
+| **Atención** | Guardar atención consolidada (abierta) | `PUT FichaClinica/Atencion/<IdAtencion>` | **`std`** | `IdAtencion` (`Id`) |
+| **Cierre** | Cerrar atención y completar cita | `PUT FichaClinica/AtencionCambioEstadoCita` | `std` + `X-Sec-Ch-Ux` | *(sin ID en URL)* |
+| **Reloj** | Hora oficial del servidor | `GET servidor/fechaHora` | **`std`** | — |
+
+---
+
+## 4. Esquemas JSON Canónicos de Escritura (Sin PHI)
+
+### 4.1 `PUT FichaClinica/Anamnesis/<IdAtencion>`
+Body: arreglo de 1 elemento (`[payload]`). Actualiza `MotivoConsulta` e `HistoriaEnfermedad` y devuelve la `Atencion` completa con un **nuevo `TimeStamp`**.
+
+```json
+[
+  {
+    "Id": 0,
+    "IdAtencion": 0,
+    "IdCita": 0,
+    "IdUsuarioAps": 0,
+    "IdFuncionarioPrestador": 0,
+    "IdFuncionarioRegistrador": 0,
+    "IdInstrumento": 7,
+    "IdNodo": 5576,
+    "IdInstitucionPrevisional": 0,
+    "IdSector": 0,
+    "FechaYHoraInicio": "YYYYMMDD HHmmss",
+    "FechaYHoraTermino": "YYYYMMDD HHmmss",
+    "EdadUsuarioAps": "YYYYMMDD",
+    "EdadGestacional": 0,
+    "EvaluacionMedicoLegal": 0,
+    "LactanciaMaterna": false,
+    "Etapa": 0,
+    "EsEspontanea": false,
+    "EsOdontologica": false,
+    "EsNuevo": false,
+    "EsModificado": true,
+    "TimeStamp": "<token-concurrencia-vigente>",
+    "Anamnesis": {
+      "MotivoConsulta": "string",
+      "HistoriaEnfermedad": "string"
+    }
+  }
+]
+```
+
+### 4.2 `PUT Farmacia/Receta/<IdReceta>`
+Body: arreglo de 1 elemento (`[receta]`). Soporta tanto receta externa/morbilidad (`IdTipoReceta: 1`, `EsExterna: true`, `Periodicidad: 1`) como receta crónica/interna (`IdTipoReceta: 2`, `EsExterna: false`, `Periodicidad: 30`).
+
+```json
+[
+  {
+    "Id": 0,
+    "IdAtencion": 0,
+    "IdCita": 0,
+    "IdNodo": 5576,
+    "IdUsuarioAps": 0,
+    "IdInstitucionPrevisional": 0,
+    "IdFuncionarioPrestador": 0,
+    "IdFuncionarRegistrador": 0,
+    "IdTipoReceta": 2,
+    "EsExterna": false,
+    "Periodicidad": 30,
+    "Estado": 1,
+    "FechaGeneracion": "YYYYMMDD HHmmss",
+    "TerminoVigencia": "YYYYMMDD HHmmss",
+    "FechaProximoDespacho": "YYYYMMDD HHmmss",
+    "FechaCita": "YYYYMMDD HHmmss",
+    "NombreUsuarioAps": "string",
+    "RutUsuarioAps": "string",
+    "EdadUsuario": "string",
+    "NombreFuncionarioPrestador": "string",
+    "RutFuncionarioPrestador": "string",
+    "RutResponsable": "",
+    "NumeroIdentificacion": "",
+    "EtapaReceta": "",
+    "FolioRecetaCheque": "",
+    "EsNuevo": false,
+    "EsModificado": true,
+    "EsBorrado": false,
+    "TimeStamp": "<token-concurrencia-receta>",
+    "Prescripciones": [
+      {
+        "Id": 0,
+        "IdArticulo": 0,
+        "IdArticuloGenerico": 0,
+        "IdUnidadAdministracion": 1,
+        "IdDiagnostico": 0,
+        "Articulo": { "...": "objeto devuelto por Abastecimiento/ArticuloValidado" },
+        "DescripcionArticulo": "string",
+        "Descripcion": "string",
+        "Observacion": "string",
+        "DosisUnitaria": 1,
+        "Intervalo": 24,
+        "TipoUnidadIntervalo": 3,
+        "Duracion": 12,
+        "TipoUnidadDuracion": 6,
+        "CantidadPorPrescripcion": 30,
+        "ADespacharPorPeriodicidad": 30,
+        "TotalRecetado": 360,
+        "TotalADespachar": 360,
+        "SaldoPendiente": 360,
+        "FechaProximoDespacho": "YYYYMMDD HHmmss",
+        "EsNuevo": false,
+        "EsModificado": true,
+        "EsBorrado": false,
+        "TimeStamp": "<token-concurrencia-prescripcion>"
+      }
+    ]
+  }
+]
+```
+
+> **Códigos observados:** `IdTipoReceta: 1` (Externa/Morbilidad) · `2` (Crónica); `TipoUnidadIntervalo: 3` (horas); `TipoUnidadDuracion: 6` (meses); `Estado: 1` (activa/pendiente de despacho).
+
+### 4.3 `PUT FichaClinica/OrdenAtencionInterna/<IdOA>`
+Body: arreglo de 1 elemento (`[oa]`). Registra o actualiza la orden de control interno (próximo control).
+
+```json
+[
+  {
+    "Id": 0,
+    "IdAtencion": 0,
+    "IdUsuarioAps": 0,
+    "IdInstrumento": 7,
+    "IdFuncionarioRegistrador": 0,
+    "FechaEmision": "YYYYMMDD HHmmss",
+    "CuantosDiasMas": 3,
+    "IdIntervalo": 2,
+    "FechaSugerida": "YYYYMMDD HHmmss",
+    "PrioridadAlta": false,
+    "Motivo": "string",
+    "Estado": 1,
+    "EsBorrado": false,
+    "EsNuevo": false,
+    "EsModificado": true,
+    "TimeStamp": "<token-concurrencia-oa>"
+  }
+]
+```
+
+> **Nota sobre `IdIntervalo`:** `CuantosDiasMas` + `IdIntervalo` expresan la unidad del intervalo (ej. `IdIntervalo: 2` = meses, con `FechaSugerida` precalculada respecto a `FechaEmision`).
+
+### 4.4 `PUT FichaClinica/Atencion/<IdAtencion>` (Guardado consolidado pre-cierre)
+Body: arreglo de 1 elemento (`[atencion]`) con `Estado: 1`, `Anamnesis`, `MotivoConsulta`, `HistoriaEnfermedad` y el último `TimeStamp` devuelto por `PUT Anamnesis`. Devuelve el nuevo `TimeStamp` requerido para el cierre.
+
+### 4.5 `PUT FichaClinica/AtencionCambioEstadoCita` (Cierre atómico de atención)
+Body: objeto único (no arreglo) que realiza en una sola transacción el cierre de la atención (`Estado: 2` = Completa) y la transición de la cita (`IdEstadoCita: 5` = Completado):
+
+```json
+{
+  "IdEstadoCita": 5,
+  "Entidades": [
+    {
+      "Id": 0,
+      "IdAtencion": 0,
+      "IdCita": 0,
+      "IdUsuarioAps": 0,
+      "IdFuncionarioPrestador": 0,
+      "IdInstrumento": 7,
+      "IdNodo": 5576,
+      "Estado": 2,
+      "IdEstadoCita": 0,
+      "FechaYHoraInicio": "YYYYMMDD HHmmss",
+      "FechaYHoraTermino": "YYYYMMDD HHmmss",
+      "Anamnesis": {
+        "IdAtencion": 0,
+        "MotivoConsulta": "string",
+        "HistoriaEnfermedad": "string",
+        "EdadGestacional": 0,
+        "Etapa": 0,
+        "LactanciaMaterna": false,
+        "EsBorrado": false
+      },
+      "EsBorrado": false,
+      "TimeStamp": "<ultimo-TimeStamp-de-PUT-Atencion>"
+    }
+  ]
+}
+```
+
+---
+
+## 5. Invariantes de Seguridad Clínica para Futuras Fases de Escritura (`v4.x`)
+
+Antes de implementar cualquier función que escriba datos en Eloísa desde el Panel Lateral, la arquitectura deberá respetar **5 invariantes no negociables**:
+
+1. **Lectura fresca previa y cadena estricta de `TimeStamp` (concurrencia optimista):**
+   - Toda operación `PUT` debe leer el registro vigente y propagar el `TimeStamp` devuelto por cada respuesta hacia el siguiente `PUT` (`Anamnesis` → `Atencion` → `AtencionCambioEstadoCita`). Si Eloísa devuelve conflicto de concurrencia, abortar sin sobrescribir y mostrar alerta clara.
+2. **Solo sobre atenciones abiertas (`Estado === 1`) del propio profesional (`IdFuncionarioPrestador === session.fnpId`):**
+   - Bloquear cualquier escritura sobre atenciones cerradas (`Estado === 2`) o de terceros.
+3. **Bloqueo *single-flight* / idempotencia en UI y `content.js`:**
+   - Un doble clic en *Guardar* o *Cerrar atención* jamás debe emitir recetas u órdenes duplicadas.
+4. **Doble confirmación explícita antes de cerrar atención (`AtencionCambioEstadoCita`):**
+   - Mostrar un resumen verificable previo al cierre (Motivo, Anamnesis, Recetas modificadas, Próximo control OA) con botón explícito de confirmación.
+   - Respetar estrictamente la política de headers de Eloísa: los endpoints de contenido (`PUT Anamnesis`, `PUT Receta`, `PUT OrdenAtencionInterna`, `PUT Atencion`) operan con headers estándar (`std`); para `PUT AtencionCambioEstadoCita` (que en Eloísa incluye `X-Sec-Ch-Ux`), validar aceptación oficial con headers estándar o derivar el paso final de cierre al botón nativo de Eloísa sin intentar falsificar controles del cliente.
+5. **Reconciliación inmediata en caché RAM y UI:**
+   - Tras cualquier guardado o cierre exitoso, invalidar `detailCache` / `fullAttCache` para ese `IdAtencion`, refrescar la fila en `store` (`Iniciado` → `Completado`, actualizar chips `Rx` y `OA`) y sincronizar `session-cache`.
+
+---
+
+## 6. Hoja de Ruta Sugerida para Escritura Clínica (`v4.x`, iterativa y sin sobreingeniería)
+
+| Fase | Alcance clínico | Módulos proyectados |
+| :---: | :--- | :--- |
+| **`v4.0`** | **Borrador IA → Guardado de Anamnesis** (`PUT FichaClinica/Anamnesis/<Id>`) sobre atención abierta (`🔓 Iniciado`), con vista previa editable y verificación de `TimeStamp`. | `lib/clinical/write-contracts.js`, `ui/anamnesis-editor-modal.js`, acción `SAVE_ANAMNESIS` en `content.js`. |
+| **`v4.1`** | **Orden de Atención Interna / Próximo control** (`PUT/POST FichaClinica/OrdenAtencionInterna`) con presets rápidos (`1m`, `3m`, `6m`, prioridad alta) y cálculo automático de `FechaSugerida`. | Extensión de `write-contracts.js`, panel rápido de OA, acción `SAVE_INTERNAL_ORDER`. |
+| **`v4.2`** | **Renovación y ajuste de Recetas crónicas/externas** (`GET FarmacoEnUso` + `GET ArticuloValidado` + `GET StockBodega` + `PUT Farmacia/Receta/<Id>`), mostrando stock en vivo antes de prescribir. | `ui/recipe-editor-modal.js`, acciones `FETCH_DRUGS_IN_USE`, `SEARCH_ARTICULO`, `SAVE_RECETA`. |
+| **`v4.3`** | **Guardado consolidado y Cierre de Atención** (`PUT FichaClinica/Atencion/<Id>` + `PUT FichaClinica/AtencionCambioEstadoCita` con `Estado=2` / `IdEstadoCita=5`) con checklist pre-cierre y actualización instantánea de estado `Iniciado` → `Completado`. | Controlador de cierre con confirmación y refresh automático del panel lateral. |
