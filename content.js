@@ -793,6 +793,50 @@
       return collected;
     }
 
+    function parseUsuarioApsRecord(raw, fallbackRutRaw = "") {
+      const item = Array.isArray(raw) ? raw[0] : raw;
+      if (!item || typeof item !== "object") return null;
+      const idUsuario = Number(
+        item.Id ?? item.id ?? item.IdUsuarioAps ?? item.idUsuarioAps ?? item.IdUsuario ?? 0
+      );
+      if (!(idUsuario > 0)) return null;
+
+      const rawRut = String(
+        item.Rut ?? item.rut ?? item.NumeroIdentificacion ?? fallbackRutRaw ?? ""
+      )
+        .replace(/[^0-9kK]/g, "")
+        .toUpperCase();
+
+      const nombreFormateado = String(
+        item.NombreFormateado ?? item.nombreFormateado ?? item.NombreCompleto ?? ""
+      ).trim();
+      const joinedName = [
+        item.Nombres ?? item.nombres ?? item.Nombre ?? "",
+        item.ApellidoPaterno ?? item.apellidoPaterno ?? "",
+        item.ApellidoMaterno ?? item.apellidoMaterno ?? "",
+      ]
+        .map((s) => String(s || "").trim())
+        .filter(Boolean)
+        .join(" ");
+
+      const sexObj = item.Sexo || item.sexo;
+      const sexLabel =
+        typeof sexObj === "string"
+          ? sexObj.trim()
+          : String(sexObj?.Nombre ?? sexObj?.nombre ?? sexObj?.Descripcion ?? "").trim();
+
+      return {
+        idUsuario,
+        rutRaw: rawRut || fallbackRutRaw,
+        patientName: nombreFormateado || joinedName,
+        birthDateRaw: String(item.FechaDeNacimiento ?? item.fechaDeNacimiento ?? "").trim(),
+        edadExacta:
+          typeof item.EdadExacta === "number" && item.EdadExacta > 0 ? item.EdadExacta : 0,
+        sexLabel,
+        ficha: String(item.NumeroDeFicha ?? item.numeroDeFicha ?? "").trim(),
+      };
+    }
+
     async function resolveUserId(session, { idUsuario = 0, attentionId = 0, idCita = 0, rutRaw = "" } = {}) {
       if (Number(idUsuario) > 0) return Number(idUsuario);
 
@@ -821,16 +865,19 @@
       }
 
       const cleanRut = String(rutRaw || "").replace(/[^0-9kK]/g, "").toUpperCase();
-      if (cleanRut.length >= 7 && session.nodeId > 0) {
-        const userByRut = await fetchSilentRayenGet(
-          session,
-          `Inscripcion/UsuarioApsRut/${encodeURIComponent(cleanRut)}/${session.nodeId}`,
-          10000
-        );
-        const uid = extractUserIdFromRecord(userByRut) || Number(
-          (Array.isArray(userByRut) ? userByRut[0]?.Id : userByRut?.Id) || 0
-        );
-        if (uid > 0) return uid;
+      if (cleanRut.length >= 7) {
+        const nodeCandidates = session.nodeId > 0 ? [session.nodeId, 0] : [0];
+        for (const nodeParam of nodeCandidates) {
+          const userByRut = await fetchSilentRayenGet(
+            session,
+            `Inscripcion/UsuarioApsRut/${encodeURIComponent(cleanRut)}/${nodeParam}`,
+            10000
+          );
+          const parsed = parseUsuarioApsRecord(userByRut, cleanRut);
+          if (parsed && parsed.idUsuario > 0) return parsed.idUsuario;
+          const uid = extractUserIdFromRecord(userByRut);
+          if (uid > 0) return uid;
+        }
       }
 
       return 0;
@@ -1278,6 +1325,51 @@
           idUsuario: resolvedUserId,
           attentions: list,
           hitCap: list.length >= 600,
+        };
+      },
+
+      [ACTIONS.LOOKUP_PATIENT_BY_RUT]: async (session, message) => {
+        const cleanRut = String(message.rutRaw || "").replace(/[^0-9kK]/g, "").toUpperCase();
+        if (!/^\d{6,8}[0-9K]$/.test(cleanRut)) {
+          return {
+            ok: false,
+            code: ERROR_CODES.USER_ID_NOT_FOUND,
+            error: "Ingresa un RUN válido para buscar en Eloísa (ej: 12.345.678-9).",
+          };
+        }
+
+        const nodeCandidates = session.nodeId > 0 ? [session.nodeId, 0] : [0];
+        let lastApiError = null;
+        for (const nodeParam of nodeCandidates) {
+          const res = await rayenFetch(
+            session,
+            `Inscripcion/UsuarioApsRut/${encodeURIComponent(cleanRut)}/${nodeParam}`,
+            { method: "GET", timeoutMs: 14000, abortKey: "rutLookup" }
+          );
+          if (!res.ok) {
+            if (
+              res.code === ERROR_CODES.SESSION_EXPIRED ||
+              res.code === ERROR_CODES.ABORTED
+            ) {
+              return res;
+            }
+            lastApiError = res;
+            continue;
+          }
+          const patient = parseUsuarioApsRecord(res.data, cleanRut);
+          if (patient) {
+            return { ok: true, patient };
+          }
+        }
+
+        if (lastApiError && lastApiError.status && lastApiError.status >= 500) {
+          return lastApiError;
+        }
+
+        return {
+          ok: false,
+          code: ERROR_CODES.USER_ID_NOT_FOUND,
+          error: "No se encontró ningún paciente registrado en Eloísa con ese RUN.",
         };
       },
 
