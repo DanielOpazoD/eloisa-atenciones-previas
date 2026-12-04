@@ -40,6 +40,9 @@
     getHref = () => (typeof window !== "undefined" ? window.location.href : ""),
   }) {
     const {
+      ACTIONS,
+      ERROR_CODES,
+      RUNTIME_EVENTS,
       buildHistorialPayload,
       extractUserIdFromRecord,
       splitRayenDateRange,
@@ -589,15 +592,15 @@
       }
     }
 
-    // Focused per-action handlers (replaces monolithic handleAction if-chain)
+    // Focused per-action handlers using canonical ACTIONS & ERROR_CODES
     const AUTH_ACTION_HANDLERS = {
-      GET_ACTIVE_PATIENT: async (session) => ({
+      [ACTIONS.GET_ACTIVE_PATIENT]: async (session) => ({
         ok: true,
         activePatient: readActivePatientFromDom(),
         session: sanitizeSession(session),
       }),
 
-      FETCH_MY_ATTENTIONS: async (session, message) => {
+      [ACTIONS.FETCH_MY_ATTENTIONS]: async (session, message) => {
         const chunkRes = await fetchChunkedHistorial(session, {
           nodeId: session.nodeId,
           fnpId: session.fnpId,
@@ -619,7 +622,7 @@
         };
       },
 
-      FETCH_ATTENTION_DETAIL: async (session, message) => {
+      [ACTIONS.FETCH_ATTENTION_DETAIL]: async (session, message) => {
         const { attentionId, idCita, idUsuario, fechaRaw, skipFullHydrate } = message;
         const resolvedUserId = await resolveUserId(session, {
           idUsuario,
@@ -649,10 +652,10 @@
 
         const [detailRes, fullRes] = await Promise.all([detailPromise, fullPromise]);
 
-        if (detailRes && detailRes.code === "SESSION_EXPIRED") {
+        if (detailRes && detailRes.code === ERROR_CODES.SESSION_EXPIRED) {
           return { ...detailRes, idUsuario: resolvedUserId };
         }
-        if (fullRes && fullRes.code === "SESSION_EXPIRED") {
+        if (fullRes && fullRes.code === ERROR_CODES.SESSION_EXPIRED) {
           return { ...fullRes, idUsuario: resolvedUserId };
         }
 
@@ -680,7 +683,7 @@
         };
       },
 
-      BATCH_RESOLVE_USER_IDS: async (session, message) => {
+      [ACTIONS.BATCH_RESOLVE_USER_IDS]: async (session, message) => {
         const items = Array.isArray(message.items) ? message.items : [];
         const uniqueCitas = Array.from(
           new Set(items.map((it) => Number(it?.idCita || 0)).filter((n) => n > 0))
@@ -701,7 +704,7 @@
             { method: "GET", timeoutMs: 15000 }
           );
           if (!res.ok) {
-            if (res.code === "SESSION_EXPIRED") return res;
+            if (res.code === ERROR_CODES.SESSION_EXPIRED) return res;
             continue;
           }
           const rows = Array.isArray(res.data) ? res.data : [];
@@ -726,7 +729,7 @@
         return { ok: true, byAttentionId, byCitaId, estadoByAttentionId, estadoByCitaId };
       },
 
-      HYDRATE_PATIENT_ATTENTIONS: async (session, message) => {
+      [ACTIONS.HYDRATE_PATIENT_ATTENTIONS]: async (session, message) => {
         const { idUsuario, attentionId, idCita, fromDate, toDate, fechaRaw } = message;
         const resolvedUserId = await resolveUserId(session, {
           idUsuario,
@@ -759,7 +762,7 @@
         };
       },
 
-      FETCH_PATIENT_HISTORY: async (session, message) => {
+      [ACTIONS.FETCH_PATIENT_HISTORY]: async (session, message) => {
         const { idUsuario, attentionId, idCita, fromDate, toDate } = message;
         const resolvedUserId = await resolveUserId(session, {
           idUsuario,
@@ -770,7 +773,7 @@
         if (!resolvedUserId) {
           return {
             ok: false,
-            code: "USER_ID_NOT_FOUND",
+            code: ERROR_CODES.USER_ID_NOT_FOUND,
             error:
               "No fue posible identificar el ID interno del paciente para cargar su historial completo.",
           };
@@ -823,17 +826,18 @@
         };
       },
 
-      FETCH_DOCUMENT_PDF: async (session, message) => fetchReportPdf(session, message.doc),
+      [ACTIONS.FETCH_DOCUMENT_PDF]: async (session, message) =>
+        fetchReportPdf(session, message.doc),
     };
 
     async function handleAction(message) {
       if (!message || !message.action) {
         return { ok: false, error: "Acción inválida." };
       }
-      if (message.action === "PING") return { ok: true };
+      if (message.action === ACTIONS.PING) return { ok: true };
 
       const session = readRayenSession();
-      if (message.action === "GET_SESSION") {
+      if (message.action === ACTIONS.GET_SESSION) {
         return {
           ok: true,
           session: sanitizeSession(session),
@@ -844,7 +848,7 @@
       if (!session) {
         return {
           ok: false,
-          code: "NOT_LOGGED_IN",
+          code: ERROR_CODES.NOT_LOGGED_IN,
           error: "Inicia sesión en Eloísa para ver tus atenciones previas.",
           session: sanitizeSession(null),
         };
@@ -861,6 +865,8 @@
       readRayenSession,
       sanitizeSession,
       handleAction,
+      RUNTIME_EVENTS,
+      ERROR_CODES,
     };
   }
 
@@ -885,7 +891,7 @@
       .catch((err) =>
         sendResponse({
           ok: false,
-          code: "CONTENT_ERROR",
+          code: bridge.ERROR_CODES.CONTENT_ERROR,
           error: String(err && err.message ? err.message : err),
         })
       );
@@ -902,7 +908,7 @@
       lastSessionFingerprint = fp;
       chrome.runtime
         .sendMessage({
-          type: "ELOISA_SESSION_CHANGED",
+          type: bridge.RUNTIME_EVENTS.SESSION_CHANGED,
           session: bridge.sanitizeSession(session),
         })
         .catch(() => {});
