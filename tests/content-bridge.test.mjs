@@ -107,7 +107,10 @@ test("FETCH_MY_ATTENTIONS falls back to lightweight mode and surfaces 401 as SES
     storage: makeSessionStorage(true),
     doc: null,
     origin: "https://clinicohangaroa.eloisa.cl",
-    fetchImpl: async (_url, init) => {
+    fetchImpl: async (url, init) => {
+      if (String(url).includes("ListaPacientesCitados")) {
+        return makeJsonResponse(200, []);
+      }
       attempt += 1;
       const body = JSON.parse(init.body);
       if (body.TraerAnamnesis === true) {
@@ -335,6 +338,9 @@ test("rayenFetch auto-recovers from HTTP 412/401 via Eloísa refreshToken withou
     doc: null,
     origin: "https://clinicohangaroa.eloisa.cl",
     fetchImpl: async (url, init) => {
+      if (String(url).includes("ListaPacientesCitados")) {
+        return { ok: true, status: 200, text: async () => "[]" };
+      }
       calls.push({ url, auth: init?.headers?.Authorization || "", body: init?.body || "" });
       if (url.endsWith("/API/tokenAcceso")) {
         return {

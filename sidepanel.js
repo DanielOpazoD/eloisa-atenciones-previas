@@ -97,6 +97,7 @@ const dom = {
   btnViewChrono: $("btnViewChrono"),
   btnViewPatients: $("btnViewPatients"),
   btnClearFilters: $("btnClearFilters"),
+  selectStatusFilter: $("selectStatusFilter"),
   selectAttentionType: $("selectAttentionType"),
   selectIcFilter: $("selectIcFilter"),
   icHydrationHint: $("icHydrationHint"),
@@ -394,6 +395,7 @@ function updateHeaderUI() {
 
   const hasActiveFilter =
     (!isHistory && state.viewMode === "patients") ||
+    Boolean(state.statusFilter) ||
     Boolean(state.attentionTypeFilter) ||
     Boolean(state.icFilter) ||
     (!isHistory && state.datePresetDays === -1);
@@ -565,6 +567,13 @@ async function syncActivePatientOnce() {
     const res = await callEloisaBridge({ action: ACTIONS.GET_ACTIVE_PATIENT });
     if (res && res.ok) {
       store.setActivePatient(res.activePatient || null);
+      if (Array.isArray(res.scheduledAppointments) && res.scheduledAppointments.length > 0) {
+        const changed = store.mergeLiveScheduledAppointments(
+          res.scheduledAppointments,
+          dataLoader.getActiveRangeBounds()
+        );
+        if (changed) dataLoader.scheduleSessionCacheSync();
+      }
     }
   } catch {
     // Non-critical background sync
@@ -680,6 +689,10 @@ function bindEvents() {
 
   dom.btnViewChrono.addEventListener("click", () => store.setViewMode("chrono"));
   dom.btnViewPatients.addEventListener("click", () => store.setViewMode("patients"));
+  dom.selectStatusFilter.addEventListener("change", () => {
+    store.setStatusFilter(dom.selectStatusFilter.value);
+    hydrator.hydrateVisible(20);
+  });
   dom.selectAttentionType.addEventListener("change", () => {
     store.setAttentionTypeFilter(dom.selectAttentionType.value);
     hydrator.hydrateVisible(20);

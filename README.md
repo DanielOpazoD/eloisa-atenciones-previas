@@ -2,7 +2,12 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v3.0.0`)
+## Funcionalidades principales (`v3.1.0`)
+
+- **Pacientes citados de hoy y filtro por estado (`☰` → *Estado de cita / atención*):**
+  - Reconoce automáticamente todos los pacientes citados del día y del rango activo combinando `Citas/ListaPacientesCitados` + lectura en vivo de la tabla *Pacientes citados* de Eloísa, mostrando todos los estados: **Agendado**, **En espera**, **Iniciado**, **Completado**, **Inasistente**, **Pendiente** y **Cancelado**.
+  - Deduplica automáticamente las citas que ya tienen atención clínica guardada, hereda datos demográficos cuando el paciente ya tiene atenciones previas y permite abrir en 1 clic su **Historial completo** o **Asistente IA (sin ID)** antes incluso de iniciar la consulta.
+  - Nuevo filtro **Estado de cita / atención** dentro de **`☰` (Opciones de vista y filtros)** con contadores dinámicos y píldora removible.
 
 - **Asistente IA clínico sin identificación (`📋+ ▾` → *Asistente IA (sin ID)*):**
   - **Arquitectura de datos desidentificados en doble capa (`lib/clinical/deidentify.js` + `ClinicalCaseV1`):**

@@ -57,32 +57,37 @@ function matchSingleToken(n, token) {
 }
 
 function queryAll(root, selector) {
+  const groups = String(selector || "")
+    .split(",")
+    .map((s) => s.trim().split(/\s+/).filter(Boolean))
+    .filter((g) => g.length > 0);
+  if (!groups.length) return [];
+
   const out = [];
-  const parts = selector.trim().split(/\s+/);
+  const matchesGroup = (node, ancestors, parts) => {
+    if (!matchSingleToken(node, parts[parts.length - 1])) return false;
+    if (parts.length === 1) return true;
+    let aIdx = ancestors.length - 1;
+    for (let pIdx = parts.length - 2; pIdx >= 0; pIdx -= 1) {
+      let found = false;
+      while (aIdx >= 0) {
+        if (matchSingleToken(ancestors[aIdx], parts[pIdx])) {
+          found = true;
+          aIdx -= 1;
+          break;
+        }
+        aIdx -= 1;
+      }
+      if (!found) return false;
+    }
+    return true;
+  };
+
   const walk = (n, ancestors) => {
     for (const c of n.children || []) {
       if (c.nodeType !== 1) continue;
-      if (matchSingleToken(c, parts[parts.length - 1])) {
-        let ok = true;
-        if (parts.length > 1) {
-          let aIdx = ancestors.length - 1;
-          for (let pIdx = parts.length - 2; pIdx >= 0; pIdx -= 1) {
-            let found = false;
-            while (aIdx >= 0) {
-              if (matchSingleToken(ancestors[aIdx], parts[pIdx])) {
-                found = true;
-                aIdx -= 1;
-                break;
-              }
-              aIdx -= 1;
-            }
-            if (!found) {
-              ok = false;
-              break;
-            }
-          }
-        }
-        if (ok) out.push(c);
+      if (groups.some((parts) => matchesGroup(c, ancestors, parts))) {
+        out.push(c);
       }
       walk(c, [...ancestors, c]);
     }

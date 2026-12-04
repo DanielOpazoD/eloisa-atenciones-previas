@@ -105,6 +105,56 @@
   text-decoration: line-through;
 }
 
+.att-card.is-scheduled-only {
+  border-left-color: #93c5fd;
+  background: #fafdff;
+}
+
+.att-card.is-scheduled-only.is-pinned {
+  border-left-color: var(--teal-600);
+  background: #e1f3f1;
+}
+
+.att-status-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.att-status-badge.status-agendado {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.att-status-badge.status-espera,
+.att-status-badge.status-iniciado {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.att-status-badge.status-completado {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.att-status-badge.status-inasistente {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.att-status-badge.status-cancelado,
+.att-status-badge.status-pendiente {
+  background: var(--slate-100);
+  color: var(--slate-600);
+}
+
 .att-top {
   display: flex;
   align-items: center;

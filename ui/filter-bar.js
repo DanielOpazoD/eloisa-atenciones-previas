@@ -4,6 +4,22 @@
  */
 import { el } from "./dom.js";
 
+export function describeStatusFilter(value, facets) {
+  if (!value) return "";
+  const hit = (facets?.statuses || []).find((s) => s.value === value);
+  if (hit) return hit.label;
+  const fallbackLabels = {
+    agendado: "Agendado",
+    espera: "En espera",
+    iniciado: "Iniciado",
+    completado: "Completado",
+    inasistente: "Inasistente",
+    pendiente: "Pendiente",
+    cancelado: "Cancelado",
+  };
+  return fallbackLabels[value] || value;
+}
+
 export function describeAttentionTypeFilter(value, facets) {
   if (!value) return "";
   if (value === "__TLM_ALL__") return "Telemedicina (todas)";
@@ -26,6 +42,28 @@ export function createFilterBar({ dom, store }) {
   function sync() {
     const { state } = store;
     const facets = store.getFilterFacets();
+
+    // Populate Estado de cita / atención select
+    if (dom.selectStatusFilter) {
+      const statusChildren = [el("option", { value: "", text: "Todos los estados" })];
+      const statusValues = new Set([""]);
+      for (const item of facets.statuses || []) {
+        statusValues.add(item.value);
+        statusChildren.push(
+          el("option", { value: item.value, text: `${item.label} (${item.count})` })
+        );
+      }
+      if (state.statusFilter && !statusValues.has(state.statusFilter)) {
+        statusChildren.push(
+          el("option", {
+            value: state.statusFilter,
+            text: `${describeStatusFilter(state.statusFilter, facets)} (0)`,
+          })
+        );
+      }
+      dom.selectStatusFilter.replaceChildren(...statusChildren);
+      dom.selectStatusFilter.value = state.statusFilter;
+    }
 
     // Populate Tipo / Especialidad select
     const typeChildren = [el("option", { value: "", text: "Todas las atenciones" })];
@@ -97,10 +135,29 @@ export function createFilterBar({ dom, store }) {
     dom.selectIcFilter.value = state.icFilter;
 
     // Active clinical filter chips below search bar
-    const hasClinicalFilter = Boolean(state.attentionTypeFilter || state.icFilter);
+    const hasClinicalFilter = Boolean(
+      state.statusFilter || state.attentionTypeFilter || state.icFilter
+    );
     dom.btnClearFilters.classList.toggle("hidden", !hasClinicalFilter);
 
     const pills = [];
+    if (state.statusFilter) {
+      pills.push(
+        el(
+          "button",
+          {
+            className: "active-filter-pill status-pill",
+            type: "button",
+            title: "Quitar filtro de estado",
+            onClick: () => store.setStatusFilter(""),
+          },
+          [
+            el("span", { text: `Estado: ${describeStatusFilter(state.statusFilter, facets)}` }),
+            el("span", { className: "pill-x", text: "×" }),
+          ]
+        )
+      );
+    }
     if (state.attentionTypeFilter) {
       pills.push(
         el(
