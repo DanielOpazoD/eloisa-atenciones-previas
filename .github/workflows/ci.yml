@@ -19,20 +19,16 @@ jobs:
       - name: Syntax check scripts
         run: |
           node --check background.js
-          node --check content-eloisa-dom.js
           node --check content.js
-          node --check content-recipe-copier.js
-          node --check content-clinical-accelerators.js
-          node --check content-eloisa-ux.js
           node --check lib/lru.js
           node --check lib/rayen-contracts.js
-          for f in lib/ai/*.js lib/clinical/*.js ui/*.js; do
+          for f in inpage/*.js lib/ai/*.js lib/clinical/*.js ui/*.js; do
             node --check "$f"
           done
           node --input-type=module --check < sidepanel.js
       - name: Architectural & security hygiene gates
         run: |
-          if git grep -nE '(\.innerHTML[[:space:]]*=|\.outerHTML[[:space:]]*=|document\.write[[:space:]]*\(|(^|[^a-zA-Z0-9_])eval[[:space:]]*\(|new[[:space:]]+Function[[:space:]]*\()' -- '*.js' 'lib/*.js' 'lib/ai/*.js' 'lib/clinical/*.js' 'ui/*.js'; then
+          if git grep -nE '(\.innerHTML[[:space:]]*=|\.outerHTML[[:space:]]*=|document\.write[[:space:]]*\(|(^|[^a-zA-Z0-9_])eval[[:space:]]*\(|new[[:space:]]+Function[[:space:]]*\()' -- '*.js' 'inpage/*.js' 'lib/*.js' 'lib/ai/*.js' 'lib/clinical/*.js' 'ui/*.js'; then
             echo "Unsafe DOM/eval API detected!"
             exit 1
           fi

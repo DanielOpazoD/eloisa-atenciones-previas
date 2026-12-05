@@ -6,7 +6,7 @@ import { createFakeElement, installFakeDom, collectText } from "./helpers/fake-d
 const require = createRequire(import.meta.url);
 const Contracts = require("../lib/rayen-contracts.js");
 const { createContentBridge } = require("../content.js");
-const { createRecipeCopierController } = require("../content-recipe-copier.js");
+const { createRecipeCopierController } = require("../inpage/recipe-copier.js");
 
 function makeSessionStorage() {
   const payload = JSON.stringify({

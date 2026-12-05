@@ -5,8 +5,9 @@ import { installFakeDom } from "./helpers/fake-dom.mjs";
 
 const require = createRequire(import.meta.url);
 const Contracts = require("../lib/rayen-contracts.js");
-const DomHelper = require("../content-eloisa-dom.js");
-const { createEloisaUxController, SNIPPETS_STORAGE_KEY } = require("../content-eloisa-ux.js");
+const DomHelper = require("../inpage/dom.js");
+const { createEloisaUxController, SNIPPETS_STORAGE_KEY } = require("../inpage/encounter-ux.js");
+const { createAgendaUxController } = require("../inpage/agenda-ux.js");
 
 const { makeEl } = DomHelper;
 
@@ -412,13 +413,11 @@ test("Tier 3: Pacientes citados adds React-safe state classes, live counters, no
     const page = makeEl(doc, "div", { className: "agenda-page" }, [wrapper]);
     doc.body.appendChild(page);
 
-    const ctrl = createEloisaUxController({
+    const ctrl = createAgendaUxController({
       contracts: Contracts,
-      bridge: { handleAction: async () => ({ ok: true }) },
       domHelper: DomHelper,
       doc,
       win,
-      storage: makeMemoryStorage(),
       timing: { toastMs: 5 },
     });
 
@@ -506,7 +505,14 @@ test("Tier 3: 1-click Copiar RUN injects into blue alert banner, updates on row 
     });
     doc.body.appendChild(banner);
 
-    const ctrl = createEloisaUxController({
+    const agendaCtrl = createAgendaUxController({
+      contracts: Contracts,
+      domHelper: DomHelper,
+      doc,
+      win,
+      timing: { toastMs: 5 },
+    });
+    const encounterCtrl = createEloisaUxController({
       contracts: Contracts,
       bridge: { handleAction: async () => ({ ok: true }) },
       domHelper: DomHelper,
@@ -516,7 +522,7 @@ test("Tier 3: 1-click Copiar RUN injects into blue alert banner, updates on row 
       timing: { toastMs: 5 },
     });
 
-    assert.equal(ctrl.syncCopyRunButton(), "123456785");
+    assert.equal(agendaCtrl.syncCopyRunButton(), "123456785");
     const btn = doc.querySelector('[data-eap-ag-copy-run="1"]');
     assert.ok(btn);
     assert.equal(btn.parentNode, banner);
@@ -525,21 +531,22 @@ test("Tier 3: 1-click Copiar RUN injects into blue alert banner, updates on row 
     await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(copied, ["123456785"]);
 
-    // Verify Ctrl/Cmd+K exposes "Copiar RUN del paciente seleccionado"
-    ctrl.openQuickNav();
+    // Verify Ctrl/Cmd+K in encounter-ux discovers agenda-ux's Copy RUN button via DOM contract
+    encounterCtrl.openQuickNav();
     assert.ok(doc.querySelector('[data-eap-nav-cmd="act-copy-run"]'));
-    ctrl.closeQuickNav();
+    encounterCtrl.closeQuickNav();
 
     // Simulate user clicking another patient row in Eloísa -> banner RUN changes
     banner.textContent = "Paciente de 42 años 1 mes 0 día, pertenece al sector Sur y su run es 9876543k";
-    assert.equal(ctrl.syncCopyRunButton(), "9876543K");
+    assert.equal(agendaCtrl.syncCopyRunButton(), "9876543K");
     const updatedBtn = doc.querySelector('[data-eap-ag-copy-run="1"]');
     assert.ok(updatedBtn);
     updatedBtn.click();
     await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(copied, ["123456785", "9876543K"]);
 
-    ctrl.stop();
+    agendaCtrl.stop();
+    encounterCtrl.stop();
   } finally {
     restore();
   }

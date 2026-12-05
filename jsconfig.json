@@ -16,12 +16,9 @@
   "include": [
     "types/**/*.d.ts",
     "background.js",
-    "content-eloisa-dom.js",
     "content.js",
-    "content-recipe-copier.js",
-    "content-clinical-accelerators.js",
-    "content-eloisa-ux.js",
     "sidepanel.js",
+    "inpage/**/*.js",
     "lib/**/*.js",
     "ui/**/*.js"
   ],

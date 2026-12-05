@@ -5,9 +5,9 @@ import { createFakeElement, installFakeDom } from "./helpers/fake-dom.mjs";
 
 const require = createRequire(import.meta.url);
 const Contracts = require("../lib/rayen-contracts.js");
-const DomHelper = require("../content-eloisa-dom.js");
+const DomHelper = require("../inpage/dom.js");
 const { createContentBridge } = require("../content.js");
-const { createClinicalAcceleratorsController } = require("../content-clinical-accelerators.js");
+const { createClinicalAcceleratorsController } = require("../inpage/clinical-accelerators.js");
 
 function makeSessionStorage() {
   const payload = JSON.stringify({

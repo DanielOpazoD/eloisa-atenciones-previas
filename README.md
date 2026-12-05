@@ -2,7 +2,7 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.2.0`)
+## Funcionalidades principales (`v4.2.1`)
 
 - **Aceleradores y ergonomía directa dentro de Eloísa (`v4.2.0`, sin abrir el Panel Lateral):**
   - **Copiar diagnósticos previos (`📋 Copiar diagnósticos previos`):** dentro del cajón *Agregar diagnóstico* de Eloísa, permite seleccionar diagnósticos CIE-10 previos del paciente y cargarlos a través del formulario oficial (con estado, Nueva/Repetida y desmarcado automático de *Sólo frecuentes* si el código no aparece en el subconjunto frecuente).
@@ -38,7 +38,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
     - **Verificador independiente fail-closed:** audita el texto serializado antes de copiar o enviar a una API y bloquea automáticamente el envío si detecta cualquier patrón residual.
   - **Modo sin costo / sin clave API:** inspecciona el texto exacto desidentificado en pantalla y copia con 1 clic el **Caso anonimizado (Markdown)**, **Prompt + caso** o **JSON `ClinicalCaseV1`** para usar en cualquier plataforma.
   - **Conexión directa multi-proveedor (BYOK):** soporte nativo para **Anthropic Claude**, **OpenAI** y **DeepSeek** con 5 tareas clínicas (*Resumen clínico*, *Borrador de evolución*, *Revisión farmacológica*, *Borrador de interconsulta* y *Pregunta libre*), llamadas directas HTTPS desde el Service Worker (nunca desde `content.js` ni servidores intermedios), `optional_host_permissions` bajo demanda y clave API configurable en **solo RAM de sesión** (recomendado) o guardada en el navegador.
-- **Compatible con Eloísa a cualquier ancho (`eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para trabajar junto al Panel Lateral sin cortes.
+- **Compatible con Eloísa a cualquier ancho (`inpage/eloisa-compat.css`):** elimina el bloqueo de pantalla mínima de Eloísa (`minWidth: 1010px`) para trabajar junto al Panel Lateral sin cortes.
 - **Lista principal ultra-compacta con iconos PDF, candado y renderizado progresivo:** cada fila muestra **Nombre + 1 apellido**, **candado abierto (`🔓`)** si la atención no ha sido cerrada, **Fecha y Hora**, **RUN · Edad compacta (`53a`)** e **iconos pequeños clicables (`Rx`, `OA`, `IC`, `Ex`)**. Renderiza en bloques progresivos de 80 filas al hacer scroll.
 - **Soporte para rangos mayores a 100 días (`6 meses`, `1 año` o fechas personalizadas):** divide automáticamente las consultas en tramos contiguos de 90 días para evitar el límite de 100 días de Eloísa sin perder ni duplicar atenciones.
 - **Hidratación completa y caché en RAM de sesión (`chrome.storage.session`):** pinta en `< 50 ms` al reabrir el panel durante tu jornada sin escribir datos clínicos en disco, revalidando en segundo plano los últimos 7 días y atenciones abiertas; se purga de inmediato al cerrar sesión en Eloísa o cerrar el navegador.
@@ -64,14 +64,16 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 
 ```text
 ├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (APIs IA)
-├── background.js            # Service Worker: selección de pestaña Eloísa, auto-inyección y gateway directo IA
-├── content-eloisa-dom.js    # Utilidades compartidas XSS-safe y setters React para módulos in-page
+├── background.js            # Service Worker: selección de pestaña Eloísa, inyección única in-page y gateway directo IA
 ├── content.js               # Puente same-origin inyectable (token Rayen confinado; nunca accede a claves IA)
-├── content-recipe-copier.js # Asistente in-page en Eloísa para copiar fármacos desde recetas previas
-├── content-clinical-accelerators.js # Tier 1 in-page: copiar Dx previos, presets OA y actividades favoritas
-├── content-eloisa-ux.js     # Tier 2 & 3 in-page: snippets/macros, Ctrl+S/K, semáforo pre-cierre y Pacientes citados
-├── eloisa-recipe-copier.css # Estilos aislados (.eap-rc-*, .eap-acc-*, .eap-ux-*, .eap-ag-*) in-page
-├── eloisa-compat.css        # Elimina bloqueo de ancho mínimo (.rescheck-modal) en Eloísa
+├── inpage/                  # Capa in-page dentro de Eloísa (1 archivo por flujo + 1 MutationObserver compartido):
+│   ├── dom.js               # Helpers XSS-safe, setters React, observador DOM único, selectores Eloísa y toast compartido
+│   ├── recipe-copier.js     # Renovador rápido de recetas previas en el formulario oficial de Eloísa
+│   ├── clinical-accelerators.js # Copiar Dx previos, presets de OA y actividades favoritas
+│   ├── encounter-ux.js      # Flujo Atención: snippets/macros + fármacos activos, semáforo pre-cierre, Ctrl+S / Ctrl+K
+│   ├── agenda-ux.js         # Flujo Agenda: Pacientes citados (estados, resumen, filtro) + Copiar RUN 1-clic
+│   ├── eloisa-compat.css    # Elimina bloqueo de ancho mínimo (.rescheck-modal) en Eloísa
+│   └── eloisa-inpage.css    # Estilos aislados (.eap-rc-*, .eap-acc-*, .eap-ux-*, .eap-ag-*) in-page
 ├── lib/
 │   ├── lru.js               # LruCache acotado con onEvict + RequestGate anti-race-condition
 │   ├── rayen-contracts.js   # Fuente única de verdad (chunking >100d, ReportePDF, estado abierto, eventos)

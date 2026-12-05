@@ -12,17 +12,18 @@
    * Verified for exact parity against `manifest.json` in `tests/background.test.mjs`.
    */
   const INPAGE_CSS_FILES = Object.freeze([
-    "eloisa-compat.css",
-    "eloisa-recipe-copier.css",
+    "inpage/eloisa-compat.css",
+    "inpage/eloisa-inpage.css",
   ]);
 
   const INPAGE_SCRIPT_FILES = Object.freeze([
     "lib/rayen-contracts.js",
-    "content-eloisa-dom.js",
+    "inpage/dom.js",
     "content.js",
-    "content-recipe-copier.js",
-    "content-clinical-accelerators.js",
-    "content-eloisa-ux.js",
+    "inpage/recipe-copier.js",
+    "inpage/clinical-accelerators.js",
+    "inpage/encounter-ux.js",
+    "inpage/agenda-ux.js",
   ]);
 
   function rankCandidateTabs(tabs, focusedWindowId) {

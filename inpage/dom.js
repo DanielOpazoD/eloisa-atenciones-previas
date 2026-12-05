@@ -1,7 +1,7 @@
 /**
- * Shared XSS-safe DOM, React-input, and local preference helpers for in-page
- * Eloísa productivity modules (`content-recipe-copier.js`, `content-clinical-accelerators.js`,
- * `content-eloisa-ux.js`).
+ * Shared XSS-safe DOM, React-input, single shared MutationObserver, canonical Eloísa selector,
+ * and local preference helpers for in-page modules (`inpage/recipe-copier.js`,
+ * `inpage/clinical-accelerators.js`, `inpage/encounter-ux.js`, `inpage/agenda-ux.js`).
  * Zero `innerHTML`, zero Chrome storage of PHI, 100% testable in Node fake-DOM.
  */
 ((root) => {
