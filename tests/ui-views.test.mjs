@@ -8,6 +8,7 @@ import { createDetailView } from "../ui/detail-view.js";
 import { createListView, INITIAL_RENDER_LIMIT } from "../ui/list-view.js";
 import { createFilterBar } from "../ui/filter-bar.js";
 import { createPrintController } from "../ui/print-document.js";
+import { createCommandPalette } from "../ui/command-palette.js";
 import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-dom.mjs";
 
 const require = createRequire(import.meta.url);
@@ -590,6 +591,58 @@ test("minimalist detail hides empty docs bar, shows ← Lista when expanded, sep
     );
 
     detailView.destroy();
+  } finally {
+    env.restore();
+  }
+});
+
+test("Side Panel command palette (Ctrl/Cmd+K) filters commands accent-insensitively and executes via keyboard", () => {
+  const env = installUiEnv();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const ran = [];
+
+    const palette = createCommandPalette({
+      modalEl,
+      getCommands: () => [
+        { id: "lab", icon: "🧪", title: "Orden de laboratorio", keywords: "examenes", run: () => ran.push("lab") },
+        { id: "img", icon: "🩻", title: "Orden de imágenes", keywords: "tac rx", run: () => ran.push("img") },
+        { id: "ai", icon: "✨", title: "Asistente IA (sin ID)", keywords: "resumen", run: () => ran.push("ai") },
+      ],
+    });
+
+    assert.equal(palette.isOpen(), false);
+    palette.open();
+    assert.equal(palette.isOpen(), true);
+    assert.equal(modalEl.querySelectorAll("[data-palette-cmd]").length, 3);
+
+    // Filter accent-insensitively ("imagenes" matches "Orden de imágenes")
+    const input = modalEl.querySelector('[data-palette-input="1"]');
+    assert.ok(input);
+    input.value = "imagenes";
+    input.dispatch("input", { target: input });
+    const filtered = modalEl.querySelectorAll("[data-palette-cmd]");
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0].dataset.paletteCmd, "img");
+
+    // Enter executes command and closes palette cleanly
+    input.dispatch("keydown", { key: "Enter", preventDefault: () => {} });
+    assert.deepEqual(ran, ["img"]);
+    assert.equal(palette.isOpen(), false);
+
+    // Toggle open + ArrowDown + Enter executes 2nd item
+    palette.toggle();
+    const input2 = modalEl.querySelector('[data-palette-input="1"]');
+    input2.dispatch("keydown", { key: "ArrowDown", preventDefault: () => {} });
+    input2.dispatch("keydown", { key: "Enter", preventDefault: () => {} });
+    assert.deepEqual(ran, ["img", "img"]);
+
+    // Escape closes cleanly
+    palette.open();
+    const input3 = modalEl.querySelector('[data-palette-input="1"]');
+    input3.dispatch("keydown", { key: "Escape", preventDefault: () => {} });
+    assert.equal(palette.isOpen(), false);
   } finally {
     env.restore();
   }

@@ -533,125 +533,99 @@ export function createAiAssistantModal({
       ]),
     ]);
 
-    // 2. Privacy audit + scope card
+    // 2. Level 1 — Sober Top Strip: clickable 🛡️ Sin ID pill + scope toggle + ⚙ API toggle
     const auditRedactions = bundle?.audit?.redactionsCount || 0;
     const estTokens = bundle?.tokenEstimate || 0;
-    const privacyBanner = el(
-      "div",
-      {
-        className: `ai-privacy-banner ${isSafe ? "is-safe" : "is-blocked"}`,
-        dataset: { aiPrivacyState: isSafe ? "safe" : "blocked" },
+    const privacySummaryText = isSafe
+      ? `${auditRedactions} datos omitidos/enmascarados · ~${estTokens} tok · fechas en T-0d`
+      : (bundle?.verification?.violations || []).join(" · ");
+
+    const privacyPill = el("button", {
+      className: `ai-privacy-pill ${isSafe ? "is-safe" : "is-blocked"}${previewExpanded ? " is-open" : ""}`,
+      type: "button",
+      dataset: { aiPrivacyState: isSafe ? "safe" : "blocked", aiAction: "toggle-preview" },
+      title: `${privacySummaryText} (clic para inspeccionar texto exacto)`,
+      text: isSafe ? "🛡️ Sin ID · 0 PHI ▾" : "⛔ Revisión PHI",
+      onClick: () => {
+        previewExpanded = !previewExpanded;
+        render();
       },
+    });
+
+    const scopeGroup = el(
+      "div",
+      { className: "ai-scope-group", role: "group", "aria-label": "Alcance clínico" },
       [
-        el("div", { className: "ai-privacy-main" }, [
-          el("div", {
-            className: "ai-privacy-title",
-            text: isSafe
-              ? "🛡️ Sin identificación verificada"
-              : "⛔ Envío bloqueado por verificación de privacidad",
-          }),
-          el("div", {
-            className: "ai-privacy-sub",
-            text: isSafe
-              ? `${auditRedactions} datos identificatorios omitidos/enmascarados · ~${estTokens} tokens · fechas convertidas a T-0d`
-              : (bundle?.verification?.violations || []).join(" · "),
-          }),
-        ]),
-        el("div", { className: "ai-scope-group", role: "group", "aria-label": "Alcance clínico" }, [
-          el("button", {
-            className: `ai-scope-btn${scope === "single" ? " active" : ""}`,
-            type: "button",
-            text: "Atención actual",
-            dataset: { aiScope: "single" },
-            onClick: () => {
-              if (scope === "single") return;
-              scope = "single";
-              lastResult = null;
-              render();
-            },
-          }),
-          el("button", {
-            className: `ai-scope-btn${scope === "longitudinal" ? " active" : ""}`,
-            type: "button",
-            disabled: historyLoading,
-            text: historyLoading ? "Cargando…" : "Historial",
-            dataset: { aiScope: "longitudinal" },
-            onClick: async () => {
-              if (scope === "longitudinal" && !historyLoading) return;
-              scope = "longitudinal";
-              lastResult = null;
-              await ensureLongitudinalHistory();
-              render();
-            },
-          }),
-        ]),
+        el("button", {
+          className: `ai-scope-btn${scope === "single" ? " active" : ""}`,
+          type: "button",
+          text: "Esta visita",
+          dataset: { aiScope: "single" },
+          onClick: () => {
+            if (scope === "single") return;
+            scope = "single";
+            lastResult = null;
+            render();
+          },
+        }),
+        el("button", {
+          className: `ai-scope-btn${scope === "longitudinal" ? " active" : ""}`,
+          type: "button",
+          disabled: historyLoading,
+          text: historyLoading ? "Cargando…" : "Historial",
+          dataset: { aiScope: "longitudinal" },
+          onClick: async () => {
+            if (scope === "longitudinal" && !historyLoading) return;
+            scope = "longitudinal";
+            lastResult = null;
+            await ensureLongitudinalHistory();
+            render();
+          },
+        }),
       ]
     );
 
-    // 3. Offline / Zero-API-key export bar
-    const copyStrip = el("div", { className: "ai-copy-strip" }, [
-      el("button", {
-        className: "ai-mini-btn",
-        type: "button",
-        disabled: !isSafe || !bundle,
-        dataset: { aiAction: "copy-case" },
-        text: "📋 Copiar caso anonimizado",
-        onClick: async () => {
-          if (!bundle || !isSafe) return;
-          await copyText(bundle.contextMarkdown);
-          showToast("Caso clínico desidentificado copiado (listo para pegar en cualquier IA)");
-        },
-      }),
-      el("button", {
-        className: "ai-mini-btn",
-        type: "button",
-        disabled: !isSafe || !bundle,
-        dataset: { aiAction: "copy-prompt" },
-        text: "📋 Copiar prompt + caso",
-        onClick: async () => {
-          if (!bundle || !isSafe) return;
-          await copyText(bundle.userPrompt);
-          showToast("Prompt y caso anonimizado copiados");
-        },
-      }),
-      el("button", {
-        className: "ai-mini-btn",
-        type: "button",
-        disabled: !isSafe || !bundle,
-        dataset: { aiAction: "copy-json" },
-        text: "{ } JSON v1",
-        onClick: async () => {
-          if (!bundle || !isSafe) return;
-          await copyText(JSON.stringify(bundle.caseJson, null, 2));
-          showToast("ClinicalCaseV1 JSON desidentificado copiado");
-        },
-      }),
-    ]);
-
-    // 4. Collapsible exact payload preview
-    const previewDetails = el(
-      "details",
+    const gearBtn = el(
+      "button",
       {
-        className: "ai-details",
-        open: previewExpanded || undefined,
+        className: `ai-gear-btn${configExpanded ? " is-open" : ""}${activeKey ? " is-ready" : ""}`,
+        type: "button",
+        dataset: { aiAction: "toggle-config" },
+        title: activeKey
+          ? `API configurada: ${provider.shortLabel} (${getActiveModel()})`
+          : "Configurar proveedor y clave API (opcional)",
+        "aria-expanded": String(configExpanded),
+        onClick: () => {
+          configExpanded = !configExpanded;
+          render();
+        },
       },
       [
-        el(
-          "summary",
-          {
-            className: "ai-details-summary",
-            onClick: () => {
-              previewExpanded = !previewExpanded;
-            },
-          },
-          [
-            el("span", { text: "Inspeccionar texto exacto a enviar (0 datos personales)" }),
-            el("span", {
-              className: `ai-details-badge${isSafe ? " ok" : ""}`,
-              text: `${bundle?.contextMarkdown?.length || 0} car.`,
-            }),
-          ]
-        ),
+        el("span", { text: "⚙" }),
+        activeKey && el("span", { className: "ai-ready-dot", "aria-hidden": "true" }),
+      ]
+    );
+
+    const topStrip = el("div", { className: "ai-top-strip" }, [
+      privacyPill,
+      el("div", { className: "ai-top-strip-right" }, [scopeGroup, gearBtn]),
+    ]);
+
+    // Collapsible Privacy & Exact Payload Drawer (always open if blocked)
+    const previewDrawer = el(
+      "section",
+      {
+        className: `ai-drawer${!previewExpanded && isSafe ? " hidden" : ""}`,
+        dataset: { aiDrawer: "preview" },
+      },
+      [
+        el("div", { className: `ai-drawer-meta ${isSafe ? "is-safe" : "is-blocked"}` }, [
+          el("span", { text: privacySummaryText }),
+          el("span", {
+            className: `ai-details-badge${isSafe ? " ok" : ""}`,
+            text: `${bundle?.contextMarkdown?.length || 0} car.`,
+          }),
+        ]),
         el("pre", {
           className: "ai-preview-pre",
           dataset: { aiPreview: "markdown" },
@@ -660,7 +634,7 @@ export function createAiAssistantModal({
       ]
     );
 
-    // 5. Task selector + question + Execute button card
+    // 3. Level 2 — Protagonist Task Card (tasks + question + 1 contextual primary CTA + discreet copy menu)
     const taskChips = clinical.AI_CLINICAL_TASKS.map((task) =>
       el("button", {
         className: `ai-task-chip${selectedTaskId === task.id ? " active" : ""}`,
@@ -688,30 +662,109 @@ export function createAiAssistantModal({
     });
     /** @type {any} */ (questionArea).value = customQuestion;
 
+    const copyCaseAction = async () => {
+      if (!bundle || !isSafe) return;
+      await copyText(bundle.contextMarkdown);
+      showToast("Caso clínico desidentificado copiado (listo para pegar en cualquier IA)");
+    };
+
+    const copyPromptAction = async () => {
+      if (!bundle || !isSafe) return;
+      await copyText(bundle.userPrompt);
+      showToast("Prompt y caso anonimizado copiados");
+    };
+
+    const copyJsonAction = async () => {
+      if (!bundle || !isSafe) return;
+      await copyText(JSON.stringify(bundle.caseJson, null, 2));
+      showToast("ClinicalCaseV1 JSON desidentificado copiado");
+    };
+
+    const exportMenuItems = [
+      activeKey &&
+        el("button", {
+          className: "ai-export-item",
+          type: "button",
+          disabled: !isSafe || !bundle,
+          dataset: { aiAction: "copy-case" },
+          text: "📋 Copiar caso anonimizado",
+          onClick: copyCaseAction,
+        }),
+      el("button", {
+        className: "ai-export-item",
+        type: "button",
+        disabled: !isSafe || !bundle,
+        dataset: { aiAction: "copy-prompt" },
+        text: "📋 Copiar prompt + caso",
+        onClick: copyPromptAction,
+      }),
+      el("button", {
+        className: "ai-export-item",
+        type: "button",
+        disabled: !isSafe || !bundle,
+        dataset: { aiAction: "copy-json" },
+        text: "{ } Copiar JSON v1",
+        onClick: copyJsonAction,
+      }),
+    ].filter(Boolean);
+
+    const exportDisclosure = el("details", { className: "ai-export-details" }, [
+      el("summary", {
+        className: "ai-mini-btn ai-export-trigger",
+        title: "Otras opciones de copiado sin API (Prompt + caso, JSON v1)",
+        text: activeKey ? "📋 Copiar ▾" : "Más ▾",
+      }),
+      el("div", { className: "ai-export-popover" }, exportMenuItems),
+    ]);
+
     const runBtnLabel = busy
       ? `Consultando ${provider.shortLabel}…`
-      : activeKey
-        ? `Ejecutar con ${provider.shortLabel}`
-        : `Configurar API (${provider.shortLabel})`;
+      : `Generar (${provider.shortLabel})`;
+
+    const actionRowChildren = activeKey
+      ? [
+          exportDisclosure,
+          el(
+            "button",
+            {
+              className: "ai-run-btn",
+              type: "button",
+              disabled: busy || testingConn || !isSafe,
+              dataset: { aiAction: "run" },
+              onClick: () => handleRunAi(),
+            },
+            [svgIcon("spark", 13), el("span", { text: runBtnLabel })]
+          ),
+        ]
+      : [
+          exportDisclosure,
+          el("button", {
+            className: "ai-mini-btn",
+            type: "button",
+            disabled: busy || testingConn || !isSafe,
+            dataset: { aiAction: "run" },
+            title: `Conectar clave API de ${provider.shortLabel}`,
+            text: "⚙ Conectar API",
+            onClick: () => handleRunAi(),
+          }),
+          el(
+            "button",
+            {
+              className: "ai-run-btn",
+              type: "button",
+              disabled: !isSafe || !bundle,
+              dataset: { aiAction: "copy-case" },
+              onClick: copyCaseAction,
+            },
+            [el("span", { text: "📋 Copiar para IA" })]
+          ),
+        ];
 
     const taskCard = el("section", { className: "ai-card" }, [
       el("div", { className: "ai-task-chips" }, taskChips),
       el("div", { className: "ai-task-desc", text: activeTask.description }),
       questionArea,
-      el("div", { className: "ai-run-row" }, [
-        copyStrip,
-        el(
-          "button",
-          {
-            className: "ai-run-btn",
-            type: "button",
-            disabled: busy || testingConn || !isSafe,
-            dataset: { aiAction: "run" },
-            onClick: () => handleRunAi(),
-          },
-          [svgIcon("spark", 13), el("span", { text: runBtnLabel })]
-        ),
-      ]),
+      el("div", { className: "ai-run-row" }, actionRowChildren),
     ]);
 
     // 6. Collapsible API configuration (Claude, OpenAI, DeepSeek)
@@ -878,33 +931,24 @@ export function createAiAssistantModal({
       })
     );
 
-    const configDetails = el(
-      "details",
+    const configDrawer = el(
+      "section",
       {
-        className: "ai-details",
-        open: configExpanded || undefined,
+        className: `ai-drawer${configExpanded ? "" : " hidden"}`,
+        dataset: { aiDrawer: "config" },
       },
       [
-        el(
-          "summary",
-          {
-            className: "ai-details-summary",
-            onClick: () => {
-              configExpanded = !configExpanded;
-            },
-          },
-          [
-            el("span", { text: `Configuración API · ${provider.shortLabel} (${getActiveModel()})` }),
-            el("span", {
-              className: `ai-details-badge${activeKey ? " ok" : ""}`,
-              text: activeKey
-                ? hostPermissionGranted
-                  ? "Lista"
-                  : "Falta permiso"
-                : "Sin clave (modo copiar)",
-            }),
-          ]
-        ),
+        el("div", { className: "ai-drawer-meta" }, [
+          el("span", { text: `API · ${provider.shortLabel} (${getActiveModel()})` }),
+          el("span", {
+            className: `ai-details-badge${activeKey ? " ok" : ""}`,
+            text: activeKey
+              ? hostPermissionGranted
+                ? "Lista"
+                : "Falta permiso"
+              : "Sin clave",
+          }),
+        ]),
         el("div", { className: "ai-config-grid" }, configFields),
       ]
     );
@@ -979,12 +1023,12 @@ export function createAiAssistantModal({
     }
 
     const body = el("div", { className: "ai-modal-body" }, [
-      privacyBanner,
+      topStrip,
+      previewDrawer,
+      configDrawer,
       taskCard,
       statusEl,
       responseBox,
-      previewDetails,
-      configDetails,
     ]);
 
     modalEl.appendChild(headerBar);

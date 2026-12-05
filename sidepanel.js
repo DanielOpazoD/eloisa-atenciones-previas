@@ -37,6 +37,7 @@ import { createPrintController } from "./ui/print-document.js";
 import { createSessionCache } from "./ui/session-cache.js";
 import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
+import { createCommandPalette } from "./ui/command-palette.js";
 import { bindSplitResize, bindKeyboardShortcuts } from "./ui/shortcuts.js";
 
 const { ACTIONS, ERROR_CODES } = C;
@@ -135,6 +136,7 @@ const dom = {
   imagingOrderModal: $("imagingOrderModal"),
   aiAssistantModal: $("aiAssistantModal"),
   anamnesisEditorModal: $("anamnesisEditorModal"),
+  commandPaletteModal: $("commandPaletteModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -287,6 +289,172 @@ const printController = createPrintController({
   callBridge: callEloisaBridge,
   clinical: C,
   onSessionExpired: (msg) => handleSessionLost(msg),
+});
+
+const commandPalette = createCommandPalette({
+  modalEl: dom.commandPaletteModal,
+  getCommands: () => {
+    const cmds = [];
+    const activeId = store.getDisplayedAttentionId();
+    const att = activeId != null ? store.findAttentionById(activeId) : null;
+
+    if (att) {
+      cmds.push(
+        {
+          id: "lab",
+          icon: "🧪",
+          title: "Orden de laboratorio",
+          subtitle: "Autocompletada · exámenes HHR",
+          keywords: "lab examenes sangre orina",
+          run: () => handleClinicalAction(att, "lab"),
+        },
+        {
+          id: "imaging",
+          icon: "🩻",
+          title: "Orden de imágenes",
+          subtitle: "Solicitud · Contraste · Consentimiento",
+          keywords: "imagenes rx tac eco resonancia",
+          run: () => handleClinicalAction(att, "imaging"),
+        },
+        {
+          id: "ai",
+          icon: "✨",
+          title: "Asistente IA (sin ID)",
+          subtitle: "Resumen · Evolución · Fármacos · API",
+          keywords: "ia inteligencia artificial resumen borrador",
+          run: () => handleClinicalAction(att, "ai"),
+        }
+      );
+
+      if (C.canEditAttentionAnamnesis(att, state.session)) {
+        cmds.push({
+          id: "edit-anamnesis",
+          icon: "✎",
+          title: "Editar anamnesis en Eloísa",
+          subtitle: "Guardado directo sobre atención abierta",
+          keywords: "anamnesis editar guardar",
+          run: () => handleClinicalAction(att, "edit-anamnesis"),
+        });
+      }
+
+      if (state.mode !== "patientHistory") {
+        cmds.push({
+          id: "history",
+          icon: "🕒",
+          title: "Ver historial completo del paciente",
+          subtitle: "Todas las atenciones y cronología",
+          keywords: "historial ficha cronologia",
+          run: () => openPatientFullHistory(att),
+        });
+      }
+
+      if (!att.isScheduledOnly && att.id > 0) {
+        cmds.push({
+          id: "print-current",
+          icon: "🖨",
+          title: "Imprimir atención actual",
+          subtitle: "Vista previa PDF / impresión",
+          keywords: "imprimir pdf actual",
+          run: () => printController.handlePrintOption(att, "current"),
+        });
+      }
+
+      cmds.push(
+        {
+          id: "print-medical",
+          icon: "🖨",
+          title: "Imprimir todas las atenciones médicas",
+          subtitle: "Informe consolidado de consultas médicas",
+          keywords: "imprimir medicas ficha",
+          run: () => printController.handlePrintOption(att, "medical"),
+        },
+        {
+          id: "print-full",
+          icon: "🖨",
+          title: "Imprimir ficha clínica completa",
+          subtitle: "Todas las atenciones del paciente",
+          keywords: "imprimir completa ficha",
+          run: () => printController.handlePrintOption(att, "full"),
+        }
+      );
+
+      const rutConDv = att.rutRaw || C.normalizeRut(att.rutFormatted);
+      if (rutConDv) {
+        cmds.push({
+          id: "copy-rut",
+          icon: "📋",
+          title: `Copiar RUN (${rutConDv})`,
+          subtitle: "Sin puntos ni guion (RUTCONDV)",
+          keywords: "copiar run rut",
+          run: () => copyWithToast(rutConDv, `RUT copiado (${rutConDv})`),
+        });
+      }
+    }
+
+    if (state.mode === "patientHistory") {
+      cmds.push(
+        {
+          id: "toggle-timeline",
+          icon: "📜",
+          title:
+            state.patientHistoryView === "timeline"
+              ? "Ver atenciones individuales"
+              : "Abrir Cronología continua",
+          subtitle: "Alternar vista longitudinal",
+          keywords: "cronologia timeline historia",
+          run: () => store.togglePatientHistoryView(),
+        },
+        {
+          id: "back-mine",
+          icon: "←",
+          title: "Volver a mis atenciones",
+          subtitle: "Salir del historial de este paciente",
+          keywords: "volver mis atenciones lista",
+          run: () => dom.btnBackToMine.click(),
+        }
+      );
+    }
+
+    cmds.push(
+      {
+        id: "focus-search",
+        icon: "🔎",
+        title: "Buscar paciente, RUN, dx o fármaco",
+        subtitle: "Enfoca el buscador superior (/)",
+        keywords: "buscar run rut filtro",
+        run: () => {
+          dom.searchInput.focus();
+          dom.searchInput.select();
+        },
+      },
+      {
+        id: "toggle-expand",
+        icon: state.readerExpanded ? "⤡" : "⤢",
+        title: state.readerExpanded ? "Volver a vista dividida" : "Ampliar visor clínico",
+        subtitle: "Alternar lectura ampliada",
+        keywords: "ampliar expandir lista dividida",
+        run: () => store.toggleReaderExpanded(),
+      },
+      {
+        id: "toggle-filters",
+        icon: "☰",
+        title: "Opciones de vista y filtros",
+        subtitle: "Estado, especialidad, interconsultas",
+        keywords: "filtros opciones estado especialidad ic",
+        run: () => dom.btnToggleOptions.click(),
+      },
+      {
+        id: "refresh",
+        icon: "↻",
+        title: "Actualizar desde Eloísa",
+        subtitle: "Sincroniza atenciones recientes",
+        keywords: "actualizar refrescar recargar",
+        run: () => dom.btnRefresh.click(),
+      }
+    );
+
+    return cmds;
+  },
 });
 
 const detailView = createDetailView({
@@ -586,6 +754,7 @@ function handleSessionLost(message) {
   imagingOrderModal.close();
   aiAssistantModal.close();
   anamnesisEditorModal.close();
+  commandPalette.close();
   pdfViewer.clearCache();
   store.resetForLoggedOut();
   showGate({
@@ -873,6 +1042,7 @@ function bindEvents() {
     dom,
     getState: () => state,
     pdfViewer,
+    commandPalette,
     orderModals: [labOrderModal, imagingOrderModal, aiAssistantModal, anamnesisEditorModal],
     detailView,
     onStepSelection: stepSelection,
@@ -893,6 +1063,7 @@ function bindEvents() {
         imagingOrderModal.close();
         aiAssistantModal.close();
         anamnesisEditorModal.close();
+        commandPalette.close();
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);
