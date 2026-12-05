@@ -2,11 +2,11 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.9.1`)
+## Funcionalidades principales (`v4.9.2`)
 
-- **Estabilidad de red hospitalaria, fluidez silenciosa y accesibilidad (`v4.9.0`–`v4.9.1`):**
-  - **Reintento seguro ante microcortes de red y reconexión `offline`/`online`:** en `content.js`, las lecturas idempotentes (`GET`, `HistorialAtencion`, `HistorialAtencionDetalle` y descarga de reportes `ReportePDF`) realizan 1 reintento automático con espera breve (~450 ms, respetando `AbortSignal`) ante errores `502`/`503`/`504`/`429` o microcortes de red — sin reintentar jamás `404` ni escrituras `PUT`. El Panel Lateral pausa el polling al perder red (`offline`), reconecta solo al volver (`online`) y captura rechazos no controlados sin exponer PHI.
-  - **Memoización en el store y barra de filtros:** `getFilterFacets()` y `getVisibleAttentions()` se memoizan por versión de datos en `ui/store.js`, evitando recálculos y reconstrucciones redundantes de `<select>` al interactuar con el panel.
+- **Estabilidad de red hospitalaria, fluidez silenciosa, contratos tipados y accesibilidad (`v4.9.0`–`v4.9.2`):**
+  - **Reintento seguro ante microcortes de red y reconexión `offline`/`online`:** en `content.js`, todas las lecturas idempotentes (`GET`, `fetchSilentRayenGet`, `HistorialAtencion`, `HistorialAtencionDetalle` y `ReportePDF`) realizan 1 reintento automático con espera breve (~450 ms, respetando `AbortSignal`) ante errores `502`/`503`/`504`/`429` o microcortes de red — sin reintentar jamás `404` ni escrituras `PUT`. El coordinador `ui/session-controller.js` gestiona conexión, cambio de profesional, pausa `offline`/reconexión `online` y captura de rechazos no controlados sin exponer PHI.
+  - **Memoización y contratos sin deriva:** `getFilterFacets()` y `getVisibleAttentions()` se memoizan por versión de datos en `ui/store.js`; `VAULT_DB_NAME` y la limpieza de etiquetas diagnósticas viven en una fuente única (`lib/rayen-contracts.js`), y `types/globals.d.ts` valida con `tsc` las interfaces reales de `EloisaContracts` y `EloisaAiProviders` sin paso de build.
   - **Accesibilidad 100 % modal + `:focus-visible` + `prefers-reduced-motion`:** los 8 diálogos del Panel Lateral (incluido el visor PDF en `ui/pdf-viewer.js`) restauran el foco de teclado limpiamente al cerrar con `Esc`, muestran un anillo de foco consistente solo al navegar con teclado y respetan la preferencia de movimiento reducido del sistema.
   - **Auto-desmontaje zombi MV3 y diagnóstico sin PHI (`Ctrl/Cmd + K` → `🩺 Estado del panel`):** los módulos in-page se desmontan automáticamente si recargas la extensión sin refrescar Eloísa, y el comando *Estado del panel* copia un diagnóstico estructural 100 % sin PHI (versión, conexión, bóveda cifrada y sync).
 
@@ -144,6 +144,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
 │   ├── patient-extras.js    # Gestor RAM LRU de previsión, teléfonos, FarmacoEnUso y apertura SAS de adjuntos
 │   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
+│   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
 │   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
 │   ├── timeline-view.js     # Cronología longitudinal continua (cortes de año + toggle Solo médicas)
 │   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable

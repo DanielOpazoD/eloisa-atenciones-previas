@@ -502,23 +502,13 @@ export function createAiAssistantModal({
     }
   }
 
-  function render() {
-    if (!openFlag || !modalEl) return;
-    const bundle = rebuildBundle();
-    const provider = getActiveProvider();
-    const activeKey = getActiveApiKey();
-    const activeTask = clinical.getAiClinicalTask(selectedTaskId);
-    const isSafe = Boolean(bundle?.verification?.safe);
-
-    modalEl.textContent = "";
-
-    // 1. Header bar
+  function buildHeaderBar(bundle) {
     const scopePillText =
       scope === "longitudinal"
         ? `Historial (${bundle?.caseJson?.includedEncounters || 1})`
         : "Atención actual";
 
-    const headerBar = el("div", { className: "order-modal-bar" }, [
+    return el("div", { className: "order-modal-bar" }, [
       el("button", {
         className: "pdf-btn back-nav-btn",
         type: "button",
@@ -533,8 +523,9 @@ export function createAiAssistantModal({
         el("span", { className: "order-count-pill is-active", text: scopePillText }),
       ]),
     ]);
+  }
 
-    // 2. Level 1 — Sober Top Strip: clickable 🛡️ Sin ID pill + scope toggle + ⚙ API toggle
+  function buildTopStripAndPreview(bundle, provider, activeKey, isSafe) {
     const auditRedactions = bundle?.audit?.redactionsCount || 0;
     const estTokens = bundle?.tokenEstimate || 0;
     const privacySummaryText = isSafe
@@ -612,7 +603,6 @@ export function createAiAssistantModal({
       el("div", { className: "ai-top-strip-right" }, [scopeGroup, gearBtn]),
     ]);
 
-    // Collapsible Privacy & Exact Payload Drawer (always open if blocked)
     const previewDrawer = el(
       "section",
       {
@@ -635,7 +625,10 @@ export function createAiAssistantModal({
       ]
     );
 
-    // 3. Level 2 — Protagonist Task Card (tasks + question + 1 contextual primary CTA + discreet copy menu)
+    return { topStrip, previewDrawer };
+  }
+
+  function buildTaskCard(bundle, provider, activeKey, activeTask, isSafe) {
     const taskChips = clinical.AI_CLINICAL_TASKS.map((task) =>
       el("button", {
         className: `ai-task-chip${selectedTaskId === task.id ? " active" : ""}`,
@@ -761,14 +754,15 @@ export function createAiAssistantModal({
           ),
         ];
 
-    const taskCard = el("section", { className: "ai-card" }, [
+    return el("section", { className: "ai-card" }, [
       el("div", { className: "ai-task-chips" }, taskChips),
       el("div", { className: "ai-task-desc", text: activeTask.description }),
       questionArea,
       el("div", { className: "ai-run-row" }, actionRowChildren),
     ]);
+  }
 
-    // 6. Collapsible API configuration (Claude, OpenAI, DeepSeek)
+  function buildConfigDrawer(provider, activeKey) {
     const providerSelect = el(
       "select",
       {
@@ -932,7 +926,7 @@ export function createAiAssistantModal({
       })
     );
 
-    const configDrawer = el(
+    return el(
       "section",
       {
         className: `ai-drawer${configExpanded ? "" : " hidden"}`,
@@ -953,8 +947,82 @@ export function createAiAssistantModal({
         el("div", { className: "ai-config-grid" }, configFields),
       ]
     );
+  }
 
-    // 7. Status banner & AI response box
+  function buildResponseBox(activeTask) {
+    if (!lastResult || !lastResult.ok) return null;
+    const usageParts = [];
+    if (lastResult.model) usageParts.push(lastResult.model);
+    if (lastResult.usage?.inputTokens || lastResult.usage?.outputTokens) {
+      usageParts.push(`${lastResult.usage.inputTokens}→${lastResult.usage.outputTokens} tok`);
+    }
+    if (lastResult.latencyMs) {
+      usageParts.push(`${(lastResult.latencyMs / 1000).toFixed(1)} s`);
+    }
+
+    const canSendToAnamnesis =
+      typeof onSendToAnamnesisEditor === "function" &&
+      typeof clinical.canEditAttentionAnamnesis === "function" &&
+      clinical.canEditAttentionAnamnesis(currentAtt, currentSession);
+
+    const responseActions = [
+      canSendToAnamnesis &&
+        el("button", {
+          className: "ai-mini-btn ai-send-anam-btn",
+          type: "button",
+          dataset: { aiAction: "send-to-anamnesis" },
+          title: "Abrir editor de anamnesis en Eloísa con este borrador",
+          text: "✎ Llevar a Anamnesis",
+          onClick: () => {
+            const targetAtt = currentAtt;
+            const draft = lastResult.text;
+            const label = `Asistente IA (${activeTask.shortLabel})`;
+            close();
+            onSendToAnamnesisEditor(targetAtt, draft, label);
+          },
+        }),
+      el("button", {
+        className: "ai-mini-btn",
+        type: "button",
+        dataset: { aiAction: "copy-response" },
+        text: "📋 Copiar respuesta",
+        onClick: async () => {
+          await copyText(lastResult.text);
+          showToast("Respuesta clínica copiada");
+        },
+      }),
+    ].filter(Boolean);
+
+    return el("section", { className: "ai-response-box", dataset: { aiResponse: "ok" } }, [
+      el("div", { className: "ai-response-header" }, [
+        el("span", {
+          className: "ai-response-title",
+          text: `Respuesta · ${activeTask.label}`,
+        }),
+        el("div", { className: "ai-response-actions" }, responseActions),
+      ]),
+      el("div", { className: "ai-response-content" }, renderSafeMarkdownNodes(lastResult.text)),
+      el("div", { className: "ai-response-meta" }, [
+        el("span", { text: usageParts.join(" · ") }),
+        el("span", { text: "Apoyo clínico · Verifica siempre contra la ficha original" }),
+      ]),
+    ]);
+  }
+
+  function render() {
+    if (!openFlag || !modalEl) return;
+    const bundle = rebuildBundle();
+    const provider = getActiveProvider();
+    const activeKey = getActiveApiKey();
+    const activeTask = clinical.getAiClinicalTask(selectedTaskId);
+    const isSafe = Boolean(bundle?.verification?.safe);
+
+    modalEl.textContent = "";
+
+    const headerBar = buildHeaderBar(bundle);
+    const { topStrip, previewDrawer } = buildTopStripAndPreview(bundle, provider, activeKey, isSafe);
+    const configDrawer = buildConfigDrawer(provider, activeKey);
+    const taskCard = buildTaskCard(bundle, provider, activeKey, activeTask, isSafe);
     const statusEl = statusMsg
       ? el("div", {
           className: `ai-status-msg ${statusTone}`,
@@ -962,66 +1030,7 @@ export function createAiAssistantModal({
           text: statusMsg,
         })
       : null;
-
-    let responseBox = null;
-    if (lastResult && lastResult.ok) {
-      const usageParts = [];
-      if (lastResult.model) usageParts.push(lastResult.model);
-      if (lastResult.usage?.inputTokens || lastResult.usage?.outputTokens) {
-        usageParts.push(`${lastResult.usage.inputTokens}→${lastResult.usage.outputTokens} tok`);
-      }
-      if (lastResult.latencyMs) {
-        usageParts.push(`${(lastResult.latencyMs / 1000).toFixed(1)} s`);
-      }
-
-      const canSendToAnamnesis =
-        typeof onSendToAnamnesisEditor === "function" &&
-        typeof clinical.canEditAttentionAnamnesis === "function" &&
-        clinical.canEditAttentionAnamnesis(currentAtt, currentSession);
-
-      const responseActions = [
-        canSendToAnamnesis &&
-          el("button", {
-            className: "ai-mini-btn ai-send-anam-btn",
-            type: "button",
-            dataset: { aiAction: "send-to-anamnesis" },
-            title: "Abrir editor de anamnesis en Eloísa con este borrador",
-            text: "✎ Llevar a Anamnesis",
-            onClick: () => {
-              const targetAtt = currentAtt;
-              const draft = lastResult.text;
-              const label = `Asistente IA (${activeTask.shortLabel})`;
-              close();
-              onSendToAnamnesisEditor(targetAtt, draft, label);
-            },
-          }),
-        el("button", {
-          className: "ai-mini-btn",
-          type: "button",
-          dataset: { aiAction: "copy-response" },
-          text: "📋 Copiar respuesta",
-          onClick: async () => {
-            await copyText(lastResult.text);
-            showToast("Respuesta clínica copiada");
-          },
-        }),
-      ].filter(Boolean);
-
-      responseBox = el("section", { className: "ai-response-box", dataset: { aiResponse: "ok" } }, [
-        el("div", { className: "ai-response-header" }, [
-          el("span", {
-            className: "ai-response-title",
-            text: `Respuesta · ${activeTask.label}`,
-          }),
-          el("div", { className: "ai-response-actions" }, responseActions),
-        ]),
-        el("div", { className: "ai-response-content" }, renderSafeMarkdownNodes(lastResult.text)),
-        el("div", { className: "ai-response-meta" }, [
-          el("span", { text: usageParts.join(" · ") }),
-          el("span", { text: "Apoyo clínico · Verifica siempre contra la ficha original" }),
-        ]),
-      ]);
-    }
+    const responseBox = buildResponseBox(activeTask);
 
     const body = el("div", { className: "ai-modal-body" }, [
       topStrip,
