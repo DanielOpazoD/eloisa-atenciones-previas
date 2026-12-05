@@ -13,12 +13,16 @@ const INITIAL_DX_LIMIT = 10;
  *   clinical: any,
  *   onCopy: (text: string, toastMsg: string) => void | Promise<void>,
  *   onOpenFullHistory?: (att: any) => void,
+ *   onOpenAttachment?: (doc: any) => void,
  *   getLiveContext?: (seedAtt: any) => {
  *     attentions: any[],
  *     patientContext?: any,
  *     isFullHistory?: boolean,
  *     rangeDays?: number,
  *     loading?: boolean,
+ *     profile?: any,
+ *     attachments?: any[],
+ *     extrasLoading?: boolean,
  *   },
  * }} opts
  */
@@ -27,6 +31,7 @@ export function createPatientSummaryModal({
   clinical,
   onCopy,
   onOpenFullHistory = null,
+  onOpenAttachment = null,
   getLiveContext = null,
 }) {
   let openFlag = false;
@@ -75,6 +80,9 @@ export function createPatientSummaryModal({
       rangeDays: ctx.rangeDays,
     });
     const { patient, meta, allergies, antecedentes, diagnoses, medications, followUp } = summary;
+    const profile = ctx.profile || null;
+    const attachments = Array.isArray(ctx.attachments) ? ctx.attachments : [];
+    const extrasLoading = Boolean(ctx.extrasLoading);
     const formattedText = clinical.formatPatientSummaryText(summary, { format: copyFormat });
 
     const subParts = [
@@ -140,6 +148,44 @@ export function createPatientSummaryModal({
           className: "ps-scope-note",
           text: `Consolidado desde tus ${meta.totalEncounters} atenciones cargadas. Pulsa «Historial» para incluir otras especialidades y años previos.`,
         })
+      );
+    }
+
+    // Discreet Previsión & Phone contact strip (1-click phone copy for telemedicine/follow-up)
+    const contactChips = [];
+    if (profile?.previsionLabel) {
+      contactChips.push(
+        el("span", {
+          className: "badge badge-teal ps-prev-badge",
+          dataset: { psPrevision: "1" },
+          text: profile.previsionLabel,
+        })
+      );
+    }
+    if (Array.isArray(profile?.phones) && profile.phones.length > 0) {
+      for (const ph of profile.phones.slice(0, 2)) {
+        contactChips.push(
+          el("button", {
+            className: "ps-phone-btn phi",
+            type: "button",
+            dataset: { psCopyPhone: ph.digits || ph.display },
+            title: `Copiar teléfono${ph.label ? ` (${ph.label})` : ""}`,
+            text: `📞 ${ph.display}`,
+            onClick: () => onCopy(ph.display, `Teléfono copiado (${ph.display})`),
+          })
+        );
+      }
+    }
+    if (contactChips.length > 0) {
+      bodyNodes.push(
+        el("div", { className: "ps-contact-strip", dataset: { psSection: "contact" } }, contactChips)
+      );
+    } else if (extrasLoading) {
+      bodyNodes.push(
+        el("div", { className: "ps-extras-loading" }, [
+          el("span", { className: "spinner spinner-xs" }),
+          el("span", { text: "Consultando previsión, teléfono y adjuntos…" }),
+        ])
       );
     }
 
@@ -326,13 +372,57 @@ export function createPatientSummaryModal({
       );
     }
 
+    // 5b. External clinical attachments from Rayen GestorDocumento
+    if (attachments.length > 0) {
+      bodyNodes.push(
+        el("div", { className: "rx-text-group", dataset: { psSection: "attachments" } }, [
+          el("div", { className: "rx-text-group-head" }, [
+            el("span", {
+              className: "rx-text-group-title",
+              text: `Adjuntos externos (${attachments.length})`,
+            }),
+          ]),
+          el(
+            "ul",
+            { className: "rx-text-list" },
+            attachments.map((doc) => {
+              const metaParts = [doc.origen, doc.fechaShort, doc.sizeLabel].filter(Boolean);
+              const subLine = [metaParts.join(" · "), doc.comentario].filter(Boolean).join(" — ");
+              return el("li", { className: "rx-text-row ps-attach-row" }, [
+                el("div", { className: "ps-attach-copy" }, [
+                  el("div", {
+                    className: "rx-text-row-main ps-attach-name phi",
+                    title: doc.fileName,
+                    text: doc.fileName,
+                  }),
+                  subLine && el("div", { className: "ps-attach-sub phi", text: subLine }),
+                ]),
+                doc.restricted
+                  ? el("span", { className: "badge badge-slate", text: "Restringido" })
+                  : typeof onOpenAttachment === "function" &&
+                    el("button", {
+                      className: "rx-row-copy-btn ps-attach-open-btn",
+                      type: "button",
+                      dataset: { psOpenAttachment: String(doc.id || doc.pathAzure) },
+                      title: `Abrir «${doc.fileName}» en pestaña nueva`,
+                      text: "Abrir ↗",
+                      onClick: () => onOpenAttachment(doc),
+                    }),
+              ]);
+            })
+          ),
+        ])
+      );
+    }
+
     if (
       !ctx.loading &&
       !allergies.length &&
       !diagnoses.length &&
       !medications.active.length &&
       !followUp.latestControl &&
-      !followUp.interconsultations.length
+      !followUp.interconsultations.length &&
+      !attachments.length
     ) {
       bodyNodes.push(
         el("div", {

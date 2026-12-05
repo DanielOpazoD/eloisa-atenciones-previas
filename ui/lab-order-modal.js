@@ -14,6 +14,7 @@ import { buildOrderPatientCard } from "./order-patient-card.js";
  *   loadLogoDataUrl: () => Promise<string>,
  *   loadStoredGroups: () => Promise<any>,
  *   saveStoredGroups: (groups: any[]) => void,
+ *   loadPatientProfile?: (att: any) => Promise<any>,
  *   showToast?: (msg: string) => void,
  * }} opts
  */
@@ -24,15 +25,18 @@ export function createLabOrderModal({
   loadLogoDataUrl,
   loadStoredGroups,
   saveStoredGroups,
+  loadPatientProfile = null,
   showToast = () => {},
 }) {
   let openState = false;
+  let openSeq = 0;
   let draft = null;
   let blankMode = false;
   let editingPatient = false;
   let procedencia = "Policlínico";
   let fonasaLevel = "";
   let prais = false;
+  let previsionTouched = false;
   let otros = "";
   let medico = "";
   let copies = 1;
@@ -92,6 +96,22 @@ export function createLabOrderModal({
     refs.feedback.textContent = feedbackText;
     refs.feedback.classList.toggle("hidden", !feedbackText);
     refs.feedback.classList.toggle("is-error", feedbackIsError);
+  }
+
+  function syncPrevisionUI() {
+    if (Array.isArray(refs.fonasaChipNodes)) {
+      for (const item of refs.fonasaChipNodes) {
+        const active = item.level === fonasaLevel;
+        item.btn.classList.toggle("is-checked", active);
+        item.btn.setAttribute("aria-pressed", String(active));
+      }
+    }
+    if (refs.praisCheckbox) {
+      refs.praisCheckbox.checked = Boolean(prais);
+    }
+    if (refs.praisChip) {
+      refs.praisChip.classList.toggle("is-checked", Boolean(prais));
+    }
   }
 
   function updateSummaryAndCounts() {
@@ -429,32 +449,38 @@ export function createLabOrderModal({
       const btn = el("button", {
         className: `order-chip order-chip-btn ${fonasaLevel === level ? "is-checked" : ""}`.trim(),
         type: "button",
+        dataset: { labFonasa: level },
         "aria-pressed": String(fonasaLevel === level),
         text: level,
         onClick: () => {
+          previsionTouched = true;
           fonasaLevel = fonasaLevel === level ? "" : level;
-          for (const item of fonasaChipNodes) {
-            const active = item.level === fonasaLevel;
-            item.btn.classList.toggle("is-checked", active);
-            item.btn.setAttribute("aria-pressed", String(active));
-          }
+          syncPrevisionUI();
         },
       });
       fonasaChipNodes.push({ level, btn });
     }
+    refs.fonasaChipNodes = fonasaChipNodes;
 
     const praisCheckbox = el("input", {
       type: "checkbox",
       checked: prais ? true : null,
       onChange: (e) => {
+        previsionTouched = true;
         prais = /** @type {HTMLInputElement} */ (e.target).checked;
         praisChip.classList.toggle("is-checked", prais);
       },
     });
-    const praisChip = el("label", { className: `order-chip ${prais ? "is-checked" : ""}`.trim() }, [
-      praisCheckbox,
-      el("span", { text: "PRAIS" }),
-    ]);
+    const praisChip = el(
+      "label",
+      {
+        className: `order-chip ${prais ? "is-checked" : ""}`.trim(),
+        dataset: { labPrais: "1" },
+      },
+      [praisCheckbox, el("span", { text: "PRAIS" })]
+    );
+    refs.praisCheckbox = praisCheckbox;
+    refs.praisChip = praisChip;
 
     const metaCard = el("section", { className: "order-card lab-meta-card" }, [
       el("div", { className: "lab-meta-row" }, [
@@ -754,12 +780,14 @@ export function createLabOrderModal({
    * @param {any} [session]
    */
   async function open(att, session = null) {
+    const seq = ++openSeq;
     draft = clinical.buildOrderPatientDraft(att, session);
     blankMode = false;
     editingPatient = !draft.birthDate || !draft.diagnosis;
     procedencia = draft.procedencia || "Policlínico";
     fonasaLevel = "";
     prais = false;
+    previsionTouched = false;
     otros = "";
     medico = draft.physician || "";
     copies = 1;
@@ -778,9 +806,42 @@ export function createLabOrderModal({
     applySearchFilter();
     updateSummaryAndCounts();
 
+    // Auto-populate Previsión (FONASA A/B/C/D and PRAIS) from Rayen usuarioAps;
+    // N° Ficha is intentionally left empty per clinical requirement.
+    if (typeof loadPatientProfile === "function" && att) {
+      Promise.resolve()
+        .then(() => loadPatientProfile(att))
+        .then((profile) => {
+          if (
+            !openState ||
+            seq !== openSeq ||
+            !profile ||
+            previsionTouched ||
+            blankMode
+          ) {
+            return;
+          }
+          let changed = false;
+          if (
+            !fonasaLevel &&
+            profile.fonasaLevel &&
+            clinical.FONASA_LEVELS.includes(profile.fonasaLevel)
+          ) {
+            fonasaLevel = profile.fonasaLevel;
+            changed = true;
+          }
+          if (!prais && profile.prais) {
+            prais = true;
+            changed = true;
+          }
+          if (changed) syncPrevisionUI();
+        })
+        .catch(() => {});
+    }
+
     try {
       const stored = await loadStoredGroups();
-      if (!openState) return;
+      if (!openState || seq !== openSeq) return;
       savedGroups = clinical.normalizeLabGroups(stored);
       renderGroupsSelect();
     } catch {
