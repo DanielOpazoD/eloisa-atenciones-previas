@@ -1,7 +1,7 @@
 /**
  * Encapsulated PDF preview, print, download, and bounded Blob LRU cache controller.
  */
-import { el } from "./dom.js";
+import { el, createFocusRestorer } from "./dom.js";
 import { openUrlInNewTab, getExtensionAssetUrl } from "./bridge.js";
 import Contracts from "../lib/clinical/contracts.js";
 
@@ -48,6 +48,7 @@ export function createPdfViewer({
   isOpera: _isOpera = () => false,
 }) {
   const pdfGate = new RequestGate();
+  const focusRestorer = createFocusRestorer();
   const pdfBlobCache = new LruCache(25, {
     onEvict: (entry) => revokeBlobUrlSafe(entry?.blobUrl),
   });
@@ -163,7 +164,21 @@ export function createPdfViewer({
     return !dom.pdfModal.classList.contains("hidden");
   }
 
+  function showModalSurface() {
+    const opening = !isOpen();
+    if (opening) focusRestorer.capture();
+    dom.pdfModal.classList.remove("hidden");
+    if (opening && dom.btnPdfClose && typeof dom.btnPdfClose.focus === "function") {
+      try {
+        dom.btnPdfClose.focus({ preventScroll: true });
+      } catch {
+        // Ignore non-focusable contexts
+      }
+    }
+  }
+
   function close() {
+    const wasOpen = isOpen();
     pdfGate.invalidate();
     revokeEphemeral();
     dom.pdfModal.classList.add("hidden");
@@ -182,6 +197,7 @@ export function createPdfViewer({
       isHtmlReport: false,
       ephemeralBlobUrl: "",
     };
+    if (wasOpen) focusRestorer.restore();
   }
 
   function clearCache() {
@@ -270,7 +286,7 @@ export function createPdfViewer({
     dom.btnPdfPrint.title = "Imprimir este PDF en pestaña completa (Chrome / Opera)";
     renderTabs();
 
-    dom.pdfModal.classList.remove("hidden");
+    showModalSurface();
     dom.pdfLoading.classList.remove("hidden");
     const loadingText = dom.pdfLoading.querySelector("span:last-child");
     if (loadingText) loadingText.textContent = "Obteniendo PDF desde Eloísa…";
@@ -332,7 +348,7 @@ export function createPdfViewer({
     dom.btnPdfDownload.textContent = "⬇ HTML";
     dom.btnPdfPrint.title = "Imprimir este documento";
 
-    dom.pdfModal.classList.remove("hidden");
+    showModalSurface();
     dom.pdfLoading.classList.remove("hidden");
     const loadingText = dom.pdfLoading.querySelector("span:last-child");
     if (loadingText) {
@@ -423,7 +439,7 @@ export function createPdfViewer({
     dom.btnPdfPrint.disabled = false;
     dom.btnPdfDownload.disabled = false;
     dom.btnPdfNewTab.disabled = false;
-    dom.pdfModal.classList.remove("hidden");
+    showModalSurface();
   }
 
   /**
@@ -459,7 +475,7 @@ export function createPdfViewer({
     dom.btnPdfPrint.disabled = false;
     dom.btnPdfDownload.disabled = false;
     dom.btnPdfNewTab.disabled = false;
-    dom.pdfModal.classList.remove("hidden");
+    showModalSurface();
   }
 
   /**

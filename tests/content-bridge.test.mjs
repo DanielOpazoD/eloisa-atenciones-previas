@@ -569,3 +569,75 @@ test("rayenFetch retries once on transient 502/503/network errors for safe reads
   assert.equal(r5.ok, false);
   assert.equal(putCalls, 1);
 });
+
+test("content bridge fetchReportPdf retries once on transient 503/network blips and never retries 404", async () => {
+  const makePdfResponse = () => ({
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    headers: { get: (h) => (String(h).toLowerCase() === "content-type" ? "application/pdf" : "") },
+    arrayBuffer: async () => Uint8Array.from([37, 80, 68, 70, 45, 49, 46, 52]).buffer,
+  });
+
+  // 1. 503 on first PDF fetch retries once and succeeds
+  let pdf503Calls = 0;
+  const pdf503Bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      pdf503Calls += 1;
+      if (pdf503Calls === 1) return makeJsonResponse(503, { Message: "Gateway busy" });
+      return makePdfResponse();
+    },
+  });
+  const p1 = await pdf503Bridge.handleAction({
+    action: "FETCH_DOCUMENT_PDF",
+    doc: { kind: "receta", id: 901, attId: 100, fileName: "Receta_901.pdf" },
+  });
+  assert.equal(p1.ok, true);
+  assert.equal(pdf503Calls, 2);
+
+  // 2. Network drop on first PDF fetch retries once and succeeds
+  let pdfNetCalls = 0;
+  const pdfNetBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      pdfNetCalls += 1;
+      if (pdfNetCalls === 1) throw new TypeError("Failed to fetch");
+      return makePdfResponse();
+    },
+  });
+  const p2 = await pdfNetBridge.handleAction({
+    action: "FETCH_DOCUMENT_PDF",
+    doc: { kind: "receta", id: 902, attId: 101, fileName: "Receta_902.pdf" },
+  });
+  assert.equal(p2.ok, true);
+  assert.equal(pdfNetCalls, 2);
+
+  // 3. 404 PDF error must NOT retry
+  let pdf404Calls = 0;
+  const pdf404Bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      pdf404Calls += 1;
+      return makeJsonResponse(404, { Message: "Not Found" });
+    },
+  });
+  const p3 = await pdf404Bridge.handleAction({
+    action: "FETCH_DOCUMENT_PDF",
+    doc: { kind: "receta", id: 903, attId: 102, fileName: "Receta_903.pdf" },
+  });
+  assert.equal(p3.ok, false);
+  assert.equal(pdf404Calls, 1);
+});

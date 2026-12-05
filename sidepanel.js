@@ -67,6 +67,8 @@ const sessionCache = createSessionCache({
 });
 
 let isConnecting = false;
+let isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+let lastUnhandledToastAt = 0;
 
 /** @type {ReturnType<typeof setTimeout>|null} */
 let toastTimer = null;
@@ -979,6 +981,7 @@ function stepSelection(delta) {
 
 async function syncActivePatientOnce({ forceFollow = false } = {}) {
   if (document.visibilityState !== "visible") return;
+  if (isOffline || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
   if (!state.session?.loggedIn) {
     await initializeConnection({ silent: true });
     return;
@@ -1185,8 +1188,42 @@ function bindEvents() {
 
   pdfViewer.bindEvents();
   window.addEventListener("pagehide", () => {
+    if (activePatientPollTimer != null) {
+      clearInterval(activePatientPollTimer);
+      activePatientPollTimer = null;
+    }
+    if (toastTimer != null) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
     listView.destroy();
     detailView.destroy();
+  });
+  window.addEventListener("offline", () => {
+    isOffline = true;
+    showToast("Sin conexión — esperando red…");
+  });
+  window.addEventListener("online", () => {
+    const wasOffline = isOffline;
+    isOffline = false;
+    if (wasOffline) showToast("Conexión restablecida · sincronizando…");
+    if (!state.session?.loggedIn) {
+      initializeConnection({ silent: true });
+    } else {
+      syncActivePatientOnce();
+    }
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    const reason = event?.reason;
+    if (reason && reason.name === "AbortError") {
+      event.preventDefault();
+      return;
+    }
+    const now = Date.now();
+    if (now - lastUnhandledToastAt > 4000) {
+      lastUnhandledToastAt = now;
+      showToast("Ocurrió un error inesperado. Intenta actualizar (↻).");
+    }
   });
   bindSplitResize({
     dom,
