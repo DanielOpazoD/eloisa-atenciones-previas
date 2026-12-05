@@ -460,21 +460,22 @@ export function createImagingOrderModal({
     refs.printBtn = printBtn;
 
     const closeBtn = el("button", {
-      className: "pdf-btn close",
+      className: "pdf-btn back-nav-btn",
       type: "button",
-      text: "✕",
-      title: "Cerrar (Esc)",
-      "aria-label": "Cerrar orden de imágenes",
+      text: "← Volver",
+      title: "Volver a la vista anterior (Esc)",
+      "aria-label": "Volver desde orden de imágenes",
       onClick: close,
     });
 
     const topbar = el("div", { className: "order-modal-bar" }, [
+      closeBtn,
       el("div", { className: "order-modal-title-wrap" }, [
         el("span", { className: "order-modal-icon" }, [svgIcon("scan", 14)]),
         el("span", { className: "order-modal-title", text: "Orden de imágenes" }),
         headerPatient,
       ]),
-      el("div", { className: "order-modal-actions" }, [printAllBtn, printBtn, closeBtn]),
+      el("div", { className: "order-modal-actions" }, [printAllBtn, printBtn]),
     ]);
 
     // 3-Form Tab Bar

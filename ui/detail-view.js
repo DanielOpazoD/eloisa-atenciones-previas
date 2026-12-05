@@ -156,6 +156,11 @@ function renderPatientBanner(
   if (att.tipoDeAtencion) metaParts.push(el("span", { text: `· ${att.tipoDeAtencion}` }));
   if (otherProviders) metaParts.push(el("span", { text: `· ${otherProviders}` }));
 
+  const STATUS_ICON_META = {
+    completado: { icon: "check", size: 11.5, title: "Completado" },
+    iniciado: { icon: "unlock", size: 11, title: "Iniciado (atención abierta)" },
+    inasistente: { icon: "userX", size: 11.5, title: "Inasistente" },
+  };
   const STATUS_BADGE_CLASS = {
     agendado: "badge-blue",
     espera: "badge-amber",
@@ -178,12 +183,30 @@ function renderPatientBanner(
         : null;
   const encBadges = [];
   if (resolvedStatus?.label) {
-    encBadges.push(
-      el("span", {
-        className: `badge ${STATUS_BADGE_CLASS[resolvedStatus.key] || "badge-blue"}`,
-        text: resolvedStatus.label,
-      })
-    );
+    const iconMeta = STATUS_ICON_META[resolvedStatus.key];
+    if (iconMeta) {
+      encBadges.push(
+        el(
+          "span",
+          {
+            className: `badge badge-icon status-${resolvedStatus.key}`,
+            title: iconMeta.title,
+            "aria-label": resolvedStatus.label,
+            dataset: { status: resolvedStatus.key },
+          },
+          [svgIcon(iconMeta.icon, iconMeta.size)]
+        )
+      );
+    } else {
+      encBadges.push(
+        el("span", {
+          className: `badge ${STATUS_BADGE_CLASS[resolvedStatus.key] || "badge-blue"}`,
+          title: resolvedStatus.label,
+          dataset: { status: resolvedStatus.key },
+          text: resolvedStatus.label,
+        })
+      );
+    }
   }
   if (att.flags.esUrgencia) encBadges.push(el("span", { className: "badge badge-red", text: "Urgencia" }));
   if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
@@ -242,6 +265,7 @@ function renderPatientBanner(
       el("div", { className: "patient-name-wrap" }, [
         el("h2", { className: "patient-banner-name phi", text: att.patientName }),
         att.flags.abierta &&
+          resolvedStatus?.key !== "iniciado" &&
           el(
             "span",
             {

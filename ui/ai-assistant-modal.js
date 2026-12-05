@@ -518,19 +518,18 @@ export function createAiAssistantModal({
         : "Atención actual";
 
     const headerBar = el("div", { className: "order-modal-bar" }, [
+      el("button", {
+        className: "pdf-btn back-nav-btn",
+        type: "button",
+        title: "Volver a la vista anterior (Esc)",
+        "aria-label": "Volver desde asistente IA",
+        text: "← Volver",
+        onClick: () => close(),
+      }),
       el("div", { className: "order-modal-title-wrap" }, [
         el("span", { className: "order-modal-icon" }, [svgIcon("spark", 13)]),
         el("span", { className: "order-modal-title", text: "Asistente IA · Sin ID" }),
         el("span", { className: "order-count-pill is-active", text: scopePillText }),
-      ]),
-      el("div", { className: "order-modal-actions" }, [
-        el("button", {
-          className: "pdf-btn close",
-          type: "button",
-          title: "Cerrar (Esc)",
-          text: "✕",
-          onClick: () => close(),
-        }),
       ]),
     ]);
 

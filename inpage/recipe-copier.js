@@ -755,8 +755,8 @@
             className: "eap-rc-icon-btn",
             type: "button",
             disabled: running,
-            title: "Cerrar (Esc)",
-            text: "✕",
+            title: "Volver a la receta (Esc)",
+            text: "← Volver",
             dataset: { eapRc: "close" },
             onClick: () => closeModal(),
           }),
@@ -1143,7 +1143,7 @@
             className: "eap-rc-btn",
             type: "button",
             dataset: { eapRc: "cancel" },
-            text: runResults ? "Listo — volver a la receta" : "Cancelar",
+            text: runResults ? "Listo — volver a la receta" : "← Volver",
             onClick: () => closeModal(),
           })
         );

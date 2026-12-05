@@ -161,6 +161,42 @@
   color: var(--slate-600);
 }
 
+/* Subtle vector icon status indicators (Completado, Iniciado, Inasistente) */
+.att-status-badge.is-icon,
+.badge.badge-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 4px;
+  background: transparent;
+  line-height: 1;
+}
+
+.att-status-badge.is-icon.status-completado,
+.badge.badge-icon.status-completado {
+  color: #10b981;
+  background: transparent;
+  opacity: 0.78;
+}
+
+.att-status-badge.is-icon.status-iniciado,
+.badge.badge-icon.status-iniciado {
+  color: #b45309;
+  background: var(--amber-100);
+  border: 1px solid #fcd34d;
+}
+
+.att-status-badge.is-icon.status-inasistente,
+.badge.badge-icon.status-inasistente {
+  color: #dc2626;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  opacity: 0.88;
+}
+
 .att-top {
   display: flex;
   align-items: center;

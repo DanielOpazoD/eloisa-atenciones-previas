@@ -107,9 +107,10 @@
   border-radius: 6px;
   height: 28px;
   min-width: 28px;
-  padding: 0 8px;
-  font-size: 13px;
+  padding: 0 9px;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 

@@ -220,21 +220,20 @@ export function createAnamnesisEditorModal({
 
     // 1. Header bar
     const headerBar = el("div", { className: "order-modal-bar" }, [
+      el("button", {
+        className: "pdf-btn back-nav-btn",
+        type: "button",
+        title: "Volver a la vista anterior (Esc)",
+        "aria-label": "Volver desde editor de anamnesis",
+        text: "← Volver",
+        onClick: () => close(),
+      }),
       el("div", { className: "order-modal-title-wrap" }, [
         el("span", { className: "order-modal-icon" }, [svgIcon("edit", 13)]),
         el("span", { className: "order-modal-title phi", text: `Anamnesis · ${patientLabel}` }),
         el("span", {
           className: `order-count-pill${liveRecord ? " is-active" : ""}`,
-          text: loading ? "Cargando…" : liveRecord ? "Abierta 🔓" : "Sin conexión",
-        }),
-      ]),
-      el("div", { className: "order-modal-actions" }, [
-        el("button", {
-          className: "pdf-btn close",
-          type: "button",
-          title: "Cerrar (Esc)",
-          text: "✕",
-          onClick: () => close(),
+          text: loading ? "Cargando…" : liveRecord ? "Abierta" : "Sin conexión",
         }),
       ]),
     ]);
