@@ -64,6 +64,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     /** @type {number|null} */
     pinnedId: null,
     readerExpanded: false,
+    privacyMode: false,
     splitRatio: 0.36,
     historySplitRatio: 0.30,
 
@@ -599,6 +600,17 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     setFollowActivePatient(!state.followActivePatient);
   }
 
+  function setPrivacyMode(enabled) {
+    const next = Boolean(enabled);
+    if (state.privacyMode === next) return;
+    state.privacyMode = next;
+    emit("header");
+  }
+
+  function togglePrivacyMode() {
+    setPrivacyMode(!state.privacyMode);
+  }
+
   function clearClinicalFilters() {
     if (
       !state.statusFilter &&
@@ -972,6 +984,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     toggleOpenOnlyFilter,
     setFollowActivePatient,
     toggleFollowActivePatient,
+    setPrivacyMode,
+    togglePrivacyMode,
     clearClinicalFilters,
     togglePatientGroup,
     setReaderExpanded,

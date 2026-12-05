@@ -1,4 +1,4 @@
-# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.4.0`)
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.8.0`)
 
 Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas`** (Panel Lateral + capa `inpage/` dentro de Eloísa) y mantiene documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`).
 
@@ -6,13 +6,13 @@ Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas
 
 ---
 
-## 1. Mapa actual de capas (`v4.4.0`)
+## 1. Mapa actual de capas (`v4.8.0`)
 
 ```mermaid
 flowchart TB
   subgraph ELOISA["Pestaña Eloísa (Same-Origin)"]
     DOMBASE["inpage/dom.js\nHelpers React-safe · 1 único MutationObserver\nSelectores canónicos Eloísa · Toast compartido"]
-    CS["content.js\nPuente autenticado (token confinado)\nLectura/escritura Rayen + búsqueda RUN"]
+    CS["content.js\nPuente autenticado (token confinado)\nLectura/escritura Rayen · perfil/adjuntos · señal paciente activo sin PHI"]
     INP["Módulos in-page (1 archivo por flujo)\ninpage/recipe-copier.js · clinical-accelerators.js\ninpage/encounter-ux.js · agenda-ux.js\n+ eloisa-compat.css · eloisa-inpage.css"]
     DOMBASE --> CS
     DOMBASE --> INP
@@ -20,17 +20,17 @@ flowchart TB
   end
 
   subgraph SW["Service Worker MV3"]
-    BG["background.js\nLista única INPAGE_CSS/SCRIPT_FILES\nSelección de pestaña, auto-inyección y gateway IA"]
+    BG["background.js\nLista única INPAGE_CSS/SCRIPT_FILES\nSelección de pestaña, auto-inyección, relay sin PHI y gateway IA"]
     AIP["lib/ai/providers.js\nAnthropic Claude · OpenAI · DeepSeek"]
     BG --> AIP
   end
 
   subgraph PANEL["Side Panel (ES Modules nativos, sin build step)"]
     BR["ui/bridge.js\nFrontera única chrome.* (runtime, storage local/sync/session, tabs)"]
-    ST["ui/store.js\nEstado reactivo + slices sucios"]
-    DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + hydrator.js\nSWR RAM (<50 ms) + Bóveda local AES-GCM 256 (cerradas, TTL 72h) + hidratación ≤3"]
-    DOM["lib/clinical/*\nDominio puro: normalizer, prescriptions, queries,\norders-{common,lab,imaging}, deidentify, ai-context, write-contracts"]
-    UI["Vistas y Modales XSS-safe\nlist-view · detail-view · timeline-view · filter-bar · command-palette\npdf-viewer · lab/imaging · ai-assistant · anamnesis-editor"]
+    ST["ui/store.js\nEstado reactivo + slices sucios (incluye privacyMode, followActivePatient, openOnlyFilter)"]
+    DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + hydrator.js + patient-extras.js\nSWR RAM (<50 ms) + Bóveda AES-GCM 256 (TTL 72h) + extras RAM LRU"]
+    DOM["lib/clinical/*\nDominio puro: normalizer, prescriptions, queries, patient-summary, patient-profile,\norders-{common,lab,imaging}, deidentify, ai-context, write-contracts"]
+    UI["Vistas, Controladores y Modales XSS-safe\nlist-view · detail-view · timeline-view · filter-bar · follow-patient · command-palette\npdf-viewer · print-host · rx-text · patient-summary · lab/imaging · ai · anamnesis-editor"]
     BR <--> ST
     DL <--> ST
     DOM --> ST
@@ -115,6 +115,9 @@ Headers estándar (`std`): `Authorization: Bearer <token>`, `NodeId`, `Producto:
 | **Actividades** | Buscar actividad clínica | `GET General/Actividad/?paramsFiltro=Nombre=<q>;Activo=1;EsModificado=true;EsProcedimiento=false;IdFuncionario=<fnpId>;IdInstrumento=7` | **`std`** | query |
 | **Atención** | Guardar atención consolidada (abierta) | `PUT FichaClinica/Atencion/<IdAtencion>` | **`std`** | `IdAtencion` (`Id`) |
 | **Cierre** | Cerrar atención y completar cita | `PUT FichaClinica/AtencionCambioEstadoCita` | `std` + `X-Sec-Ch-Ux` | *(sin ID en URL)* |
+| **Perfil** | Previsión (FONASA/PRAIS) y teléfonos | `GET inscripcion/usuarioAps/ids=<IdUsuarioAps>;TraerTutor=true` | **`std`** | `IdUsuarioAps` |
+| **Adjuntos** | Documentos externos vigentes | `GET General/GestorDocumento/IdUsuario=<IdUsuarioAps>;TraerAsociacionDocumentos=true` | **`std`** | `IdUsuarioAps` |
+| **Adjuntos** | Token SAS temporal de descarga/apertura | `GET Autentificacion/TokenGestorDocumento/<IdUsuarioAps>/<IdNodo>` | **`std`** | `IdUsuarioAps`, `IdNodo` |
 | **Reloj** | Hora oficial del servidor | `GET servidor/fechaHora` | **`std`** | — |
 
 ---
@@ -320,4 +323,7 @@ Antes de implementar cualquier función que escriba datos en Eloísa desde el Pa
 | **`v4.1`** | **Entregado** | **Renovación rápida de recetas in-page** directamente dentro del formulario oficial de Eloísa (`📋 Copiar receta previa`), respetando Vademécum, restricciones GES y validaciones nativas. | `inpage/recipe-copier.js`, `lib/rayen-contracts.js`, `content.js`. |
 | **`v4.2`** | **Entregado** | **Suite in-page Tier 1–3 en Eloísa:** copiar diagnósticos previos, presets OA, actividades favoritas, snippets/`/macros` + `💊 Fármacos activos`, `Ctrl/Cmd+S` y `Ctrl/Cmd+K`, semáforo pre-cierre no bloqueante y ergonomía de *Pacientes citados* + `📋 Copiar RUN`. | `inpage/clinical-accelerators.js`, `inpage/encounter-ux.js`, `inpage/agenda-ux.js`, `inpage/eloisa-inpage.css`. |
 | **`v4.2.1`** | **Entregado** | **Consolidación estructural:** inyección unificada (`background.js ↔ manifest.json`), **1 único `MutationObserver`** compartido (`inpage/dom.js`), selectores canónicos sin duplicación y carpeta simétrica `inpage/`. | `inpage/dom.js`, `background.js`, `manifest.json`, `.github/workflows/ci.yml`. |
-| **`v4.3` *(futuro)*** | **Opcional** | Guardado consolidado / cierre asistido desde Panel Lateral (`PUT FichaClinica/Atencion/<Id>` + `AtencionCambioEstadoCita`) solo si agrega valor sobre el flujo nativo acelerado en `v4.2`. | Extensión de `write-contracts.js` + confirmación explícita pre-cierre. |
+| **`v4.4.0`** | **Entregado** | **Bóveda local cifrada `AES-GCM 256`** para atenciones cerradas inmutables (`TTL 72h`, purga en logout) + sincronización de preferencias personales sin PHI (`chrome.storage.sync`). | `ui/encrypted-vault.js`, `ui/bridge.js`, `lib/rayen-contracts.js`. |
+| **`v4.4.1–v4.5.1`** | **Entregado** | **Receta rápida en texto `Rx ▾`** sin PDF, **Resumen clínico longitudinal instantáneo sin IA** e **impresión unificada en Chrome y Opera** vía pestaña completa (`print.html`). | `ui/rx-text-modal.js`, `lib/clinical/patient-summary.js`, `ui/patient-summary-modal.js`, `ui/print-host.js`. |
+| **`v4.6.0–v4.7.0`** | **Entregado** | **Impresión 1-clic + `👁` vista previa** en órdenes, `Rx ▾` en Cronología, **Modo privacidad** (`Alt+P`), autocompletado de **Previsión FONASA/PRAIS** (dejando `N° Ficha` vacío), teléfono 1-clic y **Adjuntos externos (`GestorDocumento`)**. | `ui/lab-order-modal.js`, `ui/imaging-order-modal.js`, `lib/clinical/patient-profile.js`, `ui/timeline-view.js`. |
+| **`v4.8.0`** | **Entregado** | **🔗 Seguir automáticamente al paciente activo en Eloísa**, **`FarmacoEnUso`** longitudinal en Resumen clínico, **🔓 micro-aviso de atenciones abiertas** y **higiene modular del Panel Lateral** (`ui/patient-extras.js`, registro único de modales, poda de código/CSS muerto). | `ui/follow-patient.js`, `ui/patient-extras.js`, `ui/command-palette.js`, `ui/filter-bar.js`, `sidepanel.js`. |

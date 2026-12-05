@@ -43,9 +43,10 @@ import { createSessionCache } from "./ui/session-cache.js";
 import { createEncryptedVault } from "./ui/encrypted-vault.js";
 import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
-import { createCommandPalette } from "./ui/command-palette.js";
+import { createCommandPalette, buildSidePanelCommands } from "./ui/command-palette.js";
 import { createRxTextModal } from "./ui/rx-text-modal.js";
 import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
+import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
 import { bindSplitResize, bindKeyboardShortcuts } from "./ui/shortcuts.js";
 
@@ -63,7 +64,6 @@ const sessionCache = createSessionCache({
 });
 
 let isConnecting = false;
-let privacyModeEnabled = false;
 
 /** @type {ReturnType<typeof setTimeout>|null} */
 let toastTimer = null;
@@ -166,20 +166,20 @@ const dom = {
 };
 
 function syncPrivacyModeUI() {
-  if (dom.app) dom.app.classList.toggle("is-privacy-mode", privacyModeEnabled);
+  const enabled = Boolean(state.privacyMode);
+  if (dom.app) dom.app.classList.toggle("is-privacy-mode", enabled);
   if (!dom.btnPrivacyMode) return;
-  dom.btnPrivacyMode.setAttribute("aria-pressed", String(privacyModeEnabled));
-  dom.btnPrivacyMode.title = privacyModeEnabled
+  dom.btnPrivacyMode.setAttribute("aria-pressed", String(enabled));
+  dom.btnPrivacyMode.title = enabled
     ? "Desactivar modo privacidad (Alt+P)"
     : "Modo privacidad: difuminar nombre y RUT (Alt+P)";
-  dom.btnPrivacyMode.replaceChildren(svgIcon(privacyModeEnabled ? "eyeOff" : "eye", 12));
+  dom.btnPrivacyMode.replaceChildren(svgIcon(enabled ? "eyeOff" : "eye", 12));
 }
 
 function togglePrivacyMode() {
-  privacyModeEnabled = !privacyModeEnabled;
-  syncPrivacyModeUI();
+  store.togglePrivacyMode();
   showToast(
-    privacyModeEnabled
+    state.privacyMode
       ? "Modo privacidad activado (pasa el cursor para revelar)"
       : "Modo privacidad desactivado"
   );
@@ -209,115 +209,19 @@ const pdfViewer = createPdfViewer({
   getAssetUrl: getExtensionAssetUrl,
 });
 
-const patientExtrasCache = new LruCache(40);
-/** @type {Map<string, Promise<any>>} */
-const patientExtrasInFlight = new Map();
-let patientExtrasEpoch = 0;
-
-function clearPatientExtrasState() {
-  patientExtrasEpoch += 1;
-  patientExtrasCache.clear();
-  patientExtrasInFlight.clear();
-}
-
-function getPatientExtrasKey(att) {
-  if (!att) return "";
-  if (Number(att.idUsuario) > 0) return `U:${Number(att.idUsuario)}`;
-  if (att.rutRaw) return `R:${att.rutRaw}`;
-  if (Number(att.id) > 0) return `A:${Number(att.id)}`;
-  return "";
-}
-
-function getCachedPatientExtras(att) {
-  if (!att) return null;
-  if (Number(att.idUsuario) > 0 && patientExtrasCache.has(`U:${Number(att.idUsuario)}`)) {
-    return patientExtrasCache.get(`U:${Number(att.idUsuario)}`);
-  }
-  if (att.rutRaw && patientExtrasCache.has(`R:${att.rutRaw}`)) {
-    return patientExtrasCache.get(`R:${att.rutRaw}`);
-  }
-  if (Number(att.id) > 0 && patientExtrasCache.has(`A:${Number(att.id)}`)) {
-    return patientExtrasCache.get(`A:${Number(att.id)}`);
-  }
-  return null;
-}
-
-async function loadPatientExtras(att) {
-  if (!att || !state.session?.loggedIn) return null;
-  const cached = getCachedPatientExtras(att);
-  if (cached) return cached;
-
-  const key = getPatientExtrasKey(att);
-  if (!key) return null;
-  if (patientExtrasInFlight.has(key)) return patientExtrasInFlight.get(key);
-
-  const epoch = patientExtrasEpoch;
-  const req = (async () => {
-    try {
-      const res = await callEloisaBridge({
-        action: ACTIONS.FETCH_PATIENT_PROFILE_AND_ATTACHMENTS,
-        idUsuario: Number(att.idUsuario || 0),
-        attentionId: Number(att.id) > 0 ? Number(att.id) : 0,
-        idCita: Number(att.idCita || 0),
-        rutRaw: att.rutRaw || "",
-      });
-      if (epoch !== patientExtrasEpoch) return null;
-      if (!res || !res.ok) {
-        if (res?.code === ERROR_CODES.SESSION_EXPIRED) {
-          handleSessionLost(res.error);
-        }
-        return null;
-      }
-      const entry = {
-        idUsuario: Number(res.idUsuario || att.idUsuario || 0),
-        profile: C.normalizePatientProfile(res.userAps),
-        attachments: C.normalizePatientAttachments(res.attachments),
-        farmacosEnUso: C.normalizeFarmacosEnUso(res.farmacosEnUso),
-      };
-      if (entry.idUsuario > 0) patientExtrasCache.set(`U:${entry.idUsuario}`, entry);
-      if (att.rutRaw) patientExtrasCache.set(`R:${att.rutRaw}`, entry);
-      if (Number(att.id) > 0) patientExtrasCache.set(`A:${Number(att.id)}`, entry);
-      syncHistorySummaryBadge();
-      patientSummaryModal.refreshIfOpen();
-      return entry;
-    } catch {
-      return null;
-    } finally {
-      if (epoch === patientExtrasEpoch) {
-        patientExtrasInFlight.delete(key);
-        patientSummaryModal.refreshIfOpen();
-      }
-    }
-  })();
-
-  patientExtrasInFlight.set(key, req);
-  patientSummaryModal.refreshIfOpen();
-  return req;
-}
-
-async function handleOpenAttachment(doc) {
-  if (!doc || !doc.pathAzure || doc.restricted) return;
-  showToast(`Abriendo ${doc.fileName || "adjunto"}…`);
-  try {
-    const res = await callEloisaBridge({
-      action: ACTIONS.RESOLVE_ATTACHMENT_URL,
-      patientId: Number(doc.idUsuario || state.patientContext?.idUsuario || 0),
-      nodeId: Number(doc.idNodo || state.session?.nodeId || 0),
-      pathAzure: doc.pathAzure,
-    });
-    if (!res || !res.ok || !res.url) {
-      if (res?.code === ERROR_CODES.SESSION_EXPIRED) {
-        handleSessionLost(res.error);
-        return;
-      }
-      showToast((res && res.error) || "No se pudo abrir el documento adjunto.");
-      return;
-    }
-    openUrlInNewTab(res.url);
-  } catch {
-    showToast("No se pudo abrir el documento adjunto.");
-  }
-}
+const patientExtras = createPatientExtrasManager({
+  LruCache,
+  clinical: C,
+  callBridge: callEloisaBridge,
+  openUrl: openUrlInNewTab,
+  getSession: () => state.session,
+  onSessionExpired: (msg) => handleSessionLost(msg),
+  onUpdated: () => {
+    syncHistorySummaryBadge();
+    patientSummaryModal.refreshIfOpen();
+  },
+  showToast,
+});
 
 function syncHistorySummaryBadge() {
   if (!dom.btnHistorySummary) return;
@@ -326,7 +230,7 @@ function syncHistorySummaryBadge() {
     return;
   }
   const ctx = state.patientContext || state.patientAttentions[0] || null;
-  const extras = getCachedPatientExtras(ctx);
+  const extras = patientExtras.getCached(ctx);
   const count = extras?.attachments?.length || 0;
   dom.btnHistorySummary.textContent = count > 0 ? `Resumen · 📎${count}` : "Resumen";
   dom.btnHistorySummary.title =
@@ -345,7 +249,7 @@ const labOrderModal = createLabOrderModal({
     saveSyncedValue(C.LAB_GROUPS_STORAGE_KEY, groups).catch(() => {});
   },
   loadPatientProfile: async (att) => {
-    const extras = await loadPatientExtras(att);
+    const extras = await patientExtras.load(att);
     return extras ? extras.profile : null;
   },
   showToast,
@@ -404,37 +308,11 @@ const aiAssistantModal = createAiAssistantModal({
     );
   },
   onSendToAnamnesisEditor: (att, draftText, draftSourceLabel) => {
-    labOrderModal.close();
-    imagingOrderModal.close();
+    closeAllModals({ except: anamnesisEditorModal });
     anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
   },
   showToast,
 });
-
-function handleClinicalAction(att, action) {
-  if (!att) return;
-  if (action === "lab") {
-    imagingOrderModal.close();
-    aiAssistantModal.close();
-    anamnesisEditorModal.close();
-    labOrderModal.open(att, state.session);
-  } else if (action === "imaging") {
-    labOrderModal.close();
-    aiAssistantModal.close();
-    anamnesisEditorModal.close();
-    imagingOrderModal.open(att, state.session);
-  } else if (action === "ai") {
-    labOrderModal.close();
-    imagingOrderModal.close();
-    anamnesisEditorModal.close();
-    aiAssistantModal.open(att, state.session);
-  } else if (action === "edit-anamnesis") {
-    labOrderModal.close();
-    imagingOrderModal.close();
-    aiAssistantModal.close();
-    anamnesisEditorModal.open(att, state.session);
-  }
-}
 
 const rxTextModal = createRxTextModal({
   modalEl: dom.rxTextModal,
@@ -449,12 +327,12 @@ const patientSummaryModal = createPatientSummaryModal({
   clinical: C,
   onCopy: copyWithToast,
   onOpenFullHistory: (att) => openPatientFullHistory(att),
-  onOpenAttachment: handleOpenAttachment,
+  onOpenAttachment: (doc) =>
+    patientExtras.openAttachment(doc, state.patientContext?.idUsuario || 0),
   getLiveContext: (seedAtt) => {
     if (state.mode === "patientHistory") {
       const ctx = state.patientContext || seedAtt || state.patientAttentions[0] || null;
-      const extras = getCachedPatientExtras(ctx);
-      const key = getPatientExtrasKey(ctx);
+      const extras = patientExtras.getCached(ctx);
       return {
         attentions: state.patientAttentions,
         patientContext: ctx,
@@ -464,7 +342,7 @@ const patientSummaryModal = createPatientSummaryModal({
         profile: extras?.profile || null,
         attachments: extras?.attachments || [],
         farmacosEnUso: extras?.farmacosEnUso || [],
-        extrasLoading: Boolean(key && patientExtrasInFlight.has(key)),
+        extrasLoading: patientExtras.isLoading(ctx),
       };
     }
     const target = seedAtt || store.findAttentionById(store.getDisplayedAttentionId());
@@ -476,8 +354,7 @@ const patientSummaryModal = createPatientSummaryModal({
             a.id === target.id
         )
       : [];
-    const extras = getCachedPatientExtras(target);
-    const key = getPatientExtrasKey(target);
+    const extras = patientExtras.getCached(target);
     return {
       attentions: matched,
       patientContext: target,
@@ -487,10 +364,46 @@ const patientSummaryModal = createPatientSummaryModal({
       profile: extras?.profile || null,
       attachments: extras?.attachments || [],
       farmacosEnUso: extras?.farmacosEnUso || [],
-      extrasLoading: Boolean(key && patientExtrasInFlight.has(key)),
+      extrasLoading: patientExtras.isLoading(target),
     };
   },
 });
+
+const clinicalModals = [
+  labOrderModal,
+  imagingOrderModal,
+  aiAssistantModal,
+  anamnesisEditorModal,
+  rxTextModal,
+  patientSummaryModal,
+];
+
+function closeAllModals({ except = null, includePdf = false } = {}) {
+  for (const modal of clinicalModals) {
+    if (modal !== except) modal.close();
+  }
+  if (commandPalette !== except) commandPalette.close();
+  if (includePdf) pdfViewer.clearCache();
+}
+
+function hasBlockingModalOpen() {
+  return pdfViewer.isOpen() || clinicalModals.some((modal) => modal.isOpen());
+}
+
+const CLINICAL_ACTION_MODALS = {
+  lab: labOrderModal,
+  imaging: imagingOrderModal,
+  ai: aiAssistantModal,
+  "edit-anamnesis": anamnesisEditorModal,
+};
+
+function handleClinicalAction(att, action) {
+  if (!att) return;
+  const target = CLINICAL_ACTION_MODALS[action];
+  if (!target) return;
+  closeAllModals({ except: target });
+  target.open(att, state.session);
+}
 
 const listView = createListView({
   dom,
@@ -519,230 +432,39 @@ const printController = createPrintController({
 const commandPalette = createCommandPalette({
   modalEl: dom.commandPaletteModal,
   getCommands: () => {
-    const cmds = [];
     const activeId = store.getDisplayedAttentionId();
-    const att = activeId != null ? store.findAttentionById(activeId) : null;
-
-    if (att) {
-      cmds.push(
-        {
-          id: "patient-summary",
-          icon: "📋",
-          title: "Resumen clínico del paciente (sin IA)",
-          subtitle: "Previsión · Teléfono · Alergias · Dx · Fármacos · Adjuntos",
-          keywords: "resumen ficha consolidado alergias diagnosticos farmacos adjuntos telefono prevision",
-          run: () => {
-            patientSummaryModal.open(att);
-            loadPatientExtras(att).catch(() => {});
-          },
+    const activeAttention = activeId != null ? store.findAttentionById(activeId) : null;
+    const openCount =
+      state.mode === "mine" ? Number(store.getFilterFacets().openCount || 0) : 0;
+    return buildSidePanelCommands({
+      state,
+      activeAttention,
+      openCount,
+      clinical: C,
+      actions: {
+        openSummary: (att) => {
+          patientSummaryModal.open(att);
+          patientExtras.load(att).catch(() => {});
         },
-        {
-          id: "lab",
-          icon: "🧪",
-          title: "Orden de laboratorio",
-          subtitle: "Autocompletada · exámenes HHR",
-          keywords: "lab examenes sangre orina",
-          run: () => handleClinicalAction(att, "lab"),
-        },
-        {
-          id: "imaging",
-          icon: "🩻",
-          title: "Orden de imágenes",
-          subtitle: "Solicitud · Contraste · Consentimiento",
-          keywords: "imagenes rx tac eco resonancia",
-          run: () => handleClinicalAction(att, "imaging"),
-        },
-        {
-          id: "ai",
-          icon: "✨",
-          title: "Asistente IA (sin ID)",
-          subtitle: "Resumen · Evolución · Fármacos · API",
-          keywords: "ia inteligencia artificial resumen borrador",
-          run: () => handleClinicalAction(att, "ai"),
-        }
-      );
-
-      if (
-        att.prescripciones?.length > 0 ||
-        att.recetas?.length > 0 ||
-        att.tratamientoPaciente?.length > 0
-      ) {
-        cmds.push({
-          id: "rx-text",
-          icon: "💊",
-          title: "Ver receta en texto rápido",
-          subtitle: "Consulta sin PDF y copia simplificada",
-          keywords: "receta rx farmacos medicamentos texto copiar simplificado",
-          run: () => handleOpenRxText(att),
-        });
-      }
-
-      if (C.canEditAttentionAnamnesis(att, state.session)) {
-        cmds.push({
-          id: "edit-anamnesis",
-          icon: "✎",
-          title: "Editar anamnesis en Eloísa",
-          subtitle: "Guardado directo sobre atención abierta",
-          keywords: "anamnesis editar guardar",
-          run: () => handleClinicalAction(att, "edit-anamnesis"),
-        });
-      }
-
-      if (state.mode !== "patientHistory") {
-        cmds.push({
-          id: "history",
-          icon: "🕒",
-          title: "Ver historial completo del paciente",
-          subtitle: "Todas las atenciones y cronología",
-          keywords: "historial ficha cronologia",
-          run: () => openPatientFullHistory(att),
-        });
-      }
-
-      if (!att.isScheduledOnly && att.id > 0) {
-        cmds.push({
-          id: "print-current",
-          icon: "🖨",
-          title: "Imprimir atención actual",
-          subtitle: "Vista previa PDF / impresión",
-          keywords: "imprimir pdf actual",
-          run: () => printController.handlePrintOption(att, "current"),
-        });
-      }
-
-      cmds.push(
-        {
-          id: "print-medical",
-          icon: "🖨",
-          title: "Imprimir todas las atenciones médicas",
-          subtitle: "Informe consolidado de consultas médicas",
-          keywords: "imprimir medicas ficha",
-          run: () => printController.handlePrintOption(att, "medical"),
-        },
-        {
-          id: "print-full",
-          icon: "🖨",
-          title: "Imprimir ficha clínica completa",
-          subtitle: "Todas las atenciones del paciente",
-          keywords: "imprimir completa ficha",
-          run: () => printController.handlePrintOption(att, "full"),
-        }
-      );
-
-      const rutConDv = att.rutRaw || C.normalizeRut(att.rutFormatted);
-      if (rutConDv) {
-        cmds.push({
-          id: "copy-rut",
-          icon: "📋",
-          title: `Copiar RUN (${rutConDv})`,
-          subtitle: "Sin puntos ni guion (RUTCONDV)",
-          keywords: "copiar run rut",
-          run: () => copyWithToast(rutConDv, `RUT copiado (${rutConDv})`),
-        });
-      }
-    }
-
-    if (state.mode === "patientHistory") {
-      cmds.push(
-        {
-          id: "toggle-timeline",
-          icon: "📜",
-          title:
-            state.patientHistoryView === "timeline"
-              ? "Ver atenciones individuales"
-              : "Abrir Cronología continua",
-          subtitle: "Alternar vista longitudinal",
-          keywords: "cronologia timeline historia",
-          run: () => store.togglePatientHistoryView(),
-        },
-        {
-          id: "back-mine",
-          icon: "←",
-          title: "Volver a mis atenciones",
-          subtitle: "Salir del historial de este paciente",
-          keywords: "volver mis atenciones lista",
-          run: () => dom.btnBackToMine.click(),
-        }
-      );
-    }
-
-    if (state.mode === "mine") {
-      const openCount = Number(store.getFilterFacets().openCount || 0);
-      if (openCount > 0 || state.openOnlyFilter) {
-        cmds.push({
-          id: "toggle-open-only",
-          icon: "🔓",
-          title: state.openOnlyFilter
-            ? "Mostrar todas las atenciones (quitar filtro abiertas)"
-            : `Revisar mis atenciones abiertas (${openCount})`,
-          subtitle: "Filtro rápido de fichas sin cerrar al final del turno",
-          keywords: "abiertas sin cerrar pendientes candado turno revisar",
-          run: () => store.toggleOpenOnlyFilter(),
-        });
-      }
-    }
-
-    cmds.push(
-      {
-        id: "toggle-follow-patient",
-        icon: "🔗",
-        title: state.followActivePatient
-          ? "Pausar seguimiento automático del paciente en Eloísa"
-          : "Seguir automáticamente al paciente activo en Eloísa",
-        subtitle: state.followActivePatient
-          ? "Activo · cambia solo al seleccionar paciente en Eloísa"
-          : "Salta al instante al paciente que abras en Eloísa",
-        keywords: "seguir sincronizar auto paciente activo eloisa",
-        run: () => toggleFollowActivePatient(),
-      },
-      {
-        id: "focus-search",
-        icon: "🔎",
-        title: "Buscar paciente, RUN, dx o fármaco",
-        subtitle: "Enfoca el buscador superior (/)",
-        keywords: "buscar run rut filtro",
-        run: () => {
+        clinicalAction: (att, action) => handleClinicalAction(att, action),
+        openRxText: (att) => handleOpenRxText(att),
+        openFullHistory: (att) => openPatientFullHistory(att),
+        printOption: (att, mode) => printController.handlePrintOption(att, mode),
+        copyRut: (rutConDv) => copyWithToast(rutConDv, `RUT copiado (${rutConDv})`),
+        toggleTimeline: () => store.togglePatientHistoryView(),
+        backToMine: () => dom.btnBackToMine.click(),
+        toggleOpenOnly: () => store.toggleOpenOnlyFilter(),
+        toggleFollowPatient: () => toggleFollowActivePatient(),
+        focusSearch: () => {
           dom.searchInput.focus();
           dom.searchInput.select();
         },
+        togglePrivacyMode: () => togglePrivacyMode(),
+        toggleExpand: () => store.toggleReaderExpanded(),
+        toggleFilters: () => dom.btnToggleOptions.click(),
+        refresh: () => dom.btnRefresh.click(),
       },
-      {
-        id: "toggle-privacy",
-        icon: privacyModeEnabled ? "👁" : "🙈",
-        title: privacyModeEnabled
-          ? "Desactivar modo privacidad"
-          : "Activar modo privacidad (difuminar nombre y RUT)",
-        subtitle: "Atajo Alt+P · revela al pasar el cursor",
-        keywords: "privacidad ocultar difuminar blur nombre rut pantalla telemedicina",
-        run: () => togglePrivacyMode(),
-      },
-      {
-        id: "toggle-expand",
-        icon: state.readerExpanded ? "⤡" : "⤢",
-        title: state.readerExpanded ? "Volver a vista dividida" : "Ampliar visor clínico",
-        subtitle: "Alternar lectura ampliada",
-        keywords: "ampliar expandir lista dividida",
-        run: () => store.toggleReaderExpanded(),
-      },
-      {
-        id: "toggle-filters",
-        icon: "☰",
-        title: "Opciones de vista y filtros",
-        subtitle: "Estado, especialidad, interconsultas",
-        keywords: "filtros opciones estado especialidad ic",
-        run: () => dom.btnToggleOptions.click(),
-      },
-      {
-        id: "refresh",
-        icon: "↻",
-        title: "Actualizar desde Eloísa",
-        subtitle: "Sincroniza atenciones recientes",
-        keywords: "actualizar refrescar recargar",
-        run: () => dom.btnRefresh.click(),
-      }
-    );
-
-    return cmds;
+    });
   },
 });
 
@@ -900,20 +622,8 @@ async function handleLookupPatientByRut(rawQuery) {
     dom.btnClearSearch.classList.add("hidden");
     syncRutLookupBar("");
     const ctx = state.patientContext || state.patientAttentions[0] || null;
-    if (ctx) loadPatientExtras(ctx).catch(() => {});
+    if (ctx) patientExtras.load(ctx).catch(() => {});
   }
-}
-
-function hasBlockingModalOpen() {
-  return Boolean(
-    labOrderModal.isOpen() ||
-      imagingOrderModal.isOpen() ||
-      aiAssistantModal.isOpen() ||
-      anamnesisEditorModal.isOpen() ||
-      pdfViewer.isOpen() ||
-      rxTextModal.isOpen() ||
-      patientSummaryModal.isOpen()
-  );
 }
 
 const followPatientController = createFollowPatientController({
@@ -924,7 +634,7 @@ const followPatientController = createFollowPatientController({
     listView.ensureRendered(att.id);
     store.pinAttention(att.id);
     dataLoader.ensureAttentionDetail(att);
-    loadPatientExtras(att).catch(() => {});
+    patientExtras.load(att).catch(() => {});
     const card = dom.attentionList.querySelector(`.att-card[data-id="${att.id}"]`);
     if (card) card.scrollIntoView({ block: "nearest" });
   },
@@ -984,6 +694,7 @@ function updateHeaderUI() {
       : "Sin sesión activa en Eloísa";
 
   syncFollowButtonUI();
+  syncPrivacyModeUI();
 
   dom.btnViewChrono.classList.toggle("active", state.viewMode === "chrono");
   dom.btnViewChrono.setAttribute("aria-pressed", String(state.viewMode === "chrono"));
@@ -1124,21 +835,20 @@ function handleOpenRxText(att, docs = []) {
   rxTextModal.open(store.findAttentionById(att.id) || att, docs);
 }
 
-function handleSessionLost(message) {
+function resetWorkspaceSession({ purgePersistentCaches = false, clearPdfCache = false } = {}) {
   hydrator.cancel();
   dataLoader.resetTransientState();
-  clearPatientExtrasState();
+  patientExtras.clear();
   followPatientController.reset();
-  sessionCache.purge().catch(() => {});
-  encryptedVault.purge().catch(() => {});
-  labOrderModal.close();
-  imagingOrderModal.close();
-  aiAssistantModal.close();
-  anamnesisEditorModal.close();
-  commandPalette.close();
-  rxTextModal.close();
-  patientSummaryModal.close();
-  pdfViewer.clearCache();
+  if (purgePersistentCaches) {
+    sessionCache.purge().catch(() => {});
+    encryptedVault.purge().catch(() => {});
+  }
+  closeAllModals({ includePdf: clearPdfCache });
+}
+
+function handleSessionLost(message) {
+  resetWorkspaceSession({ purgePersistentCaches: true, clearPdfCache: true });
   store.resetForLoggedOut();
   showGate({
     icon: "🔐",
@@ -1157,7 +867,7 @@ async function openPatientFullHistory(att) {
   dom.btnClearSearch.classList.add("hidden");
   syncRutLookupBar("");
   store.enterPatientHistory(att);
-  loadPatientExtras(att).catch(() => {});
+  patientExtras.load(att).catch(() => {});
   await dataLoader.loadPatientHistory();
 }
 
@@ -1330,7 +1040,7 @@ function bindEvents() {
       state.patientAttentions[0] ||
       state.patientContext;
     patientSummaryModal.open(seed);
-    if (seed) loadPatientExtras(seed).catch(() => {});
+    if (seed) patientExtras.load(seed).catch(() => {});
   });
   dom.btnHistoryTimeline.addEventListener("click", () => store.togglePatientHistoryView());
   dom.btnHistoryOnlyMine.addEventListener("click", () => store.togglePatientHistoryOnlyMine());
@@ -1465,14 +1175,7 @@ function bindEvents() {
     getState: () => state,
     pdfViewer,
     commandPalette,
-    orderModals: [
-      labOrderModal,
-      imagingOrderModal,
-      aiAssistantModal,
-      anamnesisEditorModal,
-      rxTextModal,
-      patientSummaryModal,
-    ],
+    orderModals: clinicalModals,
     listView,
     detailView,
     onStepSelection: stepSelection,
@@ -1488,20 +1191,7 @@ function bindEvents() {
         state.session &&
         (state.session.fnpId !== s.fnpId || state.session.nodeId !== s.nodeId);
       if (wasLoggedOut || userChanged) {
-        dataLoader.resetTransientState();
-        clearPatientExtrasState();
-        followPatientController.reset();
-        if (userChanged) {
-          sessionCache.purge().catch(() => {});
-          encryptedVault.purge().catch(() => {});
-        }
-        labOrderModal.close();
-        imagingOrderModal.close();
-        aiAssistantModal.close();
-        anamnesisEditorModal.close();
-        commandPalette.close();
-        rxTextModal.close();
-        patientSummaryModal.close();
+        resetWorkspaceSession({ purgePersistentCaches: userChanged });
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);

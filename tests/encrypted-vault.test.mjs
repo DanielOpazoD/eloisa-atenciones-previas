@@ -7,11 +7,11 @@ import { createDataLoader } from "../ui/data-loader.js";
 import { createHydrator } from "../ui/hydrator.js";
 import {
   createEncryptedVault,
-  createMemoryVaultBackend,
   computeEncounterFingerprint,
   isEligibleForVault,
   VAULT_TTL_MS,
 } from "../ui/encrypted-vault.js";
+import { createMemoryVaultBackend } from "./helpers/memory-vault-backend.mjs";
 
 const require = createRequire(import.meta.url);
 const { LruCache, RequestGate } = require("../lib/lru.js");

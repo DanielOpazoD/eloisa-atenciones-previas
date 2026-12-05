@@ -1,0 +1,161 @@
+/**
+ * RAM-only LRU manager for Rayen patient demographic extras (`inscripcion/usuarioAps`),
+ * external attachments (`General/GestorDocumento`), and longitudinal active meds
+ * (`FichaClinica/FarmacoEnUso`), plus 1-click signed SAS attachment opening.
+ *
+ * Strictly zero disk persistence; epoch-guarded against logout / clinician-switch races.
+ */
+
+/**
+ * @param {{
+ *   LruCache: any,
+ *   clinical: any,
+ *   callBridge: (payload: any) => Promise<any>,
+ *   openUrl: (url: string) => void,
+ *   getSession: () => any,
+ *   onSessionExpired: (msg?: string) => void,
+ *   onUpdated?: () => void,
+ *   showToast?: (msg: string) => void,
+ *   maxEntries?: number,
+ * }} opts
+ */
+export function createPatientExtrasManager({
+  LruCache,
+  clinical,
+  callBridge,
+  openUrl,
+  getSession,
+  onSessionExpired,
+  onUpdated = () => {},
+  showToast = () => {},
+  maxEntries = 40,
+}) {
+  const { ACTIONS, ERROR_CODES } = clinical;
+  const cache = new LruCache(maxEntries);
+  /** @type {Map<string, Promise<any>>} */
+  const inFlight = new Map();
+  let epoch = 0;
+
+  function clear() {
+    epoch += 1;
+    cache.clear();
+    inFlight.clear();
+  }
+
+  function getKey(att) {
+    if (!att) return "";
+    if (Number(att.idUsuario) > 0) return `U:${Number(att.idUsuario)}`;
+    if (att.rutRaw) return `R:${att.rutRaw}`;
+    if (Number(att.id) > 0) return `A:${Number(att.id)}`;
+    return "";
+  }
+
+  function getCached(att) {
+    if (!att) return null;
+    if (Number(att.idUsuario) > 0 && cache.has(`U:${Number(att.idUsuario)}`)) {
+      return cache.get(`U:${Number(att.idUsuario)}`);
+    }
+    if (att.rutRaw && cache.has(`R:${att.rutRaw}`)) {
+      return cache.get(`R:${att.rutRaw}`);
+    }
+    if (Number(att.id) > 0 && cache.has(`A:${Number(att.id)}`)) {
+      return cache.get(`A:${Number(att.id)}`);
+    }
+    return null;
+  }
+
+  function isLoading(att) {
+    const key = getKey(att);
+    return Boolean(key && inFlight.has(key));
+  }
+
+  async function load(att) {
+    const session = typeof getSession === "function" ? getSession() : null;
+    if (!att || !session?.loggedIn) return null;
+
+    const cached = getCached(att);
+    if (cached) return cached;
+
+    const key = getKey(att);
+    if (!key) return null;
+    if (inFlight.has(key)) return inFlight.get(key);
+
+    const callEpoch = epoch;
+    const req = (async () => {
+      try {
+        const res = await callBridge({
+          action: ACTIONS.FETCH_PATIENT_PROFILE_AND_ATTACHMENTS,
+          idUsuario: Number(att.idUsuario || 0),
+          attentionId: Number(att.id) > 0 ? Number(att.id) : 0,
+          idCita: Number(att.idCita || 0),
+          rutRaw: att.rutRaw || "",
+        });
+        if (callEpoch !== epoch) return null;
+        if (!res || !res.ok) {
+          if (res?.code === ERROR_CODES.SESSION_EXPIRED) {
+            onSessionExpired(res.error);
+          }
+          return null;
+        }
+        const entry = {
+          idUsuario: Number(res.idUsuario || att.idUsuario || 0),
+          profile: clinical.normalizePatientProfile(res.userAps),
+          attachments: clinical.normalizePatientAttachments(res.attachments),
+          farmacosEnUso: clinical.normalizeFarmacosEnUso(res.farmacosEnUso),
+        };
+        if (entry.idUsuario > 0) cache.set(`U:${entry.idUsuario}`, entry);
+        if (att.rutRaw) cache.set(`R:${att.rutRaw}`, entry);
+        if (Number(att.id) > 0) cache.set(`A:${Number(att.id)}`, entry);
+        onUpdated();
+        return entry;
+      } catch {
+        return null;
+      } finally {
+        if (callEpoch === epoch) {
+          inFlight.delete(key);
+          onUpdated();
+        }
+      }
+    })();
+
+    inFlight.set(key, req);
+    onUpdated();
+    return req;
+  }
+
+  async function openAttachment(doc, fallbackPatientId = 0) {
+    if (!doc || !doc.pathAzure || doc.restricted) return false;
+    const session = typeof getSession === "function" ? getSession() : null;
+    showToast(`Abriendo ${doc.fileName || "adjunto"}…`);
+    try {
+      const res = await callBridge({
+        action: ACTIONS.RESOLVE_ATTACHMENT_URL,
+        patientId: Number(doc.idUsuario || fallbackPatientId || 0),
+        nodeId: Number(doc.idNodo || session?.nodeId || 0),
+        pathAzure: doc.pathAzure,
+      });
+      if (!res || !res.ok || !res.url) {
+        if (res?.code === ERROR_CODES.SESSION_EXPIRED) {
+          onSessionExpired(res.error);
+          return false;
+        }
+        showToast((res && res.error) || "No se pudo abrir el documento adjunto.");
+        return false;
+      }
+      openUrl(res.url);
+      return true;
+    } catch {
+      showToast("No se pudo abrir el documento adjunto.");
+      return false;
+    }
+  }
+
+  return {
+    getKey,
+    getCached,
+    isLoading,
+    load,
+    openAttachment,
+    clear,
+  };
+}

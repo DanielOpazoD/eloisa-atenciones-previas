@@ -34,11 +34,8 @@ test("Rayen date parsing and formatting", () => {
   );
 });
 
-test("formatRelativeDay distinguishes Hoy, Ayer, and earlier dates", () => {
+test("formatCompactDateTime distinguishes Hoy, Ayer, and earlier dates", () => {
   const now = new Date(2026, 11, 3, 15, 0, 0);
-  assert.equal(C.formatRelativeDay("20261203 111700", now), "Hoy · 11:17");
-  assert.equal(C.formatRelativeDay("20261202 093000", now), "Ayer · 09:30");
-  assert.equal(C.formatRelativeDay("20261117 171747", now), "17-11-2026 · 17:17");
   assert.equal(C.formatCompactDateTime("20261203 111700", now), "Hoy 11:17");
   assert.equal(C.formatCompactDateTime("20261202 093000", now), "Ayer 09:30");
   assert.equal(C.formatCompactDateTime("20261117 171747", now), "17-11 17:17");
@@ -231,11 +228,6 @@ test("filterAttentions and groupByPatient work with accents, RUTs, and summary g
   assert.equal(groups.length, 1);
   assert.equal(groups[0].attentions.length, 2);
   assert.equal(groups[0].latestAttention.id, 1);
-
-  const summary = C.buildPlainTextSummary(a1);
-  assert.ok(summary.includes("12.345.678-5"));
-  assert.ok(summary.includes("ANAMNESIS:"));
-  assert.ok(summary.includes("Migraña"));
 });
 
 test("handles amended encounters, suspended prescriptions, and detail Prescripciones fallback", () => {
@@ -273,9 +265,6 @@ test("handles amended encounters, suspended prescriptions, and detail Prescripci
   assert.equal(merged.prescripciones.length, 1);
   assert.equal(merged.prescripciones[0].suspendido, true);
   assert.equal(merged.observacionPostCierre, "Se avisa resultado de examen por teléfono.");
-  const summary = C.buildPlainTextSummary(merged);
-  assert.ok(summary.includes("[SUSPENDIDO]"));
-  assert.ok(summary.includes("OBSERVACIÓN POST-CIERRE"));
 });
 
 test("extractPlanFromText extracts Plan/ and Conducta: blocks cleanly", () => {
@@ -293,7 +282,7 @@ test("extractPlanFromText extracts Plan/ and Conducta: blocks cleanly", () => {
   assert.equal(C.extractPlanFromText(note3), "");
 });
 
-test("getFollowUpSignals, buildSectionPlainText, and buildTimelineTextSummary work accurately", () => {
+test("buildSectionPlainText and buildTimelineTextSummary work accurately", () => {
   const att = C.normalizeAttention({
     Id: 7001,
     Fecha: "20261201 120000",
@@ -316,9 +305,6 @@ test("getFollowUpSignals, buildSectionPlainText, and buildTimelineTextSummary wo
     EspecialidadesDerivadas: [{ Id: 1, Descripcion: "Cardiología", TieneContrarreferencias: true }],
     ExamenesSolicitados: [{ Descripcion: "Perfil lipídico" }],
   });
-
-  const signals = C.getFollowUpSignals(att).map((s) => s.key);
-  assert.deepEqual(signals, ["contrarref", "control", "examenes"]);
 
   // Active prescriptions exclude suspended items
   const rxText = C.buildSectionPlainText(att, "prescripciones");
