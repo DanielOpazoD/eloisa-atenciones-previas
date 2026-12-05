@@ -108,6 +108,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │       ├── formatters.js    # RUT, fechas Rayen, edad, nombres sin 2° nombre, diagnósticos
 │       ├── prescriptions.js # Recetas limpias, abreviación compacta, indicaciones deduplicadas
 │       ├── normalizer.js    # Normalización e hidratación inmutable de atenciones
+│       ├── scheduled.js     # Normalización y reconciliación de citas agendadas (ListaPacientesCitados / DOM)
 │       ├── documents.js     # Documentos emitidos (Rx, OA, IC, Ex) y parámetros ReportePDF
 │       ├── queries.js       # Filtros, facetas Telemedicina/IC, agrupación por paciente, resúmenes
 │       ├── patient-summary.js # Agregador determinístico longitudinal sin IA (alergias, Dx, fármacos, OA/IC)
@@ -140,7 +141,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── timeline-view.js     # Cronología longitudinal continua (cortes de año + toggle Solo médicas)
 │   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable
 │   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo
-│   └── detail-view.js       # Visor clínico modular
+│   ├── detail-header.js     # Cabecera del paciente y menús de acciones/impresión del visor clínico
+│   └── detail-view.js       # Visor clínico modular (secciones clínicas)
 ├── styles/                  # CSS por capas (tokens, layout, list, detail, modal, orders, ai)
 ├── sidepanel.html / .css / .js
 ├── docs/

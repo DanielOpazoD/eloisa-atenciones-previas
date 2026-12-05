@@ -1208,6 +1208,7 @@
       domHelper: root.EloisaInPageDom,
     });
     ctrl.start();
+    root.EloisaInPageDom.registerContextTeardown?.(() => ctrl.stop());
     root.__ELOISA_CLINICAL_ACCELERATORS__ = ctrl;
   }
 })(typeof globalThis !== "undefined" ? globalThis : window);

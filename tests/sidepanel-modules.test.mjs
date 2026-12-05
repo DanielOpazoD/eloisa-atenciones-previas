@@ -5,9 +5,16 @@ import * as clinical from "../lib/clinical/index.js";
 import { createStore } from "../ui/store.js";
 import { createPatientExtrasManager } from "../ui/patient-extras.js";
 import { buildSidePanelCommands } from "../ui/command-palette.js";
+import {
+  resolvePrintableOrderPatient,
+  applyOrderFeedback,
+  buildOrderModalTopbar,
+} from "../ui/order-patient-card.js";
+import { installFakeDom, createFakeElement } from "./helpers/fake-dom.mjs";
 
 const require = createRequire(import.meta.url);
 const { LruCache, RequestGate } = require("../lib/lru.js");
+const inPageDom = require("../inpage/dom.js");
 
 test("createPatientExtrasManager coalesces in-flight fetches, guards against post-logout races, and opens SAS attachments", async () => {
   let loggedIn = true;
@@ -177,4 +184,125 @@ test("buildSidePanelCommands and store.togglePrivacyMode expose consistent comma
   privacyCmd.run();
   cmds.find((c) => c.id === "toggle-open-only").run();
   assert.deepEqual(triggered, ["privacy", "openOnly"]);
+});
+
+test("inpage/dom.js auto-tears down shared MutationObserver and registered controllers on MV3 context invalidation", () => {
+  const mockChrome = { runtime: { id: "active-ext-id" } };
+  assert.equal(inPageDom.isExtensionContextInvalidated(mockChrome), false);
+  assert.equal(inPageDom.isExtensionContextInvalidated(null), false);
+
+  let triggerMutation = null;
+  let disconnectCount = 0;
+  class FakeObserver {
+    constructor(cb) {
+      triggerMutation = cb;
+    }
+    observe() {}
+    disconnect() {
+      disconnectCount += 1;
+    }
+  }
+
+  const fakeDoc = { body: {} };
+  const fakeWin = { MutationObserver: FakeObserver };
+  let syncCalls = 0;
+  let stopA = 0;
+  let stopB = 0;
+
+  inPageDom.registerContextTeardown(() => {
+    stopA += 1;
+  });
+  inPageDom.registerContextTeardown(() => {
+    stopB += 1;
+  });
+  inPageDom.registerDomSync(
+    fakeDoc,
+    fakeWin,
+    () => {
+      syncCalls += 1;
+    },
+    { debounceMs: 0, chromeApi: mockChrome }
+  );
+
+  assert.equal(inPageDom.getActiveDomObserverCount(fakeDoc), 1);
+
+  // Simulate MV3 extension reload: chrome.runtime.id becomes undefined
+  mockChrome.runtime.id = undefined;
+  assert.equal(inPageDom.isExtensionContextInvalidated(mockChrome), true);
+
+  // Next DOM mutation triggers automatic cleanup instead of zombie callback execution
+  triggerMutation();
+  assert.equal(disconnectCount, 1);
+  assert.equal(inPageDom.getActiveDomObserverCount(fakeDoc), 0);
+  assert.equal(stopA, 1);
+  assert.equal(stopB, 1);
+  assert.equal(syncCalls, 0);
+
+  // Idempotent on repeat teardown call
+  inPageDom.teardownInvalidatedContext(fakeDoc);
+  assert.equal(stopA, 1);
+  assert.equal(stopB, 1);
+});
+
+test("shared order helpers resolve printable patient, update feedback, and wire topbar actions", () => {
+  const env = installFakeDom();
+  try {
+    assert.deepEqual(
+      resolvePrintableOrderPatient({
+        draft: { name: "  Ana Prueba  ", run: "11.111.111-1", ficha: "" },
+        blankMode: false,
+        fields: ["name", "run", "ficha"],
+        cleanText: clinical.cleanText,
+      }),
+      { name: "Ana Prueba", run: "11.111.111-1", ficha: "" }
+    );
+    assert.deepEqual(
+      resolvePrintableOrderPatient({
+        draft: { name: "Ana Prueba" },
+        blankMode: true,
+        fields: ["name", "run"],
+        cleanText: clinical.cleanText,
+      }),
+      { name: "", run: "" }
+    );
+    assert.equal(
+      resolvePrintableOrderPatient({
+        draft: { name: "   ", run: "" },
+        blankMode: false,
+        fields: ["name", "run"],
+        cleanText: clinical.cleanText,
+      }),
+      null
+    );
+
+    const fb = createFakeElement("div");
+    fb.classList.add("hidden");
+    applyOrderFeedback(fb, "Error de prueba", true);
+    assert.equal(fb.textContent, "Error de prueba");
+    assert.equal(fb.classList.contains("hidden"), false);
+    assert.equal(fb.classList.contains("is-error"), true);
+    applyOrderFeedback(fb, "", false);
+    assert.equal(fb.classList.contains("hidden"), true);
+    assert.equal(fb.classList.contains("is-error"), false);
+
+    const clicks = [];
+    const { topbar, previewBtn, printBtn } = buildOrderModalTopbar({
+      icon: "flask",
+      title: "Orden de prueba",
+      backAriaLabel: "Volver",
+      headerPatient: createFakeElement("span"),
+      previewTitle: "Vista previa",
+      printTitle: "Imprimir",
+      onClose: () => clicks.push("close"),
+      onPreview: () => clicks.push("preview"),
+      onPrint: () => clicks.push("print"),
+    });
+    assert.ok(topbar);
+    previewBtn.click();
+    printBtn.click();
+    topbar.querySelector(".back-nav-btn").click();
+    assert.deepEqual(clicks, ["preview", "print", "close"]);
+  } finally {
+    env.restore();
+  }
 });

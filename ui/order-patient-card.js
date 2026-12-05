@@ -5,7 +5,130 @@
  * - Compact inline patient summary
  * - Collapsible inline field editor
  */
-import { el } from "./dom.js";
+import { el, svgIcon } from "./dom.js";
+
+/**
+ * Resolves a sanitized patient record for printable clinical orders, returning an
+ * empty blank-template object when `blankMode` is active or `null` if no fields exist.
+ * @param {{
+ *   draft: Record<string, any> | null,
+ *   blankMode: boolean,
+ *   fields: string[],
+ *   cleanText: (v: any) => string,
+ * }} opts
+ */
+export function resolvePrintableOrderPatient({ draft, blankMode, fields, cleanText }) {
+  if (blankMode) {
+    /** @type {Record<string, string>} */
+    const empty = {};
+    for (const k of fields) empty[k] = "";
+    return empty;
+  }
+  if (!draft) return null;
+  /** @type {Record<string, string>} */
+  const out = {};
+  let hasAny = false;
+  for (const k of fields) {
+    const val = cleanText(draft[k]);
+    out[k] = val;
+    if (val) hasAny = true;
+  }
+  return hasAny ? out : null;
+}
+
+/**
+ * Updates an order modal status/error feedback banner cleanly.
+ * @param {HTMLElement | null | undefined} feedbackEl
+ * @param {string} text
+ * @param {boolean} [isError]
+ */
+export function applyOrderFeedback(feedbackEl, text, isError = false) {
+  if (!feedbackEl) return;
+  const msg = text || "";
+  feedbackEl.textContent = msg;
+  feedbackEl.classList.toggle("hidden", !msg);
+  feedbackEl.classList.toggle("is-error", Boolean(isError));
+}
+
+/**
+ * Shared topbar for clinical order modals (`← Volver`, icon + title + patient chip,
+ * custom extra actions, discreet `👁` preview button, and 1-click primary `🖨 Imprimir`).
+ * @param {{
+ *   icon: string,
+ *   title: string,
+ *   backAriaLabel: string,
+ *   headerPatient: HTMLElement,
+ *   extraActions?: any[],
+ *   previewTitle: string,
+ *   printTitle: string,
+ *   onClose: () => void,
+ *   onPreview: () => void,
+ *   onPrint: () => void,
+ * }} opts
+ */
+export function buildOrderModalTopbar({
+  icon,
+  title,
+  backAriaLabel,
+  headerPatient,
+  extraActions = [],
+  previewTitle,
+  printTitle,
+  onClose,
+  onPreview,
+  onPrint,
+}) {
+  const previewBtn = el(
+    "button",
+    {
+      className: "pdf-btn order-preview-btn",
+      type: "button",
+      dataset: { orderAction: "preview" },
+      title: previewTitle,
+      "aria-label": previewTitle,
+      onClick: onPreview,
+    },
+    [svgIcon("eye", 13)]
+  );
+
+  const printBtnLabel = el("span", { text: "Imprimir" });
+  const printBtn = el(
+    "button",
+    {
+      className: "pdf-btn primary",
+      type: "button",
+      dataset: { orderAction: "print" },
+      title: printTitle,
+      onClick: onPrint,
+    },
+    [svgIcon("printer", 13), printBtnLabel]
+  );
+
+  const closeBtn = el("button", {
+    className: "pdf-btn back-nav-btn",
+    type: "button",
+    text: "← Volver",
+    title: "Volver a la vista anterior (Esc)",
+    "aria-label": backAriaLabel,
+    onClick: onClose,
+  });
+
+  const topbar = el("div", { className: "order-modal-bar" }, [
+    closeBtn,
+    el("div", { className: "order-modal-title-wrap" }, [
+      el("span", { className: "order-modal-icon" }, [svgIcon(icon, 14)]),
+      el("span", { className: "order-modal-title", text: title }),
+      headerPatient,
+    ]),
+    el("div", { className: "order-modal-actions" }, [
+      ...extraActions.filter(Boolean),
+      previewBtn,
+      printBtn,
+    ]),
+  ]);
+
+  return { topbar, previewBtn, printBtn, printBtnLabel };
+}
 
 /**
  * @param {{

@@ -1303,6 +1303,7 @@
       domHelper: root.EloisaInPageDom,
     });
     controller.start();
+    root.EloisaInPageDom.registerContextTeardown?.(() => controller.stop());
     root.__ELOISA_RECIPE_COPIER__ = controller;
   }
 })(typeof globalThis !== "undefined" ? globalThis : window);

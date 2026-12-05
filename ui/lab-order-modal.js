@@ -3,8 +3,13 @@
  * Strictly XSS-safe (createElement/textContent only — zero innerHTML/document.write),
  * zero direct extension API calls (storage & assets injected), zero direct store mutations.
  */
-import { el, svgIcon } from "./dom.js";
-import { buildOrderPatientCard } from "./order-patient-card.js";
+import { el } from "./dom.js";
+import {
+  buildOrderPatientCard,
+  buildOrderModalTopbar,
+  resolvePrintableOrderPatient,
+  applyOrderFeedback,
+} from "./order-patient-card.js";
 
 /**
  * @param {{
@@ -71,18 +76,12 @@ export function createLabOrderModal({
   }
 
   function getPrintablePatient() {
-    if (blankMode) {
-      return { name: "", run: "", birthDate: "", diagnosis: "", ficha: "" };
-    }
-    if (!draft) return null;
-    const p = {
-      name: clinical.cleanText(draft.name),
-      run: clinical.cleanText(draft.run),
-      birthDate: clinical.cleanText(draft.birthDate),
-      diagnosis: clinical.cleanText(draft.diagnosis),
-      ficha: clinical.cleanText(draft.ficha),
-    };
-    return Object.values(p).some(Boolean) ? p : null;
+    return resolvePrintableOrderPatient({
+      draft,
+      blankMode,
+      fields: ["name", "run", "birthDate", "diagnosis", "ficha"],
+      cleanText: clinical.cleanText,
+    });
   }
 
   function getSelectedCount() {
@@ -92,10 +91,7 @@ export function createLabOrderModal({
   function setFeedback(text, isError = false) {
     feedbackText = text || "";
     feedbackIsError = Boolean(isError);
-    if (!refs.feedback) return;
-    refs.feedback.textContent = feedbackText;
-    refs.feedback.classList.toggle("hidden", !feedbackText);
-    refs.feedback.classList.toggle("is-error", feedbackIsError);
+    applyOrderFeedback(refs.feedback, feedbackText, feedbackIsError);
   }
 
   function syncPrevisionUI() {
@@ -338,59 +334,26 @@ export function createLabOrderModal({
     });
     refs.copiesInput = copiesInput;
 
-    const previewBtn = el(
-      "button",
-      {
-        className: "pdf-btn order-preview-btn",
-        type: "button",
-        dataset: { orderAction: "preview" },
-        title: "Ver vista previa antes de imprimir",
-        "aria-label": "Ver vista previa antes de imprimir",
-        onClick: () => handlePrint({ previewOnly: true }),
-      },
-      [svgIcon("eye", 13)]
-    );
-    refs.previewBtn = previewBtn;
-
-    const printBtn = el(
-      "button",
-      {
-        className: "pdf-btn primary",
-        type: "button",
-        dataset: { orderAction: "print" },
-        title: "Imprimir orden oficial en 1 clic",
-        onClick: () => handlePrint({ previewOnly: false }),
-      },
-      [svgIcon("printer", 13), el("span", { text: "Imprimir" })]
-    );
-    refs.printBtn = printBtn;
-
-    const closeBtn = el("button", {
-      className: "pdf-btn back-nav-btn",
-      type: "button",
-      text: "← Volver",
-      title: "Volver a la vista anterior (Esc)",
-      "aria-label": "Volver desde orden de laboratorio",
-      onClick: close,
-    });
-
-    const topbar = el("div", { className: "order-modal-bar" }, [
-      closeBtn,
-      el("div", { className: "order-modal-title-wrap" }, [
-        el("span", { className: "order-modal-icon" }, [svgIcon("flask", 14)]),
-        el("span", { className: "order-modal-title", text: "Orden de laboratorio" }),
-        headerPatient,
-      ]),
-      el("div", { className: "order-modal-actions" }, [
+    const { topbar, previewBtn, printBtn } = buildOrderModalTopbar({
+      icon: "flask",
+      title: "Orden de laboratorio",
+      backAriaLabel: "Volver desde orden de laboratorio",
+      headerPatient,
+      extraActions: [
         countBadge,
         el("label", { className: "order-copies-wrap" }, [
           el("span", { text: "Copias" }),
           copiesInput,
         ]),
-        previewBtn,
-        printBtn,
-      ]),
-    ]);
+      ],
+      previewTitle: "Ver vista previa antes de imprimir",
+      printTitle: "Imprimir orden oficial en 1 clic",
+      onClose: close,
+      onPreview: () => handlePrint({ previewOnly: true }),
+      onPrint: () => handlePrint({ previewOnly: false }),
+    });
+    refs.previewBtn = previewBtn;
+    refs.printBtn = printBtn;
 
     // Auto-filled Patient Card (shared order component)
     const patientCardCtrl = buildOrderPatientCard({

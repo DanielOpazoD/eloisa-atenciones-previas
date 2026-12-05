@@ -12,7 +12,12 @@
  * zero direct extension API calls, zero direct store mutations.
  */
 import { el, svgIcon } from "./dom.js";
-import { buildOrderPatientCard } from "./order-patient-card.js";
+import {
+  buildOrderPatientCard,
+  buildOrderModalTopbar,
+  resolvePrintableOrderPatient,
+  applyOrderFeedback,
+} from "./order-patient-card.js";
 
 /**
  * @param {{
@@ -72,25 +77,16 @@ export function createImagingOrderModal({
   }
 
   function getPrintablePatient() {
-    if (blankMode) {
-      return { name: "", run: "", birthDate: "", fallbackAge: "", diagnosis: "" };
-    }
-    if (!draft) return null;
-    const p = {
-      name: clinical.cleanText(draft.name),
-      run: clinical.cleanText(draft.run),
-      birthDate: clinical.cleanText(draft.birthDate),
-      fallbackAge: clinical.cleanText(draft.fallbackAge),
-      diagnosis: clinical.cleanText(draft.diagnosis),
-    };
-    return Object.values(p).some(Boolean) ? p : null;
+    return resolvePrintableOrderPatient({
+      draft,
+      blankMode,
+      fields: ["name", "run", "birthDate", "fallbackAge", "diagnosis"],
+      cleanText: clinical.cleanText,
+    });
   }
 
   function setFeedback(text, isError = false) {
-    if (!refs.feedback) return;
-    refs.feedback.textContent = text || "";
-    refs.feedback.classList.toggle("hidden", !text);
-    refs.feedback.classList.toggle("is-error", Boolean(isError));
+    applyOrderFeedback(refs.feedback, text, isError);
   }
 
   async function loadTemplateBytes(docId) {
@@ -459,53 +455,21 @@ export function createImagingOrderModal({
     });
     refs.printAllBtn = printAllBtn;
 
-    const previewBtn = el(
-      "button",
-      {
-        className: "pdf-btn order-preview-btn",
-        type: "button",
-        dataset: { orderAction: "preview" },
-        title: "Ver vista previa del PDF antes de imprimir",
-        "aria-label": "Ver vista previa del PDF antes de imprimir",
-        onClick: () => handlePrintSingle({ previewOnly: true }),
-      },
-      [svgIcon("eye", 13)]
-    );
-    refs.previewBtn = previewBtn;
-
-    const printBtnLabel = el("span", { text: "Imprimir" });
-    refs.printBtnLabel = printBtnLabel;
-    const printBtn = el(
-      "button",
-      {
-        className: "pdf-btn primary",
-        type: "button",
-        dataset: { orderAction: "print" },
-        title: "Imprimir formulario activo en 1 clic",
-        onClick: () => handlePrintSingle({ previewOnly: false }),
-      },
-      [svgIcon("printer", 13), printBtnLabel]
-    );
-    refs.printBtn = printBtn;
-
-    const closeBtn = el("button", {
-      className: "pdf-btn back-nav-btn",
-      type: "button",
-      text: "← Volver",
-      title: "Volver a la vista anterior (Esc)",
-      "aria-label": "Volver desde orden de imágenes",
-      onClick: close,
+    const { topbar, previewBtn, printBtn, printBtnLabel } = buildOrderModalTopbar({
+      icon: "scan",
+      title: "Orden de imágenes",
+      backAriaLabel: "Volver desde orden de imágenes",
+      headerPatient,
+      extraActions: [printAllBtn],
+      previewTitle: "Ver vista previa del PDF antes de imprimir",
+      printTitle: "Imprimir formulario activo en 1 clic",
+      onClose: close,
+      onPreview: () => handlePrintSingle({ previewOnly: true }),
+      onPrint: () => handlePrintSingle({ previewOnly: false }),
     });
-
-    const topbar = el("div", { className: "order-modal-bar" }, [
-      closeBtn,
-      el("div", { className: "order-modal-title-wrap" }, [
-        el("span", { className: "order-modal-icon" }, [svgIcon("scan", 14)]),
-        el("span", { className: "order-modal-title", text: "Orden de imágenes" }),
-        headerPatient,
-      ]),
-      el("div", { className: "order-modal-actions" }, [printAllBtn, previewBtn, printBtn]),
-    ]);
+    refs.previewBtn = previewBtn;
+    refs.printBtn = printBtn;
+    refs.printBtnLabel = printBtnLabel;
 
     // 3-Form Tab Bar
     const tabButtons = clinical.IMAGING_DOC_ORDER.map((docId) => {

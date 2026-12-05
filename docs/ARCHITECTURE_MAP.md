@@ -29,8 +29,8 @@ flowchart TB
     BR["ui/bridge.js\nFrontera única chrome.* (runtime, storage local/sync/session, tabs)"]
     ST["ui/store.js\nEstado reactivo + slices sucios (incluye privacyMode, followActivePatient, openOnlyFilter)"]
     DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + hydrator.js + patient-extras.js\nSWR RAM (<50 ms) + Bóveda AES-GCM 256 (TTL 72h) + extras RAM LRU"]
-    DOM["lib/clinical/*\nDominio puro: normalizer, prescriptions, queries, patient-summary, patient-profile,\norders-{common,lab,imaging}, deidentify, ai-context, write-contracts"]
-    UI["Vistas, Controladores y Modales XSS-safe\nlist-view · detail-view · timeline-view · filter-bar · follow-patient · command-palette\npdf-viewer · print-host · rx-text · patient-summary · lab/imaging · ai · anamnesis-editor"]
+    DOM["lib/clinical/*\nDominio puro: normalizer, scheduled, prescriptions, queries, patient-summary, patient-profile,\norders-{common,lab,imaging}, deidentify, ai-context, write-contracts"]
+    UI["Vistas, Controladores y Modales XSS-safe\nlist-view · detail-header · detail-view · timeline-view · filter-bar · follow-patient · command-palette\npdf-viewer · print-host · rx-text · patient-summary · lab/imaging · ai · anamnesis-editor"]
     BR <--> ST
     DL <--> ST
     DOM --> ST
@@ -43,7 +43,7 @@ flowchart TB
 
 ### Gates de integridad exigidos por CI (`.github/workflows/ci.yml`)
 1. **Seguridad XSS/CSP:** cero `.innerHTML =`, `.outerHTML =`, `document.write(`, `eval(`, `new Function(` en raíz, `inpage/*.js`, `lib/**` y `ui/*.js`.
-2. **Frontera única MV3:** cero llamadas a `chrome.*` en `sidepanel.js` o `ui/*.js` fuera de `ui/bridge.js`.
+2. **Frontera única MV3:** cero llamadas a `chrome.*` en `sidepanel.js`, `ui/*.js` o `lib/clinical/*.js` fuera de `ui/bridge.js` (y verificación de paridad de IDs `sidepanel.html ↔ sidepanel.js`).
 3. **Inmutabilidad de estado:** cero mutaciones directas de `state.*` fuera de `ui/store.js`.
 4. **Paridad de inyección:** test contractual que verifica coincidencia exacta entre `manifest.json` y `INPAGE_CSS_FILES` / `INPAGE_SCRIPT_FILES` en `background.js`.
 5. **Tipado estático sin build step:** `tsc -p jsconfig.json --noEmit` con 0 errores y suite Node (`tests/*.test.mjs`) 100 % verde.
