@@ -2,7 +2,12 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.6.0`)
+## Funcionalidades principales (`v4.7.0`)
+
+- **Previsión FONASA/PRAIS automática, Teléfono 1-clic y Adjuntos externos del Gestor de Documentos (`v4.7.0`):**
+  - **Previsión real en Orden de Laboratorio (dejando N° de Ficha vacío):** consulta `inscripcion/usuarioAps` y preselecciona automáticamente **FONASA (`A/B/C/D`)** y **PRAIS** al abrir *Orden de laboratorio*, respetando siempre cambios manuales y manteniendo **`N° Ficha` vacío**.
+  - **Previsión y Teléfono copiables en Resumen clínico:** muestra la previsión del paciente y sus teléfonos formateados con copia en 1 clic (difuminados junto al Nombre/RUT cuando el *Modo privacidad* está activo).
+  - **Adjuntos externos (`General/GestorDocumento`):** muestra en el *Resumen clínico* los documentos externos vigentes del paciente (informes de imágenes, exámenes externos, epicrisis del continente) con fecha, origen, tamaño y botón 1-clic **`Abrir ↗`** mediante enlace SAS HTTPS oficial (o etiqueta `Restringido` si corresponde), más indicador discreto `Resumen · 📎N` en la barra de *Historial completo*.
 
 - **Impresión 1-clic + `👁` vista previa en Órdenes, `Rx ▾` en las 3 vistas y Modo privacidad (`v4.6.0`):**
   - **Impresión directa en 1 clic (Chrome y Opera):** en *Orden de laboratorio* y *Orden de imágenes* (*Solicitud*, *Contraste*, *Consentimiento* y *3 en 1*), **`🖨 Imprimir`** envía directo a pestaña completa de impresión sin pantalla intermedia, junto a un icono discreto **`👁`** para inspeccionar vista previa cuando se necesite.
@@ -101,6 +106,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │       ├── documents.js     # Documentos emitidos (Rx, OA, IC, Ex) y parámetros ReportePDF
 │       ├── queries.js       # Filtros, facetas Telemedicina/IC, agrupación por paciente, resúmenes
 │       ├── patient-summary.js # Agregador determinístico longitudinal sin IA (alergias, Dx, fármacos, OA/IC)
+│       ├── patient-profile.js # Normalizador de previsión (FONASA/PRAIS), teléfonos y adjuntos externos (GestorDocumento)
 │       ├── orders-common.js / orders-lab.js / orders-imaging.js / orders.js
 │       ├── deidentify.js    # Motor de desidentificación clínica (doble capa + verificador fail-closed)
 │       ├── ai-context.js    # Empaquetador ClinicalCaseV1, presupuesto de tokens y 5 presets clínicos

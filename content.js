@@ -59,6 +59,7 @@
       normalizePreviousRecipesCatalog,
       normalizePreviousDiagnosesCatalog,
       formatActiveMedsBriefList,
+      buildGestorDocumentoUrl,
     } = contracts;
 
     const API_BASE = `${origin}/API/api/rayen`;
@@ -1820,6 +1821,99 @@
 
       [ACTIONS.FETCH_DOCUMENT_PDF]: async (session, message) =>
         fetchReportPdf(session, message.doc),
+
+      [ACTIONS.FETCH_PATIENT_PROFILE_AND_ATTACHMENTS]: async (session, message) => {
+        const uid = await resolveUserId(session, {
+          idUsuario: Number(message.idUsuario || 0),
+          attentionId: Number(message.attentionId || 0),
+          idCita: Number(message.idCita || 0),
+          rutRaw: message.rutRaw || "",
+        });
+        if (!(uid > 0)) {
+          return {
+            ok: false,
+            code: ERROR_CODES.USER_ID_NOT_FOUND,
+            error: "No se pudo identificar al paciente para consultar previsión y adjuntos.",
+          };
+        }
+
+        const [profileRes, docsRes] = await Promise.all([
+          rayenFetch(
+            session,
+            `inscripcion/usuarioAps/ids=${encodeURIComponent(uid)};TraerTutor=true`,
+            { method: "GET", timeoutMs: 12000 }
+          ).catch(() => ({ ok: false, code: "", data: null })),
+          rayenFetch(
+            session,
+            `General/GestorDocumento/IdUsuario=${encodeURIComponent(
+              uid
+            )};TraerAsociacionDocumentos=true`,
+            { method: "GET", timeoutMs: 12000 }
+          ).catch(() => ({ ok: false, code: "", data: null })),
+        ]);
+
+        if (
+          profileRes?.code === ERROR_CODES.SESSION_EXPIRED ||
+          docsRes?.code === ERROR_CODES.SESSION_EXPIRED
+        ) {
+          return {
+            ok: false,
+            code: ERROR_CODES.SESSION_EXPIRED,
+            error: "Tu sesión en Eloísa expiró.",
+          };
+        }
+
+        const userAps = profileRes?.ok
+          ? Array.isArray(profileRes.data)
+            ? profileRes.data[0] || null
+            : profileRes.data || null
+          : null;
+        const attachments =
+          docsRes?.ok && Array.isArray(docsRes.data) ? docsRes.data : [];
+
+        return {
+          ok: true,
+          idUsuario: uid,
+          userAps,
+          attachments,
+        };
+      },
+
+      [ACTIONS.RESOLVE_ATTACHMENT_URL]: async (session, message) => {
+        const patientId = Number(message.patientId || message.idUsuario || 0);
+        const nodeId = Number(message.nodeId || session.nodeId || 0);
+        const pathAzure = String(message.pathAzure || "").trim();
+        if (!(patientId > 0) || !(nodeId > 0) || !pathAzure) {
+          return {
+            ok: false,
+            code: ERROR_CODES.INVALID_DOC,
+            error: "Faltan datos del documento adjunto para abrirlo.",
+          };
+        }
+
+        const tokenRes = await rayenFetch(
+          session,
+          `Autentificacion/TokenGestorDocumento/${encodeURIComponent(
+            patientId
+          )}/${encodeURIComponent(nodeId)}`,
+          { method: "GET", timeoutMs: 12000 }
+        );
+        if (!tokenRes.ok) return tokenRes;
+
+        const url = buildGestorDocumentoUrl({
+          tokenData: tokenRes.data,
+          patientId,
+          pathAzure,
+        });
+        if (!url) {
+          return {
+            ok: false,
+            code: ERROR_CODES.INVALID_DOC,
+            error: "No se pudo obtener un enlace seguro para abrir este adjunto.",
+          };
+        }
+        return { ok: true, url };
+      },
     };
 
     async function handleAction(message) {

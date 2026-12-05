@@ -8,6 +8,7 @@ import { debounce, copyTextToClipboard, svgIcon } from "./ui/dom.js";
 import {
   callEloisaBridge,
   openOrFocusEloisaTab,
+  openUrlInNewTab,
   loadStoredValue,
   saveStoredValue,
   removeStoredValue,
@@ -205,6 +206,131 @@ const pdfViewer = createPdfViewer({
   getAssetUrl: getExtensionAssetUrl,
 });
 
+const patientExtrasCache = new LruCache(40);
+/** @type {Map<string, Promise<any>>} */
+const patientExtrasInFlight = new Map();
+let patientExtrasEpoch = 0;
+
+function clearPatientExtrasState() {
+  patientExtrasEpoch += 1;
+  patientExtrasCache.clear();
+  patientExtrasInFlight.clear();
+}
+
+function getPatientExtrasKey(att) {
+  if (!att) return "";
+  if (Number(att.idUsuario) > 0) return `U:${Number(att.idUsuario)}`;
+  if (att.rutRaw) return `R:${att.rutRaw}`;
+  if (Number(att.id) > 0) return `A:${Number(att.id)}`;
+  return "";
+}
+
+function getCachedPatientExtras(att) {
+  if (!att) return null;
+  if (Number(att.idUsuario) > 0 && patientExtrasCache.has(`U:${Number(att.idUsuario)}`)) {
+    return patientExtrasCache.get(`U:${Number(att.idUsuario)}`);
+  }
+  if (att.rutRaw && patientExtrasCache.has(`R:${att.rutRaw}`)) {
+    return patientExtrasCache.get(`R:${att.rutRaw}`);
+  }
+  if (Number(att.id) > 0 && patientExtrasCache.has(`A:${Number(att.id)}`)) {
+    return patientExtrasCache.get(`A:${Number(att.id)}`);
+  }
+  return null;
+}
+
+async function loadPatientExtras(att) {
+  if (!att || !state.session?.loggedIn) return null;
+  const cached = getCachedPatientExtras(att);
+  if (cached) return cached;
+
+  const key = getPatientExtrasKey(att);
+  if (!key) return null;
+  if (patientExtrasInFlight.has(key)) return patientExtrasInFlight.get(key);
+
+  const epoch = patientExtrasEpoch;
+  const req = (async () => {
+    try {
+      const res = await callEloisaBridge({
+        action: ACTIONS.FETCH_PATIENT_PROFILE_AND_ATTACHMENTS,
+        idUsuario: Number(att.idUsuario || 0),
+        attentionId: Number(att.id) > 0 ? Number(att.id) : 0,
+        idCita: Number(att.idCita || 0),
+        rutRaw: att.rutRaw || "",
+      });
+      if (epoch !== patientExtrasEpoch) return null;
+      if (!res || !res.ok) {
+        if (res?.code === ERROR_CODES.SESSION_EXPIRED) {
+          handleSessionLost(res.error);
+        }
+        return null;
+      }
+      const entry = {
+        idUsuario: Number(res.idUsuario || att.idUsuario || 0),
+        profile: C.normalizePatientProfile(res.userAps),
+        attachments: C.normalizePatientAttachments(res.attachments),
+      };
+      if (entry.idUsuario > 0) patientExtrasCache.set(`U:${entry.idUsuario}`, entry);
+      if (att.rutRaw) patientExtrasCache.set(`R:${att.rutRaw}`, entry);
+      if (Number(att.id) > 0) patientExtrasCache.set(`A:${Number(att.id)}`, entry);
+      syncHistorySummaryBadge();
+      patientSummaryModal.refreshIfOpen();
+      return entry;
+    } catch {
+      return null;
+    } finally {
+      if (epoch === patientExtrasEpoch) {
+        patientExtrasInFlight.delete(key);
+        patientSummaryModal.refreshIfOpen();
+      }
+    }
+  })();
+
+  patientExtrasInFlight.set(key, req);
+  patientSummaryModal.refreshIfOpen();
+  return req;
+}
+
+async function handleOpenAttachment(doc) {
+  if (!doc || !doc.pathAzure || doc.restricted) return;
+  showToast(`Abriendo ${doc.fileName || "adjunto"}…`);
+  try {
+    const res = await callEloisaBridge({
+      action: ACTIONS.RESOLVE_ATTACHMENT_URL,
+      patientId: Number(doc.idUsuario || state.patientContext?.idUsuario || 0),
+      nodeId: Number(doc.idNodo || state.session?.nodeId || 0),
+      pathAzure: doc.pathAzure,
+    });
+    if (!res || !res.ok || !res.url) {
+      if (res?.code === ERROR_CODES.SESSION_EXPIRED) {
+        handleSessionLost(res.error);
+        return;
+      }
+      showToast((res && res.error) || "No se pudo abrir el documento adjunto.");
+      return;
+    }
+    openUrlInNewTab(res.url);
+  } catch {
+    showToast("No se pudo abrir el documento adjunto.");
+  }
+}
+
+function syncHistorySummaryBadge() {
+  if (!dom.btnHistorySummary) return;
+  if (state.mode !== "patientHistory") {
+    dom.btnHistorySummary.textContent = "Resumen";
+    return;
+  }
+  const ctx = state.patientContext || state.patientAttentions[0] || null;
+  const extras = getCachedPatientExtras(ctx);
+  const count = extras?.attachments?.length || 0;
+  dom.btnHistorySummary.textContent = count > 0 ? `Resumen · 📎${count}` : "Resumen";
+  dom.btnHistorySummary.title =
+    count > 0
+      ? `Resumen longitudinal del paciente · ${count} adjunto${count === 1 ? "" : "s"} externo${count === 1 ? "" : "s"}`
+      : "Resumen longitudinal instantáneo del paciente (sin IA)";
+}
+
 const labOrderModal = createLabOrderModal({
   modalEl: dom.labOrderModal,
   clinical: C,
@@ -213,6 +339,10 @@ const labOrderModal = createLabOrderModal({
   loadStoredGroups: () => loadSyncedValue(C.LAB_GROUPS_STORAGE_KEY),
   saveStoredGroups: (groups) => {
     saveSyncedValue(C.LAB_GROUPS_STORAGE_KEY, groups).catch(() => {});
+  },
+  loadPatientProfile: async (att) => {
+    const extras = await loadPatientExtras(att);
+    return extras ? extras.profile : null;
   },
   showToast,
 });
@@ -315,14 +445,21 @@ const patientSummaryModal = createPatientSummaryModal({
   clinical: C,
   onCopy: copyWithToast,
   onOpenFullHistory: (att) => openPatientFullHistory(att),
+  onOpenAttachment: handleOpenAttachment,
   getLiveContext: (seedAtt) => {
     if (state.mode === "patientHistory") {
+      const ctx = state.patientContext || seedAtt || state.patientAttentions[0] || null;
+      const extras = getCachedPatientExtras(ctx);
+      const key = getPatientExtrasKey(ctx);
       return {
         attentions: state.patientAttentions,
-        patientContext: state.patientContext || seedAtt,
+        patientContext: ctx,
         isFullHistory: true,
         rangeDays: state.patientHistoryRangeDays,
         loading: state.patientLoading,
+        profile: extras?.profile || null,
+        attachments: extras?.attachments || [],
+        extrasLoading: Boolean(key && patientExtrasInFlight.has(key)),
       };
     }
     const target = seedAtt || store.findAttentionById(store.getDisplayedAttentionId());
@@ -334,12 +471,17 @@ const patientSummaryModal = createPatientSummaryModal({
             a.id === target.id
         )
       : [];
+    const extras = getCachedPatientExtras(target);
+    const key = getPatientExtrasKey(target);
     return {
       attentions: matched,
       patientContext: target,
       isFullHistory: false,
       rangeDays: state.datePresetDays,
       loading: state.myLoading,
+      profile: extras?.profile || null,
+      attachments: extras?.attachments || [],
+      extrasLoading: Boolean(key && patientExtrasInFlight.has(key)),
     };
   },
 });
@@ -381,9 +523,12 @@ const commandPalette = createCommandPalette({
           id: "patient-summary",
           icon: "📋",
           title: "Resumen clínico del paciente (sin IA)",
-          subtitle: "Alergias · Diagnósticos · Fármacos · Controles / IC",
-          keywords: "resumen ficha consolidado alergias diagnosticos farmacos",
-          run: () => patientSummaryModal.open(att),
+          subtitle: "Previsión · Teléfono · Alergias · Dx · Fármacos · Adjuntos",
+          keywords: "resumen ficha consolidado alergias diagnosticos farmacos adjuntos telefono prevision",
+          run: () => {
+            patientSummaryModal.open(att);
+            loadPatientExtras(att).catch(() => {});
+          },
         },
         {
           id: "lab",
@@ -823,6 +968,7 @@ function updateHeaderUI() {
       .filter(Boolean)
       .join(" · ");
     dom.drilldownPatientSub.textContent = subMeta;
+    syncHistorySummaryBadge();
   }
 
   dom.selectDatePreset.value = String(state.datePresetDays);
@@ -880,6 +1026,7 @@ function handleOpenRxText(att, docs = []) {
 function handleSessionLost(message) {
   hydrator.cancel();
   dataLoader.resetTransientState();
+  clearPatientExtrasState();
   sessionCache.purge().catch(() => {});
   encryptedVault.purge().catch(() => {});
   labOrderModal.close();
@@ -908,6 +1055,7 @@ async function openPatientFullHistory(att) {
   dom.btnClearSearch.classList.add("hidden");
   syncRutLookupBar("");
   store.enterPatientHistory(att);
+  loadPatientExtras(att).catch(() => {});
   await dataLoader.loadPatientHistory();
 }
 
@@ -1058,6 +1206,7 @@ function bindEvents() {
       state.patientAttentions[0] ||
       state.patientContext;
     patientSummaryModal.open(seed);
+    if (seed) loadPatientExtras(seed).catch(() => {});
   });
   dom.btnHistoryTimeline.addEventListener("click", () => store.togglePatientHistoryView());
   dom.btnHistoryOnlyMine.addEventListener("click", () => store.togglePatientHistoryOnlyMine());
@@ -1216,6 +1365,7 @@ function bindEvents() {
         (state.session.fnpId !== s.fnpId || state.session.nodeId !== s.nodeId);
       if (wasLoggedOut || userChanged) {
         dataLoader.resetTransientState();
+        clearPatientExtrasState();
         if (userChanged) {
           sessionCache.purge().catch(() => {});
           encryptedVault.purge().catch(() => {});
