@@ -319,3 +319,35 @@ test("background INPAGE_CSS_FILES & INPAGE_SCRIPT_FILES match manifest.json exac
   assert.equal(injectedScripts.length, 1);
   assert.deepEqual(injectedScripts[0].files, manifestJs);
 });
+
+test("VAULT_DB_NAME single source of truth matches encrypted-vault and background logout purge", async () => {
+  const { VAULT_DB_NAME } = await import("../ui/encrypted-vault.js");
+  assert.equal(VAULT_DB_NAME, Contracts.VAULT_DB_NAME);
+
+  const deletedDbs = [];
+  const origIndexedDb = globalThis.indexedDB;
+  globalThis.indexedDB = {
+    deleteDatabase: (name) => {
+      deletedDbs.push(name);
+      return {};
+    },
+  };
+  try {
+    const ctrl = createBackgroundController({
+      contracts: Contracts,
+      chromeApi: {
+        runtime: { sendMessage: async () => {} },
+        storage: { session: { clear: async () => {} } },
+      },
+    });
+    ctrl.onMessage(
+      { type: Contracts.RUNTIME_EVENTS.SESSION_CHANGED, session: { loggedIn: false } },
+      {},
+      () => {}
+    );
+    assert.deepEqual(deletedDbs, [Contracts.VAULT_DB_NAME]);
+  } finally {
+    if (origIndexedDb === undefined) delete globalThis.indexedDB;
+    else globalThis.indexedDB = origIndexedDb;
+  }
+});

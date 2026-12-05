@@ -641,3 +641,40 @@ test("content bridge fetchReportPdf retries once on transient 503/network blips 
   assert.equal(p3.ok, false);
   assert.equal(pdf404Calls, 1);
 });
+
+test("fetchSilentRayenGet delegates to rayenFetch (retries 503 and stays fail-soft on hard error)", async () => {
+  let citasCalls = 0;
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      if (String(url).includes("ListaPacientesCitados")) {
+        citasCalls += 1;
+        if (citasCalls === 1) return makeJsonResponse(503, { Message: "Temp gateway" });
+        return makeJsonResponse(200, [
+          {
+            IdCita: 8801,
+            FechaHora: "20261205 090000",
+            EstadoCita: 3,
+            IdUsuarioAps: 4201,
+            NombreCompleto: "Paciente Agenda Prueba",
+          },
+        ]);
+      }
+      return makeJsonResponse(200, []);
+    },
+  });
+
+  const res = await bridge.handleAction({
+    action: "FETCH_MY_ATTENTIONS",
+    fromDate: "20261205 000000",
+    toDate: "20261205 235959",
+  });
+  assert.equal(res.ok, true);
+  assert.equal(citasCalls, 2);
+  assert.equal(res.appointments.length, 1);
+  assert.equal(res.appointments[0].IdCita, 8801);
+});

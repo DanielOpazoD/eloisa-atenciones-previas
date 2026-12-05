@@ -14,7 +14,9 @@
  *  - Zero direct extension API calls; 100 % unit-testable in Node 22 with real Web Crypto.
  */
 
-export const VAULT_DB_NAME = "eloisa_ap_vault_v1";
+import Contracts from "../lib/clinical/contracts.js";
+
+export const VAULT_DB_NAME = Contracts.VAULT_DB_NAME;
 export const VAULT_SCHEMA_VERSION = 1;
 export const VAULT_TTL_MS = 72 * 60 * 60 * 1000;
 export const VAULT_MAX_ENTRIES = 250;

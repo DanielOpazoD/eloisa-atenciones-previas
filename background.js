@@ -6,12 +6,12 @@
 ((root) => {
   const ELOISA_ORIGIN_PATTERN = "https://clinicohangaroa.eloisa.cl/*";
   const ELOISA_MAIN_URL = "https://clinicohangaroa.eloisa.cl/main";
-  const VAULT_DB_NAME = "eloisa_ap_vault_v1";
 
-  function defaultDeleteVaultDb() {
+  function defaultDeleteVaultDb(dbName) {
+    if (!dbName) return;
     try {
       if (typeof indexedDB !== "undefined" && typeof indexedDB.deleteDatabase === "function") {
-        indexedDB.deleteDatabase(VAULT_DB_NAME);
+        indexedDB.deleteDatabase(dbName);
       }
     } catch {
       // Best-effort local encrypted vault cleanup on logout
@@ -62,7 +62,7 @@
     aiProviders = null,
     fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
     delay = (ms) => new Promise((r) => setTimeout(r, ms)),
-    deleteVaultDb = defaultDeleteVaultDb,
+    deleteVaultDb = () => defaultDeleteVaultDb(contracts?.VAULT_DB_NAME),
   }) {
     const { ERROR_CODES, RUNTIME_EVENTS } = contracts;
 
