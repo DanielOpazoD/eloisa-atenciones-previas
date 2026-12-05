@@ -8,7 +8,7 @@
  *  - Protects unsaved prose on HTTP 409 / concurrency conflicts with 1-click copy & reload.
  *  - Strictly XSS-safe (`textContent` / DOM nodes only) and zero direct browser extension APIs.
  */
-import { el, svgIcon, copyTextToClipboard } from "./dom.js";
+import { el, svgIcon, copyTextToClipboard, createFocusRestorer } from "./dom.js";
 
 /**
  * @param {{
@@ -32,6 +32,7 @@ export function createAnamnesisEditorModal({
 }) {
   const { ACTIONS, ERROR_CODES } = clinical;
 
+  const focusRestorer = createFocusRestorer();
   let openFlag = false;
   let currentAtt = null;
   let currentSession = null;
@@ -520,6 +521,7 @@ export function createAnamnesisEditorModal({
       return false;
     }
 
+    if (!openFlag) focusRestorer.capture();
     currentAtt = att;
     currentSession = session;
     liveRecord = null;
@@ -540,6 +542,7 @@ export function createAnamnesisEditorModal({
   }
 
   function close() {
+    const wasOpen = openFlag;
     openFlag = false;
     loading = false;
     saving = false;
@@ -548,6 +551,7 @@ export function createAnamnesisEditorModal({
       modalEl.classList.add("hidden");
       modalEl.replaceChildren();
     }
+    if (wasOpen) focusRestorer.restore();
   }
 
   function isOpen() {
