@@ -1,4 +1,4 @@
-# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.8.0`)
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.9.0`)
 
 Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas`** (Panel Lateral + capa `inpage/` dentro de Eloísa) y mantiene documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`).
 
@@ -6,7 +6,7 @@ Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas
 
 ---
 
-## 1. Mapa actual de capas (`v4.8.0`)
+## 1. Mapa actual de capas (`v4.9.0`)
 
 ```mermaid
 flowchart TB
@@ -327,3 +327,4 @@ Antes de implementar cualquier función que escriba datos en Eloísa desde el Pa
 | **`v4.4.1–v4.5.1`** | **Entregado** | **Receta rápida en texto `Rx ▾`** sin PDF, **Resumen clínico longitudinal instantáneo sin IA** e **impresión unificada en Chrome y Opera** vía pestaña completa (`print.html`). | `ui/rx-text-modal.js`, `lib/clinical/patient-summary.js`, `ui/patient-summary-modal.js`, `ui/print-host.js`. |
 | **`v4.6.0–v4.7.0`** | **Entregado** | **Impresión 1-clic + `👁` vista previa** en órdenes, `Rx ▾` en Cronología, **Modo privacidad** (`Alt+P`), autocompletado de **Previsión FONASA/PRAIS** (dejando `N° Ficha` vacío), teléfono 1-clic y **Adjuntos externos (`GestorDocumento`)**. | `ui/lab-order-modal.js`, `ui/imaging-order-modal.js`, `lib/clinical/patient-profile.js`, `ui/timeline-view.js`. |
 | **`v4.8.0`** | **Entregado** | **🔗 Seguir automáticamente al paciente activo en Eloísa**, **`FarmacoEnUso`** longitudinal en Resumen clínico, **🔓 micro-aviso de atenciones abiertas** y **higiene modular del Panel Lateral** (`ui/patient-extras.js`, registro único de modales, poda de código/CSS muerto). | `ui/follow-patient.js`, `ui/patient-extras.js`, `ui/command-palette.js`, `ui/filter-bar.js`, `sidepanel.js`. |
+| **`v4.9.0`** | **Entregado** | **Cimientos de estabilidad, eficiencia y accesibilidad:** auto-desmontaje zombi MV3 en `inpage/dom.js`, separación de `scheduled.js` y `detail-header.js`, reintento único seguro en lecturas ante microcortes, memoización en `store.js`/`filter-bar.js`, restauración de foco en los 7 modales + `prefers-reduced-motion`, y comando `🩺 Estado del panel (sin PHI)`. | `inpage/dom.js`, `lib/clinical/scheduled.js`, `ui/detail-header.js`, `ui/health-status.js`, `content.js`, `ui/store.js`, `ui/dom.js`. |

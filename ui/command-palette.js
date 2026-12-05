@@ -196,6 +196,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *     toggleExpand: () => void,
  *     toggleFilters: () => void,
  *     refresh: () => void,
+ *     showHealthStatus?: () => void,
  *   },
  * }} ctx
  */
@@ -418,6 +419,17 @@ export function buildSidePanelCommands({
       run: () => actions.refresh(),
     }
   );
+
+  if (typeof actions.showHealthStatus === "function") {
+    cmds.push({
+      id: "health-status",
+      icon: "🩺",
+      title: "Estado del panel (diagnóstico sin PHI)",
+      subtitle: "Copia versión, conexión, bóveda cifrada y sync",
+      keywords: "estado salud diagnostico version boveda sync revisar",
+      run: () => actions.showHealthStatus(),
+    });
+  }
 
   return cmds;
 }

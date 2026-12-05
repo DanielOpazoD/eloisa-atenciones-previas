@@ -2,7 +2,13 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.8.0`)
+## Funcionalidades principales (`v4.9.0`)
+
+- **Estabilidad de red, fluidez silenciosa y accesibilidad (`v4.9.0`):**
+  - **Reintento seguro ante microcortes de red:** en [content.js](file:///Users/danielopao/Documents/eloisa-atenciones-previas/content.js), las lecturas idempotentes (`GET`, `HistorialAtencion`, `HistorialAtencionDetalle`) realizan 1 reintento automático con espera breve (~450 ms, respetando `AbortSignal`) ante errores `502`/`503`/`504`/`429` o microcortes de red — sin reintentar jamás escrituras `PUT`.
+  - **Memoización en el store y barra de filtros:** `getFilterFacets()` y `getVisibleAttentions()` se memoizan por versión de datos en `ui/store.js`, evitando recálculos y reconstrucciones redundantes de `<select>` al interactuar con el panel.
+  - **Restauración de foco en modales + `prefers-reduced-motion`:** los 7 diálogos del Panel Lateral restauran el foco de teclado limpiamente al cerrar con `Esc`, y respetan la preferencia de movimiento reducido del sistema.
+  - **Auto-desmontaje zombi MV3 y diagnóstico sin PHI (`Ctrl/Cmd + K` → `🩺 Estado del panel`):** los módulos in-page se desmontan automáticamente si recargas la extensión sin refrescar Eloísa, y el comando *Estado del panel* copia un diagnóstico estructural 100 % sin PHI (versión, conexión, bóveda cifrada y sync).
 
 - **Seguir paciente activo en Eloísa, `FarmacoEnUso` en Resumen clínico y micro-aviso de «Atenciones abiertas» (`v4.8.0`):**
   - **🔗 Seguir automáticamente al paciente activo en Eloísa (`Seguir` en barra superior o `Ctrl/Cmd + K`):** detecta al instante cuando cambias de paciente en *Pacientes citados* o abres su ficha en Eloísa y salta directo a su última atención o historial completo (incluso si nunca lo habías atendido antes mediante búsqueda por RUN), sin interrumpir nunca un modal abierto y sincronizando tu preferencia sin PHI.
@@ -138,6 +144,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
 │   ├── patient-extras.js    # Gestor RAM LRU de previsión, teléfonos, FarmacoEnUso y apertura SAS de adjuntos
 │   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
+│   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
 │   ├── timeline-view.js     # Cronología longitudinal continua (cortes de año + toggle Solo médicas)
 │   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable
 │   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo

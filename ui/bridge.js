@@ -273,6 +273,27 @@ export function getExtensionAssetUrl(relativePath) {
   return clean;
 }
 
+export function getExtensionVersion() {
+  try {
+    if (typeof chrome !== "undefined" && typeof chrome.runtime?.getManifest === "function") {
+      return String(chrome.runtime.getManifest()?.version || "");
+    }
+  } catch {
+    // Ignore outside Chrome runtime
+  }
+  return "";
+}
+
+export function isSyncStorageAvailable() {
+  try {
+    return Boolean(
+      typeof chrome !== "undefined" && typeof chrome.storage?.sync?.get === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** @type {Promise<any>|null} */
 let pdfLibLoadPromise = null;
 

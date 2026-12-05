@@ -26,6 +26,8 @@ import {
   subscribeSessionBroadcast,
   subscribeActivePatientBroadcast,
   getExtensionAssetUrl,
+  getExtensionVersion,
+  isSyncStorageAvailable,
   loadPdfLib,
   loadHhrLogoDataUrl,
 } from "./ui/bridge.js";
@@ -48,6 +50,7 @@ import { createRxTextModal } from "./ui/rx-text-modal.js";
 import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
+import { buildExtensionHealthReport } from "./ui/health-status.js";
 import { bindSplitResize, bindKeyboardShortcuts } from "./ui/shortcuts.js";
 
 const { ACTIONS, ERROR_CODES } = C;
@@ -195,6 +198,24 @@ function showToast(msg) {
 async function copyWithToast(text, successMsg) {
   await copyTextToClipboard(text);
   showToast(successMsg);
+}
+
+async function showPanelHealthStatus() {
+  const vaultStats = await encryptedVault.getStats();
+  const openCount = Number(store.getFilterFacets().openCount || 0);
+  const report = buildExtensionHealthReport({
+    version: getExtensionVersion(),
+    connected: Boolean(state.session?.loggedIn),
+    nodeId: Number(state.session?.nodeId || 0),
+    loadedCount: state.myAttentions.length,
+    openCount,
+    datePresetDays: state.datePresetDays,
+    vaultStats,
+    syncAvailable: isSyncStorageAvailable(),
+    followActivePatient: state.followActivePatient,
+    privacyMode: state.privacyMode,
+  });
+  await copyWithToast(report.text, report.toast);
 }
 
 const pdfViewer = createPdfViewer({
@@ -463,6 +484,9 @@ const commandPalette = createCommandPalette({
         toggleExpand: () => store.toggleReaderExpanded(),
         toggleFilters: () => dom.btnToggleOptions.click(),
         refresh: () => dom.btnRefresh.click(),
+        showHealthStatus: () => {
+          showPanelHealthStatus().catch(() => {});
+        },
       },
     });
   },

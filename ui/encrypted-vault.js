@@ -515,11 +515,25 @@ export function createEncryptedVault({
     }
   }
 
+  async function getStats() {
+    try {
+      const items = await storeBackend.listEncounterMeta();
+      return {
+        available: isCryptoAvailable(),
+        scopeActive: Boolean(lastVerifiedScope),
+        entries: Array.isArray(items) ? items.length : 0,
+      };
+    } catch {
+      return { available: isCryptoAvailable(), scopeActive: false, entries: 0 };
+    }
+  }
+
   return {
     ensureClinicianScope,
     getClosedEncounter,
     putClosedEncounter,
     deleteEncounter,
+    getStats,
     purge,
   };
 }

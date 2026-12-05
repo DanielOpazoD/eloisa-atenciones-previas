@@ -5,6 +5,9 @@ import * as clinical from "../lib/clinical/index.js";
 import { createStore } from "../ui/store.js";
 import { createPatientExtrasManager } from "../ui/patient-extras.js";
 import { buildSidePanelCommands } from "../ui/command-palette.js";
+import { buildExtensionHealthReport } from "../ui/health-status.js";
+import { createEncryptedVault } from "../ui/encrypted-vault.js";
+import { createMemoryVaultBackend } from "./helpers/memory-vault-backend.mjs";
 import {
   resolvePrintableOrderPatient,
   applyOrderFeedback,
@@ -305,4 +308,98 @@ test("shared order helpers resolve printable patient, update feedback, and wire 
   } finally {
     env.restore();
   }
+});
+
+test("buildExtensionHealthReport and encryptedVault.getStats produce strictly zero-PHI diagnostics and wire into Ctrl/Cmd+K", async () => {
+  const backend = createMemoryVaultBackend();
+  const vault = createEncryptedVault({
+    backend,
+    now: () => Date.parse("2026-12-05T12:00:00Z"),
+  });
+  const session = { loggedIn: true, nodeId: 5576, fnpId: 101, professionalName: "Dr. Secreto" };
+  await vault.ensureClinicianScope(session);
+  await vault.putClosedEncounter(
+    session,
+    {
+      id: 9501,
+      idCita: 19501,
+      idUsuario: 777,
+      fechaRaw: "20261201 100000",
+      fechaTs: Date.parse("2026-12-01T10:00:00Z"),
+      estadoAtencion: 2,
+      isScheduledOnly: false,
+      enmendaciones: [],
+      fechaPostCierre: "",
+      flags: { abierta: false, enmendada: false, esIntegracion: false, esVacuna: false },
+    },
+    { detail: { IdAtencion: 9501 }, idUsuario: 777 }
+  );
+
+  const stats = await vault.getStats();
+  assert.equal(stats.available, true);
+  assert.equal(stats.scopeActive, true);
+  assert.equal(stats.entries, 1);
+
+  const report = buildExtensionHealthReport({
+    version: "4.9.0",
+    connected: true,
+    nodeId: 5576,
+    loadedCount: 42,
+    openCount: 2,
+    datePresetDays: 30,
+    vaultStats: stats,
+    syncAvailable: true,
+    followActivePatient: true,
+    privacyMode: false,
+  });
+
+  assert.equal(report.text.includes("Versión: v4.9.0"), true);
+  assert.equal(report.text.includes("Conectada (Nodo #5576)"), true);
+  assert.equal(report.text.includes("42 (2 abiertas)"), true);
+  assert.equal(report.text.includes("Activa (1 cerradas cifradas)"), true);
+  assert.equal(report.text.includes("Sincronización de preferencias: Disponible"), true);
+  assert.equal(report.text.includes("Seguir paciente=Sí"), true);
+  assert.equal(report.text.includes("Dr. Secreto"), false);
+  assert.equal(report.toast.includes("v4.9.0"), true);
+  assert.equal(report.toast.includes("Bóveda: 1"), true);
+
+  // Command palette exposes health-status when callback is provided
+  let healthTriggered = 0;
+  const cmds = buildSidePanelCommands({
+    state: {
+      mode: "mine",
+      session,
+      followActivePatient: true,
+      privacyMode: false,
+      readerExpanded: false,
+      openOnlyFilter: false,
+    },
+    activeAttention: null,
+    openCount: 0,
+    clinical,
+    actions: {
+      openSummary: () => {},
+      clinicalAction: () => {},
+      openRxText: () => {},
+      openFullHistory: () => {},
+      printOption: () => {},
+      copyRut: () => {},
+      toggleTimeline: () => {},
+      backToMine: () => {},
+      toggleOpenOnly: () => {},
+      toggleFollowPatient: () => {},
+      focusSearch: () => {},
+      togglePrivacyMode: () => {},
+      toggleExpand: () => {},
+      toggleFilters: () => {},
+      refresh: () => {},
+      showHealthStatus: () => {
+        healthTriggered += 1;
+      },
+    },
+  });
+  const healthCmd = cmds.find((c) => c.id === "health-status");
+  assert.ok(healthCmd);
+  healthCmd.run();
+  assert.equal(healthTriggered, 1);
 });
