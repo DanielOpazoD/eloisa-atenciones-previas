@@ -428,3 +428,144 @@ test("rayenFetch treats HTTP 410 as revoked SESSION_EXPIRED without attempting r
   assert.equal(res.code, "SESSION_EXPIRED");
   assert.equal(refreshCalled, false);
 });
+
+test("rayenFetch retries once on transient 502/503/network errors for safe reads, never for 404 or PUT writes", async () => {
+  // 1. Direct GET transient 503 -> retries once and succeeds
+  let getCalls = 0;
+  const retryGetBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      getCalls += 1;
+      if (getCalls === 1) return makeJsonResponse(503, { Message: "Service Unavailable" });
+      return makeJsonResponse(200, {
+        connection: "https://storage.example.blob.core.windows.net/docs/99",
+        sas: "sv=2024-01-01&sig=ok",
+      });
+    },
+  });
+  const r1 = await retryGetBridge.handleAction({
+    action: "RESOLVE_ATTACHMENT_URL",
+    patientId: 99,
+    nodeId: 5576,
+    pathAzure: "docs/a.pdf",
+  });
+  assert.equal(r1.ok, true);
+  assert.equal(getCalls, 2);
+
+  // 2. Read-only POST (HistorialAtencionDetalle) transient network error -> retries once and succeeds
+  let netCalls = 0;
+  const retryNetBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      netCalls += 1;
+      if (netCalls === 1) throw new TypeError("Failed to fetch");
+      return makeJsonResponse(200, { IdAtencion: 778 });
+    },
+  });
+  const r2 = await retryNetBridge.handleAction({
+    action: "FETCH_ATTENTION_DETAIL",
+    attentionId: 778,
+    idCita: 1778,
+    idUsuario: 99,
+    skipFullHydrate: true,
+  });
+  assert.equal(r2.ok, true);
+  assert.equal(netCalls, 2);
+
+  // 3. POST HistorialAtencion (retrySafe read) transient 502 -> retries once and succeeds
+  let histCalls = 0;
+  const retryHistBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      if (String(url).includes("ListaPacientesCitados")) return makeJsonResponse(200, []);
+      histCalls += 1;
+      if (histCalls === 1) return makeJsonResponse(502, { Message: "Bad Gateway" });
+      return makeJsonResponse(200, [{ Id: 801, Fecha: "20261203 100000" }]);
+    },
+  });
+  const r3 = await retryHistBridge.handleAction({
+    action: "FETCH_MY_ATTENTIONS",
+    fromDate: "20261201 000000",
+    toDate: "20261204 235959",
+  });
+  assert.equal(r3.ok, true);
+  assert.equal(histCalls, 2);
+
+  // 4. GET HTTP 404 must NOT retry
+  let notFoundCalls = 0;
+  const notFoundBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async () => {
+      notFoundCalls += 1;
+      return makeJsonResponse(404, { Message: "Not Found" });
+    },
+  });
+  const r4 = await notFoundBridge.handleAction({
+    action: "FETCH_ATTENTION_DETAIL",
+    attentionId: 779,
+    idCita: 1779,
+    idUsuario: 99,
+    skipFullHydrate: true,
+  });
+  assert.equal(r4.ok, false);
+  assert.equal(notFoundCalls, 1);
+
+  // 5. PUT SAVE_ANAMNESIS must NEVER retry on 503 (strict write idempotency safety)
+  let putCalls = 0;
+  const writeBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async (_url, init) => {
+      if (init?.method === "PUT") {
+        putCalls += 1;
+        return makeJsonResponse(503, { Message: "Unavailable" });
+      }
+      return makeJsonResponse(200, [
+        {
+          Id: 9001,
+          IdAtencion: 9001,
+          IdCita: 19001,
+          IdUsuarioAps: 500,
+          IdFuncionarioPrestador: 100001,
+          IdNodo: 5576,
+          Estado: 1,
+          TimeStamp: "ts-1",
+          Anamnesis: { MotivoConsulta: "Control", HistoriaEnfermedad: "Previo" },
+        },
+      ]);
+    },
+  });
+  const fetched = await writeBridge.handleAction({
+    action: "FETCH_OPEN_ATTENTION_FOR_EDIT",
+    idCita: 19001,
+    attentionId: 9001,
+  });
+  assert.equal(fetched.ok, true);
+  const r5 = await writeBridge.handleAction({
+    action: "SAVE_ANAMNESIS",
+    record: fetched.record,
+    motivoConsulta: "Control",
+    historiaEnfermedad: "Actualizado",
+  });
+  assert.equal(r5.ok, false);
+  assert.equal(putCalls, 1);
+});

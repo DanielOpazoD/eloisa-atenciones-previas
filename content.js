@@ -7,6 +7,29 @@
   const PRODUCTO = "5";
   const VERSION_PRODUCTO = "2";
   const REQUEST_TIMEOUT_MS = 30000;
+  const DEFAULT_TRANSIENT_RETRY_DELAY_MS = 450;
+  const TRANSIENT_RETRY_STATUSES = new Set([429, 502, 503, 504]);
+
+  /**
+   * Abort-aware brief delay used strictly before retrying idempotent read requests
+   * on transient gateway/network blips. Resolves `false` if aborted while waiting.
+   */
+  function waitRetryDelay(ms, signal) {
+    if (signal && signal.aborted) return Promise.resolve(false);
+    const delay = Math.max(0, Number(ms) || 0);
+    if (delay === 0) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        clearTimeout(tid);
+        resolve(false);
+      };
+      const tid = setTimeout(() => {
+        if (signal) signal.removeEventListener("abort", onAbort);
+        resolve(true);
+      }, delay);
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
 
   function safeJsonParse(value) {
     if (value == null) return null;
@@ -41,6 +64,7 @@
     doc = typeof document !== "undefined" ? document : null,
     origin = typeof window !== "undefined" ? window.location.origin : "",
     getHref = () => (typeof window !== "undefined" ? window.location.href : ""),
+    retryDelayMs = DEFAULT_TRANSIENT_RETRY_DELAY_MS,
   }) {
     const {
       ACTIONS,
@@ -249,6 +273,9 @@
     }
 
     async function rayenFetch(session, path, options = {}) {
+      const method = String(options.method || "GET").toUpperCase();
+      const canRetryTransient =
+        !options._retriedTransient && (method === "GET" || options.retrySafe === true);
       const controller = new AbortController();
       let timedOut = false;
       let externalAborted = false;
@@ -279,7 +306,7 @@
 
       try {
         const response = await fetchImpl(`${API_BASE}/${path}`, {
-          method: options.method || "GET",
+          method,
           headers: buildHeaders(session),
           credentials: "same-origin",
           body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -311,6 +338,22 @@
             error:
               "Tu sesión en Eloísa expiró o requiere reingreso. Inicia sesión nuevamente en Eloísa.",
           };
+        }
+
+        if (!response.ok && canRetryTransient && TRANSIENT_RETRY_STATUSES.has(response.status)) {
+          clearTimeout(timer);
+          if (options.abortKey && activeControllers.get(options.abortKey) === controller) {
+            activeControllers.delete(options.abortKey);
+          }
+          const shouldContinue = await waitRetryDelay(retryDelayMs, options.signal);
+          if (!shouldContinue) {
+            return {
+              ok: false,
+              code: ERROR_CODES.ABORTED,
+              error: "Consulta reemplazada por una solicitud más reciente.",
+            };
+          }
+          return await rayenFetch(session, path, { ...options, _retriedTransient: true });
         }
 
         const rawText = await response.text();
@@ -357,6 +400,21 @@
               "La consulta tardó demasiado en responder. Intenta con un rango de fechas más acotado.",
           };
         }
+        if (canRetryTransient && !externalAborted) {
+          clearTimeout(timer);
+          if (options.abortKey && activeControllers.get(options.abortKey) === controller) {
+            activeControllers.delete(options.abortKey);
+          }
+          const shouldContinue = await waitRetryDelay(retryDelayMs, options.signal);
+          if (!shouldContinue) {
+            return {
+              ok: false,
+              code: ERROR_CODES.ABORTED,
+              error: "Consulta reemplazada por una solicitud más reciente.",
+            };
+          }
+          return await rayenFetch(session, path, { ...options, _retriedTransient: true });
+        }
         return {
           ok: false,
           code: ERROR_CODES.NETWORK_ERROR,
@@ -393,6 +451,7 @@
         body: standardBody,
         timeoutMs: 35000,
         signal,
+        retrySafe: true,
       });
 
       let usedLightweightFallback = false;
@@ -528,6 +587,7 @@
         method: "POST",
         body,
         timeoutMs,
+        retrySafe: true,
       });
     }
 
@@ -1366,6 +1426,7 @@
           method: "POST",
           body: { Id: Number(attentionId), IdUsuario: resolvedUserId },
           timeoutMs: 20000,
+          retrySafe: true,
         });
 
         const fullPromise =
