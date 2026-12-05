@@ -483,3 +483,114 @@ test("createPrintController dispatches current PDF, medical-only filter, and ful
   assert.equal(lastHtmlReport.ok, true);
   assert.equal(lastHtmlReport.html, "REPORT:Ficha clínica completa:2");
 });
+
+test("minimalist detail hides empty docs bar, shows ← Lista when expanded, separates history split ratio, and renders timeline year dividers + Solo médicas", () => {
+  const env = installUiEnv();
+  try {
+    const store = createStore({ LruCache, RequestGate, clinical });
+    store.setSession({ loggedIn: true, fnpId: 100001, doctorName: "Dr. Test", nodeName: "HHR" });
+
+    // Separate split ratio per mode
+    store.setSplitRatio(0.42, { persist: true });
+    assert.equal(store.getActiveSplitRatio(), 0.42);
+    assert.equal(store.serializePreferences().historySplitRatio, 0.30);
+
+    const med2026 = clinical.normalizeAttention({
+      Id: 601,
+      IdUsuario: 901,
+      Fecha: "20261110 100000",
+      RutPaciente: "123456785",
+      NombreCompleto: "María José González Pérez",
+      EdadTexto: "58 años 3 meses",
+      IdSexo: 2,
+      TipoDeAtencion: "Control Medicina Interna",
+      FuncionariosPrestadores: [{ Id: 100001, NombreCompleto: "Dr. Test", IdInstrumento: 7, Instrumento: "Médico" }],
+      Diagnosticos: [{ DescripcionClasificacion: "HTA" }],
+    });
+    const enf2025 = clinical.normalizeAttention({
+      Id: 602,
+      IdUsuario: 901,
+      Fecha: "20250915 090000",
+      RutPaciente: "123456785",
+      NombreCompleto: "María José González Pérez",
+      TipoDeAtencion: "Control Enfermería",
+      FuncionariosPrestadores: [{ Id: 200002, NombreCompleto: "Enf. Prueba", IdInstrumento: 3, Instrumento: "Enfermero(a)" }],
+    });
+
+    store.state.myAttentions = [med2026];
+    store.pinAttention(601);
+
+    const dom = {
+      detailEmpty: createFakeElement("div"),
+      detailContentWrap: createFakeElement("div"),
+      detailBody: createFakeElement("article"),
+    };
+
+    let collapsed = 0;
+    const detailView = createDetailView({
+      dom,
+      store,
+      clinical,
+      callbacks: {
+        onCopy: () => {},
+        onOpenHistory: () => {},
+        onPrintOption: () => {},
+        onOpenDoc: () => {},
+        onOpenDocGroup: () => {},
+        onSelectFromTimeline: () => {},
+        onCollapseReader: () => {
+          collapsed += 1;
+          store.setReaderExpanded(false);
+        },
+        onToggleTimelineOnlyMedical: () => store.toggleTimelineOnlyMedical(),
+      },
+    });
+
+    detailView.render();
+
+    // 1. Zero documents -> NO .docs-bar rendered at all (no "Sin receta" noise!)
+    assert.equal(dom.detailBody.querySelector(".docs-bar"), null);
+    // 2. Clean name omits 2nd given name ("María González Pérez") & no ← Lista while not expanded
+    assert.equal(dom.detailBody.querySelector(".patient-banner-name")?.textContent, "María González Pérez");
+    assert.equal(dom.detailBody.querySelector(".banner-back-list-btn"), null);
+
+    // 3. Expanding reader shows ← Lista in patient banner; clicking it collapses cleanly
+    store.setReaderExpanded(true);
+    detailView.render();
+    const backBtn = dom.detailBody.querySelector(".banner-back-list-btn");
+    assert.ok(backBtn && backBtn.textContent.includes("Lista"));
+    backBtn.click();
+    assert.equal(collapsed, 1);
+    assert.equal(store.state.readerExpanded, false);
+
+    // 4. Enter patient history -> uses independent historySplitRatio (0.30) and preserves mine ratio (0.42)
+    store.enterPatientHistory(med2026);
+    assert.equal(store.getActiveSplitRatio(), 0.30);
+    store.setSplitRatio(0.28);
+    assert.equal(store.state.historySplitRatio, 0.28);
+    assert.equal(store.state.splitRatio, 0.42);
+
+    store.state.patientAttentions = [med2026, enf2025];
+    store.setPatientHistoryView("timeline");
+    detailView.render();
+
+    // 5. Timeline renders year dividers (2026 & 2025), dims non-medical entry, and filters with Solo médicas
+    const years = dom.detailBody.querySelectorAll(".timeline-year-sep").map((n) => n.dataset.timelineYear);
+    assert.deepEqual(years, ["2026", "2025"]);
+    assert.equal(dom.detailBody.querySelectorAll(".timeline-entry.is-non-medical").length, 1);
+
+    const medToggle = dom.detailBody.querySelector('[data-timeline-action="toggle-medical"]');
+    assert.ok(medToggle);
+    medToggle.click();
+    detailView.render();
+    assert.equal(dom.detailBody.querySelectorAll(".timeline-entry").length, 1);
+    assert.deepEqual(
+      dom.detailBody.querySelectorAll(".timeline-year-sep").map((n) => n.dataset.timelineYear),
+      ["2026"]
+    );
+
+    detailView.destroy();
+  } finally {
+    env.restore();
+  }
+});
