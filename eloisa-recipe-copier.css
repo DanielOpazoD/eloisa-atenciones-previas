@@ -797,3 +797,195 @@
 .eap-ux-toast.eap-rc-hidden {
   display: none;
 }
+
+/* Tier 3 Ergonomics: Pacientes citados (summary bar, instant filter, React-safe state badges, Copy RUN) */
+.eap-ag-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px 0;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.eap-ag-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eap-ag-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.eap-ag-stat {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.eap-ag-stat.is-total {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.eap-ag-stat.is-done {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.eap-ag-stat.is-open {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.eap-ag-stat.is-pending {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.eap-ag-stat.is-noshow {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.eap-ag-stat.is-filtered {
+  background: #f0fdfa;
+  border-color: #5eead4;
+  color: #0f766e;
+}
+
+.eap-ag-search {
+  width: 240px;
+  max-width: 100%;
+  height: 28px;
+  font-size: 12px;
+}
+
+.eap-ag-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.eap-ag-chip {
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.eap-ag-chip:hover {
+  border-color: #0d9488;
+  color: #0f766e;
+}
+
+.eap-ag-chip.is-active {
+  background: #0d9488;
+  border-color: #0d9488;
+  color: #ffffff;
+}
+
+.eap-ag-row-hidden {
+  display: none !important;
+}
+
+/* React-safe status coloring on native Estado <td> (zero text-node mutation) */
+td.eap-ag-status-cell {
+  font-weight: 650 !important;
+  white-space: nowrap;
+}
+
+td.eap-ag-status-cell::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: currentColor;
+}
+
+td.eap-ag-st-iniciado {
+  color: #b45309 !important;
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
+
+td.eap-ag-st-agendado {
+  color: #1d4ed8 !important;
+  box-shadow: inset 3px 0 0 #3b82f6;
+}
+
+td.eap-ag-st-espera {
+  color: #0f766e !important;
+  box-shadow: inset 3px 0 0 #14b8a6;
+}
+
+td.eap-ag-st-completado {
+  color: #047857 !important;
+  box-shadow: inset 3px 0 0 #10b981;
+}
+
+td.eap-ag-st-inasistente {
+  color: #b91c1c !important;
+  box-shadow: inset 3px 0 0 #ef4444;
+}
+
+td.eap-ag-st-pendiente,
+td.eap-ag-st-cancelado {
+  color: #475569 !important;
+  box-shadow: inset 3px 0 0 #94a3b8;
+}
+
+/* 1-click Copy RUN button inside Eloísa's selected-patient alert banner */
+.eap-ag-copy-run-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 10px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  border: 1px solid #0d9488;
+  background: #ffffff;
+  color: #0f766e;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.eap-ag-copy-run-btn:hover {
+  background: #0d9488;
+  color: #ffffff;
+}

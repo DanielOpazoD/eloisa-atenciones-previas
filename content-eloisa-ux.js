@@ -1,9 +1,11 @@
 /**
- * Tier 2 In-Page Eloísa Ergonomics & Navigation Suite (`clinicohangaroa.eloisa.cl/main`):
+ * Tier 2 & Tier 3 In-Page Eloísa Ergonomics & Navigation Suite (`clinicohangaroa.eloisa.cl/main`):
  *  - Snippets / `/macro` bar + 1-click "💊 Fármacos activos" inside Anamnesis & Indicaciones
  *  - Smart `Ctrl/Cmd + S` to trigger Guardar/Agregar on the topmost open Eloísa drawer
  *  - `Ctrl/Cmd + K` Quick Navigation Command Palette across Eloísa encounter sections & tools
  *  - Non-blocking Pre-Close Readiness Strip (`Anamnesis · Dx · Actividad · Rx · OA`)
+ *  - "Pacientes citados" ergonomics: React-safe state coloring, live day summary, instant filter bar,
+ *    and 1-click "📋 Copiar RUN" button inside the patient info banner
  *
  * Strictly XSS-safe (`document.createElement` + `textContent` only; zero `innerHTML`).
  * Zero PHI persisted (only user-defined generic clinical text templates in localStorage).
@@ -64,6 +66,7 @@
       findOpenDrawerByHeader,
       readLocalPrefs,
       writeLocalPrefs,
+      copyTextSafe,
     } = domHelper;
 
     // =========================================================================
@@ -688,6 +691,34 @@
         }
       }
 
+      const agendaSearch = /** @type {HTMLInputElement|null} */ (
+        doc?.querySelector?.('[data-eap-ag-search="1"]')
+      );
+      if (agendaSearch && isVisibleElement(agendaSearch)) {
+        cmds.push({
+          id: "act-agenda-search",
+          icon: "🔎",
+          title: "Filtrar pacientes citados",
+          subtitle: "Enfoca el buscador instantáneo de la agenda",
+          run: () => {
+            if (typeof agendaSearch.focus === "function") agendaSearch.focus();
+          },
+        });
+      }
+
+      const copyRunBtn = /** @type {HTMLButtonElement|null} */ (
+        doc?.querySelector?.('[data-eap-ag-copy-run="1"]')
+      );
+      if (copyRunBtn && isVisibleElement(copyRunBtn)) {
+        cmds.push({
+          id: "act-copy-run",
+          icon: "📋",
+          title: "Copiar RUN del paciente seleccionado",
+          subtitle: "Copia RUTCONDV desde la barra de Pacientes citados",
+          run: () => copyRunBtn.click(),
+        });
+      }
+
       return cmds;
     }
 
@@ -856,12 +887,389 @@
     }
 
     // =========================================================================
+    // 4. TIER 3: ERGONOMÍA DE "PACIENTES CITADOS" + COPIAR RUN 1-CLIC
+    //    (100 % React-safe: solo clases CSS en <tr>/<td>, nunca muta nodos texto)
+    // =========================================================================
+
+    const STATUS_CLASSES = [
+      "eap-ag-st-agendado",
+      "eap-ag-st-espera",
+      "eap-ag-st-iniciado",
+      "eap-ag-st-completado",
+      "eap-ag-st-inasistente",
+      "eap-ag-st-pendiente",
+      "eap-ag-st-cancelado",
+    ];
+
+    let agendaFilterQuery = "";
+    let agendaFilterState = "all"; // "all" | "pending" | "iniciado" | "completado" | "inasistente"
+    let agendaBarEl = null;
+    let agendaSearchInputEl = null;
+    let agendaSummaryEl = null;
+    let agendaChipsEl = null;
+    let lastAgendaSig = "";
+
+    function findPacientesCitadosTable() {
+      if (!doc) return null;
+      const tables = doc.querySelectorAll("table");
+      for (let t = 0; t < Math.min(tables.length, 12); t += 1) {
+        const table = tables[t];
+        if (!isVisibleElement(table)) continue;
+        const headerCells = table.querySelectorAll("thead th, thead td");
+        const rowCells =
+          headerCells.length > 0
+            ? headerCells
+            : table.querySelector("tr")?.querySelectorAll("th, td") || [];
+        if (rowCells.length < 3) continue;
+
+        /** @type {{ hora?: number, estado?: number, nombre?: number, razon?: number, tipoAtencion?: number }} */
+        const colMap = {};
+        for (let c = 0; c < rowCells.length; c += 1) {
+          const h = normalizeText(rowCells[c].textContent || "");
+          if (h.includes("hora cita")) colMap.hora = c;
+          else if (h === "estado") colMap.estado = c;
+          else if (h === "nombre") colMap.nombre = c;
+          else if (h.includes("razon")) colMap.razon = c;
+          else if (h.includes("tipo de atencion") || h.includes("tipo atencion")) colMap.tipoAtencion = c;
+        }
+        if (colMap.hora != null && colMap.estado != null && colMap.nombre != null) {
+          return { table, colMap };
+        }
+      }
+      return null;
+    }
+
+    function ensureAgendaBar(table) {
+      if (!doc || !table) return null;
+      const anchor =
+        (table.parentNode &&
+          table.parentNode.classList?.contains("table-responsive") &&
+          table.parentNode.parentNode)
+          ? table.parentNode
+          : table;
+      const host = anchor.parentNode;
+      if (!host) return null;
+
+      if (agendaBarEl && agendaBarEl.parentNode === host) {
+        return agendaBarEl;
+      }
+
+      const stale = doc.querySelector('[data-eap-agenda-bar="1"]');
+      if (stale) stale.remove();
+
+      agendaSummaryEl = makeEl(doc, "div", {
+        className: "eap-ag-summary",
+        dataset: { eapAgSummary: "1" },
+      });
+
+      agendaChipsEl = makeEl(doc, "div", {
+        className: "eap-ag-chips",
+        dataset: { eapAgChips: "1" },
+      });
+
+      agendaSearchInputEl = makeEl(doc, "input", {
+        className: "eap-rc-input eap-ag-search",
+        type: "search",
+        placeholder: "Filtrar citados por nombre, estado o tipo…",
+        "aria-label": "Filtrar pacientes citados",
+        dataset: { eapAgSearch: "1" },
+        value: agendaFilterQuery,
+        onInput: (e) => {
+          agendaFilterQuery = String(e.target.value || "");
+          syncAgendaErgonomics();
+        },
+        onKeydown: (e) => {
+          if (e.key === "Escape" && agendaFilterQuery) {
+            e.preventDefault();
+            agendaFilterQuery = "";
+            agendaSearchInputEl.value = "";
+            syncAgendaErgonomics();
+          }
+        },
+      });
+      agendaSearchInputEl.value = agendaFilterQuery;
+
+      agendaBarEl = makeEl(
+        doc,
+        "div",
+        {
+          className: "eap-ag-bar",
+          dataset: { eapAgendaBar: "1" },
+        },
+        [
+          makeEl(doc, "div", { className: "eap-ag-row-top" }, [
+            agendaSummaryEl,
+            agendaSearchInputEl,
+          ]),
+          agendaChipsEl,
+        ]
+      );
+
+      if (typeof host.insertBefore === "function") {
+        host.insertBefore(agendaBarEl, anchor);
+      } else {
+        host.appendChild(agendaBarEl);
+      }
+      lastAgendaSig = "";
+      return agendaBarEl;
+    }
+
+    function matchesAgendaFilter(statusKey, searchableText) {
+      if (agendaFilterState === "pending") {
+        if (
+          statusKey !== "agendado" &&
+          statusKey !== "espera" &&
+          statusKey !== "iniciado" &&
+          statusKey !== "pendiente"
+        ) {
+          return false;
+        }
+      } else if (agendaFilterState !== "all" && statusKey !== agendaFilterState) {
+        return false;
+      }
+
+      const q = normalizeText(agendaFilterQuery);
+      if (!q) return true;
+      const tokens = q.split(" ").filter(Boolean);
+      return tokens.every((tok) => searchableText.includes(tok));
+    }
+
+    function syncAgendaErgonomics() {
+      if (!doc) return null;
+      const found = findPacientesCitadosTable();
+      if (!found) {
+        if (agendaBarEl) {
+          agendaBarEl.remove();
+          agendaBarEl = null;
+          agendaSearchInputEl = null;
+          agendaSummaryEl = null;
+          agendaChipsEl = null;
+          lastAgendaSig = "";
+          agendaFilterQuery = "";
+          agendaFilterState = "all";
+        }
+        return null;
+      }
+
+      const { table, colMap } = found;
+      ensureAgendaBar(table);
+
+      const bodyRows = table.querySelectorAll("tbody tr");
+      const rows = bodyRows.length > 0 ? bodyRows : table.querySelectorAll("tr");
+
+      const counts = {
+        total: 0,
+        shown: 0,
+        iniciado: 0,
+        agendado: 0,
+        espera: 0,
+        completado: 0,
+        inasistente: 0,
+        pendiente: 0,
+        cancelado: 0,
+      };
+
+      for (let r = 0; r < rows.length; r += 1) {
+        const tr = rows[r];
+        const tds = tr.querySelectorAll("td");
+        if (tds.length < 3) continue;
+
+        const hora = String(tds[colMap.hora]?.textContent || "").trim();
+        const estadoRaw = String(tds[colMap.estado]?.textContent || "").trim();
+        const nombre = String(tds[colMap.nombre]?.textContent || "").trim();
+        const statusTd = tds[colMap.estado];
+
+        // Empty filler rows in Eloísa's agenda table: ensure untouched and visible
+        if (!nombre || !/^\d{1,2}:\d{2}/.test(hora)) {
+          tr.classList?.remove("eap-ag-row-hidden");
+          if (statusTd?.classList) {
+            statusTd.classList.remove("eap-ag-status-cell", ...STATUS_CLASSES);
+          }
+          continue;
+        }
+
+        const classified =
+          typeof contracts.classifyAppointmentStatus === "function"
+            ? contracts.classifyAppointmentStatus({ estadoCita: estadoRaw })
+            : { key: "agendado", label: estadoRaw || "Agendado" };
+        const statusKey = classified.key || "agendado";
+
+        counts.total += 1;
+        if (statusKey in counts) counts[statusKey] += 1;
+
+        // Strictly CSS-only styling on React-owned <td> (zero text-node mutation)
+        if (statusTd?.classList) {
+          const targetClass = `eap-ag-st-${statusKey}`;
+          for (const cls of STATUS_CLASSES) {
+            if (cls !== targetClass) statusTd.classList.remove(cls);
+          }
+          statusTd.classList.add("eap-ag-status-cell", targetClass);
+        }
+
+        const razon = colMap.razon != null ? String(tds[colMap.razon]?.textContent || "") : "";
+        const tipoAt =
+          colMap.tipoAtencion != null ? String(tds[colMap.tipoAtencion]?.textContent || "") : "";
+        const searchable = normalizeText(`${hora} ${estadoRaw} ${nombre} ${razon} ${tipoAt}`);
+
+        const visible = matchesAgendaFilter(statusKey, searchable);
+        tr.classList?.toggle("eap-ag-row-hidden", !visible);
+        if (visible) counts.shown += 1;
+      }
+
+      const toAttend = counts.iniciado + counts.agendado + counts.espera + counts.pendiente;
+      const sig = `${counts.total}|${counts.shown}|${counts.completado}|${counts.iniciado}|${toAttend}|${counts.inasistente}|${agendaFilterState}|${agendaFilterQuery}`;
+
+      if (sig !== lastAgendaSig && agendaSummaryEl && agendaChipsEl) {
+        lastAgendaSig = sig;
+
+        const summaryNodes = [
+          makeEl(doc, "span", {
+            className: "eap-ag-stat is-total",
+            text: `Citados: ${counts.total}`,
+          }),
+          makeEl(doc, "span", {
+            className: "eap-ag-stat is-done",
+            text: `✓ ${counts.completado} completados`,
+          }),
+          makeEl(doc, "span", {
+            className: "eap-ag-stat is-open",
+            text: `🔓 ${counts.iniciado} iniciados`,
+          }),
+          makeEl(doc, "span", {
+            className: "eap-ag-stat is-pending",
+            text: `⏳ ${counts.agendado + counts.espera + counts.pendiente} por iniciar`,
+          }),
+        ];
+        if (counts.inasistente > 0) {
+          summaryNodes.push(
+            makeEl(doc, "span", {
+              className: "eap-ag-stat is-noshow",
+              text: `✕ ${counts.inasistente} inasistentes`,
+            })
+          );
+        }
+        if (agendaFilterState !== "all" || agendaFilterQuery.trim()) {
+          summaryNodes.push(
+            makeEl(doc, "span", {
+              className: "eap-ag-stat is-filtered",
+              text: `Mostrando ${counts.shown}/${counts.total}`,
+            })
+          );
+        }
+        agendaSummaryEl.replaceChildren(...summaryNodes);
+
+        const filterDefs = [
+          { key: "all", label: `Todos (${counts.total})`, show: true },
+          { key: "pending", label: `Por atender (${toAttend})`, show: true },
+          {
+            key: "iniciado",
+            label: `Iniciados (${counts.iniciado})`,
+            show: counts.iniciado > 0 || agendaFilterState === "iniciado",
+          },
+          { key: "completado", label: `Completados (${counts.completado})`, show: true },
+          {
+            key: "inasistente",
+            label: `Inasistentes (${counts.inasistente})`,
+            show: counts.inasistente > 0 || agendaFilterState === "inasistente",
+          },
+        ];
+
+        agendaChipsEl.replaceChildren(
+          ...filterDefs
+            .filter((f) => f.show)
+            .map((f) =>
+              makeEl(doc, "button", {
+                className: `eap-ag-chip${agendaFilterState === f.key ? " is-active" : ""}`,
+                type: "button",
+                dataset: { eapAgFilter: f.key },
+                text: f.label,
+                onClick: (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  agendaFilterState = f.key;
+                  syncAgendaErgonomics();
+                },
+              })
+            )
+        );
+      }
+
+      return counts;
+    }
+
+    function syncCopyRunButton() {
+      if (!doc) return null;
+      const alerts = doc.querySelectorAll(".alert, .alert-info, [role='alert'], .card-body > div");
+      let matchedBanner = null;
+      let cleanRun = "";
+
+      for (let i = 0; i < Math.min(alerts.length, 20); i += 1) {
+        const el = /** @type {HTMLElement} */ (alerts[i]);
+        if (!isVisibleElement(el)) continue;
+        // Skip our own containers
+        if (el.dataset?.eapAgendaBar === "1" || el.dataset?.eapPreclose === "1") continue;
+        const txt = String(el.textContent || "").trim();
+        if (!txt || txt.length > 320) continue;
+        const m = txt.match(/su\s+run\s+es\s+([0-9.\-kK]{7,13})/i);
+        if (m && m[1]) {
+          matchedBanner = el;
+          cleanRun = m[1].replace(/[^0-9kK]/g, "").toUpperCase();
+          break;
+        }
+      }
+
+      const existing = /** @type {HTMLButtonElement|null} */ (
+        doc.querySelector('[data-eap-ag-copy-run="1"]')
+      );
+
+      if (!matchedBanner || !cleanRun) {
+        if (existing) existing.remove();
+        return null;
+      }
+
+      if (existing && existing.parentNode === matchedBanner) {
+        existing.dataset.runValue = cleanRun;
+        return cleanRun;
+      }
+
+      if (existing) existing.remove();
+
+      const btn = makeEl(doc, "button", {
+        className: "eap-ag-copy-run-btn",
+        type: "button",
+        dataset: { eapAgCopyRun: "1", runValue: cleanRun },
+        title: "Copiar RUN sin puntos ni guion (RUTCONDV)",
+        text: "📋 Copiar RUN",
+        onClick: async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const currentRun = btn.dataset.runValue || cleanRun;
+          if (!currentRun) return;
+          const ok = await copyTextSafe(currentRun, win, doc);
+          if (ok) {
+            btn.textContent = "✓ RUN copiado";
+            showToast(`✓ RUN copiado (${currentRun})`);
+            setTimeout(() => {
+              if (btn) btn.textContent = "📋 Copiar RUN";
+            }, 1400);
+          } else {
+            showToast("No se pudo copiar el RUN al portapapeles.");
+          }
+        },
+      });
+      matchedBanner.appendChild(btn);
+      return cleanRun;
+    }
+
+    // =========================================================================
     // LIFECYCLE
     // =========================================================================
 
     function syncAll() {
       syncSnippetBars();
       syncPreCloseIndicator();
+      syncAgendaErgonomics();
+      syncCopyRunButton();
     }
 
     let observer = null;
@@ -908,6 +1316,8 @@
       syncAll,
       syncSnippetBars,
       syncPreCloseIndicator,
+      syncAgendaErgonomics,
+      syncCopyRunButton,
       triggerTopDrawerSave,
       openQuickNav,
       closeQuickNav,
