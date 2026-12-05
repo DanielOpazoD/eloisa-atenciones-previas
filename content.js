@@ -33,6 +33,8 @@
 
   function createContentBridge({
     contracts,
+    domHelper = root.EloisaInPageDom ||
+      (typeof require === "function" ? require("./content-eloisa-dom.js") : null),
     fetchImpl = globalThis.fetch?.bind(globalThis),
     storage = typeof window !== "undefined" ? window.localStorage : null,
     sessionStore = typeof window !== "undefined" ? window.sessionStorage : null,
@@ -667,26 +669,14 @@
     }
 
     function extractSelectedBannerInfoFromDom() {
-      if (!doc) return null;
+      if (!doc || !domHelper?.findSelectedPatientBanner) return null;
       try {
-        const alerts = doc.querySelectorAll(
-          ".alert, .alert-info, [role='alert'], .card-body > div"
-        );
-        for (let i = 0; i < Math.min(alerts.length, 15); i += 1) {
-          const text = String(alerts[i].textContent || "").trim();
-          if (!text || text.length > 260) continue;
-          const runMatch = text.match(/su\s+run\s+es\s+([0-9.\-kK]{7,13})/i);
-          if (!runMatch || !runMatch[1]) continue;
-          const ageMatch = text.match(/Paciente\s+de\s+(\d+\s+a[ñn]os?(?:\s+\d+\s+mes(?:es)?)?|\d+\s+mes(?:es)?|\d+\s+d[ií]as?)/i);
-          return {
-            rutRaw: runMatch[1].replace(/[^0-9kK]/g, "").toUpperCase(),
-            ageText: ageMatch ? ageMatch[1].replace(/\s+0\s+d[ií]a.*$/i, "").trim() : "",
-          };
-        }
+        const banner = domHelper.findSelectedPatientBanner(doc);
+        if (!banner) return null;
+        return { rutRaw: banner.rutRaw, ageText: banner.ageText };
       } catch {
-        // Ignore DOM read errors
+        return null;
       }
-      return null;
     }
 
     /**
@@ -695,41 +685,11 @@
      * Completado, Inasistente, etc.) and caching by day in RAM.
      */
     function readScheduledAppointmentsFromDom(session) {
-      if (!doc) return null;
+      if (!doc || !domHelper?.findPacientesCitadosTable) return null;
       try {
-        const tables = doc.querySelectorAll("table");
-        let targetTable = null;
-        let colMap = null;
-
-        for (let t = 0; t < Math.min(tables.length, 12); t += 1) {
-          const table = tables[t];
-          const headerCells = table.querySelectorAll("thead th, thead td");
-          const rowCells =
-            headerCells.length > 0
-              ? headerCells
-              : table.querySelector("tr")?.querySelectorAll("th, td") || [];
-          if (rowCells.length < 3) continue;
-
-          const map = {};
-          for (let c = 0; c < rowCells.length; c += 1) {
-            const h = normalizeColHeader(rowCells[c].textContent);
-            if (h.includes("hora cita")) map.hora = c;
-            else if (h === "estado") map.estado = c;
-            else if (h === "nombre") map.nombre = c;
-            else if (h.includes("tipo cupo")) map.tipoCupo = c;
-            else if (h.includes("llegada")) map.llegada = c;
-            else if (h.includes("llamada")) map.llamada = c;
-            else if (h.includes("razon")) map.razon = c;
-            else if (h.includes("tipo de atencion") || h.includes("tipo atencion")) map.tipoAtencion = c;
-          }
-          if (map.hora != null && map.estado != null && map.nombre != null) {
-            targetTable = table;
-            colMap = map;
-            break;
-          }
-        }
-
-        if (!targetTable || !colMap) return null;
+        const found = domHelper.findPacientesCitadosTable(doc);
+        if (!found) return null;
+        const { table: targetTable, colMap } = found;
 
         const ymd = extractDateKeyFromPacientesCitadosDom();
         const bannerInfo = extractSelectedBannerInfoFromDom();
@@ -912,27 +872,20 @@
           return { rutRaw: rut.replace(/[^0-9kK]/g, "").toUpperCase(), name };
         }
 
-        const alerts = doc.querySelectorAll(
-          ".alert, .alert-info, [role='alert'], .card-body > div"
-        );
-        for (let i = 0; i < Math.min(alerts.length, 15); i += 1) {
-          const text = alerts[i].textContent || "";
-          if (text.length > 260) continue;
-          const runMatch = text.match(/su\s+run\s+es\s+([0-9.\-kK]{7,13})/i);
-          if (runMatch && runMatch[1]) {
-            const selectedRow = doc.querySelector(
-              "tr.selected, tr.table-active, tr[style*='background']"
-            );
-            let name = "";
-            if (selectedRow) {
-              const tds = selectedRow.querySelectorAll("td");
-              if (tds.length >= 3) name = (tds[2].textContent || "").trim();
-            }
-            return {
-              rutRaw: runMatch[1].replace(/[^0-9kK]/g, "").toUpperCase(),
-              name,
-            };
+        const bannerInfo = extractSelectedBannerInfoFromDom();
+        if (bannerInfo?.rutRaw) {
+          const selectedRow = doc.querySelector(
+            "tr.selected, tr.table-active, tr[style*='background']"
+          );
+          let name = "";
+          if (selectedRow) {
+            const tds = selectedRow.querySelectorAll("td");
+            if (tds.length >= 3) name = (tds[2].textContent || "").trim();
           }
+          return {
+            rutRaw: bannerInfo.rutRaw,
+            name,
+          };
         }
 
         const headers = doc.querySelectorAll(
@@ -1925,6 +1878,7 @@
 
   const bridge = createContentBridge({
     contracts: root.EloisaContracts,
+    domHelper: root.EloisaInPageDom,
   });
   root.__ELOISA_CONTENT_BRIDGE__ = bridge;
 

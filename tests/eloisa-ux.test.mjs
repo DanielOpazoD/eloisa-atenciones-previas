@@ -544,3 +544,47 @@ test("Tier 3: 1-click Copiar RUN injects into blue alert banner, updates on row 
     restore();
   }
 });
+
+test("registerDomSync coalesces multiple in-page modules onto 1 shared MutationObserver and disconnects on last unsubscribe", async () => {
+  const { fakeDoc: doc, fakeWin: win, restore } = installFakeDom();
+  try {
+    let created = 0;
+    let disconnected = 0;
+    let triggerMutation = null;
+
+    class FakeMutationObserver {
+      constructor(cb) {
+        created += 1;
+        triggerMutation = cb;
+      }
+      observe() {}
+      disconnect() {
+        disconnected += 1;
+      }
+    }
+    win.MutationObserver = FakeMutationObserver;
+
+    const hits = [];
+    const u1 = DomHelper.registerDomSync(doc, win, () => hits.push("m1"), { debounceMs: 10 });
+    const u2 = DomHelper.registerDomSync(doc, win, () => hits.push("m2"), { debounceMs: 10 });
+    const u3 = DomHelper.registerDomSync(doc, win, () => hits.push("m3"), { debounceMs: 10 });
+
+    assert.equal(created, 1);
+    assert.equal(DomHelper.getActiveDomObserverCount(doc), 1);
+
+    triggerMutation();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.deepEqual(hits, ["m1", "m2", "m3"]);
+
+    u1();
+    u2();
+    assert.equal(disconnected, 0);
+    assert.equal(DomHelper.getActiveDomObserverCount(doc), 1);
+
+    u3();
+    assert.equal(disconnected, 1);
+    assert.equal(DomHelper.getActiveDomObserverCount(doc), 0);
+  } finally {
+    restore();
+  }
+});

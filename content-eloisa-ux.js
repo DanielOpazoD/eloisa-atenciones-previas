@@ -67,33 +67,14 @@
       readLocalPrefs,
       writeLocalPrefs,
       copyTextSafe,
+      registerDomSync,
+      findPacientesCitadosTable,
+      findSelectedPatientBanner,
+      showToast: showSharedToast,
+      clearToast: clearSharedToast,
     } = domHelper;
 
-    // =========================================================================
-    // FLOATING MICRO-TOAST (non-intrusive feedback inside Eloísa)
-    // =========================================================================
-
-    let toastEl = null;
-    let toastTimer = null;
-
-    function showToast(msg) {
-      if (!doc || !doc.body || !msg) return;
-      if (!toastEl || !toastEl.parentNode) {
-        toastEl = makeEl(doc, "div", {
-          id: "eapUxToast",
-          className: "eap-ux-toast eap-rc-hidden",
-          role: "status",
-          "aria-live": "polite",
-        });
-        doc.body.appendChild(toastEl);
-      }
-      toastEl.textContent = String(msg);
-      toastEl.classList.remove("eap-rc-hidden");
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        if (toastEl) toastEl.classList.add("eap-rc-hidden");
-      }, cfg.toastMs);
-    }
+    const showToast = (msg) => showSharedToast(doc, msg, cfg.toastMs);
 
     // =========================================================================
     // 1. SNIPPETS / MACROS + 1-CLIC "💊 FÁRMACOS ACTIVOS" EN ANAMNESIS E INDICACIONES
@@ -909,36 +890,6 @@
     let agendaChipsEl = null;
     let lastAgendaSig = "";
 
-    function findPacientesCitadosTable() {
-      if (!doc) return null;
-      const tables = doc.querySelectorAll("table");
-      for (let t = 0; t < Math.min(tables.length, 12); t += 1) {
-        const table = tables[t];
-        if (!isVisibleElement(table)) continue;
-        const headerCells = table.querySelectorAll("thead th, thead td");
-        const rowCells =
-          headerCells.length > 0
-            ? headerCells
-            : table.querySelector("tr")?.querySelectorAll("th, td") || [];
-        if (rowCells.length < 3) continue;
-
-        /** @type {{ hora?: number, estado?: number, nombre?: number, razon?: number, tipoAtencion?: number }} */
-        const colMap = {};
-        for (let c = 0; c < rowCells.length; c += 1) {
-          const h = normalizeText(rowCells[c].textContent || "");
-          if (h.includes("hora cita")) colMap.hora = c;
-          else if (h === "estado") colMap.estado = c;
-          else if (h === "nombre") colMap.nombre = c;
-          else if (h.includes("razon")) colMap.razon = c;
-          else if (h.includes("tipo de atencion") || h.includes("tipo atencion")) colMap.tipoAtencion = c;
-        }
-        if (colMap.hora != null && colMap.estado != null && colMap.nombre != null) {
-          return { table, colMap };
-        }
-      }
-      return null;
-    }
-
     function ensureAgendaBar(table) {
       if (!doc || !table) return null;
       const anchor =
@@ -1036,7 +987,7 @@
 
     function syncAgendaErgonomics() {
       if (!doc) return null;
-      const found = findPacientesCitadosTable();
+      const found = findPacientesCitadosTable(doc);
       if (!found) {
         if (agendaBarEl) {
           agendaBarEl.remove();
@@ -1199,24 +1150,9 @@
 
     function syncCopyRunButton() {
       if (!doc) return null;
-      const alerts = doc.querySelectorAll(".alert, .alert-info, [role='alert'], .card-body > div");
-      let matchedBanner = null;
-      let cleanRun = "";
-
-      for (let i = 0; i < Math.min(alerts.length, 20); i += 1) {
-        const el = /** @type {HTMLElement} */ (alerts[i]);
-        if (!isVisibleElement(el)) continue;
-        // Skip our own containers
-        if (el.dataset?.eapAgendaBar === "1" || el.dataset?.eapPreclose === "1") continue;
-        const txt = String(el.textContent || "").trim();
-        if (!txt || txt.length > 320) continue;
-        const m = txt.match(/su\s+run\s+es\s+([0-9.\-kK]{7,13})/i);
-        if (m && m[1]) {
-          matchedBanner = el;
-          cleanRun = m[1].replace(/[^0-9kK]/g, "").toUpperCase();
-          break;
-        }
-      }
+      const banner = findSelectedPatientBanner(doc);
+      const matchedBanner = banner ? banner.element : null;
+      const cleanRun = banner ? banner.rutRaw : "";
 
       const existing = /** @type {HTMLButtonElement|null} */ (
         doc.querySelector('[data-eap-ag-copy-run="1"]')
@@ -1272,8 +1208,7 @@
       syncCopyRunButton();
     }
 
-    let observer = null;
-    let syncTimer = null;
+    let unsubscribeDomSync = null;
 
     function start() {
       if (!doc) return;
@@ -1281,29 +1216,19 @@
       if (typeof doc.addEventListener === "function") {
         doc.addEventListener("keydown", onGlobalKeydown);
       }
-      const ObserverCtor = win?.MutationObserver || globalThis.MutationObserver;
-      if (typeof ObserverCtor === "function" && doc.body) {
-        observer = new ObserverCtor(() => {
-          if (syncTimer) clearTimeout(syncTimer);
-          syncTimer = setTimeout(syncAll, cfg.observerDebounceMs);
+      if (!unsubscribeDomSync && typeof registerDomSync === "function") {
+        unsubscribeDomSync = registerDomSync(doc, win, syncAll, {
+          debounceMs: cfg.observerDebounceMs,
         });
-        observer.observe(doc.body, { childList: true, subtree: true });
       }
     }
 
     function stop() {
-      if (syncTimer) {
-        clearTimeout(syncTimer);
-        syncTimer = null;
+      if (unsubscribeDomSync) {
+        unsubscribeDomSync();
+        unsubscribeDomSync = null;
       }
-      if (toastTimer) {
-        clearTimeout(toastTimer);
-        toastTimer = null;
-      }
-      if (observer) {
-        observer.disconnect();
-        observer = null;
-      }
+      clearSharedToast(doc);
       if (doc && typeof doc.removeEventListener === "function") {
         doc.removeEventListener("keydown", onGlobalKeydown);
       }

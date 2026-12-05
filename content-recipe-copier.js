@@ -35,47 +35,11 @@
     { value: "30:4", label: "30 días para todos", duration: 30, unitId: 4 },
   ]);
 
-  function normalizeText(str) {
-    return String(str || "")
-      .trim()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/\s+/g, " ");
-  }
-
-  function makeEl(doc, tag, attrs = {}, children = []) {
-    const node = doc.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (v == null || v === false) continue;
-      if (k === "className") node.className = v;
-      else if (k === "text") node.textContent = String(v);
-      else if (k === "value") node.value = String(v);
-      else if (k === "checked") node.checked = Boolean(v);
-      else if (k === "disabled") node.disabled = Boolean(v);
-      else if (k === "dataset" && typeof v === "object") {
-        for (const [dk, dv] of Object.entries(v)) {
-          if (dv != null) node.dataset[dk] = String(dv);
-        }
-      } else if (k.startsWith("on") && typeof v === "function") {
-        node.addEventListener(k.slice(2).toLowerCase(), v);
-      } else {
-        node.setAttribute(k, v === true ? "" : String(v));
-      }
-    }
-    const list = Array.isArray(children) ? children : [children];
-    for (const child of list) {
-      if (child == null || child === false) continue;
-      node.appendChild(
-        typeof child === "string" ? doc.createTextNode(child) : child
-      );
-    }
-    return node;
-  }
-
   function createRecipeCopierController({
     contracts,
     bridge,
+    domHelper = root.EloisaInPageDom ||
+      (typeof require === "function" ? require("./content-eloisa-dom.js") : null),
     doc = typeof document !== "undefined" ? document : null,
     win = typeof window !== "undefined" ? window : null,
     timing = {},
@@ -87,73 +51,21 @@
       buildDrugSearchQueries,
       matchArticleOption,
     } = contracts;
+    const {
+      normalizeText,
+      makeEl,
+      sleep,
+      isVisibleElement,
+      clickButtonByLabel,
+      registerDomSync,
+    } = domHelper;
 
-    const sleep = (ms) =>
-      ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve();
-
-    async function waitFor(predicate, timeoutMs) {
-      const start = Date.now();
-      while (true) {
-        const res = predicate();
-        if (res) return res;
-        if (Date.now() - start >= timeoutMs) return null;
-        await sleep(cfg.pollMs);
-      }
-    }
-
-    function dispatchSafeEvent(target, type, CtorName = "Event", init = {}) {
-      if (!target) return;
-      if (typeof target.dispatchEvent === "function") {
-        const Ctor = (win && win[CtorName]) || globalThis[CtorName] || globalThis.Event;
-        if (typeof Ctor === "function") {
-          target.dispatchEvent(new Ctor(type, { bubbles: true, cancelable: true, ...init }));
-          return;
-        }
-      }
-      if (typeof target.dispatch === "function") {
-        target.dispatch(type, init);
-      }
-    }
-
-    /**
-     * Sets an input/textarea/select value using React-compatible native prototype setters
-     * so React controlled components always receive the updated value cleanly.
-     */
-    function setReactValue(el, rawVal) {
-      if (!el) return;
-      const val = String(rawVal ?? "");
-      try {
-        const tag = String(el.tagName || "").toUpperCase();
-        const proto =
-          tag === "TEXTAREA"
-            ? win?.HTMLTextAreaElement?.prototype
-            : tag === "SELECT"
-              ? win?.HTMLSelectElement?.prototype
-              : win?.HTMLInputElement?.prototype;
-        const desc = proto ? Object.getOwnPropertyDescriptor(proto, "value") : null;
-        if (desc && typeof desc.set === "function") {
-          desc.set.call(el, val);
-        } else {
-          el.value = val;
-        }
-      } catch {
-        el.value = val;
-      }
-      dispatchSafeEvent(el, "input", "Event");
-      dispatchSafeEvent(el, "change", "Event");
-    }
-
-    function isVisibleElement(el) {
-      if (!el) return false;
-      if (el.classList?.contains("treatment-anim-close") || el.classList?.contains("addDocument-anim-close")) {
-        return false;
-      }
-      if (typeof el.closest === "function") {
-        const closedDrawer = el.closest(".treatment-anim-close, .addDocument-anim-close");
-        if (closedDrawer) return false;
-      }
-      return true;
-    }
+    const waitFor = (predicate, timeoutMs) => domHelper.waitFor(predicate, timeoutMs, cfg.pollMs);
+    const dispatchSafeEvent = (target, type, CtorName = "Event", init = {}) =>
+      domHelper.dispatchSafeEvent(target, type, CtorName, init, win);
+    const setReactValue = (el, rawVal) => domHelper.setReactValue(el, rawVal, win);
+    const findModalByText = (pattern) =>
+      domHelper.findModalByText(doc, pattern, ["eapRecipeCopyOverlay"]);
 
     /**
      * Finds Eloísa's currently open "Agregar receta" / "Modificar receta" drawer.
@@ -221,31 +133,6 @@
         if (val && label) opts.push({ value: val, label });
       }
       return opts;
-    }
-
-    function findModalByText(pattern) {
-      if (!doc) return null;
-      const modals = doc.querySelectorAll(".modal.show, .modal[role='dialog'], [role='dialog']");
-      for (const m of modals) {
-        if (m.id === "eapRecipeCopyOverlay") continue;
-        const txt = String(m.textContent || "");
-        if (pattern.test(txt)) return m;
-      }
-      return null;
-    }
-
-    function clickButtonByLabel(container, labelRe) {
-      if (!container || typeof container.querySelectorAll !== "function") return false;
-      const buttons = container.querySelectorAll("button");
-      for (const btn of buttons) {
-        if (btn.disabled) continue;
-        const txt = String(btn.textContent || "").trim();
-        if (labelRe.test(txt)) {
-          btn.click();
-          return true;
-        }
-      }
-      return false;
     }
 
     async function closeAddPrescriptionDrawerCleanly() {
@@ -1357,8 +1244,7 @@
       return true;
     }
 
-    let observer = null;
-    let syncTimer = null;
+    let unsubscribeDomSync = null;
 
     function onDocKeydown(e) {
       if (e.key === "Escape" && isModalOpen && !running) {
@@ -1373,24 +1259,17 @@
       if (typeof doc.addEventListener === "function") {
         doc.addEventListener("keydown", onDocKeydown);
       }
-      const ObserverCtor = win?.MutationObserver || globalThis.MutationObserver;
-      if (typeof ObserverCtor === "function" && doc.body) {
-        observer = new ObserverCtor(() => {
-          if (syncTimer) clearTimeout(syncTimer);
-          syncTimer = setTimeout(syncTriggerButton, cfg.observerDebounceMs);
+      if (!unsubscribeDomSync && typeof registerDomSync === "function") {
+        unsubscribeDomSync = registerDomSync(doc, win, syncTriggerButton, {
+          debounceMs: cfg.observerDebounceMs,
         });
-        observer.observe(doc.body, { childList: true, subtree: true });
       }
     }
 
     function stop() {
-      if (syncTimer) {
-        clearTimeout(syncTimer);
-        syncTimer = null;
-      }
-      if (observer) {
-        observer.disconnect();
-        observer = null;
+      if (unsubscribeDomSync) {
+        unsubscribeDomSync();
+        unsubscribeDomSync = null;
       }
       if (doc && typeof doc.removeEventListener === "function") {
         doc.removeEventListener("keydown", onDocKeydown);
@@ -1417,10 +1296,11 @@
   if (root.__ELOISA_RECIPE_COPIER_INITIALIZED__) return;
   root.__ELOISA_RECIPE_COPIER_INITIALIZED__ = true;
 
-  if (root.EloisaContracts && root.__ELOISA_CONTENT_BRIDGE__) {
+  if (root.EloisaContracts && root.__ELOISA_CONTENT_BRIDGE__ && root.EloisaInPageDom) {
     const controller = createRecipeCopierController({
       contracts: root.EloisaContracts,
       bridge: root.__ELOISA_CONTENT_BRIDGE__,
+      domHelper: root.EloisaInPageDom,
     });
     controller.start();
     root.__ELOISA_RECIPE_COPIER__ = controller;

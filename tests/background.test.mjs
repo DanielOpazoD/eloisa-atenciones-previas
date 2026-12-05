@@ -1,11 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const Contracts = require("../lib/rayen-contracts.js");
 const AiProviders = require("../lib/ai/providers.js");
-const { rankCandidateTabs, createBackgroundController } = require("../background.js");
+const {
+  rankCandidateTabs,
+  createBackgroundController,
+  INPAGE_CSS_FILES,
+  INPAGE_SCRIPT_FILES,
+} = require("../background.js");
 
 test("rankCandidateTabs prioritizes focused active /main tab cleanly", () => {
   const ranked = rankCandidateTabs(
@@ -285,4 +291,38 @@ test("handleAiRequest enforces optional_host_permissions, blocks raw PHI, and di
   assert.equal(ok.ok, true);
   assert.equal(ok.text, "Resumen seguro generado.");
   assert.equal(fetchCount, 1);
+});
+
+test("background INPAGE_CSS_FILES & INPAGE_SCRIPT_FILES match manifest.json exactly and injectCompatIntoOpenEloisaTabs injects full suite", async () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(new URL("../manifest.json", import.meta.url), "utf8")
+  );
+  const manifestCss = (manifest.content_scripts || []).flatMap((cs) => cs.css || []);
+  const manifestJs = (manifest.content_scripts || []).flatMap((cs) => cs.js || []);
+
+  assert.deepEqual([...INPAGE_CSS_FILES], manifestCss);
+  assert.deepEqual([...INPAGE_SCRIPT_FILES], manifestJs);
+
+  const injectedCss = [];
+  const injectedScripts = [];
+  const ctrl = createBackgroundController({
+    contracts: Contracts,
+    chromeApi: {
+      tabs: {
+        query: async () => [{ id: 77, url: "https://clinicohangaroa.eloisa.cl/main" }],
+      },
+      scripting: {
+        insertCSS: async (opts) => injectedCss.push(opts),
+        executeScript: async (opts) => injectedScripts.push(opts),
+      },
+    },
+  });
+
+  await ctrl.injectCompatIntoOpenEloisaTabs();
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(injectedCss.length, 1);
+  assert.deepEqual(injectedCss[0].files, manifestCss);
+  assert.equal(injectedScripts.length, 1);
+  assert.deepEqual(injectedScripts[0].files, manifestJs);
 });

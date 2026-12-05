@@ -252,6 +252,191 @@
     return false;
   }
 
+  // ===========================================================================
+  // SHARED SINGLE MUTATION OBSERVER (coalesces all in-page modules onto 1 observer)
+  // ===========================================================================
+
+  /** @type {WeakMap<object, { observer: any, callbacks: Set<Function>, timer: any, debounceMs: number }>} */
+  const domSyncRegistries = new WeakMap();
+
+  /**
+   * Registers a sync callback against a single shared debounced MutationObserver per document.
+   * Returns an idempotent `unsubscribe()` function; disconnects automatically when empty.
+   */
+  function registerDomSync(doc, win, callback, { debounceMs = 180 } = {}) {
+    if (!doc || typeof callback !== "function") return () => {};
+    let entry = domSyncRegistries.get(doc);
+    const delay = Math.max(0, Number(debounceMs) || 0);
+
+    if (!entry) {
+      entry = {
+        observer: null,
+        callbacks: new Set(),
+        timer: null,
+        debounceMs: delay || 180,
+      };
+      const ObserverCtor = win?.MutationObserver || globalThis.MutationObserver;
+      if (typeof ObserverCtor === "function" && doc.body) {
+        const currentEntry = entry;
+        currentEntry.observer = new ObserverCtor(() => {
+          if (currentEntry.timer) clearTimeout(currentEntry.timer);
+          currentEntry.timer = setTimeout(() => {
+            currentEntry.timer = null;
+            for (const fn of currentEntry.callbacks) {
+              try {
+                fn();
+              } catch {
+                // Isolate individual in-page module errors
+              }
+            }
+          }, currentEntry.debounceMs);
+        });
+        currentEntry.observer.observe(doc.body, { childList: true, subtree: true });
+      }
+      domSyncRegistries.set(doc, entry);
+    } else if (delay > 0 && delay < entry.debounceMs) {
+      entry.debounceMs = delay;
+    }
+
+    entry.callbacks.add(callback);
+
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      const cur = domSyncRegistries.get(doc);
+      if (!cur) return;
+      cur.callbacks.delete(callback);
+      if (cur.callbacks.size === 0) {
+        if (cur.timer) {
+          clearTimeout(cur.timer);
+          cur.timer = null;
+        }
+        if (cur.observer && typeof cur.observer.disconnect === "function") {
+          cur.observer.disconnect();
+        }
+        domSyncRegistries.delete(doc);
+      }
+    };
+  }
+
+  function getActiveDomObserverCount(doc) {
+    if (!doc) return 0;
+    const entry = domSyncRegistries.get(doc);
+    return entry && entry.observer ? 1 : 0;
+  }
+
+  // ===========================================================================
+  // CANONICAL ELOÍSA DOM SELECTORS (single source of truth for content.js & UX)
+  // ===========================================================================
+
+  /**
+   * Locates Eloísa's visible "Pacientes citados" table and maps its column indexes.
+   */
+  function findPacientesCitadosTable(doc) {
+    if (!doc || typeof doc.querySelectorAll !== "function") return null;
+    const tables = doc.querySelectorAll("table");
+    for (let t = 0; t < Math.min(tables.length, 12); t += 1) {
+      const table = tables[t];
+      if (!isVisibleElement(table)) continue;
+      const headerCells = table.querySelectorAll("thead th, thead td");
+      const rowCells =
+        headerCells.length > 0
+          ? headerCells
+          : table.querySelector("tr")?.querySelectorAll("th, td") || [];
+      if (rowCells.length < 3) continue;
+
+      /** @type {{ hora?: number, estado?: number, nombre?: number, tipoCupo?: number, llegada?: number, llamada?: number, razon?: number, tipoAtencion?: number }} */
+      const colMap = {};
+      for (let c = 0; c < rowCells.length; c += 1) {
+        const h = normalizeText(rowCells[c].textContent || "");
+        if (h.includes("hora cita")) colMap.hora = c;
+        else if (h === "estado") colMap.estado = c;
+        else if (h === "nombre") colMap.nombre = c;
+        else if (h.includes("tipo cupo")) colMap.tipoCupo = c;
+        else if (h.includes("llegada")) colMap.llegada = c;
+        else if (h.includes("llamada")) colMap.llamada = c;
+        else if (h.includes("razon")) colMap.razon = c;
+        else if (h.includes("tipo de atencion") || h.includes("tipo atencion")) {
+          colMap.tipoAtencion = c;
+        }
+      }
+      if (colMap.hora != null && colMap.estado != null && colMap.nombre != null) {
+        return { table, colMap };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Locates Eloísa's blue selected-patient info banner ("... y su run es <RUN>").
+   */
+  function findSelectedPatientBanner(doc) {
+    if (!doc || typeof doc.querySelectorAll !== "function") return null;
+    const alerts = doc.querySelectorAll(".alert, .alert-info, [role='alert'], .card-body > div");
+    for (let i = 0; i < Math.min(alerts.length, 20); i += 1) {
+      const el = /** @type {HTMLElement} */ (alerts[i]);
+      if (!isVisibleElement(el)) continue;
+      if (el.dataset?.eapAgendaBar === "1" || el.dataset?.eapPreclose === "1") continue;
+      const text = String(el.textContent || "").trim();
+      if (!text || text.length > 320) continue;
+      const runMatch = text.match(/su\s+run\s+es\s+([0-9.\-kK]{7,13})/i);
+      if (!runMatch || !runMatch[1]) continue;
+      const ageMatch = text.match(
+        /Paciente\s+de\s+(\d+\s+a[ñn]os?(?:\s+\d+\s+mes(?:es)?)?|\d+\s+mes(?:es)?|\d+\s+d[ií]as?)/i
+      );
+      return {
+        element: el,
+        rutRaw: runMatch[1].replace(/[^0-9kK]/g, "").toUpperCase(),
+        ageText: ageMatch ? ageMatch[1].replace(/\s+0\s+d[ií]a.*$/i, "").trim() : "",
+      };
+    }
+    return null;
+  }
+
+  // ===========================================================================
+  // SHARED FLOATING TOAST (1 single element per document)
+  // ===========================================================================
+
+  /** @type {WeakMap<object, { el: HTMLElement|null, timer: any }>} */
+  const toastRegistry = new WeakMap();
+
+  function showToast(doc, message, durationMs = 1800) {
+    if (!doc || !doc.body || !message) return;
+    let state = toastRegistry.get(doc);
+    if (!state) {
+      state = { el: null, timer: null };
+      toastRegistry.set(doc, state);
+    }
+    if (!state.el || !state.el.parentNode) {
+      state.el = makeEl(doc, "div", {
+        id: "eapUxToast",
+        className: "eap-ux-toast eap-rc-hidden",
+        role: "status",
+        "aria-live": "polite",
+      });
+      doc.body.appendChild(state.el);
+    }
+    state.el.textContent = String(message);
+    state.el.classList.remove("eap-rc-hidden");
+    if (state.timer) clearTimeout(state.timer);
+    state.timer = setTimeout(() => {
+      if (state.el) state.el.classList.add("eap-rc-hidden");
+      state.timer = null;
+    }, Math.max(0, Number(durationMs) || 0));
+  }
+
+  function clearToast(doc) {
+    if (!doc) return;
+    const state = toastRegistry.get(doc);
+    if (!state) return;
+    if (state.timer) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    if (state.el) state.el.classList.add("eap-rc-hidden");
+  }
+
   const api = {
     normalizeText,
     makeEl,
@@ -268,6 +453,12 @@
     readLocalPrefs,
     writeLocalPrefs,
     copyTextSafe,
+    registerDomSync,
+    getActiveDomObserverCount,
+    findPacientesCitadosTable,
+    findSelectedPatientBanner,
+    showToast,
+    clearToast,
   };
 
   if (typeof module === "object" && module.exports) {
