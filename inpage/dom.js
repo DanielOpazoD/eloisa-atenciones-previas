@@ -199,6 +199,38 @@
     return false;
   }
 
+  function resolveSyncSafetyValidator() {
+    if (typeof root.EloisaContracts?.canSyncPreferenceSafely === "function") {
+      return root.EloisaContracts.canSyncPreferenceSafely;
+    }
+    if (typeof require === "function") {
+      try {
+        const c = require("../lib/rayen-contracts.js");
+        if (typeof c?.canSyncPreferenceSafely === "function") {
+          return c.canSyncPreferenceSafely;
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+    return () => ({ ok: false, reason: "unavailable", bytes: 0 });
+  }
+
+  function resolveChromeStorageApi(override) {
+    if (override) return override;
+    if (typeof chrome !== "undefined" && chrome?.storage) return chrome;
+    return null;
+  }
+
+  function isSyncRuntimeUsable(chromeApi) {
+    if (!chromeApi?.storage?.sync) return false;
+    // In real Chrome MV3 isolated worlds, runtime.id becomes undefined after extension reload
+    if (chromeApi.runtime && "id" in chromeApi.runtime && !chromeApi.runtime.id) {
+      return false;
+    }
+    return true;
+  }
+
   function readLocalPrefs(storage, key, fallback) {
     if (!storage || typeof storage.getItem !== "function") return fallback;
     try {
@@ -219,6 +251,97 @@
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Saves zero-PHI personal clinician preferences immediately to `localStorage` (for synchronous,
+   * flicker-free rendering) and mirrors them asynchronously to `chrome.storage.sync` so macros
+   * and favorite activities follow the clinician across computers automatically.
+   */
+  function writeSyncedPrefs(storage, key, value, { chromeApi = null } = {}) {
+    const localSaved = writeLocalPrefs(storage, key, value);
+    const guard = resolveSyncSafetyValidator()(key, value);
+    if (!guard.ok) {
+      return { localSaved, synced: false, reason: guard.reason };
+    }
+    const api = resolveChromeStorageApi(chromeApi);
+    if (!isSyncRuntimeUsable(api) || typeof api.storage.sync.set !== "function") {
+      return { localSaved, synced: false, reason: "no_sync_api" };
+    }
+    try {
+      const result = api.storage.sync.set({ [key]: value });
+      if (result && typeof result.catch === "function") {
+        result.catch(() => {});
+      }
+      return { localSaved, synced: true, reason: "ok" };
+    } catch {
+      return { localSaved, synced: false, reason: "sync_error" };
+    }
+  }
+
+  /**
+   * Hydrates zero-PHI preferences from `chrome.storage.sync` into `localStorage` on startup
+   * (or seeds `sync` once from existing `localStorage` data on first run) and listens for live
+   * updates from other devices/tabs. Returns an idempotent `unsubscribe()` function.
+   */
+  function hydrateSyncedPrefs(storage, key, onChange, { chromeApi = null } = {}) {
+    const api = resolveChromeStorageApi(chromeApi);
+    if (!isSyncRuntimeUsable(api) || typeof api.storage.sync.get !== "function") {
+      return () => {};
+    }
+
+    let active = true;
+    const validate = resolveSyncSafetyValidator();
+
+    Promise.resolve()
+      .then(() => api.storage.sync.get(key))
+      .then((stored) => {
+        if (!active) return;
+        const syncedVal = stored && stored[key] !== undefined ? stored[key] : undefined;
+        if (syncedVal !== undefined) {
+          const prevRaw =
+            storage && typeof storage.getItem === "function" ? storage.getItem(key) : null;
+          let nextRaw = "";
+          try {
+            nextRaw = JSON.stringify(syncedVal);
+          } catch {
+            return;
+          }
+          if (nextRaw !== prevRaw) {
+            writeLocalPrefs(storage, key, syncedVal);
+            if (typeof onChange === "function") onChange(syncedVal);
+          }
+          return;
+        }
+
+        // First-time seamless migration: local exists, sync is empty
+        const localVal = readLocalPrefs(storage, key, null);
+        if (localVal != null && validate(key, localVal).ok) {
+          Promise.resolve(api.storage.sync.set({ [key]: localVal })).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    let listener = null;
+    if (typeof api.storage.onChanged?.addListener === "function") {
+      listener = (changes, areaName) => {
+        if (!active || areaName !== "sync" || !changes || !changes[key]) return;
+        const nextVal = changes[key].newValue;
+        if (nextVal === undefined) return;
+        writeLocalPrefs(storage, key, nextVal);
+        if (typeof onChange === "function") onChange(nextVal);
+      };
+      api.storage.onChanged.addListener(listener);
+    }
+
+    return () => {
+      if (!active) return;
+      active = false;
+      if (listener && typeof api.storage.onChanged?.removeListener === "function") {
+        api.storage.onChanged.removeListener(listener);
+      }
+      listener = null;
+    };
   }
 
   async function copyTextSafe(text, win = null, doc = null) {
@@ -481,6 +604,8 @@
     clickButtonByLabel,
     readLocalPrefs,
     writeLocalPrefs,
+    writeSyncedPrefs,
+    hydrateSyncedPrefs,
     copyTextSafe,
     registerDomSync,
     getActiveDomObserverCount,

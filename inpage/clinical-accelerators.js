@@ -49,6 +49,7 @@
     doc = typeof document !== "undefined" ? document : null,
     win = typeof window !== "undefined" ? window : null,
     storage = typeof window !== "undefined" ? window.localStorage : null,
+    chromeApi = null,
     timing = {},
   }) {
     const cfg = { ...DEFAULT_TIMING, ...timing };
@@ -67,6 +68,8 @@
       isVisibleElement,
       readLocalPrefs,
       writeLocalPrefs,
+      writeSyncedPrefs,
+      hydrateSyncedPrefs,
     } = domHelper;
 
     // =========================================================================
@@ -235,8 +238,20 @@
           clean.push(s);
         }
       }
-      writeLocalPrefs(storage, FAV_ACTIVITIES_KEY, clean.slice(0, 12));
+      const sliced = clean.slice(0, 12);
+      if (typeof writeSyncedPrefs === "function") {
+        writeSyncedPrefs(storage, FAV_ACTIVITIES_KEY, sliced, chromeApi ? { chromeApi } : undefined);
+      } else {
+        writeLocalPrefs(storage, FAV_ACTIVITIES_KEY, sliced);
+      }
       return clean;
+    }
+
+    function refreshActivityFavsBar() {
+      const actCtx = findOpenActivityDrawer();
+      if (!actCtx) return;
+      const bar = actCtx.drawer.querySelector?.('[data-eap-act-favs="1"]');
+      if (bar) renderActivityFavsBar(bar, actCtx);
     }
 
     async function selectFavoriteActivity(actCtx, favName, statusEl) {
@@ -1112,6 +1127,7 @@
     }
 
     let unsubscribeDomSync = null;
+    let unsubscribePrefsSync = null;
 
     function onDocKeydown(e) {
       if (e.key === "Escape" && dxModalOpen && !dxRunning) {
@@ -1131,12 +1147,24 @@
           debounceMs: cfg.observerDebounceMs,
         });
       }
+      if (!unsubscribePrefsSync && typeof hydrateSyncedPrefs === "function") {
+        unsubscribePrefsSync = hydrateSyncedPrefs(
+          storage,
+          FAV_ACTIVITIES_KEY,
+          () => refreshActivityFavsBar(),
+          chromeApi ? { chromeApi } : undefined
+        );
+      }
     }
 
     function stop() {
       if (unsubscribeDomSync) {
         unsubscribeDomSync();
         unsubscribeDomSync = null;
+      }
+      if (unsubscribePrefsSync) {
+        unsubscribePrefsSync();
+        unsubscribePrefsSync = null;
       }
       if (doc && typeof doc.removeEventListener === "function") {
         doc.removeEventListener("keydown", onDocKeydown);

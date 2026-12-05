@@ -50,6 +50,7 @@
     doc = typeof document !== "undefined" ? document : null,
     win = typeof window !== "undefined" ? window : null,
     storage = typeof window !== "undefined" ? window.localStorage : null,
+    chromeApi = null,
     timing = {},
   }) {
     const cfg = { ...DEFAULT_TIMING, ...timing };
@@ -64,6 +65,8 @@
       findOpenDrawerByHeader,
       readLocalPrefs,
       writeLocalPrefs,
+      writeSyncedPrefs,
+      hydrateSyncedPrefs,
       registerDomSync,
       showToast: showSharedToast,
       clearToast: clearSharedToast,
@@ -106,8 +109,20 @@
         }))
         .filter((s) => s.label && s.text)
         .slice(0, 20);
-      writeLocalPrefs(storage, SNIPPETS_STORAGE_KEY, clean);
+      if (typeof writeSyncedPrefs === "function") {
+        writeSyncedPrefs(storage, SNIPPETS_STORAGE_KEY, clean, chromeApi ? { chromeApi } : undefined);
+      } else {
+        writeLocalPrefs(storage, SNIPPETS_STORAGE_KEY, clean);
+      }
       return clean;
+    }
+
+    function refreshOpenSnippetBars() {
+      if (!doc) return;
+      for (const { textarea, kind } of findTargetClinicalTextareas()) {
+        const bar = textarea.parentNode?.querySelector?.('[data-eap-ux-snippets="1"]');
+        if (bar) renderSnippetBar(bar, textarea, kind);
+      }
     }
 
     async function handleInsertActiveMeds(textarea, btnEl) {
@@ -875,6 +890,7 @@
     }
 
     let unsubscribeDomSync = null;
+    let unsubscribePrefsSync = null;
 
     function start() {
       if (!doc) return;
@@ -887,12 +903,24 @@
           debounceMs: cfg.observerDebounceMs,
         });
       }
+      if (!unsubscribePrefsSync && typeof hydrateSyncedPrefs === "function") {
+        unsubscribePrefsSync = hydrateSyncedPrefs(
+          storage,
+          SNIPPETS_STORAGE_KEY,
+          () => refreshOpenSnippetBars(),
+          chromeApi ? { chromeApi } : undefined
+        );
+      }
     }
 
     function stop() {
       if (unsubscribeDomSync) {
         unsubscribeDomSync();
         unsubscribeDomSync = null;
+      }
+      if (unsubscribePrefsSync) {
+        unsubscribePrefsSync();
+        unsubscribePrefsSync = null;
       }
       clearSharedToast(doc);
       if (doc && typeof doc.removeEventListener === "function") {

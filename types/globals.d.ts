@@ -59,11 +59,25 @@ declare const chrome: {
       set(items: Record<string, any>): Promise<void>;
       remove?(key: string): Promise<void>;
     };
+    sync?: {
+      get(key: string): Promise<Record<string, any>>;
+      set(items: Record<string, any>): Promise<void>;
+      remove?(key: string): Promise<void>;
+    };
     session?: {
       get(key: string): Promise<Record<string, any>>;
       set(items: Record<string, any>): Promise<void>;
       remove(key: string): Promise<void>;
       clear(): Promise<void>;
+    };
+    onChanged?: {
+      addListener(
+        callback: (
+          changes: Record<string, { oldValue?: any; newValue?: any }>,
+          areaName: string
+        ) => void
+      ): void;
+      removeListener?(callback: (...args: any[]) => any): void;
     };
   };
   permissions?: {
