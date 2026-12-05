@@ -1,0 +1,32 @@
+# Checklist de humo en Eloísa real (2 minutos)
+
+> Los tests unitarios protegen los contratos internos, pero **Eloísa en producción tiene la última palabra**.
+> Recorre estos 7 puntos tras recargar (`↻`) la extensión en Chrome/Opera antes de etiquetar una versión.
+
+1. **Sesión y lista del día**
+   - [ ] Abre `https://clinicohangaroa.eloisa.cl/main` y el Panel Lateral (`Alt + Shift + E`).
+   - [ ] Verifica que cargan tus atenciones y *Pacientes citados* sin errores en consola ni advertencias de permiso.
+   - [ ] Pulsa `Ctrl/Cmd + K` → `🩺 Estado del panel` y confirma versión, `Conectada`, bóveda y sync (sin PHI).
+
+2. **Seguimiento automático y privacidad**
+   - [ ] Activa `🔗 Seguir` y selecciona otro paciente en *Pacientes citados*: el panel debe saltar solo a ese paciente.
+   - [ ] Pulsa `Alt + P`: nombre y RUT deben difuminarse y revelarse solo al pasar el cursor.
+
+3. **Historial, Resumen clínico y Adjuntos**
+   - [ ] Abre **Historial completo** → **Resumen**: revisa diagnósticos, `FarmacoEnUso`, previsión, teléfono 1-clic y sección de adjuntos (`GestorDocumento`).
+   - [ ] Abre una receta rápida con `Rx ▾` → *Ver texto rápido* y otra en **PDF**; cierra con `Esc` y confirma que el foco vuelve al botón original.
+
+4. **Órdenes clínicas (Laboratorio e Imágenes)**
+   - [ ] Abre *Orden de laboratorio*: confirma previsión FONASA/PRAIS preseleccionada y **`N° Ficha` vacío**.
+   - [ ] Prueba `🖨 Imprimir` y `👁` vista previa en Laboratorio o Imágenes.
+
+5. **Escritura y aceleradores dentro de Eloísa**
+   - [ ] En una atención abierta propia, confirma que aparece `✎ Editar` en Anamnesis y las píldoras in-page (`Copiar receta previa`, `Copiar diagnósticos previos`, presets OA, `/macros`).
+   - [ ] Si hay atenciones abiertas, verifica que aparezca la píldora `🔓 N abiertas` y desaparezca cuando todas estén cerradas.
+
+6. **Cierre de sesión y seguridad (hueso sagrado)**
+   - [ ] Al cerrar sesión en Eloísa, el Panel Lateral debe limpiar inmediatamente la pantalla y purgar la caché local.
+   - [ ] Recargar la extensión en `chrome://extensions` con Eloísa abierto **no** debe dejar botones duplicados ni errores `Extension context invalidated`.
+
+7. **Red hospitalaria**
+   - [ ] Si la pestaña pasa brevemente a *Offline* (DevTools → Network → Offline) y vuelve a *Online*, el panel avisa sin congelarse y reconecta automáticamente al volver la red.

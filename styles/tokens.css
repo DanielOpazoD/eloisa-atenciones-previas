@@ -51,6 +51,12 @@ body {
   display: none !important;
 }
 
+/* Consistent keyboard-only focus ring across buttons, links, and interactive controls */
+:where(button, a, summary, [role="button"], [tabindex]:not(.attention-list)):focus-visible {
+  outline: 2px solid var(--teal-600);
+  outline-offset: 2px;
+}
+
 .app {
   display: flex;
   flex-direction: column;

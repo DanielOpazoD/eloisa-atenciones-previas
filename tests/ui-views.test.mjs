@@ -59,7 +59,20 @@ test("pdf-viewer revokes ephemeral HTML blob URLs on close and retries failed PD
       },
     });
 
-    // 1. Ephemeral HTML report creates blob and revokes it cleanly on close()
+    // 1. Ephemeral HTML report creates blob, moves focus to close button, and restores opener focus on close()
+    const openerBtn = createFakeElement("button");
+    openerBtn.isConnected = true;
+    openerBtn.focus = () => {
+      env.fakeDoc.activeElement = openerBtn;
+    };
+    dom.btnPdfClose.isConnected = true;
+    dom.btnPdfClose.focus = () => {
+      env.fakeDoc.activeElement = dom.btnPdfClose;
+    };
+    document.body.appendChild(openerBtn);
+    openerBtn.focus();
+    assert.equal(env.fakeDoc.activeElement, openerBtn);
+
     await pdfViewer.openAsyncHtmlReport({
       title: "Ficha clínica completa",
       loadingMessage: "Cargando…",
@@ -72,21 +85,25 @@ test("pdf-viewer revokes ephemeral HTML blob URLs on close and retries failed PD
     });
 
     assert.equal(pdfViewer.isOpen(), true);
+    assert.equal(env.fakeDoc.activeElement, dom.btnPdfClose);
     assert.equal(dom.pdfFrame.src, "blob:test-1");
     assert.equal(dom.pdfFrame.classList.contains("is-html-report"), true);
     assert.equal(dom.btnPdfDownload.textContent, "⬇ HTML");
 
     pdfViewer.close();
     assert.equal(pdfViewer.isOpen(), false);
+    assert.equal(env.fakeDoc.activeElement, openerBtn);
     assert.deepEqual(env.revokedBlobs, ["blob:test-1"]);
 
-    // 2. Failed Rayen PDF renders retry button and succeeds when clicked
+    // 2. Failed Rayen PDF renders retry button, keeps original opener focus across retry, and succeeds when clicked
+    openerBtn.focus();
     const doc = { kind: "receta", id: 901, attId: 100, label: "Crónica", fileName: "Receta_1.pdf" };
     await pdfViewer.openDocs([doc], 0);
     assert.equal(dom.pdfError.classList.contains("hidden"), false);
 
     const retryBtn = dom.pdfError.querySelector(".pdf-retry-btn");
     assert.ok(retryBtn, "Expected Reintentar button on PDF error");
+    env.fakeDoc.activeElement = retryBtn;
     retryBtn.click();
     await new Promise((r) => setTimeout(r, 10));
 
@@ -95,6 +112,7 @@ test("pdf-viewer revokes ephemeral HTML blob URLs on close and retries failed PD
     assert.equal(dom.btnPdfPrint.disabled, false);
 
     pdfViewer.clearCache();
+    assert.equal(env.fakeDoc.activeElement, openerBtn);
     assert.ok(env.revokedBlobs.includes("blob:test-2"));
   } finally {
     env.restore();

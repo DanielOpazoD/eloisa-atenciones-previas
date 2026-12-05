@@ -2,6 +2,15 @@
  * Same-origin Rayen / Eloísa API bridge.
  * Designed as an injectable factory (`createContentBridge`) so Node tests can
  * verify chunking, auth errors, batch resolution, and PDF contracts without Chrome.
+ *
+ * Mapa de secciones (para orientarse en 10 segundos):
+ *   1. Sesión, autenticación y transporte HTTP (`rayenFetch`)
+ *   2. Historial clínico por tramos y agenda (`Pacientes citados`)
+ *   3. Lectura DOM de Eloísa y resolución de paciente activo
+ *   4. Documentos y reportes PDF (`fetchReportPdf`)
+ *   5. Recetas previas y contexto clínico auxiliar
+ *   6. Despachador de acciones (`AUTH_ACTION_HANDLERS`, `handleAction`)
+ *   7. Registro runtime MV3 y auto-desmontaje zombi
  */
 ((root) => {
   const PRODUCTO = "5";
@@ -96,6 +105,10 @@
     const domPatientMetaByName = new Map();
     /** @type {Promise<any>|null} */
     let refreshInFlight = null;
+
+    // =========================================================================
+    // 1. Sesión, autenticación y transporte HTTP (rayenFetch)
+    // =========================================================================
 
     function abortInFlight(key) {
       const prev = activeControllers.get(key);
@@ -433,6 +446,10 @@
       }
     }
 
+    // =========================================================================
+    // 2. Historial clínico por tramos y agenda (Pacientes citados)
+    // =========================================================================
+
     async function fetchHistorialChunk(
       session,
       { nodeId, fnpId, userId, fromDate, toDate, signal, allowLightweightFallback }
@@ -700,6 +717,10 @@
 
       return data;
     }
+
+    // =========================================================================
+    // 3. Lectura DOM de Eloísa y resolución de paciente activo
+    // =========================================================================
 
     function normalizeColHeader(text) {
       return String(text || "")
@@ -1048,7 +1069,16 @@
       return null;
     }
 
-    async function fetchReportPdf(session, docReq, _retriedAuth = false) {
+    // =========================================================================
+    // 4. Documentos y reportes PDF (ReportePDF)
+    // =========================================================================
+
+    async function fetchReportPdf(
+      session,
+      docReq,
+      _retriedAuth = false,
+      _retriedTransient = false
+    ) {
       let resolvedUserId = Number(docReq?.idUsuario || 0);
       if (
         docReq?.kind === "examen" &&
@@ -1105,7 +1135,7 @@
             const recovered = await tryRecoverSessionToken(session);
             if (recovered && recovered.accessToken) {
               clearTimeout(timer);
-              return await fetchReportPdf(recovered, docReq, true);
+              return await fetchReportPdf(recovered, docReq, true, _retriedTransient);
             }
           }
           return {
@@ -1117,6 +1147,13 @@
         }
 
         if (!response.ok) {
+          if (TRANSIENT_RETRY_STATUSES.has(response.status) && !_retriedTransient) {
+            clearTimeout(timer);
+            const canRetry = await waitRetryDelay(retryDelayMs, controller.signal);
+            if (canRetry) {
+              return await fetchReportPdf(session, docReq, _retriedAuth, true);
+            }
+          }
           const errText = await response.text().catch(() => "");
           const parsed = safeJsonParse(errText);
           const msg =
@@ -1172,6 +1209,13 @@
             error: "La descarga del PDF tardó demasiado.",
           };
         }
+        if (!_retriedTransient && !controller.signal.aborted) {
+          clearTimeout(timer);
+          const canRetry = await waitRetryDelay(retryDelayMs, controller.signal);
+          if (canRetry) {
+            return await fetchReportPdf(session, docReq, _retriedAuth, true);
+          }
+        }
         return {
           ok: false,
           code: ERROR_CODES.NETWORK_ERROR,
@@ -1181,6 +1225,10 @@
         clearTimeout(timer);
       }
     }
+
+    // =========================================================================
+    // 5. Recetas previas y contexto clínico auxiliar
+    // =========================================================================
 
     async function resolveActivePatientIdentity(session, message = {}) {
       const domPatient = readActivePatientFromDom();
@@ -1370,7 +1418,9 @@
       };
     }
 
-    // Focused per-action handlers using canonical ACTIONS & ERROR_CODES
+    // =========================================================================
+    // 6. Despachador de acciones (AUTH_ACTION_HANDLERS + handleAction)
+    // =========================================================================
     const AUTH_ACTION_HANDLERS = {
       [ACTIONS.GET_ACTIVE_PATIENT]: async (session) => ({
         ok: true,
@@ -2037,7 +2087,9 @@
     return;
   }
 
-  // Browser content script runtime registration
+  // ===========================================================================
+  // 7. Registro runtime MV3 y auto-desmontaje zombi
+  // ===========================================================================
   if (root.__ELOISA_ATENCIONES_PREVIAS_BRIDGE__) return;
   root.__ELOISA_ATENCIONES_PREVIAS_BRIDGE__ = true;
 
