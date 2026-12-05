@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Imprimir documento — Eloísa</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #f1f5f9;
+        color: #0f172a;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .print-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 14px;
+        background: #0f172a;
+        color: #ffffff;
+        flex-shrink: 0;
+      }
+      .print-title {
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+      .print-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .print-btn {
+        height: 28px;
+        padding: 0 11px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .print-btn:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+      .print-btn.primary {
+        background: #0d9488;
+        border-color: #0d9488;
+      }
+      .print-btn.primary:hover {
+        background: #0f766e;
+      }
+      .print-btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .print-status {
+        padding: 18px 16px;
+        text-align: center;
+        font-size: 13px;
+        color: #334155;
+      }
+      .print-status.is-error {
+        color: #b91c1c;
+        background: #fef2f2;
+        border-bottom: 1px solid #fecaca;
+      }
+      .print-frame {
+        flex: 1;
+        width: 100%;
+        border: 0;
+        background: #ffffff;
+      }
+      .hidden {
+        display: none !important;
+      }
+      @media print {
+        .print-toolbar,
+        .print-status {
+          display: none !important;
+        }
+        html,
+        body,
+        .print-frame {
+          background: #ffffff;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="print-toolbar">
+      <span id="printTitle" class="print-title">Preparando documento para impresión…</span>
+      <div class="print-actions">
+        <button id="btnHostPrint" class="print-btn primary" type="button" disabled>
+          🖨 Imprimir
+        </button>
+        <button id="btnHostDownload" class="print-btn" type="button" disabled>
+          ⬇ Descargar
+        </button>
+        <button id="btnHostClose" class="print-btn" type="button">
+          Cerrar
+        </button>
+      </div>
+    </header>
+    <div id="printStatus" class="print-status" role="status" aria-live="polite">
+      Cargando documento…
+    </div>
+    <iframe id="printFrame" class="print-frame hidden" title="Documento para impresión"></iframe>
+    <script type="module" src="ui/print-host.js"></script>
+  </body>
+</html>
