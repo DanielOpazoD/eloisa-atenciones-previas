@@ -91,7 +91,13 @@
             .catch(() => {});
           await chromeApi.scripting.executeScript({
             target: { tabId },
-            files: ["lib/rayen-contracts.js", "content.js", "content-recipe-copier.js"],
+            files: [
+              "lib/rayen-contracts.js",
+              "content-eloisa-dom.js",
+              "content.js",
+              "content-recipe-copier.js",
+              "content-clinical-accelerators.js",
+            ],
           });
           await delay(80);
           try {

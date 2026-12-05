@@ -67,8 +67,10 @@
       ],
       "js": [
         "lib/rayen-contracts.js",
+        "content-eloisa-dom.js",
         "content.js",
-        "content-recipe-copier.js"
+        "content-recipe-copier.js",
+        "content-clinical-accelerators.js"
       ],
       "run_at": "document_idle"
     }
