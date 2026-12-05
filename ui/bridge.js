@@ -4,7 +4,12 @@
  */
 import Contracts from "../lib/clinical/contracts.js";
 
-const { RUNTIME_EVENTS } = Contracts;
+const { RUNTIME_EVENTS, canSyncPreferenceSafely } = Contracts;
+
+function resolveChromeApi(override) {
+  if (override) return override;
+  return typeof chrome !== "undefined" ? chrome : null;
+}
 
 export async function callEloisaBridge(payload) {
   return await chrome.runtime.sendMessage({
@@ -55,6 +60,109 @@ export async function removeStoredValue(key) {
   } catch {
     // Ignore cleanup failures
   }
+}
+
+/**
+ * Loads a zero-PHI personal clinician preference (UI prefs, lab exam groups)
+ * from `chrome.storage.sync` first, falling back to `chrome.storage.local` and
+ * seamlessly migrating existing local preferences into sync on first read.
+ */
+export async function loadSyncedValue(key, { chromeApi = null } = {}) {
+  const api = resolveChromeApi(chromeApi);
+  if (!api?.storage) return undefined;
+
+  if (typeof api.storage.sync?.get === "function") {
+    try {
+      const synced = await api.storage.sync.get(key);
+      if (synced && synced[key] !== undefined) {
+        if (typeof api.storage.local?.set === "function") {
+          Promise.resolve(api.storage.local.set({ [key]: synced[key] })).catch(() => {});
+        }
+        return synced[key];
+      }
+    } catch {
+      // Fall back cleanly to local storage
+    }
+  }
+
+  if (typeof api.storage.local?.get === "function") {
+    try {
+      const stored = await api.storage.local.get(key);
+      const localVal = stored ? stored[key] : undefined;
+      if (localVal !== undefined) {
+        if (
+          typeof api.storage.sync?.set === "function" &&
+          canSyncPreferenceSafely(key, localVal).ok
+        ) {
+          Promise.resolve(api.storage.sync.set({ [key]: localVal })).catch(() => {});
+        }
+        return localVal;
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Persists a zero-PHI personal preference locally AND mirrors it to `chrome.storage.sync`
+ * when it passes the zero-PHI + quota guard (never syncs patient identifiers or API keys).
+ */
+export async function saveSyncedValue(key, value, { chromeApi = null } = {}) {
+  const api = resolveChromeApi(chromeApi);
+  let localSaved = false;
+  if (typeof api?.storage?.local?.set === "function") {
+    try {
+      await api.storage.local.set({ [key]: value });
+      localSaved = true;
+    } catch {
+      // Ignore local storage failures
+    }
+  }
+
+  const guard = canSyncPreferenceSafely(key, value);
+  if (!guard.ok) {
+    return { localSaved, synced: false, reason: guard.reason };
+  }
+  if (typeof api?.storage?.sync?.set !== "function") {
+    return { localSaved, synced: false, reason: "no_sync_api" };
+  }
+  try {
+    await api.storage.sync.set({ [key]: value });
+    return { localSaved, synced: true, reason: "ok" };
+  } catch {
+    return { localSaved, synced: false, reason: "sync_error" };
+  }
+}
+
+/**
+ * Subscribes to live `chrome.storage.sync` changes for specific zero-PHI preference keys
+ * so changes made on another PC update open Side Panels seamlessly.
+ */
+export function subscribeSyncedChanges(keys, handler, { chromeApi = null } = {}) {
+  const api = resolveChromeApi(chromeApi);
+  if (typeof api?.storage?.onChanged?.addListener !== "function" || typeof handler !== "function") {
+    return () => {};
+  }
+  const keySet = new Set(Array.isArray(keys) ? keys : [keys]);
+  const listener = (changes, areaName) => {
+    if (areaName !== "sync" || !changes) return;
+    for (const key of keySet) {
+      if (!changes[key] || changes[key].newValue === undefined) continue;
+      const val = changes[key].newValue;
+      if (typeof api.storage.local?.set === "function") {
+        Promise.resolve(api.storage.local.set({ [key]: val })).catch(() => {});
+      }
+      handler(key, val);
+    }
+  };
+  api.storage.onChanged.addListener(listener);
+  return () => {
+    if (typeof api.storage.onChanged?.removeListener === "function") {
+      api.storage.onChanged.removeListener(listener);
+    }
+  };
 }
 
 export async function loadSessionValue(key) {

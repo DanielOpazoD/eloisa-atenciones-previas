@@ -11,6 +11,9 @@ import {
   loadStoredValue,
   saveStoredValue,
   removeStoredValue,
+  loadSyncedValue,
+  saveSyncedValue,
+  subscribeSyncedChanges,
   loadSessionValue,
   saveSessionValue,
   removeSessionValue,
@@ -178,8 +181,10 @@ const labOrderModal = createLabOrderModal({
   clinical: C,
   pdfViewer,
   loadLogoDataUrl: loadHhrLogoDataUrl,
-  loadStoredGroups: () => loadStoredValue(C.LAB_GROUPS_STORAGE_KEY),
-  saveStoredGroups: (groups) => saveStoredValue(C.LAB_GROUPS_STORAGE_KEY, groups),
+  loadStoredGroups: () => loadSyncedValue(C.LAB_GROUPS_STORAGE_KEY),
+  saveStoredGroups: (groups) => {
+    saveSyncedValue(C.LAB_GROUPS_STORAGE_KEY, groups).catch(() => {});
+  },
   showToast,
 });
 
@@ -718,7 +723,9 @@ store.subscribe((slices) => {
   else if (slices.has("selection")) listView.syncSelection();
 
   if (slices.has("detail")) detailView.render();
-  if (slices.has("prefs")) saveStoredValue(PREFS_KEY, store.serializePreferences());
+  if (slices.has("prefs")) {
+    saveSyncedValue(PREFS_KEY, store.serializePreferences()).catch(() => {});
+  }
 });
 
 function showGate({ icon, title, message, showOpenBtn = true }) {
@@ -1080,8 +1087,14 @@ function bindEvents() {
 }
 
 async function boot() {
-  const stored = await loadStoredValue(PREFS_KEY);
+  const stored = await loadSyncedValue(PREFS_KEY);
   store.applyPreferences(stored);
+  subscribeSyncedChanges([PREFS_KEY], (_key, newPrefs) => {
+    if (!newPrefs || typeof newPrefs !== "object") return;
+    store.applyPreferences(newPrefs);
+    updateHeaderUI();
+    applySplitRatio();
+  });
   bindEvents();
   updateHeaderUI();
   await initializeConnection();
