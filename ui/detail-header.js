@@ -1,0 +1,313 @@
+/**
+ * Patient banner and primary clinical actions menu renderer for the Detail Viewer.
+ * Extracted from `ui/detail-view.js` to keep banner/menu chrome cleanly separated
+ * from clinical body sections.
+ */
+import { el, svgIcon, createDropdownMenu } from "./dom.js";
+
+const STATUS_ICON_META = {
+  completado: { icon: "check", size: 11.5, title: "Completado" },
+  iniciado: { icon: "unlock", size: 11, title: "Iniciado (atención abierta)" },
+  inasistente: { icon: "userX", size: 11.5, title: "Inasistente" },
+  agendado: { icon: "calendar", size: 11, title: "Agendado" },
+  espera: { icon: "clock", size: 11, title: "En espera" },
+  pendiente: { icon: "clock", size: 11, title: "Pendiente" },
+  cancelado: { icon: "ban", size: 11, title: "Cancelado" },
+};
+
+const STATUS_BADGE_CLASS = {
+  agendado: "badge-blue",
+  espera: "badge-amber",
+  iniciado: "badge-amber",
+  completado: "badge-teal",
+  inasistente: "badge-red",
+  cancelado: "badge-slate",
+  pendiente: "badge-slate",
+};
+
+export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, registerOpenMenu }) {
+  if (!onClinicalAction || !att) return null;
+
+  const makeActionItem = ({ icon, label, sub, action }) => ({
+    className: "print-menu-item actions-menu-item",
+    dataset: { clinicalAction: action },
+    children: [
+      el("span", { className: "actions-menu-icon" }, [svgIcon(icon, 14)]),
+      el("span", { className: "actions-menu-copy" }, [
+        el("span", { className: "actions-menu-label", text: label }),
+        sub && el("span", { className: "actions-menu-sub", text: sub }),
+      ]),
+    ],
+    onSelect: () => onClinicalAction(att, action),
+  });
+
+  const canEditAnamnesis =
+    typeof clinical?.canEditAttentionAnamnesis === "function" &&
+    clinical.canEditAttentionAnamnesis(att, state?.session);
+
+  const items = [
+    makeActionItem({
+      icon: "flask",
+      label: "Orden de laboratorio",
+      sub: "Autocompletada · exámenes HHR",
+      action: "lab",
+    }),
+    makeActionItem({
+      icon: "scan",
+      label: "Orden de imágenes",
+      sub: "Solicitud · Contraste · Consentimiento",
+      action: "imaging",
+    }),
+    makeActionItem({
+      icon: "spark",
+      label: "Asistente IA (sin ID)",
+      sub: "Resumen · Evolución · Fármacos · API",
+      action: "ai",
+    }),
+  ];
+
+  if (canEditAnamnesis) {
+    items.push(
+      makeActionItem({
+        icon: "edit",
+        label: "Editar anamnesis (Eloísa)",
+        sub: "Guardar directo · atención abierta",
+        action: "edit-anamnesis",
+      })
+    );
+  }
+
+  return createDropdownMenu({
+    wrapClass: "print-menu-wrap actions-menu-wrap",
+    triggerClass: "icon-act-btn primary print-menu-trigger actions-menu-trigger",
+    menuClass: "print-menu actions-menu",
+    triggerTitle: "Acciones: Laboratorio, Imágenes, Asistente IA o Editar anamnesis",
+    triggerAriaLabel: "Acciones clínicas",
+    menuAriaLabel: "Acciones clínicas",
+    triggerChildren: [svgIcon("actions", 13), el("span", { className: "print-caret", text: "▾" })],
+    items,
+    registerOpenMenu,
+  });
+}
+
+export function renderPatientBanner(
+  att,
+  {
+    state,
+    clinical,
+    onCopy,
+    onOpenHistory,
+    onPrintOption,
+    onClinicalAction,
+    onCollapseReader,
+    registerOpenMenu,
+  }
+) {
+  const isMine = clinical.isOwnAttention(att, state.session?.fnpId);
+  const otherProviders = isMine
+    ? ""
+    : att.funcionarios
+        .map((f) => (f.instrumento ? `${f.nombre} (${f.instrumento})` : f.nombre))
+        .join(", ");
+
+  const resolvedStatus =
+    att.appointmentStatus && att.appointmentStatusLabel
+      ? { key: att.appointmentStatus, label: att.appointmentStatusLabel }
+      : typeof clinical?.classifyAppointmentStatus === "function"
+        ? clinical.classifyAppointmentStatus({
+            idEstadoPacienteCita: att.idEstadoPacienteCita,
+            estadoAtencion: att.estadoAtencion,
+            isOpen: Boolean(att.flags?.abierta),
+            hasAttention: !att.isScheduledOnly,
+          })
+        : null;
+
+  const metaParts = [];
+  if (resolvedStatus?.label) {
+    const iconMeta = STATUS_ICON_META[resolvedStatus.key];
+    if (iconMeta) {
+      metaParts.push(
+        el(
+          "span",
+          {
+            className: `badge badge-icon status-${resolvedStatus.key}`,
+            title: iconMeta.title,
+            "aria-label": resolvedStatus.label,
+            dataset: { status: resolvedStatus.key },
+          },
+          [svgIcon(iconMeta.icon, iconMeta.size)]
+        )
+      );
+    } else {
+      metaParts.push(
+        el("span", {
+          className: `badge ${STATUS_BADGE_CLASS[resolvedStatus.key] || "badge-blue"}`,
+          title: resolvedStatus.label,
+          dataset: { status: resolvedStatus.key },
+          text: resolvedStatus.label,
+        })
+      );
+    }
+  }
+
+  const rutConDv = att.rutRaw || clinical.normalizeRut(att.rutFormatted);
+  if (att.rutFormatted || rutConDv) {
+    metaParts.push(
+      el("button", {
+        className: "rut-copy-btn phi",
+        type: "button",
+        text: att.rutFormatted || rutConDv,
+        title: `Clic para copiar RUT sin puntos ni guion (${rutConDv})`,
+        onClick: (e) => {
+          e.stopPropagation();
+          onCopy(rutConDv, `RUT copiado (${rutConDv})`);
+        },
+      })
+    );
+  }
+  const compactAge =
+    typeof clinical?.formatCompactAge === "function"
+      ? clinical.formatCompactAge(att.ageText)
+      : att.ageText;
+  if (compactAge) {
+    metaParts.push(el("span", { text: `· ${compactAge}`, title: att.ageText || compactAge }));
+  }
+  if (att.sexLabel) metaParts.push(el("span", { text: `· ${att.sexLabel[0]}` }));
+
+  const encBadges = [];
+  if (att.flags.esUrgencia) encBadges.push(el("span", { className: "badge badge-red", text: "Urgencia" }));
+  if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
+  if (att.flags.enmendada) encBadges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));
+
+  const printItems = [];
+  if (!att.isScheduledOnly && att.id > 0) {
+    printItems.push({
+      text: "Imprimir atención actual",
+      onSelect: () => onPrintOption(att, "current"),
+    });
+  }
+  printItems.push(
+    {
+      text: "Imprimir todas las atenciones médicas",
+      onSelect: () => onPrintOption(att, "medical"),
+    },
+    { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") }
+  );
+
+  const printMenuWrap = onPrintOption
+    ? createDropdownMenu({
+        triggerTitle: "Opciones de impresión",
+        menuAriaLabel: "Opciones de impresión",
+        triggerChildren: [svgIcon("printer", 13), el("span", { className: "print-caret", text: "▾" })],
+        items: printItems,
+        registerOpenMenu,
+      })
+    : null;
+
+  const actionsMenuWrap = buildActionsMenuWrap(att, {
+    state,
+    clinical,
+    onClinicalAction,
+    registerOpenMenu,
+  });
+
+  const actions = [
+    actionsMenuWrap,
+    printMenuWrap,
+    state.mode !== "patientHistory" &&
+      el(
+        "button",
+        {
+          className: "icon-act-btn",
+          type: "button",
+          title: "Historial completo del paciente",
+          onClick: () => onOpenHistory(att),
+        },
+        [svgIcon("history", 13)]
+      ),
+  ].filter(Boolean);
+
+  const cleanName =
+    (typeof clinical?.formatOrderPatientName === "function" &&
+      clinical.formatOrderPatientName(att.patientName)) ||
+    att.patientName;
+  const compactDate =
+    (typeof clinical?.formatCompactDateTime === "function" &&
+      att.fechaRaw &&
+      clinical.formatCompactDateTime(att.fechaRaw)) ||
+    att.fechaDisplay;
+
+  // Discreet contextual 3rd line only when it adds distinct clinical context
+  const showContextSubline = Boolean(
+    otherProviders ||
+      state.mode === "patientHistory" ||
+      att.flags.esUrgencia ||
+      (att.tipoDeAtencion && /tlm|telemed|urgenc|hosp|proced/i.test(att.tipoDeAtencion))
+  );
+  const contextParts = [att.tipoDeAtencion, otherProviders].filter(Boolean);
+  const contextLine =
+    showContextSubline && contextParts.length > 0
+      ? el("div", {
+          className: "patient-banner-context",
+          title: contextParts.join(" · "),
+          text: contextParts.join(" · "),
+        })
+      : null;
+
+  const backToListBtn =
+    state.readerExpanded && onCollapseReader
+      ? el("button", {
+          className: "banner-back-list-btn",
+          type: "button",
+          title: "Volver a vista dividida con la lista (Esc)",
+          text: "← Lista",
+          onClick: (e) => {
+            e.stopPropagation();
+            onCollapseReader();
+          },
+        })
+      : null;
+
+  return el("div", { className: "patient-banner" }, [
+    el("div", { className: "patient-banner-top" }, [
+      backToListBtn,
+      el("div", { className: "patient-name-wrap" }, [
+        el("h2", {
+          className: "patient-banner-name phi",
+          text: cleanName,
+          title: att.patientName,
+        }),
+        att.flags.abierta &&
+          resolvedStatus?.key !== "iniciado" &&
+          el(
+            "span",
+            {
+              className: "open-lock-icon",
+              title: "Atención abierta (aún no cerrada)",
+              "aria-label": "Atención abierta",
+            },
+            [svgIcon("unlock", 11)]
+          ),
+        isMine &&
+          el(
+            "span",
+            {
+              className: "mine-indicator",
+              title: "Atención realizada por ti",
+            },
+            [svgIcon("mine", 12)]
+          ),
+      ]),
+      el("span", {
+        className: "badge badge-teal banner-date-pill",
+        text: compactDate,
+        title: [att.fechaDisplay, att.tipoDeAtencion].filter(Boolean).join(" · "),
+      }),
+    ]),
+    el("div", { className: "patient-banner-bottom" }, [
+      el("div", { className: "patient-banner-meta" }, [...metaParts, ...encBadges]),
+      el("div", { className: "patient-banner-actions" }, actions),
+    ]),
+    contextLine,
+  ]);
+}

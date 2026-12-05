@@ -381,6 +381,7 @@
       domHelper: root.EloisaInPageDom,
     });
     ctrl.start();
+    root.EloisaInPageDom.registerContextTeardown?.(() => ctrl.stop());
     root.__ELOISA_AGENDA_UX__ = ctrl;
   }
 })(typeof globalThis !== "undefined" ? globalThis : window);

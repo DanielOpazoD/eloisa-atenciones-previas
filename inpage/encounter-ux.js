@@ -964,6 +964,7 @@
       domHelper: root.EloisaInPageDom,
     });
     ctrl.start();
+    root.EloisaInPageDom.registerContextTeardown?.(() => ctrl.stop());
     root.__ELOISA_UX_CONTROLLER__ = ctrl;
   }
 })(typeof globalThis !== "undefined" ? globalThis : window);

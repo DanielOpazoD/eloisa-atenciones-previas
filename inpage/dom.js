@@ -376,17 +376,72 @@
   }
 
   // ===========================================================================
-  // SHARED SINGLE MUTATION OBSERVER (coalesces all in-page modules onto 1 observer)
+  // SHARED SINGLE MUTATION OBSERVER + MV3 ZOMBIE-CONTEXT AUTO-TEARDOWN
   // ===========================================================================
 
   /** @type {WeakMap<object, { observer: any, callbacks: Set<Function>, timer: any, debounceMs: number }>} */
   const domSyncRegistries = new WeakMap();
+  /** @type {Set<Function>} */
+  const contextTeardowns = new Set();
+
+  /**
+   * Detects when this isolated-world content script has been orphaned after an
+   * extension reload/uninstall (`chrome.runtime.id` becomes undefined in MV3).
+   * Returns `false` in Node test environments where `chrome` is absent.
+   */
+  function isExtensionContextInvalidated(chromeApi = null) {
+    const api =
+      chromeApi || (typeof chrome !== "undefined" ? chrome : null);
+    if (!api || !api.runtime) return false;
+    return "id" in api.runtime && !api.runtime.id;
+  }
+
+  /**
+   * Registers an idempotent teardown callback (e.g. `() => ctrl.stop()`) to run
+   * automatically if the MV3 extension context is invalidated on reload.
+   */
+  function registerContextTeardown(fn) {
+    if (typeof fn !== "function") return () => {};
+    contextTeardowns.add(fn);
+    return () => contextTeardowns.delete(fn);
+  }
+
+  /**
+   * Tears down all registered in-page controllers and disconnects the shared
+   * MutationObserver for `doc` so orphaned isolated worlds leave zero zombie listeners.
+   */
+  function teardownInvalidatedContext(doc) {
+    const disposers = Array.from(contextTeardowns);
+    contextTeardowns.clear();
+    for (const dispose of disposers) {
+      try {
+        dispose();
+      } catch {
+        // Isolate teardown errors across modules
+      }
+    }
+    if (doc) {
+      const cur = domSyncRegistries.get(doc);
+      if (cur) {
+        if (cur.timer) {
+          clearTimeout(cur.timer);
+          cur.timer = null;
+        }
+        cur.callbacks.clear();
+        if (cur.observer && typeof cur.observer.disconnect === "function") {
+          cur.observer.disconnect();
+        }
+        domSyncRegistries.delete(doc);
+      }
+    }
+  }
 
   /**
    * Registers a sync callback against a single shared debounced MutationObserver per document.
-   * Returns an idempotent `unsubscribe()` function; disconnects automatically when empty.
+   * Returns an idempotent `unsubscribe()` function; disconnects automatically when empty
+   * or when the MV3 extension context is invalidated.
    */
-  function registerDomSync(doc, win, callback, { debounceMs = 180 } = {}) {
+  function registerDomSync(doc, win, callback, { debounceMs = 180, chromeApi = null } = {}) {
     if (!doc || typeof callback !== "function") return () => {};
     let entry = domSyncRegistries.get(doc);
     const delay = Math.max(0, Number(debounceMs) || 0);
@@ -402,9 +457,17 @@
       if (typeof ObserverCtor === "function" && doc.body) {
         const currentEntry = entry;
         currentEntry.observer = new ObserverCtor(() => {
+          if (isExtensionContextInvalidated(chromeApi)) {
+            teardownInvalidatedContext(doc);
+            return;
+          }
           if (currentEntry.timer) clearTimeout(currentEntry.timer);
           currentEntry.timer = setTimeout(() => {
             currentEntry.timer = null;
+            if (isExtensionContextInvalidated(chromeApi)) {
+              teardownInvalidatedContext(doc);
+              return;
+            }
             for (const fn of currentEntry.callbacks) {
               try {
                 fn();
@@ -609,6 +672,9 @@
     copyTextSafe,
     registerDomSync,
     getActiveDomObserverCount,
+    isExtensionContextInvalidated,
+    registerContextTeardown,
+    teardownInvalidatedContext,
     findPacientesCitadosTable,
     findSelectedPatientBanner,
     showToast,

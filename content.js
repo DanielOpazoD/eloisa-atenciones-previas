@@ -2015,6 +2015,7 @@
       disposeActivePatientSync();
       disposeActivePatientSync = null;
     }
+    root.EloisaInPageDom?.teardownInvalidatedContext?.(document);
     window.removeEventListener("storage", onStorageChange);
     window.removeEventListener("focus", checkSessionChange);
     document.removeEventListener("visibilitychange", onVisibilityChange);
