@@ -51,9 +51,9 @@ import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
 import { buildExtensionHealthReport } from "./ui/health-status.js";
+import { createSessionController } from "./ui/session-controller.js";
 import { bindSplitResize, bindKeyboardShortcuts } from "./ui/shortcuts.js";
 
-const { ACTIONS, ERROR_CODES } = C;
 const { LruCache, RequestGate } = window.EloisaReliability;
 
 const store = createStore({ LruCache, RequestGate, clinical: C });
@@ -66,14 +66,8 @@ const sessionCache = createSessionCache({
   clinical: C,
 });
 
-let isConnecting = false;
-let isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
-let lastUnhandledToastAt = 0;
-
 /** @type {ReturnType<typeof setTimeout>|null} */
 let toastTimer = null;
-/** @type {ReturnType<typeof setInterval>|null} */
-let activePatientPollTimer = null;
 
 /** @param {string} id @returns {any} */
 const $ = (id) => document.getElementById(id);
@@ -694,7 +688,7 @@ function toggleFollowActivePatient() {
   if (state.followActivePatient) {
     followPatientController.reset();
     showToast("Seguimiento automático activado");
-    syncActivePatientOnce({ forceFollow: true });
+    sessionController.syncActivePatientOnce({ forceFollow: true });
   } else {
     followPatientController.reset();
     showToast("Seguimiento automático pausado");
@@ -829,22 +823,26 @@ store.subscribe((slices) => {
   }
 });
 
-function showGate({ icon, title, message, showOpenBtn = true }) {
-  dom.gateIcon.textContent = icon;
-  dom.gateTitle.textContent = title;
-  dom.gateMessage.textContent = message;
-  dom.btnOpenEloisa.classList.toggle("hidden", !showOpenBtn);
-  dom.gateView.classList.remove("hidden");
-  dom.workspace.classList.add("hidden");
-  dom.filtersSection.classList.add("hidden");
-  dom.patientHistoryBar.classList.add("hidden");
-  dom.activePatientBar.classList.add("hidden");
-}
+const sessionController = createSessionController({
+  dom,
+  store,
+  callBridge: callEloisaBridge,
+  dataLoader,
+  hydrator,
+  sessionCache,
+  encryptedVault,
+  patientExtras,
+  followPatientController,
+  closeAllModals,
+  showToast,
+});
 
 function showWorkspace() {
-  dom.gateView.classList.add("hidden");
-  dom.workspace.classList.remove("hidden");
-  dom.filtersSection.classList.remove("hidden");
+  sessionController.showWorkspace();
+}
+
+function handleSessionLost(message) {
+  sessionController.handleSessionLost(message);
 }
 
 function handleListDocIconClick(att, docs) {
@@ -861,31 +859,6 @@ function handleOpenRxText(att, docs = []) {
   rxTextModal.open(store.findAttentionById(att.id) || att, docs);
 }
 
-function resetWorkspaceSession({ purgePersistentCaches = false, clearPdfCache = false } = {}) {
-  hydrator.cancel();
-  dataLoader.resetTransientState();
-  patientExtras.clear();
-  followPatientController.reset();
-  if (purgePersistentCaches) {
-    sessionCache.purge().catch(() => {});
-    encryptedVault.purge().catch(() => {});
-  }
-  closeAllModals({ includePdf: clearPdfCache });
-}
-
-function handleSessionLost(message) {
-  resetWorkspaceSession({ purgePersistentCaches: true, clearPdfCache: true });
-  store.resetForLoggedOut();
-  showGate({
-    icon: "🔐",
-    title: "Sesión de Eloísa no activa",
-    message:
-      message ||
-      "Inicia sesión en clinicohangaroa.eloisa.cl/main para cargar tus atenciones previas.",
-    showOpenBtn: true,
-  });
-}
-
 async function openPatientFullHistory(att) {
   if (!att) return;
   hydrator.cancel();
@@ -895,61 +868,6 @@ async function openPatientFullHistory(att) {
   store.enterPatientHistory(att);
   patientExtras.load(att).catch(() => {});
   await dataLoader.loadPatientHistory();
-}
-
-async function initializeConnection({ silent = false } = {}) {
-  if (isConnecting) return;
-  isConnecting = true;
-
-  if (!silent) {
-    showGate({
-      icon: "⏳",
-      title: "Conectando con Eloísa…",
-      message: "Verificando sesión activa en clinicohangaroa.eloisa.cl/main.",
-      showOpenBtn: false,
-    });
-  }
-
-  try {
-    let res = await callEloisaBridge({ action: ACTIONS.GET_SESSION });
-    // Single brief retry on initial connect in case Eloísa tab just woke/finished booting
-    if (!silent && (!res || !res.ok || !res.session?.loggedIn)) {
-      if (res?.code !== ERROR_CODES.NO_ELOISA_TAB) {
-        await new Promise((r) => setTimeout(r, 350));
-        res = await callEloisaBridge({ action: ACTIONS.GET_SESSION });
-      }
-    }
-
-    if (!res || !res.ok || !res.session?.loggedIn) {
-      if (!silent) {
-        handleSessionLost(
-          (res && res.error) ||
-            "Inicia sesión en clinicohangaroa.eloisa.cl/main. El panel detectará tu sesión automáticamente."
-        );
-      }
-      return;
-    }
-
-    showWorkspace();
-    store.setSession(res.session, res.activePatient || null);
-    await encryptedVault.ensureClinicianScope(res.session).catch(() => {});
-    await dataLoader.loadMyAttentions();
-    if (state.followActivePatient && (res.activePatient || state.activePatientOnScreen)) {
-      followPatientController.applyActivePatient(
-        res.activePatient || state.activePatientOnScreen
-      );
-    }
-  } catch (err) {
-    if (!silent) {
-      handleSessionLost(
-        `No se pudo conectar con la pestaña de Eloísa (${
-          err && err.message ? err.message : err
-        }).`
-      );
-    }
-  } finally {
-    isConnecting = false;
-  }
 }
 
 function handleSelectAttention(att) {
@@ -979,41 +897,9 @@ function stepSelection(delta) {
   if (card) card.scrollIntoView({ block: "nearest" });
 }
 
-async function syncActivePatientOnce({ forceFollow = false } = {}) {
-  if (document.visibilityState !== "visible") return;
-  if (isOffline || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
-  if (!state.session?.loggedIn) {
-    await initializeConnection({ silent: true });
-    return;
-  }
-  if (state.mode !== "mine" && !state.followActivePatient) return;
-  try {
-    const res = await callEloisaBridge({ action: ACTIONS.GET_ACTIVE_PATIENT });
-    if (res && res.ok) {
-      store.setActivePatient(res.activePatient || null);
-      if (
-        state.mode === "mine" &&
-        Array.isArray(res.scheduledAppointments) &&
-        res.scheduledAppointments.length > 0
-      ) {
-        const changed = store.mergeLiveScheduledAppointments(
-          res.scheduledAppointments,
-          dataLoader.getActiveRangeBounds()
-        );
-        if (changed) dataLoader.scheduleSessionCacheSync();
-      }
-      if (state.followActivePatient && res.activePatient) {
-        followPatientController.applyActivePatient(res.activePatient, { force: forceFollow });
-      }
-    }
-  } catch {
-    // Non-critical background sync
-  }
-}
-
 const handleActivePatientSignal = debounce(() => {
   if (state.followActivePatient || state.mode === "mine") {
-    syncActivePatientOnce();
+    sessionController.syncActivePatientOnce();
   }
 }, 120);
 
@@ -1023,7 +909,7 @@ function bindEvents() {
   }
 
   dom.btnRefresh.addEventListener("click", () => {
-    if (!state.session?.loggedIn) return initializeConnection();
+    if (!state.session?.loggedIn) return sessionController.initializeConnection();
     return state.mode === "patientHistory"
       ? dataLoader.loadPatientHistory()
       : dataLoader.loadMyAttentions({ forceFull: true });
@@ -1033,7 +919,7 @@ function bindEvents() {
     openOrFocusEloisaTab().catch(() => {});
   });
 
-  dom.btnRetryConnect.addEventListener("click", () => initializeConnection());
+  dom.btnRetryConnect.addEventListener("click", () => sessionController.initializeConnection());
 
   dom.btnFilterActivePatient.addEventListener("click", () => {
     const ap = state.activePatientOnScreen;
@@ -1187,43 +1073,15 @@ function bindEvents() {
   syncPrivacyModeUI();
 
   pdfViewer.bindEvents();
-  window.addEventListener("pagehide", () => {
-    if (activePatientPollTimer != null) {
-      clearInterval(activePatientPollTimer);
-      activePatientPollTimer = null;
-    }
-    if (toastTimer != null) {
-      clearTimeout(toastTimer);
-      toastTimer = null;
-    }
-    listView.destroy();
-    detailView.destroy();
-  });
-  window.addEventListener("offline", () => {
-    isOffline = true;
-    showToast("Sin conexión — esperando red…");
-  });
-  window.addEventListener("online", () => {
-    const wasOffline = isOffline;
-    isOffline = false;
-    if (wasOffline) showToast("Conexión restablecida · sincronizando…");
-    if (!state.session?.loggedIn) {
-      initializeConnection({ silent: true });
-    } else {
-      syncActivePatientOnce();
-    }
-  });
-  window.addEventListener("unhandledrejection", (event) => {
-    const reason = event?.reason;
-    if (reason && reason.name === "AbortError") {
-      event.preventDefault();
-      return;
-    }
-    const now = Date.now();
-    if (now - lastUnhandledToastAt > 4000) {
-      lastUnhandledToastAt = now;
-      showToast("Ocurrió un error inesperado. Intenta actualizar (↻).");
-    }
+  sessionController.bindLifecycleEvents({
+    onPageHide: () => {
+      if (toastTimer != null) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      listView.destroy();
+      detailView.destroy();
+    },
   });
   bindSplitResize({
     dom,
@@ -1246,25 +1104,7 @@ function bindEvents() {
   });
 
   subscribeSessionBroadcast((s) => {
-    if (s && s.loggedIn) {
-      const wasLoggedOut = !state.session?.loggedIn;
-      const userChanged =
-        state.session &&
-        (state.session.fnpId !== s.fnpId || state.session.nodeId !== s.nodeId);
-      if (wasLoggedOut || userChanged) {
-        resetWorkspaceSession({ purgePersistentCaches: userChanged });
-        store.clearClinicalMemory();
-        showWorkspace();
-        store.setSession(s);
-        dataLoader.loadMyAttentions();
-      } else {
-        store.setSession(s);
-      }
-    } else {
-      handleSessionLost(
-        "Cerraste sesión en Eloísa. Se limpiaron los datos clínicos de pantalla."
-      );
-    }
+    sessionController.handleSessionBroadcast(s).catch(() => {});
   });
 
   subscribeActivePatientBroadcast(() => {
@@ -1283,18 +1123,8 @@ async function boot() {
   });
   bindEvents();
   updateHeaderUI();
-  await initializeConnection();
-
-  if (activePatientPollTimer != null) clearInterval(activePatientPollTimer);
-  activePatientPollTimer = setInterval(() => {
-    syncActivePatientOnce();
-  }, 8000);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") syncActivePatientOnce();
-  });
-  window.addEventListener("focus", () => {
-    syncActivePatientOnce();
-  });
+  await sessionController.initializeConnection();
+  sessionController.startPolling(8000);
 }
 
 boot();
