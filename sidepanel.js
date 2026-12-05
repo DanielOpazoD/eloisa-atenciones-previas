@@ -43,6 +43,7 @@ import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
 import { createCommandPalette } from "./ui/command-palette.js";
 import { createRxTextModal } from "./ui/rx-text-modal.js";
+import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
 import { bindSplitResize, bindKeyboardShortcuts } from "./ui/shortcuts.js";
 
 const { ACTIONS, ERROR_CODES } = C;
@@ -84,6 +85,7 @@ const dom = {
   btnBackToMine: $("btnBackToMine"),
   drilldownPatientName: $("drilldownPatientName"),
   drilldownPatientSub: $("drilldownPatientSub"),
+  btnHistorySummary: $("btnHistorySummary"),
   btnHistoryTimeline: $("btnHistoryTimeline"),
   btnHistoryOnlyMine: $("btnHistoryOnlyMine"),
   selectPatientRange: $("selectPatientRange"),
@@ -143,6 +145,7 @@ const dom = {
   anamnesisEditorModal: $("anamnesisEditorModal"),
   commandPaletteModal: $("commandPaletteModal"),
   rxTextModal: $("rxTextModal"),
+  patientSummaryModal: $("patientSummaryModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -284,6 +287,40 @@ const rxTextModal = createRxTextModal({
   getLatestAttention: (attId) => store.findAttentionById(attId),
 });
 
+const patientSummaryModal = createPatientSummaryModal({
+  modalEl: dom.patientSummaryModal,
+  clinical: C,
+  onCopy: copyWithToast,
+  onOpenFullHistory: (att) => openPatientFullHistory(att),
+  getLiveContext: (seedAtt) => {
+    if (state.mode === "patientHistory") {
+      return {
+        attentions: state.patientAttentions,
+        patientContext: state.patientContext || seedAtt,
+        isFullHistory: true,
+        rangeDays: state.patientHistoryRangeDays,
+        loading: state.patientLoading,
+      };
+    }
+    const target = seedAtt || store.findAttentionById(store.getDisplayedAttentionId());
+    const matched = target
+      ? state.myAttentions.filter(
+          (a) =>
+            (target.idUsuario > 0 && a.idUsuario === target.idUsuario) ||
+            (target.rutRaw && a.rutRaw === target.rutRaw) ||
+            a.id === target.id
+        )
+      : [];
+    return {
+      attentions: matched,
+      patientContext: target,
+      isFullHistory: false,
+      rangeDays: state.datePresetDays,
+      loading: state.myLoading,
+    };
+  },
+});
+
 const listView = createListView({
   dom,
   store,
@@ -317,6 +354,14 @@ const commandPalette = createCommandPalette({
 
     if (att) {
       cmds.push(
+        {
+          id: "patient-summary",
+          icon: "📋",
+          title: "Resumen clínico del paciente (sin IA)",
+          subtitle: "Alergias · Diagnósticos · Fármacos · Controles / IC",
+          keywords: "resumen ficha consolidado alergias diagnosticos farmacos",
+          run: () => patientSummaryModal.open(att),
+        },
         {
           id: "lab",
           icon: "🧪",
@@ -546,6 +591,7 @@ const hydrator = createHydrator({
   onRowUpdated: (att) => {
     listView.updateRow(att);
     rxTextModal.refreshIfOpen(att);
+    patientSummaryModal.refreshIfOpen();
     if (store.getDisplayedAttentionId() === att.id) {
       detailView.render({ deferIfMenuOpen: true });
     }
@@ -570,6 +616,7 @@ const dataLoader = createDataLoader({
   onRowUpdated: (att) => {
     listView.updateRow(att);
     rxTextModal.refreshIfOpen(att);
+    patientSummaryModal.refreshIfOpen();
   },
   onRenderDetail: (opts) => detailView.render(opts),
   setRefreshing: (spinning) => dom.btnRefresh.classList.toggle("spinning", spinning),
@@ -759,6 +806,7 @@ store.subscribe((slices) => {
   else if (slices.has("selection")) listView.syncSelection();
 
   if (slices.has("detail")) detailView.render();
+  if (slices.has("list") || slices.has("detail")) patientSummaryModal.refreshIfOpen();
   if (slices.has("prefs")) {
     saveSyncedValue(PREFS_KEY, store.serializePreferences()).catch(() => {});
   }
@@ -807,6 +855,7 @@ function handleSessionLost(message) {
   anamnesisEditorModal.close();
   commandPalette.close();
   rxTextModal.close();
+  patientSummaryModal.close();
   pdfViewer.clearCache();
   store.resetForLoggedOut();
   showGate({
@@ -970,6 +1019,13 @@ function bindEvents() {
     hydrator.hydrateVisible(25);
   });
 
+  dom.btnHistorySummary.addEventListener("click", () => {
+    const seed =
+      store.findAttentionById(store.getDisplayedAttentionId()) ||
+      state.patientAttentions[0] ||
+      state.patientContext;
+    patientSummaryModal.open(seed);
+  });
   dom.btnHistoryTimeline.addEventListener("click", () => store.togglePatientHistoryView());
   dom.btnHistoryOnlyMine.addEventListener("click", () => store.togglePatientHistoryOnlyMine());
 
@@ -1105,6 +1161,7 @@ function bindEvents() {
       aiAssistantModal,
       anamnesisEditorModal,
       rxTextModal,
+      patientSummaryModal,
     ],
     listView,
     detailView,
@@ -1131,6 +1188,7 @@ function bindEvents() {
         anamnesisEditorModal.close();
         commandPalette.close();
         rxTextModal.close();
+        patientSummaryModal.close();
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);

@@ -2,7 +2,11 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.4.0`)
+## Funcionalidades principales (`v4.5.0`)
+
+- **Resumen clínico longitudinal instantáneo sin IA (`v4.5.0`) + Consulta rápida de receta en texto `Rx ▾` (`v4.4.1`):**
+  - **Resumen clínico instantáneo (`Resumen` en barra de historial o `Ctrl/Cmd + K`):** consolida en `< 5 ms` (100 % local y determinístico, sin IA) **alergias**, **antecedentes**, **diagnósticos consolidados** (deduplicados con frecuencia y flags GES/ENO), **último esquema farmacológico vigente** (conservando la dosis más reciente y excluyendo fármacos suspendidos), **último control (OA)** e **interconsultas (IC)**, con copia 1-clic en formato **Clínico** o **Ultra-breve** listo para ficha, interconsulta o entrega de turno.
+  - **Menú explícito `Rx ▾` (lista compacta y tira de documentos) + diálogo de receta en texto sin PDF:** permite elegir entre **Ver texto rápido (sin PDF)** —con recuadro simplificado `1 línea` / `Lista` y botón 1-clic `Copiar texto simplificado`— o **Imprimir / ver PDF oficial**.
 
 - **Bóveda local cifrada `AES-GCM 256` (`ui/encrypted-vault.js`) + sincronización sin PHI (`v4.4.0`):**
   - **Caché delta cifrada 100 % local (`IndexedDB` + Web Crypto `AES-GCM 256`):** guarda exclusivamente **atenciones cerradas inmutables (`Estado === 2`)** cifradas con llave no-extraíble de 256 bits, IV aleatorio de 96 bits y autenticación AAD vinculada al profesional (`nodeId:fnpId`), huella anti-enmienda, vencimiento automático (TTL 72 h), tope LRU (250 atenciones) y **borrado total inmediato al cerrar sesión en Eloísa o cambiar de profesional** (incluso con el Panel Lateral cerrado). Elimina consultas HTTP repetitivas a Eloísa al volver sobre pacientes crónicos o tras reiniciar el navegador, sin usar jamás servidores ni nubes externas.
@@ -90,6 +94,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │       ├── normalizer.js    # Normalización e hidratación inmutable de atenciones
 │       ├── documents.js     # Documentos emitidos (Rx, OA, IC, Ex) y parámetros ReportePDF
 │       ├── queries.js       # Filtros, facetas Telemedicina/IC, agrupación por paciente, resúmenes
+│       ├── patient-summary.js # Agregador determinístico longitudinal sin IA (alergias, Dx, fármacos, OA/IC)
 │       ├── orders-common.js / orders-lab.js / orders-imaging.js / orders.js
 │       ├── deidentify.js    # Motor de desidentificación clínica (doble capa + verificador fail-closed)
 │       ├── ai-context.js    # Empaquetador ClinicalCaseV1, presupuesto de tokens y 5 presets clínicos
@@ -111,6 +116,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── ai-assistant-modal.js # Modal Asistente IA sin ID + puente 1-clic hacia editor de Anamnesis
 │   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
+│   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
+│   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
 │   ├── timeline-view.js     # Cronología longitudinal continua (cortes de año + toggle Solo médicas)
 │   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable
 │   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo

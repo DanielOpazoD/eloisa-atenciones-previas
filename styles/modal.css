@@ -515,6 +515,114 @@
   font-weight: 650;
 }
 
+/* Longitudinal Patient Summary Dialog extensions */
+.ps-summary-card {
+  max-width: 490px;
+}
+
+.ps-scope-note {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #eff7fa;
+  border: 1px solid #cce5f0;
+  color: #0369a1;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.ps-allergy-banner {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.ps-allergy-label {
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.ps-allergy-text {
+  font-weight: 550;
+}
+
+.ps-allergy-empty {
+  font-size: 10.5px;
+  color: var(--slate-500);
+  padding: 2px 2px 0;
+}
+
+.ps-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ps-info-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--slate-100);
+  border: 1px solid var(--slate-200);
+  color: var(--slate-700);
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+.ps-compact-row {
+  padding: 5px 8px;
+  align-items: center;
+}
+
+.ps-row-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ps-date-tag {
+  font-size: 10px;
+  color: var(--slate-400);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ps-more-btn {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: var(--teal-700);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.ps-more-btn:hover {
+  text-decoration: underline;
+}
+
+.ps-suspended-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: #fff8f8;
+  border: 1px dashed #fecaca;
+  font-size: 10.5px;
+  color: var(--slate-600);
+}
+
 
 .pdf-retry-btn {
   margin-left: 8px;

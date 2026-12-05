@@ -69,6 +69,14 @@
         </div>
         <div class="drilldown-controls">
           <button
+            id="btnHistorySummary"
+            class="chip-btn"
+            type="button"
+            title="Resumen longitudinal instantáneo del paciente (sin IA)"
+          >
+            Resumen
+          </button>
+          <button
             id="btnHistoryTimeline"
             class="chip-btn"
             type="button"
@@ -353,6 +361,13 @@
         role="dialog"
         aria-modal="true"
         aria-label="Receta en texto rápido"
+      ></div>
+      <div
+        id="patientSummaryModal"
+        class="rx-text-modal hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Resumen clínico longitudinal del paciente"
       ></div>
 
       <!-- PDF Preview & Print Modal -->
