@@ -1,4 +1,4 @@
-# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.2.1`)
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.4.0`)
 
 Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas`** (Panel Lateral + capa `inpage/` dentro de Eloísa) y mantiene documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`).
 
@@ -6,7 +6,7 @@ Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas
 
 ---
 
-## 1. Mapa actual de capas (`v4.2.1`)
+## 1. Mapa actual de capas (`v4.4.0`)
 
 ```mermaid
 flowchart TB
@@ -26,11 +26,11 @@ flowchart TB
   end
 
   subgraph PANEL["Side Panel (ES Modules nativos, sin build step)"]
-    BR["ui/bridge.js\nFrontera única chrome.*"]
+    BR["ui/bridge.js\nFrontera única chrome.* (runtime, storage local/sync/session, tabs)"]
     ST["ui/store.js\nEstado reactivo + slices sucios"]
-    DL["ui/data-loader.js + session-cache.js + hydrator.js\nSWR en RAM (<50 ms) + revalidación 7d + búsqueda RUN + hidratación ≤3"]
+    DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + hydrator.js\nSWR RAM (<50 ms) + Bóveda local AES-GCM 256 (cerradas, TTL 72h) + hidratación ≤3"]
     DOM["lib/clinical/*\nDominio puro: normalizer, prescriptions, queries,\norders-{common,lab,imaging}, deidentify, ai-context, write-contracts"]
-    UI["Vistas y Modales XSS-safe\nlist-view · detail-view · timeline-view · filter-bar\npdf-viewer · lab/imaging · ai-assistant · anamnesis-editor"]
+    UI["Vistas y Modales XSS-safe\nlist-view · detail-view · timeline-view · filter-bar · command-palette\npdf-viewer · lab/imaging · ai-assistant · anamnesis-editor"]
     BR <--> ST
     DL <--> ST
     DOM --> ST

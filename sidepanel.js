@@ -38,6 +38,7 @@ import { createAiAssistantModal } from "./ui/ai-assistant-modal.js";
 import { createAnamnesisEditorModal } from "./ui/anamnesis-editor-modal.js";
 import { createPrintController } from "./ui/print-document.js";
 import { createSessionCache } from "./ui/session-cache.js";
+import { createEncryptedVault } from "./ui/encrypted-vault.js";
 import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
 import { createCommandPalette } from "./ui/command-palette.js";
@@ -506,11 +507,14 @@ const refreshFiltersAfterHydration = debounce(() => {
   }
 }, 240);
 
+const encryptedVault = createEncryptedVault();
+
 const hydrator = createHydrator({
   store,
   callBridge: callEloisaBridge,
   clinical: C,
   RequestGate,
+  encryptedVault,
   getViewportAttentionIds,
   onRowUpdated: (att) => {
     listView.updateRow(att);
@@ -530,6 +534,7 @@ const dataLoader = createDataLoader({
   clinical: C,
   callBridge: callEloisaBridge,
   sessionCache,
+  encryptedVault,
   hydrator,
   showWorkspace,
   showToast,
@@ -757,6 +762,7 @@ function handleSessionLost(message) {
   hydrator.cancel();
   dataLoader.resetTransientState();
   sessionCache.purge().catch(() => {});
+  encryptedVault.purge().catch(() => {});
   labOrderModal.close();
   imagingOrderModal.close();
   aiAssistantModal.close();
@@ -819,6 +825,7 @@ async function initializeConnection({ silent = false } = {}) {
 
     showWorkspace();
     store.setSession(res.session, res.activePatient || null);
+    await encryptedVault.ensureClinicianScope(res.session).catch(() => {});
     await dataLoader.loadMyAttentions();
   } catch (err) {
     if (!silent) {
@@ -1065,7 +1072,10 @@ function bindEvents() {
         (state.session.fnpId !== s.fnpId || state.session.nodeId !== s.nodeId);
       if (wasLoggedOut || userChanged) {
         dataLoader.resetTransientState();
-        if (userChanged) sessionCache.purge().catch(() => {});
+        if (userChanged) {
+          sessionCache.purge().catch(() => {});
+          encryptedVault.purge().catch(() => {});
+        }
         labOrderModal.close();
         imagingOrderModal.close();
         aiAssistantModal.close();
