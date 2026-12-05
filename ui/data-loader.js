@@ -16,6 +16,7 @@ const DEFAULT_REVALIDATE_RECENT_DAYS = 7;
  *   clinical: any,
  *   callBridge: (msg: any) => Promise<any>,
  *   sessionCache: any,
+ *   encryptedVault?: any,
  *   hydrator: any,
  *   showWorkspace: () => void,
  *   showToast: (msg: string) => void,
@@ -33,6 +34,7 @@ export function createDataLoader({
   clinical,
   callBridge,
   sessionCache,
+  encryptedVault = null,
   hydrator,
   showWorkspace,
   showToast,
@@ -163,23 +165,61 @@ export function createDataLoader({
       return detailInFlight.get(att.id);
     }
 
-    store.setDetailLoadingState(att.id, { loading: true, error: "" });
-    if (store.getDisplayedAttentionId() === att.id) {
-      onRenderDetail({ deferIfMenuOpen: true });
-    }
-
     const promise = (async () => {
       try {
+        let activeAtt = store.findAttentionById(att.id) || att;
+
+        // Local AES-GCM encrypted delta-vault hit for proven closed encounters (0 HTTP calls)
+        if (encryptedVault && state.session?.loggedIn) {
+          const vaultHit = await encryptedVault
+            .getClosedEncounter(state.session, activeAtt)
+            .catch(() => null);
+          if (vaultHit) {
+            const latest = store.findAttentionById(att.id) || activeAtt;
+            if (vaultHit.detail && (latest.docsHydrated || vaultHit.fullAttention)) {
+              const merged = store.applyDetailResponse(latest.id, {
+                detail: vaultHit.detail,
+                fullAttention: vaultHit.fullAttention || null,
+                idUsuario: vaultHit.idUsuario || latest.idUsuario || 0,
+              });
+              if (merged) {
+                onRowUpdated(merged);
+                if (store.getDisplayedAttentionId() === merged.id) {
+                  onRenderDetail({ deferIfMenuOpen: true });
+                }
+                if (state.mode === "mine") scheduleSessionCacheSync();
+              }
+              return;
+            }
+            if (vaultHit.fullAttention && !latest.docsHydrated) {
+              const hydrated = store.applyFullAttention(
+                latest.id,
+                vaultHit.fullAttention,
+                vaultHit.idUsuario || latest.idUsuario || 0
+              );
+              if (hydrated) {
+                activeAtt = hydrated;
+                onRowUpdated(hydrated);
+              }
+            }
+          }
+        }
+
+        store.setDetailLoadingState(activeAtt.id, { loading: true, error: "" });
+        if (store.getDisplayedAttentionId() === activeAtt.id) {
+          onRenderDetail({ deferIfMenuOpen: true });
+        }
+
         const res = await callBridge({
           action: ACTIONS.FETCH_ATTENTION_DETAIL,
-          attentionId: att.id,
-          idCita: att.idCita,
-          idUsuario: att.idUsuario,
-          fechaRaw: att.fechaRaw,
-          skipFullHydrate: Boolean(att.docsHydrated),
+          attentionId: activeAtt.id,
+          idCita: activeAtt.idCita,
+          idUsuario: activeAtt.idUsuario,
+          fechaRaw: activeAtt.fechaRaw,
+          skipFullHydrate: Boolean(activeAtt.docsHydrated),
         });
 
-        const current = store.findAttentionById(att.id) || att;
+        const current = store.findAttentionById(att.id) || activeAtt;
         if (!res || !res.ok) {
           if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
             onSessionLost(res.error);
@@ -206,6 +246,15 @@ export function createDataLoader({
             onRenderDetail({ deferIfMenuOpen: true });
           }
           if (state.mode === "mine") scheduleSessionCacheSync();
+          if (encryptedVault && state.session?.loggedIn) {
+            encryptedVault
+              .putClosedEncounter(state.session, merged, {
+                detail: res.detail || null,
+                fullAttention: res.fullAttention || null,
+                idUsuario: res.idUsuario || merged.idUsuario || 0,
+              })
+              .catch(() => {});
+          }
         }
       } catch (err) {
         store.setDetailLoadingState(att.id, {

@@ -10,6 +10,7 @@
  *   callBridge: (msg: any) => Promise<any>,
  *   clinical: any,
  *   RequestGate: any,
+ *   encryptedVault?: any,
  *   getViewportAttentionIds?: () => number[],
  *   onRowUpdated?: (att: any, opts?: any) => void,
  *   onProgress?: (progress: { hydrated: number, total: number, pending: number, active: boolean }) => void,
@@ -22,6 +23,7 @@ export function createHydrator({
   callBridge,
   clinical,
   RequestGate,
+  encryptedVault = null,
   getViewportAttentionIds = () => [],
   onRowUpdated = (_att, _opts) => {},
   onProgress = (_progress) => {},
@@ -121,6 +123,14 @@ export function createHydrator({
             if (!merged) continue;
             matchedIds.add(itemId);
             onRowUpdated(merged);
+            if (encryptedVault && state.session?.loggedIn) {
+              encryptedVault
+                .putClosedEncounter(state.session, merged, {
+                  fullAttention: rawItem,
+                  idUsuario: resolvedUid || merged.idUsuario || 0,
+                })
+                .catch(() => {});
+            }
           }
 
           for (const id of job.attIds) {
@@ -215,8 +225,51 @@ export function createHydrator({
       .map((a) => store.findAttentionById(a.id) || a)
       .filter((a) => !a.docsHydrated);
 
+    // Satisfy proven closed encounters from local AES-GCM vault before queuing HTTP calls
+    let remoteTargets = freshEligible;
+    if (encryptedVault && state.session?.loggedIn && freshEligible.length > 0) {
+      const vaultHits = await Promise.all(
+        freshEligible.map((att) =>
+          encryptedVault.getClosedEncounter(state.session, att).catch(() => null)
+        )
+      );
+      if (!hydrateGate.isCurrent(token)) {
+        for (const att of eligible) hydratingAttIds.delete(att.id);
+        return;
+      }
+
+      remoteTargets = [];
+      let restoredAny = false;
+      for (let i = 0; i < freshEligible.length; i += 1) {
+        const att = freshEligible[i];
+        const hit = vaultHits[i];
+        if (hit && hit.fullAttention) {
+          const merged = hit.detail
+            ? store.applyDetailResponse(att.id, {
+                detail: hit.detail,
+                fullAttention: hit.fullAttention,
+                idUsuario: hit.idUsuario || att.idUsuario || 0,
+              })
+            : store.applyFullAttention(
+                att.id,
+                hit.fullAttention,
+                hit.idUsuario || att.idUsuario || 0
+              );
+          hydratingAttIds.delete(att.id);
+          if (merged) {
+            restoredAny = true;
+            onRowUpdated(merged);
+          }
+        } else {
+          remoteTargets.push(att);
+        }
+      }
+      if (restoredAny) notifyProgress();
+      if (!remoteTargets.length) return;
+    }
+
     const byPatient = new Map();
-    for (const att of freshEligible) {
+    for (const att of remoteTargets) {
       const key = att.idUsuario > 0 ? `U:${att.idUsuario}` : `A:${att.id}`;
       if (!byPatient.has(key)) byPatient.set(key, []);
       byPatient.get(key).push(att);

@@ -2,12 +2,16 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.3.0`)
+## Funcionalidades principales (`v4.4.0`)
+
+- **Bóveda local cifrada `AES-GCM 256` (`ui/encrypted-vault.js`) + sincronización sin PHI (`v4.4.0`):**
+  - **Caché delta cifrada 100 % local (`IndexedDB` + Web Crypto `AES-GCM 256`):** guarda exclusivamente **atenciones cerradas inmutables (`Estado === 2`)** cifradas con llave no-extraíble de 256 bits, IV aleatorio de 96 bits y autenticación AAD vinculada al profesional (`nodeId:fnpId`), huella anti-enmienda, vencimiento automático (TTL 72 h), tope LRU (250 atenciones) y **borrado total inmediato al cerrar sesión en Eloísa o cambiar de profesional** (incluso con el Panel Lateral cerrado). Elimina consultas HTTP repetitivas a Eloísa al volver sobre pacientes crónicos o tras reiniciar el navegador, sin usar jamás servidores ni nubes externas.
+  - **Preferencias personales sincronizadas entre computadores (`chrome.storage.sync`, cero PHI):** sincroniza automáticamente tus **macros clínicas (`/macros`)**, **actividades favoritas**, **grupos de exámenes de laboratorio** y **preferencias de vista del panel** con guardia activa que bloquea RUT, correos, secretos o excesos de cuota (nunca sincroniza datos de pacientes ni claves API de IA).
 
 - **Aceleradores y ergonomía directa dentro de Eloísa (`v4.2.0`, sin abrir el Panel Lateral):**
   - **Copiar diagnósticos previos (`📋 Copiar diagnósticos previos`):** dentro del cajón *Agregar diagnóstico* de Eloísa, permite seleccionar diagnósticos CIE-10 previos del paciente y cargarlos a través del formulario oficial (con estado, Nueva/Repetida y desmarcado automático de *Sólo frecuentes* si el código no aparece en el subconjunto frecuente).
   - **Presets 1-clic en Orden de Atención Interna (OA):** botones instantáneos de plazo (`15d`, `1m`, `2m`, `3m`, `6m`, `12m`), motivos frecuentes (*Control con exámenes*, *Control de tratamiento*, *Control crónico*, *Reevaluación clínica*) y preselección automática del instrumento *Médico*.
-  - **Actividades favoritas 1-clic (`★ Actividades favoritas`):** barra editable de prestaciones habituales dentro de *Agregar actividad* (persiste solo nombres genéricos en `localStorage`, cero PHI).
+  - **Actividades favoritas 1-clic (`★ Actividades favoritas`):** barra editable de prestaciones habituales dentro de *Agregar actividad* (persiste y sincroniza solo nombres genéricos sin PHI).
   - **Snippets / `/macros` + `💊 Fármacos activos` en Anamnesis e Indicaciones:** chips rápidos (`Control`, `EF normal`, `Plan`, `Alarma`), inserción 1-clic del esquema breve de fármacos vigentes y expansión automática al escribir `/control `, `/ef `, `/plan `, `/alarma ` o `/meds `, además de editor local de macros personalizadas (`⚙ Macros`).
   - **Atajos nativos en Eloísa (`Ctrl/Cmd + S` y `Ctrl/Cmd + K`):** `Ctrl/Cmd + S` acciona `Guardar`/`Agregar` del cajón lateral activo más alto; `Ctrl/Cmd + K` abre una paleta de navegación rápida entre secciones clínicas (*Anamnesis*, *Diagnósticos*, *Recetas*, *OA*, *Indicaciones*, *Actividades*, *Exámenes*, *Interconsultas*) y herramientas in-page activas.
   - **Semáforo pre-cierre no bloqueante:** píldoras vivas (`Anamnesis · Dx · Actividad · Rx · OA`) junto a *Cerrar atención* que resaltan cada sección al hacer clic sin bloquear nunca el cierre.
@@ -93,11 +97,12 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │       ├── write-contracts.js # Elegibilidad de escritura, normalización de borradores IA y contratos v4.0
 │       └── types.js         # Contratos JSDoc canónicos verificados con tsc --noEmit
 ├── ui/
-│   ├── bridge.js            # Frontera ÚNICA para APIs chrome.* (runtime, storage, tabs, permissions)
+│   ├── bridge.js            # Frontera ÚNICA para APIs chrome.* (runtime, storage local/sync/session, tabs, permissions)
 │   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, createDropdownMenu, debounce
 │   ├── store.js             # Estado canónico reactivo con slices sucios
 │   ├── session-cache.js     # Caché RAM de sesión (TTL 4h, aislamiento por profesional, cero disco)
-│   ├── data-loader.js       # Orquestación SWR caché/red, búsqueda global por RUN, historial paciente y deduplicación
+│   ├── encrypted-vault.js   # Bóveda local cifrada AES-GCM 256 (IndexedDB) solo para atenciones cerradas (TTL 72h, purga en logout)
+│   ├── data-loader.js       # Orquestación SWR caché/bóveda/red, búsqueda global por RUN, historial paciente y deduplicación
 │   ├── filter-bar.js        # Filtros clínicos dinámicos (Estado, Telemedicina/tipo, IC, píldoras y progreso)
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
 │   ├── pdf-viewer.js        # Modal PDF/impresión (Chrome + Opera /OpenAction), pestañas y caché LRU
@@ -105,7 +110,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
 │   ├── ai-assistant-modal.js # Modal Asistente IA sin ID + puente 1-clic hacia editor de Anamnesis
 │   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
-│   ├── timeline-view.js     # Cronología longitudinal continua
+│   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
+│   ├── timeline-view.js     # Cronología longitudinal continua (cortes de año + toggle Solo médicas)
 │   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable
 │   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo
 │   └── detail-view.js       # Visor clínico modular
@@ -134,4 +140,4 @@ node --test tests/*.test.mjs
 
 - `host_permissions` permanentes se limitan exclusivamente a `https://clinicohangaroa.eloisa.cl/*`.
 - Las APIs de IA (`api.anthropic.com`, `api.openai.com`, `api.deepseek.com`) son **100 % opcionales** (`optional_host_permissions`), se activan solo si el clínico lo autoriza, reciben únicamente casos verificados sin PHI y nunca pasan por servidores intermedios ni por `content.js`.
-- Ningún dato de paciente se persiste en disco duro (solo caché temporal en RAM de sesión que se purga al salir).
+- **Cero nubes externas para datos clínicos:** la extensión nunca envía atenciones ni PHI a bases de datos de terceros. La caché delta local (`ui/encrypted-vault.js`) almacena únicamente atenciones cerradas cifradas en el propio equipo con Web Crypto `AES-GCM 256` (llave no-extraíble + AAD por profesional + TTL 72 h) y se elimina completamente al cerrar sesión en Eloísa o cambiar de profesional; `chrome.storage.sync` solo sincroniza preferencias genéricas sin PHI (macros, actividades favoritas, grupos de laboratorio y diseño del panel) protegidas por guardia anti-RUT/correo/secretos.

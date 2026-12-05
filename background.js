@@ -6,6 +6,17 @@
 ((root) => {
   const ELOISA_ORIGIN_PATTERN = "https://clinicohangaroa.eloisa.cl/*";
   const ELOISA_MAIN_URL = "https://clinicohangaroa.eloisa.cl/main";
+  const VAULT_DB_NAME = "eloisa_ap_vault_v1";
+
+  function defaultDeleteVaultDb() {
+    try {
+      if (typeof indexedDB !== "undefined" && typeof indexedDB.deleteDatabase === "function") {
+        indexedDB.deleteDatabase(VAULT_DB_NAME);
+      }
+    } catch {
+      // Best-effort local encrypted vault cleanup on logout
+    }
+  }
 
   /**
    * Canonical list of CSS & JS files injected into Eloísa tabs.
@@ -51,6 +62,7 @@
     aiProviders = null,
     fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
     delay = (ms) => new Promise((r) => setTimeout(r, ms)),
+    deleteVaultDb = defaultDeleteVaultDb,
   }) {
     const { ERROR_CODES, RUNTIME_EVENTS } = contracts;
 
@@ -317,6 +329,11 @@
             if (p && typeof p.catch === "function") p.catch(() => {});
           } catch {
             // Best-effort RAM session purge even when side panel is closed
+          }
+          try {
+            deleteVaultDb();
+          } catch {
+            // Best-effort encrypted vault purge even when side panel is closed
           }
         }
         chromeApi.runtime
