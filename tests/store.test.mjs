@@ -72,6 +72,7 @@ test("store applyPreferences validates bounds and ignores legacy/invalid values"
     datePresetDays: 90,
     viewMode: "patients",
     splitRatio: 0.36,
+    historySplitRatio: 0.3,
   });
 });
 
@@ -142,8 +143,8 @@ test("reactive store actions emit exact dirty slices without external state writ
     ["detail", "selection"],
     ["split"],
     ["prefs"],
-    ["header"],
-    ["detail", "header", "list"],
+    ["detail", "header"],
+    ["detail", "header", "list", "split"],
   ]);
   assert.equal(store.state.readerExpanded, false);
 });

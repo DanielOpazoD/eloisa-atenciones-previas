@@ -38,6 +38,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     patientContext: null,
     patientHistoryRangeDays: 365,
     patientHistoryOnlyMine: false,
+    timelineOnlyMedical: false,
     /** @type {"individual"|"timeline"} */
     patientHistoryView: "individual",
     /** @type {any[]} */
@@ -62,6 +63,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     pinnedId: null,
     readerExpanded: false,
     splitRatio: 0.36,
+    historySplitRatio: 0.30,
 
     // Bounded in-memory LRU caches (never persisted to disk)
     detailCache: new LruCache(80),
@@ -453,7 +455,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.attentionTypeFilter = "";
     state.icFilter = "";
     state.pinnedId = att.id > 0 ? att.id : null;
-    emit("header");
+    emit("header", "split");
   }
 
   function exitPatientHistory() {
@@ -469,7 +471,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.attentionTypeFilter = "";
     state.icFilter = "";
     state.readerExpanded = false;
-    emit("header", "list", "detail");
+    emit("header", "list", "detail", "split");
   }
 
   function beginLoadPatientHistory() {
@@ -587,12 +589,21 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const next = Boolean(expanded);
     if (state.readerExpanded === next) return;
     state.readerExpanded = next;
-    emit("header");
+    emit("header", "detail");
   }
 
   function toggleReaderExpanded() {
     state.readerExpanded = !state.readerExpanded;
-    emit("header");
+    emit("header", "detail");
+  }
+
+  function toggleTimelineOnlyMedical() {
+    state.timelineOnlyMedical = !state.timelineOnlyMedical;
+    emit("detail");
+  }
+
+  function getActiveSplitRatio() {
+    return state.mode === "patientHistory" ? state.historySplitRatio : state.splitRatio;
   }
 
   function setPatientHistoryView(view) {
@@ -621,7 +632,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function setSplitRatio(ratio, { persist = false } = {}) {
-    state.splitRatio = Math.max(0.22, Math.min(0.68, Number(ratio) || 0.36));
+    const clamped = Math.max(0.22, Math.min(0.68, Number(ratio) || 0.36));
+    if (state.mode === "patientHistory") {
+      state.historySplitRatio = clamped;
+    } else {
+      state.splitRatio = clamped;
+    }
     if (persist) emit("split", "prefs");
     else emit("split");
   }
@@ -855,6 +871,13 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     ) {
       state.splitRatio = prefs.splitRatio;
     }
+    if (
+      typeof prefs.historySplitRatio === "number" &&
+      prefs.historySplitRatio >= 0.2 &&
+      prefs.historySplitRatio <= 0.78
+    ) {
+      state.historySplitRatio = prefs.historySplitRatio;
+    }
   }
 
   function serializePreferences() {
@@ -862,6 +885,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       datePresetDays: state.datePresetDays,
       viewMode: state.viewMode,
       splitRatio: state.splitRatio,
+      historySplitRatio: state.historySplitRatio,
     };
   }
 
@@ -908,6 +932,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     togglePatientGroup,
     setReaderExpanded,
     toggleReaderExpanded,
+    toggleTimelineOnlyMedical,
+    getActiveSplitRatio,
     setPatientHistoryView,
     togglePatientHistoryView,
     togglePatientHistoryOnlyMine,

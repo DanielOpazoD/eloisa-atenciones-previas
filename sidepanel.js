@@ -307,6 +307,8 @@ const detailView = createDetailView({
       store.selectFromTimeline(att.id);
       dataLoader.ensureAttentionDetail(att);
     },
+    onCollapseReader: () => store.setReaderExpanded(false),
+    onToggleTimelineOnlyMedical: () => store.toggleTimelineOnlyMedical(),
   },
 });
 
@@ -433,13 +435,14 @@ async function handleLookupPatientByRut(rawQuery) {
 }
 
 function applySplitRatio() {
+  const ratio = store.getActiveSplitRatio();
   const isWide = window.innerWidth >= 520;
   if (isWide) {
     dom.listPane.style.height = "";
-    dom.listPane.style.width = `${Math.round(state.splitRatio * 100)}%`;
+    dom.listPane.style.width = `${Math.round(ratio * 100)}%`;
   } else {
     dom.listPane.style.width = "";
-    dom.listPane.style.height = `${Math.round(state.splitRatio * 100)}%`;
+    dom.listPane.style.height = `${Math.round(ratio * 100)}%`;
   }
 }
 
