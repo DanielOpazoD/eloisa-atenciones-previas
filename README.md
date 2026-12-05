@@ -2,7 +2,7 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.2.1`)
+## Funcionalidades principales (`v4.3.0`)
 
 - **Aceleradores y ergonomía directa dentro de Eloísa (`v4.2.0`, sin abrir el Panel Lateral):**
   - **Copiar diagnósticos previos (`📋 Copiar diagnósticos previos`):** dentro del cajón *Agregar diagnóstico* de Eloísa, permite seleccionar diagnósticos CIE-10 previos del paciente y cargarlos a través del formulario oficial (con estado, Nueva/Repetida y desmarcado automático de *Sólo frecuentes* si el código no aparece en el subconjunto frecuente).
@@ -56,6 +56,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 | Eloísa (página) | `Ctrl / Cmd + S` | Guardar / Agregar el cajón lateral activo en Eloísa |
 | Eloísa (página) | `Ctrl / Cmd + K` | Paleta de navegación rápida a secciones y aceleradores en Eloísa |
 | Eloísa (Anamnesis / Indicaciones) | `/control `, `/ef `, `/plan `, `/alarma `, `/meds ` | Expansión automática de plantillas o fármacos activos al pulsar Espacio/Enter |
+| Panel Lateral | `Ctrl / Cmd + K` | Paleta universal de acciones rápidas (Lab, Imágenes, IA, Editar Anamnesis, Historial, Imprimir) |
 | Panel Lateral | `/` | Enfocar buscador instantáneo |
 | Panel Lateral | `↑` / `↓` | Navegar atención anterior / siguiente |
 | Panel Lateral | `Esc` | Cerrar visor PDF / modales de órdenes o IA / menús / filtros / salir de cronología o pantalla completa |

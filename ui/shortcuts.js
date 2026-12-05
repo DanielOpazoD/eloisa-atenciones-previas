@@ -38,6 +38,7 @@ export function bindKeyboardShortcuts({
   dom,
   getState,
   pdfViewer,
+  commandPalette = null,
   orderModals = [],
   detailView,
   onStepSelection,
@@ -49,6 +50,23 @@ export function bindKeyboardShortcuts({
     const tag = (target && target.tagName) || "";
     const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
     const anyOrderModalOpen = orderModals.some((m) => m && m.isOpen());
+    const mod = Boolean(e.metaKey || e.ctrlKey) && !e.altKey;
+
+    if (mod && String(e.key || "").toLowerCase() === "k" && commandPalette) {
+      if (!anyOrderModalOpen && !pdfViewer.isOpen()) {
+        e.preventDefault();
+        commandPalette.toggle();
+        return;
+      }
+    }
+
+    if (commandPalette && commandPalette.isOpen()) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        commandPalette.close();
+      }
+      return;
+    }
 
     if (e.key === "/" && !isTyping && !anyOrderModalOpen && !pdfViewer.isOpen()) {
       e.preventDefault();
