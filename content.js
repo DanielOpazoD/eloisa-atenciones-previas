@@ -608,35 +608,15 @@
       });
     }
 
-    async function fetchSilentRayenGet(session, path, timeoutMs = 12000, _retried = false) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const response = await fetchImpl(`${API_BASE}/${path}`, {
-          method: "GET",
-          headers: buildHeaders(session),
-          credentials: "same-origin",
-          signal: controller.signal,
-        });
-        if ((response.status === 401 || response.status === 412) && !_retried) {
-          const latest = readRayenSession();
-          if (latest && latest.accessToken && latest.accessToken !== session.accessToken) {
-            clearTimeout(timer);
-            return await fetchSilentRayenGet(latest, path, timeoutMs, true);
-          }
-        }
-        if (!response.ok) return null;
-        const rawText = await response.text();
-        const parsed = rawText ? safeJsonParse(rawText) : null;
-        if (!parsed || (!Array.isArray(parsed) && (parsed.Message || parsed.error))) {
-          return null;
-        }
-        return parsed;
-      } catch {
-        return null;
-      } finally {
-        clearTimeout(timer);
-      }
+    /**
+     * Fail-soft GET helper backed by `rayenFetch` so auxiliary clinical reads
+     * (`Pacientes citados`, `UsuarioAps`, `FarmacoEnUso`, recetas previas) inherit
+     * token refresh and single transient retry while never breaking primary loads.
+     */
+    async function fetchSilentRayenGet(session, path, timeoutMs = 12000) {
+      const res = await rayenFetch(session, path, { method: "GET", timeoutMs });
+      if (!res || !res.ok || res.data == null) return null;
+      return res.data;
     }
 
     /**

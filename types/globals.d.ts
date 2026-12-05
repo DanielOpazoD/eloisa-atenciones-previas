@@ -104,9 +104,152 @@ declare module "node:module" {
   export function createRequire(url: string): (id: string) => any;
 }
 
+interface EloisaContractsApi {
+  readonly ACTIONS: Readonly<{
+    PING: "PING";
+    GET_SESSION: "GET_SESSION";
+    GET_ACTIVE_PATIENT: "GET_ACTIVE_PATIENT";
+    FETCH_MY_ATTENTIONS: "FETCH_MY_ATTENTIONS";
+    FETCH_ATTENTION_DETAIL: "FETCH_ATTENTION_DETAIL";
+    BATCH_RESOLVE_USER_IDS: "BATCH_RESOLVE_USER_IDS";
+    HYDRATE_PATIENT_ATTENTIONS: "HYDRATE_PATIENT_ATTENTIONS";
+    FETCH_PATIENT_HISTORY: "FETCH_PATIENT_HISTORY";
+    LOOKUP_PATIENT_BY_RUT: "LOOKUP_PATIENT_BY_RUT";
+    FETCH_OPEN_ATTENTION_FOR_EDIT: "FETCH_OPEN_ATTENTION_FOR_EDIT";
+    SAVE_ANAMNESIS: "SAVE_ANAMNESIS";
+    FETCH_PREVIOUS_RECIPES_FOR_PATIENT: "FETCH_PREVIOUS_RECIPES_FOR_PATIENT";
+    FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT: "FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT";
+    FETCH_ACTIVE_MEDS_BRIEF: "FETCH_ACTIVE_MEDS_BRIEF";
+    FETCH_DOCUMENT_PDF: "FETCH_DOCUMENT_PDF";
+    FETCH_PATIENT_PROFILE_AND_ATTACHMENTS: "FETCH_PATIENT_PROFILE_AND_ATTACHMENTS";
+    RESOLVE_ATTACHMENT_URL: "RESOLVE_ATTACHMENT_URL";
+  }>;
+  readonly ERROR_CODES: Readonly<{
+    NO_ELOISA_TAB: "NO_ELOISA_TAB";
+    NOT_LOGGED_IN: "NOT_LOGGED_IN";
+    SESSION_EXPIRED: "SESSION_EXPIRED";
+    ABORTED: "ABORTED";
+    TIMEOUT: "TIMEOUT";
+    API_ERROR: "API_ERROR";
+    NETWORK_ERROR: "NETWORK_ERROR";
+    USER_ID_NOT_FOUND: "USER_ID_NOT_FOUND";
+    INVALID_DOC: "INVALID_DOC";
+    PDF_ERROR: "PDF_ERROR";
+    EMPTY_PDF: "EMPTY_PDF";
+    CONTENT_ERROR: "CONTENT_ERROR";
+    BACKGROUND_ERROR: "BACKGROUND_ERROR";
+    TAB_COMMUNICATION_ERROR: "TAB_COMMUNICATION_ERROR";
+    ATTENTION_NOT_OPEN: "ATTENTION_NOT_OPEN";
+    NOT_OWN_ATTENTION: "NOT_OWN_ATTENTION";
+    WRITE_CONFLICT: "WRITE_CONFLICT";
+    WRITE_IN_FLIGHT: "WRITE_IN_FLIGHT";
+    INVALID_WRITE_PAYLOAD: "INVALID_WRITE_PAYLOAD";
+    AI_PHI_BLOCKED: "AI_PHI_BLOCKED";
+    AI_PERMISSION_DENIED: "AI_PERMISSION_DENIED";
+    AI_INVALID_CONFIG: "AI_INVALID_CONFIG";
+    AI_PROVIDER_ERROR: "AI_PROVIDER_ERROR";
+  }>;
+  readonly RUNTIME_EVENTS: Readonly<{
+    BRIDGE_CALL: "ELOISA_BRIDGE_CALL";
+    OPEN_OR_FOCUS_TAB: "ELOISA_OPEN_OR_FOCUS_TAB";
+    SESSION_CHANGED: "ELOISA_SESSION_CHANGED";
+    SESSION_BROADCAST: "ELOISA_SESSION_BROADCAST";
+    ACTIVE_PATIENT_CHANGED: "ELOISA_ACTIVE_PATIENT_CHANGED";
+    ACTIVE_PATIENT_BROADCAST: "ELOISA_ACTIVE_PATIENT_BROADCAST";
+    AI_COMPLETE: "ELOISA_AI_COMPLETE";
+    AI_TEST_CONNECTION: "ELOISA_AI_TEST_CONNECTION";
+  }>;
+  readonly VAULT_DB_NAME: string;
+  readonly APPOINTMENT_STATUSES: ReadonlyArray<{
+    readonly key: string;
+    readonly label: string;
+    readonly id: number;
+    readonly tone: string;
+  }>;
+  readonly RAYEN_TIME_UNITS: Readonly<
+    Record<
+      number,
+      {
+        readonly id: number;
+        readonly name: string;
+        readonly pluralName: string;
+        readonly prefix: string;
+      }
+    >
+  >;
+  readonly SYNC_PREFS_MAX_BYTES: number;
+  readonly DIAGNOSIS_STATUS_LABELS: Readonly<Record<number, string>>;
+  canSyncPreferenceSafely(key: string, value: any): { ok: boolean; reason?: string; bytes?: number };
+  buildGestorDocumentoUrl(opts?: { tokenData?: any; rutaArchivo?: string; idPaciente?: number }): string;
+  getRayenTimeUnit(
+    unitId: number,
+    fallbackId?: number
+  ): { readonly id: number; readonly name: string; readonly pluralName: string; readonly prefix: string };
+  formatPrescriptionPosologySummary(drug: any): string;
+  buildDrugSearchQueries(descripcionArticulo: string): string[];
+  matchArticleOption(options: any[], targetDrug: any): any;
+  normalizePreviousRecipesCatalog(opts?: { rawRecetas?: any[]; rawAttentions?: any[]; farmacosEnUso?: any[] }): { recipes: any[]; allDrugs: any[] };
+  stripDxStatusTags(text: string): string;
+  normalizePreviousDiagnosesCatalog(opts?: { rawAttentions?: any[] }): any[];
+  buildDiagnosisSearchQueries(dx: any): string[];
+  matchDiagnosisOption(options: any[], targetDx: any): any;
+  formatActiveMedsBriefList(allDrugs: any[]): string;
+  classifyAppointmentStatus(opts?: Record<string, any>): { key: string; label: string; id: number; tone: string };
+  buildScheduledAppointmentsWindow(fromStr: string, toStr: string, maxFullRangeDays?: number): { fromDate: string; toDateExclusive: string } | null;
+  formatRayenDateParam(date: Date, endOfDay?: boolean): string;
+  formatRayenDateTimeNow(date?: Date): string;
+  parseRayenDay(str: string): Date | null;
+  splitRayenDateRange(fromStr: string, toStr: string, maxDays?: number): Array<{ fromDate: string; toDate: string }>;
+  buildDayWindowAroundRayenDate(fechaRaw: string, padDays?: number): { fromDate: string; toDate: string } | null;
+  extractUserIdFromRecord(obj: any): number;
+  computeIsOpenAttention(opts?: { estadoAtencion?: number; idEstadoPacienteCita?: number }): boolean;
+  buildHistorialPayload(opts?: Record<string, any>): Record<string, any>;
+  serializeReportParams(params: Record<string, any>): string;
+  buildReportParams(doc: any, ctx?: { nodeId?: number; fnpId?: number; idUsuario?: number }): Record<string, any> | null;
+  extractEditableOpenAttention(rawResponse: any, session?: any): any;
+  buildSaveAnamnesisPayload(record: any, edits?: Record<string, any>, nowDate?: Date): Record<string, any>;
+}
+
+interface EloisaAiProviderMeta {
+  readonly id: "anthropic" | "openai" | "deepseek";
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly originPattern: string;
+  readonly endpoint: string;
+  readonly keyPlaceholder: string;
+  readonly docsUrl: string;
+  readonly defaultModel: string;
+  readonly models: ReadonlyArray<{ readonly id: string; readonly label: string }>;
+}
+
+interface EloisaAiProvidersApi {
+  readonly AI_PROVIDERS: Readonly<Record<string, EloisaAiProviderMeta>>;
+  readonly AI_PROVIDER_LIST: ReadonlyArray<EloisaAiProviderMeta>;
+  getAiProvider(providerId: string): EloisaAiProviderMeta | null;
+  sanitizeErrorMessage(msg: any, apiKey?: string): string;
+  assertNoObviousPhi(text: string): { safe: boolean; reason?: string };
+  buildProviderRequest(opts: Record<string, any>): {
+    provider: string;
+    model: string;
+    url: string;
+    headers: Record<string, string | undefined>;
+    body: Record<string, any>;
+  };
+  parseProviderResponse(opts: {
+    provider: string;
+    model: string;
+    status: number;
+    json?: any;
+    rawText?: string;
+    apiKey?: string;
+  }): any;
+  executeAiCompletion(opts: Record<string, any>): Promise<any>;
+  testAiProviderConnection(opts: Record<string, any>): Promise<any>;
+}
+
 interface Window {
-  EloisaContracts: any;
-  EloisaAiProviders: any;
+  EloisaContracts: EloisaContractsApi;
+  EloisaAiProviders: EloisaAiProvidersApi;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
     RequestGate: new () => {
@@ -119,6 +262,6 @@ interface Window {
   PDFLib?: any;
 }
 
-declare var EloisaContracts: any;
-declare var EloisaAiProviders: any;
+declare var EloisaContracts: EloisaContractsApi;
+declare var EloisaAiProviders: EloisaAiProvidersApi;
 declare var EloisaReliability: Window["EloisaReliability"];
