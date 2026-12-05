@@ -39,7 +39,7 @@
     contracts,
     bridge,
     domHelper = root.EloisaInPageDom ||
-      (typeof require === "function" ? require("./content-eloisa-dom.js") : null),
+      (typeof require === "function" ? require("./dom.js") : null),
     doc = typeof document !== "undefined" ? document : null,
     win = typeof window !== "undefined" ? window : null,
     timing = {},

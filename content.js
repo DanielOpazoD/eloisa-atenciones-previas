@@ -34,7 +34,7 @@
   function createContentBridge({
     contracts,
     domHelper = root.EloisaInPageDom ||
-      (typeof require === "function" ? require("./content-eloisa-dom.js") : null),
+      (typeof require === "function" ? require("./inpage/dom.js") : null),
     fetchImpl = globalThis.fetch?.bind(globalThis),
     storage = typeof window !== "undefined" ? window.localStorage : null,
     sessionStore = typeof window !== "undefined" ? window.sessionStorage : null,

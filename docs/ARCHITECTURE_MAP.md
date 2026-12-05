@@ -1,21 +1,26 @@
-# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v3.1.1` → hoja de ruta `v4.x`)
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.2.1`)
 
-Este documento consolida la arquitectura actual de **`eloisa-atenciones-previas`** y deja documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`) para futuras versiones.
+Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas`** (Panel Lateral + capa `inpage/` dentro de Eloísa) y mantiene documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`).
 
 > **Privacidad:** todos los esquemas y ejemplos de este documento son 100 % estructurales y libres de datos identificatorios de pacientes o profesionales (cero PHI, cero tokens).
 
 ---
 
-## 1. Mapa actual de capas (`v3.1.1`)
+## 1. Mapa actual de capas (`v4.2.1`)
 
 ```mermaid
 flowchart TB
   subgraph ELOISA["Pestaña Eloísa (Same-Origin)"]
-    CS["content.js\nPuente autenticado (token confinado)\n+ Lectura DOM Pacientes citados"]
+    DOMBASE["inpage/dom.js\nHelpers React-safe · 1 único MutationObserver\nSelectores canónicos Eloísa · Toast compartido"]
+    CS["content.js\nPuente autenticado (token confinado)\nLectura/escritura Rayen + búsqueda RUN"]
+    INP["Módulos in-page (1 archivo por flujo)\ninpage/recipe-copier.js · clinical-accelerators.js\ninpage/encounter-ux.js · agenda-ux.js\n+ eloisa-compat.css · eloisa-inpage.css"]
+    DOMBASE --> CS
+    DOMBASE --> INP
+    CS <--> INP
   end
 
   subgraph SW["Service Worker MV3"]
-    BG["background.js\nSelección de pestaña, auto-inyección\ny gateway directo IA (guard PHI)"]
+    BG["background.js\nLista única INPAGE_CSS/SCRIPT_FILES\nSelección de pestaña, auto-inyección y gateway IA"]
     AIP["lib/ai/providers.js\nAnthropic Claude · OpenAI · DeepSeek"]
     BG --> AIP
   end
@@ -23,9 +28,9 @@ flowchart TB
   subgraph PANEL["Side Panel (ES Modules nativos, sin build step)"]
     BR["ui/bridge.js\nFrontera única chrome.*"]
     ST["ui/store.js\nEstado reactivo + slices sucios"]
-    DL["ui/data-loader.js + session-cache.js + hydrator.js\nSWR en RAM (<50 ms) + revalidación 7d + hidratación ≤3"]
-    DOM["lib/clinical/*\nDominio puro: normalizer, prescriptions, queries,\norders-{common,lab,imaging}, deidentify, ai-context"]
-    UI["Vistas y Modales XSS-safe\nlist-view · detail-view · timeline-view · filter-bar\npdf-viewer · lab/imaging modals · ai-assistant-modal"]
+    DL["ui/data-loader.js + session-cache.js + hydrator.js\nSWR en RAM (<50 ms) + revalidación 7d + búsqueda RUN + hidratación ≤3"]
+    DOM["lib/clinical/*\nDominio puro: normalizer, prescriptions, queries,\norders-{common,lab,imaging}, deidentify, ai-context, write-contracts"]
+    UI["Vistas y Modales XSS-safe\nlist-view · detail-view · timeline-view · filter-bar\npdf-viewer · lab/imaging · ai-assistant · anamnesis-editor"]
     BR <--> ST
     DL <--> ST
     DOM --> ST
@@ -37,10 +42,11 @@ flowchart TB
 ```
 
 ### Gates de integridad exigidos por CI (`.github/workflows/ci.yml`)
-1. **Seguridad XSS/CSP:** cero `.innerHTML =`, `.outerHTML =`, `document.write(`, `eval(`, `new Function(`.
+1. **Seguridad XSS/CSP:** cero `.innerHTML =`, `.outerHTML =`, `document.write(`, `eval(`, `new Function(` en raíz, `inpage/*.js`, `lib/**` y `ui/*.js`.
 2. **Frontera única MV3:** cero llamadas a `chrome.*` en `sidepanel.js` o `ui/*.js` fuera de `ui/bridge.js`.
 3. **Inmutabilidad de estado:** cero mutaciones directas de `state.*` fuera de `ui/store.js`.
-4. **Tipado estático sin build step:** `tsc -p jsconfig.json --noEmit` con 0 errores y suite Node (`tests/*.test.mjs`) 100 % verde.
+4. **Paridad de inyección:** test contractual que verifica coincidencia exacta entre `manifest.json` y `INPAGE_CSS_FILES` / `INPAGE_SCRIPT_FILES` en `background.js`.
+5. **Tipado estático sin build step:** `tsc -p jsconfig.json --noEmit` con 0 errores y suite Node (`tests/*.test.mjs`) 100 % verde.
 
 ---
 
@@ -306,11 +312,12 @@ Antes de implementar cualquier función que escriba datos en Eloísa desde el Pa
 
 ---
 
-## 6. Hoja de Ruta Sugerida para Escritura Clínica (`v4.x`, iterativa y sin sobreingeniería)
+## 6. Estado de Hitos y Hoja de Ruta (`v4.x`, iterativa y sin sobreingeniería)
 
-| Fase | Alcance clínico | Módulos proyectados |
-| :---: | :--- | :--- |
-| **`v4.0`** | **Borrador IA → Guardado de Anamnesis** (`PUT FichaClinica/Anamnesis/<Id>`) sobre atención abierta (`🔓 Iniciado`), con vista previa editable y verificación de `TimeStamp`. | `lib/clinical/write-contracts.js`, `ui/anamnesis-editor-modal.js`, acción `SAVE_ANAMNESIS` en `content.js`. |
-| **`v4.1`** | **Orden de Atención Interna / Próximo control** (`PUT/POST FichaClinica/OrdenAtencionInterna`) con presets rápidos (`1m`, `3m`, `6m`, prioridad alta) y cálculo automático de `FechaSugerida`. | Extensión de `write-contracts.js`, panel rápido de OA, acción `SAVE_INTERNAL_ORDER`. |
-| **`v4.2`** | **Renovación y ajuste de Recetas crónicas/externas** (`GET FarmacoEnUso` + `GET ArticuloValidado` + `GET StockBodega` + `PUT Farmacia/Receta/<Id>`), mostrando stock en vivo antes de prescribir. | `ui/recipe-editor-modal.js`, acciones `FETCH_DRUGS_IN_USE`, `SEARCH_ARTICULO`, `SAVE_RECETA`. |
-| **`v4.3`** | **Guardado consolidado y Cierre de Atención** (`PUT FichaClinica/Atencion/<Id>` + `PUT FichaClinica/AtencionCambioEstadoCita` con `Estado=2` / `IdEstadoCita=5`) con checklist pre-cierre y actualización instantánea de estado `Iniciado` → `Completado`. | Controlador de cierre con confirmación y refresh automático del panel lateral. |
+| Fase | Estado | Alcance clínico | Módulos |
+| :---: | :---: | :--- | :--- |
+| **`v4.0`** | **Entregado** | Búsqueda dirigida global por RUN en todo Eloísa + **Editor y guardado directo de Anamnesis** (`PUT FichaClinica/Anamnesis/<Id>`) con puente 1-clic desde Asistente IA y verificación de `TimeStamp`. | `lib/clinical/write-contracts.js`, `ui/anamnesis-editor-modal.js`, `ui/data-loader.js`, `content.js`. |
+| **`v4.1`** | **Entregado** | **Renovación rápida de recetas in-page** directamente dentro del formulario oficial de Eloísa (`📋 Copiar receta previa`), respetando Vademécum, restricciones GES y validaciones nativas. | `inpage/recipe-copier.js`, `lib/rayen-contracts.js`, `content.js`. |
+| **`v4.2`** | **Entregado** | **Suite in-page Tier 1–3 en Eloísa:** copiar diagnósticos previos, presets OA, actividades favoritas, snippets/`/macros` + `💊 Fármacos activos`, `Ctrl/Cmd+S` y `Ctrl/Cmd+K`, semáforo pre-cierre no bloqueante y ergonomía de *Pacientes citados* + `📋 Copiar RUN`. | `inpage/clinical-accelerators.js`, `inpage/encounter-ux.js`, `inpage/agenda-ux.js`, `inpage/eloisa-inpage.css`. |
+| **`v4.2.1`** | **Entregado** | **Consolidación estructural:** inyección unificada (`background.js ↔ manifest.json`), **1 único `MutationObserver`** compartido (`inpage/dom.js`), selectores canónicos sin duplicación y carpeta simétrica `inpage/`. | `inpage/dom.js`, `background.js`, `manifest.json`, `.github/workflows/ci.yml`. |
+| **`v4.3` *(futuro)*** | **Opcional** | Guardado consolidado / cierre asistido desde Panel Lateral (`PUT FichaClinica/Atencion/<Id>` + `AtencionCambioEstadoCita`) solo si agrega valor sobre el flujo nativo acelerado en `v4.2`. | Extensión de `write-contracts.js` + confirmación explícita pre-cierre. |
