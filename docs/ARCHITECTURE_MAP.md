@@ -1,4 +1,4 @@
-# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.9.0`)
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.9.2`)
 
 Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas`** (Panel Lateral + capa `inpage/` dentro de Eloísa) y mantiene documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`).
 
@@ -6,7 +6,7 @@ Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas
 
 ---
 
-## 1. Mapa actual de capas (`v4.9.0`)
+## 1. Mapa actual de capas (`v4.9.2`)
 
 ```mermaid
 flowchart TB
@@ -30,7 +30,7 @@ flowchart TB
     ST["ui/store.js\nEstado reactivo + slices sucios (incluye privacyMode, followActivePatient, openOnlyFilter)"]
     DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + hydrator.js + patient-extras.js\nSWR RAM (<50 ms) + Bóveda AES-GCM 256 (TTL 72h) + extras RAM LRU"]
     DOM["lib/clinical/*\nDominio puro: normalizer, scheduled, prescriptions, queries, patient-summary, patient-profile,\norders-{common,lab,imaging}, deidentify, ai-context, write-contracts"]
-    UI["Vistas, Controladores y Modales XSS-safe\nlist-view · detail-header · detail-view · timeline-view · filter-bar · follow-patient · command-palette\npdf-viewer · print-host · rx-text · patient-summary · lab/imaging · ai · anamnesis-editor"]
+    UI["Vistas, Controladores y Modales XSS-safe\nlist-view · detail-header · detail-view · timeline-view · filter-bar · follow-patient · session-controller\nhealth-status · command-palette · pdf-viewer · print-host · rx-text · patient-summary · lab/imaging · ai · anamnesis-editor"]
     BR <--> ST
     DL <--> ST
     DOM --> ST
@@ -45,8 +45,8 @@ flowchart TB
 1. **Seguridad XSS/CSP:** cero `.innerHTML =`, `.outerHTML =`, `document.write(`, `eval(`, `new Function(` en raíz, `inpage/*.js`, `lib/**` y `ui/*.js`.
 2. **Frontera única MV3:** cero llamadas a `chrome.*` en `sidepanel.js`, `ui/*.js` o `lib/clinical/*.js` fuera de `ui/bridge.js` (y verificación de paridad de IDs `sidepanel.html ↔ sidepanel.js`).
 3. **Inmutabilidad de estado:** cero mutaciones directas de `state.*` fuera de `ui/store.js`.
-4. **Paridad de inyección:** test contractual que verifica coincidencia exacta entre `manifest.json` y `INPAGE_CSS_FILES` / `INPAGE_SCRIPT_FILES` en `background.js`.
-5. **Tipado estático sin build step:** `tsc -p jsconfig.json --noEmit` con 0 errores y suite Node (`tests/*.test.mjs`) 100 % verde.
+4. **Paridad de inyección y bóveda:** tests contractuales que verifican coincidencia exacta entre `manifest.json` y `INPAGE_CSS_FILES` / `INPAGE_SCRIPT_FILES` en `background.js`, y fuente única `VAULT_DB_NAME` entre `lib/rayen-contracts.js`, `background.js` y `ui/encrypted-vault.js`.
+5. **Tipado estático real sin build step:** `EloisaContractsApi` y `EloisaAiProvidersApi` tipados explícitamente en `types/globals.d.ts`, `tsc -p jsconfig.json --noEmit` con 0 errores y suite Node (`tests/*.test.mjs`) 100 % verde (+ checklist manual de 2 minutos en `docs/SMOKE_CHECKLIST.md`).
 
 ---
 
@@ -328,3 +328,4 @@ Antes de implementar cualquier función que escriba datos en Eloísa desde el Pa
 | **`v4.6.0–v4.7.0`** | **Entregado** | **Impresión 1-clic + `👁` vista previa** en órdenes, `Rx ▾` en Cronología, **Modo privacidad** (`Alt+P`), autocompletado de **Previsión FONASA/PRAIS** (dejando `N° Ficha` vacío), teléfono 1-clic y **Adjuntos externos (`GestorDocumento`)**. | `ui/lab-order-modal.js`, `ui/imaging-order-modal.js`, `lib/clinical/patient-profile.js`, `ui/timeline-view.js`. |
 | **`v4.8.0`** | **Entregado** | **🔗 Seguir automáticamente al paciente activo en Eloísa**, **`FarmacoEnUso`** longitudinal en Resumen clínico, **🔓 micro-aviso de atenciones abiertas** y **higiene modular del Panel Lateral** (`ui/patient-extras.js`, registro único de modales, poda de código/CSS muerto). | `ui/follow-patient.js`, `ui/patient-extras.js`, `ui/command-palette.js`, `ui/filter-bar.js`, `sidepanel.js`. |
 | **`v4.9.0`** | **Entregado** | **Cimientos de estabilidad, eficiencia y accesibilidad:** auto-desmontaje zombi MV3 en `inpage/dom.js`, separación de `scheduled.js` y `detail-header.js`, reintento único seguro en lecturas ante microcortes, memoización en `store.js`/`filter-bar.js`, restauración de foco en los 7 modales + `prefers-reduced-motion`, y comando `🩺 Estado del panel (sin PHI)`. | `inpage/dom.js`, `lib/clinical/scheduled.js`, `ui/detail-header.js`, `ui/health-status.js`, `content.js`, `ui/store.js`, `ui/dom.js`. |
+| **`v4.9.1–v4.9.2`** | **Entregado** | **Cierre fino y deuda técnica cero:** reintento único en `ReportePDF` y `fetchSilentRayenGet` unificado sobre `rayenFetch`, reconexión `offline`/`online`, accesibilidad 8/8 modales (`pdf-viewer.js`) + `:focus-visible`, fuente única `VAULT_DB_NAME` y `stripDxStatusTags`, tipado real `EloisaContractsApi`/`EloisaAiProvidersApi` en `tsc`, extracción y tests de `ui/session-controller.js`, descomposición interna de renderizadores largos y `docs/SMOKE_CHECKLIST.md`. | `ui/session-controller.js`, `types/globals.d.ts`, `lib/rayen-contracts.js`, `background.js`, `content.js`, `ui/pdf-viewer.js`, `docs/SMOKE_CHECKLIST.md`. |

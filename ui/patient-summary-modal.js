@@ -75,28 +75,14 @@ export function createPatientSummaryModal({
     };
   }
 
-  function render() {
-    if (!openFlag || !modalEl) return;
-    const ctx = resolveContext();
-    const summary = clinical.buildPatientLongitudinalSummary(ctx.attentions || [], {
-      patientContext: ctx.patientContext,
-      isFullHistory: ctx.isFullHistory,
-      rangeDays: ctx.rangeDays,
-      farmacosEnUso: ctx.farmacosEnUso,
-    });
-    const { patient, meta, allergies, antecedentes, diagnoses, medications, followUp } = summary;
-    const profile = ctx.profile || null;
-    const attachments = Array.isArray(ctx.attachments) ? ctx.attachments : [];
-    const extrasLoading = Boolean(ctx.extrasLoading);
-    const formattedText = clinical.formatPatientSummaryText(summary, { format: copyFormat });
-
+  function buildSummaryHeader(patient, meta) {
     const subParts = [
       patient.cleanName,
       patient.compactAge,
       meta.totalEncounters > 0 ? `${meta.totalEncounters} at.` : "",
     ].filter(Boolean);
 
-    const header = el("div", { className: "rx-text-head" }, [
+    return el("div", { className: "rx-text-head" }, [
       el(
         "button",
         {
@@ -134,29 +120,9 @@ export function createPatientSummaryModal({
           [svgIcon("history", 11.5), el("span", { text: "Historial" })]
         ),
     ]);
+  }
 
-    const bodyNodes = [];
-
-    if (ctx.loading) {
-      bodyNodes.push(
-        el("div", { className: "rx-text-loading" }, [
-          el("span", { className: "spinner spinner-xs" }),
-          el("span", { text: "Actualizando historial longitudinal del paciente…" }),
-        ])
-      );
-    }
-
-    // Scope caption when viewing only partial ("Mis atenciones") history
-    if (!meta.isFullHistory && !ctx.loading) {
-      bodyNodes.push(
-        el("div", {
-          className: "ps-scope-note",
-          text: `Consolidado desde tus ${meta.totalEncounters} atenciones cargadas. Pulsa «Historial» para incluir otras especialidades y años previos.`,
-        })
-      );
-    }
-
-    // Discreet Previsión & Phone contact strip (1-click phone copy for telemedicine/follow-up)
+  function buildContactSection(profile, extrasLoading) {
     const contactChips = [];
     if (profile?.previsionLabel) {
       contactChips.push(
@@ -182,21 +148,21 @@ export function createPatientSummaryModal({
       }
     }
     if (contactChips.length > 0) {
-      bodyNodes.push(
-        el("div", { className: "ps-contact-strip", dataset: { psSection: "contact" } }, contactChips)
-      );
-    } else if (extrasLoading) {
-      bodyNodes.push(
-        el("div", { className: "ps-extras-loading" }, [
-          el("span", { className: "spinner spinner-xs" }),
-          el("span", { text: "Consultando previsión, fármacos en uso y adjuntos…" }),
-        ])
-      );
+      return el("div", { className: "ps-contact-strip", dataset: { psSection: "contact" } }, contactChips);
     }
+    if (extrasLoading) {
+      return el("div", { className: "ps-extras-loading" }, [
+        el("span", { className: "spinner spinner-xs" }),
+        el("span", { text: "Consultando previsión, fármacos en uso y adjuntos…" }),
+      ]);
+    }
+    return null;
+  }
 
-    // 1. Allergies banner (highlighted at top when present, honest scope note when absent)
+  function buildAllergiesAndAntecedents(allergies, antecedentes, loading) {
+    const nodes = [];
     if (allergies.length > 0) {
-      bodyNodes.push(
+      nodes.push(
         el("div", { className: "ps-allergy-banner", dataset: { psSection: "allergies" } }, [
           el("span", { className: "ps-allergy-label", text: "Alergias:" }),
           el("span", {
@@ -205,8 +171,8 @@ export function createPatientSummaryModal({
           }),
         ])
       );
-    } else if (!ctx.loading) {
-      bodyNodes.push(
+    } else if (!loading) {
+      nodes.push(
         el("div", {
           className: "ps-allergy-empty",
           text: "Sin alergias registradas en el período cargado.",
@@ -214,13 +180,12 @@ export function createPatientSummaryModal({
       );
     }
 
-    // 2. Antecedents (only when present)
     const antItems = [
       ...antecedentes.medicos.map((a) => ({ kind: "Mórbido", text: a.text })),
       ...antecedentes.quirurgicos.map((a) => ({ kind: "Qx", text: a.text })),
     ];
     if (antItems.length > 0) {
-      bodyNodes.push(
+      nodes.push(
         el("div", { className: "rx-text-group", dataset: { psSection: "antecedentes" } }, [
           el("div", { className: "rx-text-group-head" }, [
             el("span", { className: "rx-text-group-title", text: "Antecedentes" }),
@@ -235,264 +200,285 @@ export function createPatientSummaryModal({
         ])
       );
     }
+    return nodes;
+  }
 
-    // 3. Consolidated Diagnoses
-    if (diagnoses.length > 0) {
-      const visibleDx = showAllDx ? diagnoses : diagnoses.slice(0, INITIAL_DX_LIMIT);
-      const hiddenCount = Math.max(0, diagnoses.length - visibleDx.length);
-      const dxCopyText = diagnoses.map((d) => d.label).join(", ");
+  function buildDiagnosesSection(diagnoses) {
+    if (!diagnoses.length) return null;
+    const visibleDx = showAllDx ? diagnoses : diagnoses.slice(0, INITIAL_DX_LIMIT);
+    const hiddenCount = Math.max(0, diagnoses.length - visibleDx.length);
+    const dxCopyText = diagnoses.map((d) => d.label).join(", ");
 
-      bodyNodes.push(
-        el("div", { className: "rx-text-group", dataset: { psSection: "diagnoses" } }, [
-          el("div", { className: "rx-text-group-head" }, [
-            el("span", {
-              className: "rx-text-group-title",
-              text: `Diagnósticos (${diagnoses.length})`,
-            }),
-            el("button", {
-              className: "rx-row-copy-btn",
-              type: "button",
-              dataset: { psAction: "copy-dx" },
-              text: "Copiar Dx",
-              onClick: () => onCopy(dxCopyText, "Diagnósticos consolidados copiados"),
-            }),
-          ]),
-          el(
-            "ul",
-            { className: "rx-text-list" },
-            visibleDx.map((d) =>
-              el("li", { className: "rx-text-row ps-compact-row" }, [
-                el("span", { className: "rx-text-row-main phi", text: d.label }),
-                el("span", { className: "ps-row-meta" }, [
-                  d.esAuge && el("span", { className: "badge badge-teal", text: "GES" }),
-                  d.esENO && el("span", { className: "badge badge-amber", text: "ENO" }),
-                  d.count > 1 && el("span", { className: "badge badge-slate", text: `×${d.count}` }),
-                  d.lastDate && el("span", { className: "ps-date-tag", text: d.lastDate }),
-                ]),
-              ])
-            )
-          ),
-          hiddenCount > 0 &&
-            el("button", {
-              className: "ps-more-btn",
-              type: "button",
-              dataset: { psAction: "expand-dx" },
-              text: `Ver ${hiddenCount} diagnósticos más`,
-              onClick: () => {
-                showAllDx = true;
-                render();
-              },
-            }),
-        ])
-      );
-    }
-
-    // 4. Latest active medications
-    if (medications.active.length > 0 || medications.suspended.length > 0) {
-      const medsCopyText = medications.active.map((m) => m.compact).join(", ");
-
-      bodyNodes.push(
-        el("div", { className: "rx-text-group", dataset: { psSection: "medications" } }, [
-          el("div", { className: "rx-text-group-head" }, [
-            el("span", {
-              className: "rx-text-group-title",
-              text: `Fármacos vigentes (${medications.active.length})`,
-            }),
-            medsCopyText &&
-              el("button", {
-                className: "rx-row-copy-btn",
-                type: "button",
-                dataset: { psAction: "copy-meds" },
-                text: "Copiar fármacos",
-                onClick: () => onCopy(medsCopyText, "Fármacos vigentes copiados"),
-              }),
-          ]),
-          medications.active.length > 0 &&
-            el(
-              "ul",
-              { className: "rx-text-list" },
-              medications.active.map((m) =>
-                el("li", { className: "rx-text-row ps-compact-row" }, [
-                  el("span", { className: "rx-text-row-main phi", text: m.compact }),
-                  el("span", { className: "ps-row-meta" }, [
-                    m.fromFarmacoEnUso &&
-                      el("span", {
-                        className: "badge badge-slate",
-                        dataset: { psFarmacoEnUso: "1" },
-                        title:
-                          "Fármaco en uso registrado en Rayen (fuera del rango cargado o de otro profesional)",
-                        text: "En uso",
-                      }),
-                    m.isExternal && el("span", { className: "badge badge-blue", text: "Externa" }),
-                    m.date && el("span", { className: "ps-date-tag", text: m.date }),
-                  ]),
-                ])
-              )
-            ),
-          medications.suspended.length > 0 &&
-            el("div", { className: "ps-suspended-note phi" }, [
-              el("span", { className: "badge badge-red", text: "Suspendidos" }),
-              el("span", {
-                text: medications.suspended.map((s) => s.compact).join(" · "),
-              }),
-            ]),
-        ])
-      );
-    }
-
-    // 5. Follow-up: Latest OA Control & Interconsultations (IC)
-    if (followUp.latestControl || followUp.interconsultations.length > 0) {
-      const followRows = [];
-      if (followUp.latestControl) {
-        const c = followUp.latestControl;
-        const when = c.fechaSugerida
-          ? `Sugerido ${c.fechaSugerida}`
-          : c.cuantosDiasMas > 0
-          ? `En ${c.cuantosDiasMas} días`
-          : "";
-        followRows.push(
+    return el("div", { className: "rx-text-group", dataset: { psSection: "diagnoses" } }, [
+      el("div", { className: "rx-text-group-head" }, [
+        el("span", {
+          className: "rx-text-group-title",
+          text: `Diagnósticos (${diagnoses.length})`,
+        }),
+        el("button", {
+          className: "rx-row-copy-btn",
+          type: "button",
+          dataset: { psAction: "copy-dx" },
+          text: "Copiar Dx",
+          onClick: () => onCopy(dxCopyText, "Diagnósticos consolidados copiados"),
+        }),
+      ]),
+      el(
+        "ul",
+        { className: "rx-text-list" },
+        visibleDx.map((d) =>
           el("li", { className: "rx-text-row ps-compact-row" }, [
-            el("span", { className: "badge badge-amber", text: "OA" }),
-            el("span", {
-              className: "rx-text-row-main phi",
-              text: [c.motivo || "Control médico", when].filter(Boolean).join(" · "),
-            }),
-            c.emittedDate && el("span", { className: "ps-date-tag", text: c.emittedDate }),
-          ])
-        );
-      }
-      for (const ic of followUp.interconsultations.slice(0, 6)) {
-        followRows.push(
-          el("li", { className: "rx-text-row ps-compact-row" }, [
-            el("span", { className: "badge badge-blue", text: "IC" }),
-            el("span", { className: "rx-text-row-main phi", text: ic.descripcion }),
+            el("span", { className: "rx-text-row-main phi", text: d.label }),
             el("span", { className: "ps-row-meta" }, [
-              ic.tieneContrarreferencias &&
-                el("span", { className: "badge badge-teal", text: "CR" }),
-              ic.fecha && el("span", { className: "ps-date-tag", text: ic.fecha }),
+              d.esAuge && el("span", { className: "badge badge-teal", text: "GES" }),
+              d.esENO && el("span", { className: "badge badge-amber", text: "ENO" }),
+              d.count > 1 && el("span", { className: "badge badge-slate", text: `×${d.count}` }),
+              d.lastDate && el("span", { className: "ps-date-tag", text: d.lastDate }),
             ]),
           ])
-        );
-      }
+        )
+      ),
+      hiddenCount > 0 &&
+        el("button", {
+          className: "ps-more-btn",
+          type: "button",
+          dataset: { psAction: "expand-dx" },
+          text: `Ver ${hiddenCount} diagnósticos más`,
+          onClick: () => {
+            showAllDx = true;
+            render();
+          },
+        }),
+    ]);
+  }
 
-      bodyNodes.push(
-        el("div", { className: "rx-text-group", dataset: { psSection: "followup" } }, [
-          el("div", { className: "rx-text-group-head" }, [
-            el("span", { className: "rx-text-group-title", text: "Controles e interconsultas" }),
-          ]),
-          el("ul", { className: "rx-text-list" }, followRows),
-        ])
-      );
-    }
+  function buildMedicationsSection(medications) {
+    if (!medications.active.length && !medications.suspended.length) return null;
+    const medsCopyText = medications.active.map((m) => m.compact).join(", ");
 
-    // 5b. External clinical attachments from Rayen GestorDocumento
-    if (attachments.length > 0) {
-      bodyNodes.push(
-        el("div", { className: "rx-text-group", dataset: { psSection: "attachments" } }, [
-          el("div", { className: "rx-text-group-head" }, [
-            el("span", {
-              className: "rx-text-group-title",
-              text: `Adjuntos externos (${attachments.length})`,
-            }),
-          ]),
-          el(
-            "ul",
-            { className: "rx-text-list" },
-            attachments.map((doc) => {
-              const metaParts = [doc.origen, doc.fechaShort, doc.sizeLabel].filter(Boolean);
-              const subLine = [metaParts.join(" · "), doc.comentario].filter(Boolean).join(" — ");
-              return el("li", { className: "rx-text-row ps-attach-row" }, [
-                el("div", { className: "ps-attach-copy" }, [
-                  el("div", {
-                    className: "rx-text-row-main ps-attach-name phi",
-                    title: doc.fileName,
-                    text: doc.fileName,
+    return el("div", { className: "rx-text-group", dataset: { psSection: "medications" } }, [
+      el("div", { className: "rx-text-group-head" }, [
+        el("span", {
+          className: "rx-text-group-title",
+          text: `Fármacos vigentes (${medications.active.length})`,
+        }),
+        medsCopyText &&
+          el("button", {
+            className: "rx-row-copy-btn",
+            type: "button",
+            dataset: { psAction: "copy-meds" },
+            text: "Copiar fármacos",
+            onClick: () => onCopy(medsCopyText, "Fármacos vigentes copiados"),
+          }),
+      ]),
+      medications.active.length > 0 &&
+        el(
+          "ul",
+          { className: "rx-text-list" },
+          medications.active.map((m) =>
+            el("li", { className: "rx-text-row ps-compact-row" }, [
+              el("span", { className: "rx-text-row-main phi", text: m.compact }),
+              el("span", { className: "ps-row-meta" }, [
+                m.fromFarmacoEnUso &&
+                  el("span", {
+                    className: "badge badge-slate",
+                    dataset: { psFarmacoEnUso: "1" },
+                    title:
+                      "Fármaco en uso registrado en Rayen (fuera del rango cargado o de otro profesional)",
+                    text: "En uso",
                   }),
-                  subLine && el("div", { className: "ps-attach-sub phi", text: subLine }),
-                ]),
-                doc.restricted
-                  ? el("span", { className: "badge badge-slate", text: "Restringido" })
-                  : typeof onOpenAttachment === "function" &&
-                    el("button", {
-                      className: "rx-row-copy-btn ps-attach-open-btn",
-                      type: "button",
-                      dataset: { psOpenAttachment: String(doc.id || doc.pathAzure) },
-                      title: `Abrir «${doc.fileName}» en pestaña nueva`,
-                      text: "Abrir ↗",
-                      onClick: () => onOpenAttachment(doc),
-                    }),
-              ]);
-            })
-          ),
+                m.isExternal && el("span", { className: "badge badge-blue", text: "Externa" }),
+                m.date && el("span", { className: "ps-date-tag", text: m.date }),
+              ]),
+            ])
+          )
+        ),
+      medications.suspended.length > 0 &&
+        el("div", { className: "ps-suspended-note phi" }, [
+          el("span", { className: "badge badge-red", text: "Suspendidos" }),
+          el("span", {
+            text: medications.suspended.map((s) => s.compact).join(" · "),
+          }),
+        ]),
+    ]);
+  }
+
+  function buildFollowUpSection(followUp) {
+    if (!followUp.latestControl && !followUp.interconsultations.length) return null;
+    const followRows = [];
+    if (followUp.latestControl) {
+      const c = followUp.latestControl;
+      const when = c.fechaSugerida
+        ? `Sugerido ${c.fechaSugerida}`
+        : c.cuantosDiasMas > 0
+        ? `En ${c.cuantosDiasMas} días`
+        : "";
+      followRows.push(
+        el("li", { className: "rx-text-row ps-compact-row" }, [
+          el("span", { className: "badge badge-amber", text: "OA" }),
+          el("span", {
+            className: "rx-text-row-main phi",
+            text: [c.motivo || "Control médico", when].filter(Boolean).join(" · "),
+          }),
+          c.emittedDate && el("span", { className: "ps-date-tag", text: c.emittedDate }),
+        ])
+      );
+    }
+    for (const ic of followUp.interconsultations.slice(0, 6)) {
+      followRows.push(
+        el("li", { className: "rx-text-row ps-compact-row" }, [
+          el("span", { className: "badge badge-blue", text: "IC" }),
+          el("span", { className: "rx-text-row-main phi", text: ic.descripcion }),
+          el("span", { className: "ps-row-meta" }, [
+            ic.tieneContrarreferencias &&
+              el("span", { className: "badge badge-teal", text: "CR" }),
+            ic.fecha && el("span", { className: "ps-date-tag", text: ic.fecha }),
+          ]),
         ])
       );
     }
 
-    if (
+    return el("div", { className: "rx-text-group", dataset: { psSection: "followup" } }, [
+      el("div", { className: "rx-text-group-head" }, [
+        el("span", { className: "rx-text-group-title", text: "Controles e interconsultas" }),
+      ]),
+      el("ul", { className: "rx-text-list" }, followRows),
+    ]);
+  }
+
+  function buildAttachmentsSection(attachments) {
+    if (!attachments.length) return null;
+    return el("div", { className: "rx-text-group", dataset: { psSection: "attachments" } }, [
+      el("div", { className: "rx-text-group-head" }, [
+        el("span", {
+          className: "rx-text-group-title",
+          text: `Adjuntos externos (${attachments.length})`,
+        }),
+      ]),
+      el(
+        "ul",
+        { className: "rx-text-list" },
+        attachments.map((doc) => {
+          const metaParts = [doc.origen, doc.fechaShort, doc.sizeLabel].filter(Boolean);
+          const subLine = [metaParts.join(" · "), doc.comentario].filter(Boolean).join(" — ");
+          return el("li", { className: "rx-text-row ps-attach-row" }, [
+            el("div", { className: "ps-attach-copy" }, [
+              el("div", {
+                className: "rx-text-row-main ps-attach-name phi",
+                title: doc.fileName,
+                text: doc.fileName,
+              }),
+              subLine && el("div", { className: "ps-attach-sub phi", text: subLine }),
+            ]),
+            doc.restricted
+              ? el("span", { className: "badge badge-slate", text: "Restringido" })
+              : typeof onOpenAttachment === "function" &&
+                el("button", {
+                  className: "rx-row-copy-btn ps-attach-open-btn",
+                  type: "button",
+                  dataset: { psOpenAttachment: String(doc.id || doc.pathAzure) },
+                  title: `Abrir «${doc.fileName}» en pestaña nueva`,
+                  text: "Abrir ↗",
+                  onClick: () => onOpenAttachment(doc),
+                }),
+          ]);
+        })
+      ),
+    ]);
+  }
+
+  function buildCopyPreviewSection(formattedText) {
+    if (!formattedText) return null;
+    const previewArea = /** @type {HTMLTextAreaElement} */ (
+      el("textarea", {
+        className: "rx-simplified-preview phi",
+        readonly: true,
+        rows: copyFormat === "brief" ? 3 : Math.min(8, Math.max(4, formattedText.split("\n").length)),
+        "aria-label": "Texto listo para copiar del resumen clínico",
+        dataset: { psPreview: "1" },
+      })
+    );
+    previewArea.value = formattedText;
+
+    return el("div", { className: "rx-simplified-box" }, [
+      el("div", { className: "rx-simplified-bar" }, [
+        el("span", { className: "rx-simplified-label", text: "Texto para ficha / IC" }),
+        el("div", { className: "segmented rx-mode-seg", role: "group", "aria-label": "Formato de resumen" }, [
+          el("button", {
+            className: `seg-btn${copyFormat === "clinical" ? " active" : ""}`,
+            type: "button",
+            dataset: { psFormat: "clinical" },
+            "aria-pressed": String(copyFormat === "clinical"),
+            text: "Clínico",
+            onClick: () => {
+              if (copyFormat === "clinical") return;
+              copyFormat = "clinical";
+              render();
+            },
+          }),
+          el("button", {
+            className: `seg-btn${copyFormat === "brief" ? " active" : ""}`,
+            type: "button",
+            dataset: { psFormat: "brief" },
+            "aria-pressed": String(copyFormat === "brief"),
+            text: "Ultra-breve",
+            onClick: () => {
+              if (copyFormat === "brief") return;
+              copyFormat = "brief";
+              render();
+            },
+          }),
+        ]),
+      ]),
+      previewArea,
+    ]);
+  }
+
+  function render() {
+    if (!openFlag || !modalEl) return;
+    const ctx = resolveContext();
+    const summary = clinical.buildPatientLongitudinalSummary(ctx.attentions || [], {
+      patientContext: ctx.patientContext,
+      isFullHistory: ctx.isFullHistory,
+      rangeDays: ctx.rangeDays,
+      farmacosEnUso: ctx.farmacosEnUso,
+    });
+    const { patient, meta, allergies, antecedentes, diagnoses, medications, followUp } = summary;
+    const attachments = Array.isArray(ctx.attachments) ? ctx.attachments : [];
+    const formattedText = clinical.formatPatientSummaryText(summary, { format: copyFormat });
+
+    const header = buildSummaryHeader(patient, meta);
+    const bodyNodes = [
+      ctx.loading &&
+        el("div", { className: "rx-text-loading" }, [
+          el("span", { className: "spinner spinner-xs" }),
+          el("span", { text: "Actualizando historial longitudinal del paciente…" }),
+        ]),
+      !meta.isFullHistory &&
+        !ctx.loading &&
+        el("div", {
+          className: "ps-scope-note",
+          text: `Consolidado desde tus ${meta.totalEncounters} atenciones cargadas. Pulsa «Historial» para incluir otras especialidades y años previos.`,
+        }),
+      buildContactSection(ctx.profile || null, Boolean(ctx.extrasLoading)),
+      ...buildAllergiesAndAntecedents(allergies, antecedentes, Boolean(ctx.loading)),
+      buildDiagnosesSection(diagnoses),
+      buildMedicationsSection(medications),
+      buildFollowUpSection(followUp),
+      buildAttachmentsSection(attachments),
       !ctx.loading &&
-      !allergies.length &&
-      !diagnoses.length &&
-      !medications.active.length &&
-      !followUp.latestControl &&
-      !followUp.interconsultations.length &&
-      !attachments.length
-    ) {
-      bodyNodes.push(
+        !allergies.length &&
+        !diagnoses.length &&
+        !medications.active.length &&
+        !followUp.latestControl &&
+        !followUp.interconsultations.length &&
+        !attachments.length &&
         el("div", {
           className: "rx-text-empty",
           text: "No hay antecedentes, diagnósticos, fármacos ni controles registrados en las atenciones cargadas.",
-        })
-      );
-    }
-
-    // 6. Copy-ready formatted clinical summary preview
-    if (formattedText) {
-      const previewArea = /** @type {HTMLTextAreaElement} */ (
-        el("textarea", {
-          className: "rx-simplified-preview phi",
-          readonly: true,
-          rows: copyFormat === "brief" ? 3 : Math.min(8, Math.max(4, formattedText.split("\n").length)),
-          "aria-label": "Texto listo para copiar del resumen clínico",
-          dataset: { psPreview: "1" },
-        })
-      );
-      previewArea.value = formattedText;
-
-      bodyNodes.push(
-        el("div", { className: "rx-simplified-box" }, [
-          el("div", { className: "rx-simplified-bar" }, [
-            el("span", { className: "rx-simplified-label", text: "Texto para ficha / IC" }),
-            el("div", { className: "segmented rx-mode-seg", role: "group", "aria-label": "Formato de resumen" }, [
-              el("button", {
-                className: `seg-btn${copyFormat === "clinical" ? " active" : ""}`,
-                type: "button",
-                dataset: { psFormat: "clinical" },
-                "aria-pressed": String(copyFormat === "clinical"),
-                text: "Clínico",
-                onClick: () => {
-                  if (copyFormat === "clinical") return;
-                  copyFormat = "clinical";
-                  render();
-                },
-              }),
-              el("button", {
-                className: `seg-btn${copyFormat === "brief" ? " active" : ""}`,
-                type: "button",
-                dataset: { psFormat: "brief" },
-                "aria-pressed": String(copyFormat === "brief"),
-                text: "Ultra-breve",
-                onClick: () => {
-                  if (copyFormat === "brief") return;
-                  copyFormat = "brief";
-                  render();
-                },
-              }),
-            ]),
-          ]),
-          previewArea,
-        ])
-      );
-    }
+        }),
+      buildCopyPreviewSection(formattedText),
+    ].filter(Boolean);
 
     const footer = el("div", { className: "rx-text-footer" }, [
       el(
