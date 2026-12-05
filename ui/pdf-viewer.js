@@ -2,7 +2,7 @@
  * Encapsulated PDF preview, print, download, and bounded Blob LRU cache controller.
  */
 import { el } from "./dom.js";
-import { openUrlInNewTab } from "./bridge.js";
+import { openUrlInNewTab, getExtensionAssetUrl } from "./bridge.js";
 import Contracts from "../lib/clinical/contracts.js";
 
 const { ACTIONS, ERROR_CODES } = Contracts;
@@ -25,21 +25,6 @@ function base64ToBlob(base64, mimeType = "application/pdf") {
   return new Blob([bytes], { type: mimeType || "application/pdf" });
 }
 
-function detectOperaBrowser() {
-  try {
-    if (typeof navigator === "undefined") return false;
-    const ua = navigator.userAgent || "";
-    if (/\bOPR\/|\bOpera\b/i.test(ua)) return true;
-    const brands = /** @type {any} */ (navigator)?.userAgentData?.brands;
-    if (Array.isArray(brands) && brands.some((b) => /opera/i.test(b?.brand || ""))) {
-      return true;
-    }
-  } catch {
-    // Ignore non-browser test environments
-  }
-  return false;
-}
-
 function triggerBlobDownload(blobUrl, fileName) {
   const a = document.createElement("a");
   a.href = blobUrl;
@@ -59,7 +44,8 @@ export function createPdfViewer({
   loadPdfLib = null,
   addAutoPrintActionToPdf = null,
   openNewTab = openUrlInNewTab,
-  isOpera = detectOperaBrowser,
+  getAssetUrl = getExtensionAssetUrl,
+  isOpera: _isOpera = () => false,
 }) {
   const pdfGate = new RequestGate();
   const pdfBlobCache = new LruCache(25, {
@@ -113,37 +99,26 @@ export function createPdfViewer({
     const detachedUrl = createDetachedTabUrl(printBlob) || fallbackUrl;
     if (!detachedUrl) return false;
     openNewTab(detachedUrl);
-    showToast("PDF abierto en pestaña nueva para imprimir (usa 🖨 o Cmd/Ctrl+P)");
+    showToast("PDF abierto en pestaña nueva para imprimir (🖨 o Cmd/Ctrl+P)");
     return true;
   }
 
   function openHtmlInPrintTab(blob, fallbackUrl = "") {
     const detachedUrl = createDetachedTabUrl(blob) || fallbackUrl;
     if (!detachedUrl) return false;
-    try {
-      const win =
-        typeof window !== "undefined" && typeof window.open === "function"
-          ? window.open(detachedUrl, "_blank")
-          : null;
-      if (win) {
-        const trigger = () => {
-          try {
-            win.focus();
-            win.print();
-          } catch {
-            // Ignore if window was closed before print triggered
-          }
-        };
-        if (typeof win.addEventListener === "function") {
-          win.addEventListener("load", () => setTimeout(trigger, 80), { once: true });
-        } else {
-          setTimeout(trigger, 200);
-        }
-        return true;
-      }
-    } catch {
-      // Fallback to extension tabs API
+
+    const hostBase = typeof getAssetUrl === "function" ? getAssetUrl("print.html") : "";
+    if (hostBase) {
+      const params = new URLSearchParams({
+        src: detachedUrl,
+        title: String(dom.pdfModalTitle?.textContent || "Documento clínico"),
+        file: String(activePdfState.fileName || "documento_eloisa.html"),
+      });
+      openNewTab(`${hostBase}#${params.toString()}`);
+      showToast("Abriendo vista de impresión en pestaña nueva…");
+      return true;
     }
+
     openNewTab(detachedUrl);
     showToast("Documento abierto en pestaña nueva para imprimir (Cmd/Ctrl+P)");
     return true;
@@ -264,9 +239,7 @@ export function createPdfViewer({
     };
     dom.pdfModalTitle.textContent = [doc.label, doc.patientName].filter(Boolean).join(" · ");
     dom.btnPdfDownload.textContent = "⬇ PDF";
-    dom.btnPdfPrint.title = isOpera()
-      ? "Abrir PDF en pestaña completa para imprimir desde Opera"
-      : "Imprimir este PDF";
+    dom.btnPdfPrint.title = "Imprimir este PDF en pestaña completa (Chrome / Opera)";
     renderTabs();
 
     dom.pdfModal.classList.remove("hidden");
@@ -449,9 +422,7 @@ export function createPdfViewer({
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
     dom.btnPdfDownload.textContent = "⬇ PDF";
-    dom.btnPdfPrint.title = isOpera()
-      ? "Abrir PDF en pestaña completa para imprimir desde Opera"
-      : "Imprimir este PDF";
+    dom.btnPdfPrint.title = "Imprimir este PDF en pestaña completa (Chrome / Opera)";
     dom.pdfLoading.classList.add("hidden");
     dom.pdfError.classList.add("hidden");
     dom.pdfFrame.classList.remove("is-html-report");
@@ -463,11 +434,15 @@ export function createPdfViewer({
     dom.pdfModal.classList.remove("hidden");
   }
 
+  /**
+   * Prints via a real browser tab in ALL Chromium browsers (Chrome, Opera, Edge, Brave),
+   * avoiding Chromium Side Panel WebContents restrictions where `iframe.contentWindow.print()`
+   * silently no-ops without throwing.
+   */
   async function handlePrintClick() {
     if (!activePdfState.blobUrl || printInFlight) return;
-    const opera = Boolean(isOpera());
 
-    if (!activePdfState.isHtmlReport && opera) {
+    if (!activePdfState.isHtmlReport) {
       printInFlight = true;
       try {
         await openPdfInPrintTab(activePdfState.blob, activePdfState.blobUrl);
@@ -477,26 +452,7 @@ export function createPdfViewer({
       return;
     }
 
-    if (activePdfState.isHtmlReport && opera && activePdfState.blob) {
-      openHtmlInPrintTab(activePdfState.blob, activePdfState.blobUrl);
-      return;
-    }
-
-    try {
-      dom.pdfFrame.contentWindow.focus();
-      dom.pdfFrame.contentWindow.print();
-    } catch {
-      if (!activePdfState.isHtmlReport) {
-        printInFlight = true;
-        try {
-          await openPdfInPrintTab(activePdfState.blob, activePdfState.blobUrl);
-        } finally {
-          printInFlight = false;
-        }
-      } else {
-        openHtmlInPrintTab(activePdfState.blob, activePdfState.blobUrl);
-      }
-    }
+    openHtmlInPrintTab(activePdfState.blob, activePdfState.blobUrl);
   }
 
   function bindEvents() {

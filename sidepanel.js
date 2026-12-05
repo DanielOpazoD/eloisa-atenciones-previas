@@ -180,6 +180,7 @@ const pdfViewer = createPdfViewer({
   showToast,
   loadPdfLib,
   addAutoPrintActionToPdf: C.addAutoPrintActionToPdf,
+  getAssetUrl: getExtensionAssetUrl,
 });
 
 const labOrderModal = createLabOrderModal({

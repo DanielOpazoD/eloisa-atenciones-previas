@@ -8,6 +8,11 @@ import { createRequire } from "node:module";
 import * as clinical from "../lib/clinical/index.js";
 import { createStore } from "../ui/store.js";
 import { createPdfViewer } from "../ui/pdf-viewer.js";
+import {
+  initPrintHost,
+  parsePrintHash,
+  isSameOriginBlobUrl,
+} from "../ui/print-host.js";
 import { createDetailView } from "../ui/detail-view.js";
 import { createLabOrderModal } from "../ui/lab-order-modal.js";
 import { createImagingOrderModal } from "../ui/imaging-order-modal.js";
@@ -613,6 +618,180 @@ test("Opera PDF printing injects /OpenAction /Named /Print and opens a detached 
     // clearCache() (logout / pagehide) revokes the detached print tab URL too
     viewer.clearCache();
     assert.ok(revoked.includes("blob:opera-2"));
+  } finally {
+    URL.createObjectURL = prevCreate;
+    URL.revokeObjectURL = prevRevoke;
+    env.restore();
+  }
+});
+
+test("Chrome printing opens detached full tab for PDFs and packaged print.html host for HTML Lab Orders", async () => {
+  const env = installFakeDom();
+  const prevCreate = URL.createObjectURL;
+  const prevRevoke = URL.revokeObjectURL;
+  let seq = 0;
+  const createdBlobs = new Map();
+  const revoked = [];
+  URL.createObjectURL = (blob) => {
+    seq += 1;
+    const u = `blob:chrome-extension://test-ext-id/doc-${seq}`;
+    createdBlobs.set(u, blob);
+    return u;
+  };
+  URL.revokeObjectURL = (u) => {
+    revoked.push(u);
+  };
+
+  try {
+    const dom = {
+      pdfModal: createFakeElement("div"),
+      pdfModalTitle: createFakeElement("span"),
+      pdfDocTabs: createFakeElement("div"),
+      pdfLoading: createFakeElement("div"),
+      pdfError: createFakeElement("div"),
+      pdfFrame: createFakeElement("iframe"),
+      btnPdfPrint: createFakeElement("button"),
+      btnPdfDownload: createFakeElement("button"),
+      btnPdfNewTab: createFakeElement("button"),
+      btnPdfClose: createFakeElement("button"),
+    };
+    dom.pdfModal.classList.add("hidden");
+
+    const openedTabs = [];
+    let resolveNextTab = null;
+    const waitTab = () => new Promise((r) => { resolveNextTab = r; });
+
+    // Explicitly Chrome (isOpera: false)
+    const viewer = createPdfViewer({
+      dom,
+      LruCache,
+      RequestGate,
+      callBridge: async () => ({ ok: true }),
+      onSessionExpired: () => {},
+      showToast: () => {},
+      loadPdfLib: async () => PDFLib,
+      addAutoPrintActionToPdf: clinical.addAutoPrintActionToPdf,
+      getAssetUrl: (p) => `chrome-extension://test-ext-id/${p}`,
+      openNewTab: (url) => {
+        openedTabs.push(url);
+        if (resolveNextTab) {
+          const fn = resolveNextTab;
+          resolveNextTab = null;
+          fn(url);
+        }
+      },
+      isOpera: () => false,
+    });
+    viewer.bindEvents();
+
+    // 1. HTML Lab Order in Chrome opens print.html full tab (never silent Side Panel iframe print)
+    viewer.openHtmlString({
+      html: "<!doctype html><html><body><h1>Orden Lab</h1></body></html>",
+      title: "Orden de laboratorio · Paciente Test",
+      fileName: "Orden_Laboratorio_paciente.html",
+    });
+    dom.btnPdfPrint.click();
+    assert.equal(openedTabs.length, 1);
+    assert.ok(openedTabs[0].startsWith("chrome-extension://test-ext-id/print.html#"));
+
+    const hashPart = openedTabs[0].slice(openedTabs[0].indexOf("#"));
+    const parsed = parsePrintHash(hashPart);
+    assert.equal(isSameOriginBlobUrl(parsed.src, "chrome-extension://test-ext-id"), true);
+    assert.equal(isSameOriginBlobUrl("https://evil.example/x.html", "chrome-extension://test-ext-id"), false);
+    assert.equal(parsed.fileName, "Orden_Laboratorio_paciente.html");
+
+    // 2. Imaging / Consent PDF in Chrome ALSO opens detached full tab with /OpenAction /Print
+    const templateBytes = fs.readFileSync(
+      path.join(ROOT_DIR, clinical.IMAGING_DOCUMENTS.consentimiento.pdf)
+    );
+    viewer.openPdfBlob({
+      bytes: new Uint8Array(templateBytes),
+      title: "Consentimiento Informado · Paciente Test",
+      fileName: "Consentimiento_paciente.pdf",
+    });
+    const pdfTabPromise = waitTab();
+    dom.btnPdfPrint.click();
+    const pdfTabUrl = await pdfTabPromise;
+    assert.ok(pdfTabUrl.startsWith("blob:chrome-extension://test-ext-id/doc-"));
+
+    // 3. Packaged ui/print-host.js clones blob locally, loads iframe, and triggers frame print()
+    const printTitle = createFakeElement("span");
+    printTitle.id = "printTitle";
+    const printStatus = createFakeElement("div");
+    printStatus.id = "printStatus";
+    const printFrame = createFakeElement("iframe");
+    printFrame.id = "printFrame";
+    let framePrintCount = 0;
+    printFrame.contentWindow = {
+      focus() {},
+      print() {
+        framePrintCount += 1;
+      },
+    };
+    const btnHostPrint = createFakeElement("button");
+    btnHostPrint.id = "btnHostPrint";
+    const btnHostDownload = createFakeElement("button");
+    btnHostDownload.id = "btnHostDownload";
+    const btnHostClose = createFakeElement("button");
+    btnHostClose.id = "btnHostClose";
+
+    const byId = {
+      printTitle,
+      printStatus,
+      printFrame,
+      btnHostPrint,
+      btnHostDownload,
+      btnHostClose,
+    };
+    const hostWinListeners = new Map();
+    const hostDoc = {
+      title: "",
+      body: env.fakeDoc.body,
+      createElement: (t) => env.fakeDoc.createElement(t),
+      getElementById: (id) => byId[id] || null,
+    };
+    const hostWin = {
+      location: { origin: "chrome-extension://test-ext-id", hash: hashPart },
+      addEventListener(type, fn) {
+        hostWinListeners.set(type, fn);
+      },
+      close() {},
+      focus() {},
+      print() {},
+    };
+
+    const hostRes = await initPrintHost({
+      doc: /** @type {any} */ (hostDoc),
+      win: /** @type {any} */ (hostWin),
+      fetchImpl: async (url) => ({
+        ok: createdBlobs.has(url),
+        blob: async () => createdBlobs.get(url),
+      }),
+      urlApi: URL,
+      printDelayMs: 0,
+    });
+    assert.equal(hostRes.ok, true);
+    assert.equal(btnHostPrint.disabled, false);
+
+    // Trigger frame load event -> auto-prints HTML order inside real tab!
+    printFrame.dispatch("load", {});
+    assert.equal(framePrintCount, 1);
+
+    // Reject cross-origin/invalid src cleanly
+    const badRes = await initPrintHost({
+      doc: /** @type {any} */ (hostDoc),
+      win: /** @type {any} */ ({
+        ...hostWin,
+        location: { origin: "chrome-extension://test-ext-id", hash: "#src=https://evil.example/a" },
+      }),
+      fetchImpl: async () => ({ ok: true, blob: async () => new Blob([]) }),
+      urlApi: URL,
+    });
+    assert.equal(badRes.ok, false);
+    assert.equal(badRes.reason, "invalid_source");
+
+    viewer.clearCache();
+    assert.ok(revoked.length >= 2);
   } finally {
     URL.createObjectURL = prevCreate;
     URL.revokeObjectURL = prevRevoke;
