@@ -378,3 +378,169 @@ test("non-blocking pre-close readiness strip renders before Cerrar atención, up
     restore();
   }
 });
+
+test("Tier 3: Pacientes citados adds React-safe state classes, live counters, non-destructive filter, and updates dynamically", () => {
+  const { fakeDoc: doc, fakeWin: win, restore } = installFakeDom();
+  try {
+    const makeRow = (hora, estado, nombre, razon = "Control", tipo = "Medicina Interna") => {
+      const cells = [hora, estado, nombre, razon, tipo].map((txt) => makeEl(doc, "td", { text: txt }));
+      return {
+        tr: makeEl(doc, "tr", {}, cells),
+        statusTd: cells[1],
+      };
+    };
+
+    const thead = makeEl(doc, "thead", {}, [
+      makeEl(doc, "tr", {}, [
+        makeEl(doc, "th", { text: "Hora cita" }),
+        makeEl(doc, "th", { text: "Estado" }),
+        makeEl(doc, "th", { text: "Nombre" }),
+        makeEl(doc, "th", { text: "Razón de la cita" }),
+        makeEl(doc, "th", { text: "Tipo de atención" }),
+      ]),
+    ]);
+
+    const r1 = makeRow("09:00", "Iniciado", "Paciente Uno Prueba");
+    const r2 = makeRow("09:30", "Agendado", "Paciente Dos Prueba", "Ingreso");
+    const r3 = makeRow("10:00", "Completado", "Paciente Tres Prueba");
+    const r4 = makeRow("10:30", "Inasistente", "Paciente Cuatro Prueba");
+    const rEmpty = makeRow("", "", "", "", "");
+
+    const tbody = makeEl(doc, "tbody", {}, [r1.tr, r2.tr, r3.tr, r4.tr, rEmpty.tr]);
+    const table = makeEl(doc, "table", { className: "table" }, [thead, tbody]);
+    const wrapper = makeEl(doc, "div", { className: "table-responsive" }, [table]);
+    const page = makeEl(doc, "div", { className: "agenda-page" }, [wrapper]);
+    doc.body.appendChild(page);
+
+    const ctrl = createEloisaUxController({
+      contracts: Contracts,
+      bridge: { handleAction: async () => ({ ok: true }) },
+      domHelper: DomHelper,
+      doc,
+      win,
+      storage: makeMemoryStorage(),
+      timing: { toastMs: 5 },
+    });
+
+    const counts = ctrl.syncAgendaErgonomics();
+    assert.equal(counts.total, 4);
+    assert.equal(counts.iniciado, 1);
+    assert.equal(counts.agendado, 1);
+    assert.equal(counts.completado, 1);
+    assert.equal(counts.inasistente, 1);
+
+    // Strictly React-safe: textContent untouched, only semantic CSS classes added
+    assert.equal(r1.statusTd.textContent, "Iniciado");
+    assert.ok(r1.statusTd.classList.contains("eap-ag-status-cell"));
+    assert.ok(r1.statusTd.classList.contains("eap-ag-st-iniciado"));
+    assert.ok(r2.statusTd.classList.contains("eap-ag-st-agendado"));
+    assert.ok(r3.statusTd.classList.contains("eap-ag-st-completado"));
+    assert.ok(r4.statusTd.classList.contains("eap-ag-st-inasistente"));
+    assert.equal(rEmpty.statusTd.classList.contains("eap-ag-status-cell"), false);
+
+    // Summary bar mounted right before .table-responsive
+    const bar = doc.querySelector('[data-eap-agenda-bar="1"]');
+    assert.ok(bar);
+    assert.equal(bar.parentNode, page);
+
+    // Filter by "Por atender" -> keeps Iniciado & Agendado, hides Completado & Inasistente via CSS only
+    const pendingBtn = bar.querySelector('[data-eap-ag-filter="pending"]');
+    assert.ok(pendingBtn);
+    pendingBtn.click();
+    assert.equal(r1.tr.classList.contains("eap-ag-row-hidden"), false);
+    assert.equal(r2.tr.classList.contains("eap-ag-row-hidden"), false);
+    assert.equal(r3.tr.classList.contains("eap-ag-row-hidden"), true);
+    assert.equal(r4.tr.classList.contains("eap-ag-row-hidden"), true);
+    // All <tr> nodes remain mounted in tbody (zero DOM removal)
+    assert.equal(tbody.children.length, 5);
+
+    // Reset to "Todos" and filter by text search ("ingreso")
+    bar.querySelector('[data-eap-ag-filter="all"]').click();
+    const searchInput = bar.querySelector('[data-eap-ag-search="1"]');
+    assert.ok(searchInput);
+    searchInput.value = "ingreso";
+    searchInput.dispatch("input");
+    assert.equal(r1.tr.classList.contains("eap-ag-row-hidden"), true);
+    assert.equal(r2.tr.classList.contains("eap-ag-row-hidden"), false);
+    assert.equal(r3.tr.classList.contains("eap-ag-row-hidden"), true);
+
+    // Escape clears search
+    searchInput.dispatch("keydown", { key: "Escape", preventDefault: () => {} });
+    assert.equal(searchInput.value, "");
+    assert.equal(r1.tr.classList.contains("eap-ag-row-hidden"), false);
+
+    // Simulate live Eloísa state update on row 2 (Agendado -> Completado)
+    r2.statusTd.textContent = "Completado";
+    const nextCounts = ctrl.syncAgendaErgonomics();
+    assert.equal(nextCounts.completado, 2);
+    assert.equal(nextCounts.agendado, 0);
+    assert.equal(r2.statusTd.classList.contains("eap-ag-st-agendado"), false);
+    assert.ok(r2.statusTd.classList.contains("eap-ag-st-completado"));
+
+    // Leaving Pacientes citados removes the injected bar cleanly
+    wrapper.remove();
+    assert.equal(ctrl.syncAgendaErgonomics(), null);
+    assert.equal(doc.querySelector('[data-eap-agenda-bar="1"]'), null);
+
+    ctrl.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Tier 3: 1-click Copiar RUN injects into blue alert banner, updates on row change, and copies pure RUTCONDV", async () => {
+  const { fakeDoc: doc, fakeWin: win, restore } = installFakeDom();
+  try {
+    const copied = [];
+    win.navigator = {
+      clipboard: {
+        writeText: async (txt) => {
+          copied.push(txt);
+        },
+      },
+    };
+
+    const banner = makeEl(doc, "div", {
+      className: "alert alert-info",
+      text: "Paciente de 58 años 2 meses 0 día, pertenece al sector Norte y su run es 12.345.678-5",
+    });
+    doc.body.appendChild(banner);
+
+    const ctrl = createEloisaUxController({
+      contracts: Contracts,
+      bridge: { handleAction: async () => ({ ok: true }) },
+      domHelper: DomHelper,
+      doc,
+      win,
+      storage: makeMemoryStorage(),
+      timing: { toastMs: 5 },
+    });
+
+    assert.equal(ctrl.syncCopyRunButton(), "123456785");
+    const btn = doc.querySelector('[data-eap-ag-copy-run="1"]');
+    assert.ok(btn);
+    assert.equal(btn.parentNode, banner);
+
+    btn.click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(copied, ["123456785"]);
+
+    // Verify Ctrl/Cmd+K exposes "Copiar RUN del paciente seleccionado"
+    ctrl.openQuickNav();
+    assert.ok(doc.querySelector('[data-eap-nav-cmd="act-copy-run"]'));
+    ctrl.closeQuickNav();
+
+    // Simulate user clicking another patient row in Eloísa -> banner RUN changes
+    banner.textContent = "Paciente de 42 años 1 mes 0 día, pertenece al sector Sur y su run es 9876543k";
+    assert.equal(ctrl.syncCopyRunButton(), "9876543K");
+    const updatedBtn = doc.querySelector('[data-eap-ag-copy-run="1"]');
+    assert.ok(updatedBtn);
+    updatedBtn.click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(copied, ["123456785", "9876543K"]);
+
+    ctrl.stop();
+  } finally {
+    restore();
+  }
+});

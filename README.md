@@ -2,7 +2,16 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.1.0`)
+## Funcionalidades principales (`v4.2.0`)
+
+- **Aceleradores y ergonomía directa dentro de Eloísa (`v4.2.0`, sin abrir el Panel Lateral):**
+  - **Copiar diagnósticos previos (`📋 Copiar diagnósticos previos`):** dentro del cajón *Agregar diagnóstico* de Eloísa, permite seleccionar diagnósticos CIE-10 previos del paciente y cargarlos a través del formulario oficial (con estado, Nueva/Repetida y desmarcado automático de *Sólo frecuentes* si el código no aparece en el subconjunto frecuente).
+  - **Presets 1-clic en Orden de Atención Interna (OA):** botones instantáneos de plazo (`15d`, `1m`, `2m`, `3m`, `6m`, `12m`), motivos frecuentes (*Control con exámenes*, *Control de tratamiento*, *Control crónico*, *Reevaluación clínica*) y preselección automática del instrumento *Médico*.
+  - **Actividades favoritas 1-clic (`★ Actividades favoritas`):** barra editable de prestaciones habituales dentro de *Agregar actividad* (persiste solo nombres genéricos en `localStorage`, cero PHI).
+  - **Snippets / `/macros` + `💊 Fármacos activos` en Anamnesis e Indicaciones:** chips rápidos (`Control`, `EF normal`, `Plan`, `Alarma`), inserción 1-clic del esquema breve de fármacos vigentes y expansión automática al escribir `/control `, `/ef `, `/plan `, `/alarma ` o `/meds `, además de editor local de macros personalizadas (`⚙ Macros`).
+  - **Atajos nativos en Eloísa (`Ctrl/Cmd + S` y `Ctrl/Cmd + K`):** `Ctrl/Cmd + S` acciona `Guardar`/`Agregar` del cajón lateral activo más alto; `Ctrl/Cmd + K` abre una paleta de navegación rápida entre secciones clínicas (*Anamnesis*, *Diagnósticos*, *Recetas*, *OA*, *Indicaciones*, *Actividades*, *Exámenes*, *Interconsultas*) y herramientas in-page activas.
+  - **Semáforo pre-cierre no bloqueante:** píldoras vivas (`Anamnesis · Dx · Actividad · Rx · OA`) junto a *Cerrar atención* que resaltan cada sección al hacer clic sin bloquear nunca el cierre.
+  - **Ergonomía de *Pacientes citados* + `📋 Copiar RUN`:** coloreado por estado 100 % seguro para React (*Iniciado*, *Agendado*, *En espera*, *Completado*, *Inasistente*), resumen vivo de la jornada, buscador y filtros instantáneos no destructivos (*Todos*, *Por atender*, *Iniciados*, *Completados*, *Inasistentes*) y botón 1-clic **`📋 Copiar RUN`** (formato `RUTCONDV`) en la alerta superior del paciente seleccionado.
 
 - **Renovación rápida de recetas dentro de la propia página de Eloísa (`📋 Copiar receta previa`):**
   - Al abrir **Agregar receta** o **Modificar receta** directamente dentro de Eloísa (sin necesidad de abrir el Panel Lateral), aparece el botón **`📋 Copiar receta previa`** junto al encabezado *Prescripciones*.
@@ -41,21 +50,27 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 
 ## Atajos de teclado
 
-| Atajo | Acción |
-| :--- | :--- |
-| `Alt + Shift + E` *(configurable en `chrome://extensions/shortcuts`)* | Abrir el Panel Lateral desde cualquier pestaña |
-| `/` | Enfocar buscador instantáneo |
-| `↑` / `↓` | Navegar atención anterior / siguiente |
-| `Esc` | Cerrar visor PDF / modales de órdenes o IA / menús / filtros / salir de cronología o pantalla completa |
+| Contexto | Atajo | Acción |
+| :--- | :--- | :--- |
+| Global | `Alt + Shift + E` *(configurable en `chrome://extensions/shortcuts`)* | Abrir el Panel Lateral desde cualquier pestaña |
+| Eloísa (página) | `Ctrl / Cmd + S` | Guardar / Agregar el cajón lateral activo en Eloísa |
+| Eloísa (página) | `Ctrl / Cmd + K` | Paleta de navegación rápida a secciones y aceleradores en Eloísa |
+| Eloísa (Anamnesis / Indicaciones) | `/control `, `/ef `, `/plan `, `/alarma `, `/meds ` | Expansión automática de plantillas o fármacos activos al pulsar Espacio/Enter |
+| Panel Lateral | `/` | Enfocar buscador instantáneo |
+| Panel Lateral | `↑` / `↓` | Navegar atención anterior / siguiente |
+| Panel Lateral | `Esc` | Cerrar visor PDF / modales de órdenes o IA / menús / filtros / salir de cronología o pantalla completa |
 
 ## Arquitectura modular (ES Modules nativos, sin build step)
 
 ```text
 ├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (APIs IA)
 ├── background.js            # Service Worker: selección de pestaña Eloísa, auto-inyección y gateway directo IA
+├── content-eloisa-dom.js    # Utilidades compartidas XSS-safe y setters React para módulos in-page
 ├── content.js               # Puente same-origin inyectable (token Rayen confinado; nunca accede a claves IA)
 ├── content-recipe-copier.js # Asistente in-page en Eloísa para copiar fármacos desde recetas previas
-├── eloisa-recipe-copier.css # Estilos aislados (.eap-rc-*) del selector in-page de renovación de recetas
+├── content-clinical-accelerators.js # Tier 1 in-page: copiar Dx previos, presets OA y actividades favoritas
+├── content-eloisa-ux.js     # Tier 2 & 3 in-page: snippets/macros, Ctrl+S/K, semáforo pre-cierre y Pacientes citados
+├── eloisa-recipe-copier.css # Estilos aislados (.eap-rc-*, .eap-acc-*, .eap-ux-*, .eap-ag-*) in-page
 ├── eloisa-compat.css        # Elimina bloqueo de ancho mínimo (.rescheck-modal) en Eloísa
 ├── lib/
 │   ├── lru.js               # LruCache acotado con onEvict + RequestGate anti-race-condition
