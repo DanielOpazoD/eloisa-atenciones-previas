@@ -12,6 +12,18 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   const patientGate = new RequestGate();
   const listeners = new Set();
 
+  let dataVersion = 0;
+  /** @type {{ source: any[], length: number, version: number, value: any } | null} */
+  let cachedFacets = null;
+  /** @type {{ source: any[], length: number, version: number, searchQuery: string, openOnly: boolean, statusFilter: string, attentionTypeFilter: string, icFilter: string, onlyMineFnpId: number, value: any[] } | null} */
+  let cachedVisible = null;
+
+  function invalidateDerivedCaches() {
+    dataVersion += 1;
+    cachedFacets = null;
+    cachedVisible = null;
+  }
+
   const state = {
     /** @type {any} */
     session: null,
@@ -106,6 +118,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.detailCache.clear();
     state.fullAttCache.clear();
     state.activePatientOnScreen = null;
+    invalidateDerivedCaches();
   }
 
   function getActiveSourceList() {
@@ -115,20 +128,61 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function getVisibleAttentions() {
-    return clinical.filterAttentions(getActiveSourceList(), state.searchQuery, {
-      openOnly: state.mode === "mine" && state.openOnlyFilter,
+    const src = getActiveSourceList();
+    const openOnly = state.mode === "mine" && state.openOnlyFilter;
+    const onlyMineFnpId =
+      state.mode === "patientHistory" && state.patientHistoryOnlyMine
+        ? state.session?.fnpId || 0
+        : 0;
+    if (
+      cachedVisible &&
+      cachedVisible.source === src &&
+      cachedVisible.length === src.length &&
+      cachedVisible.version === dataVersion &&
+      cachedVisible.searchQuery === state.searchQuery &&
+      cachedVisible.openOnly === openOnly &&
+      cachedVisible.statusFilter === state.statusFilter &&
+      cachedVisible.attentionTypeFilter === state.attentionTypeFilter &&
+      cachedVisible.icFilter === state.icFilter &&
+      cachedVisible.onlyMineFnpId === onlyMineFnpId
+    ) {
+      return cachedVisible.value;
+    }
+    const value = clinical.filterAttentions(src, state.searchQuery, {
+      openOnly,
       statusFilter: state.statusFilter,
       attentionTypeFilter: state.attentionTypeFilter,
       icFilter: state.icFilter,
-      onlyMineFnpId:
-        state.mode === "patientHistory" && state.patientHistoryOnlyMine
-          ? state.session?.fnpId || 0
-          : 0,
+      onlyMineFnpId,
     });
+    cachedVisible = {
+      source: src,
+      length: src.length,
+      version: dataVersion,
+      searchQuery: state.searchQuery,
+      openOnly,
+      statusFilter: state.statusFilter,
+      attentionTypeFilter: state.attentionTypeFilter,
+      icFilter: state.icFilter,
+      onlyMineFnpId,
+      value,
+    };
+    return value;
   }
 
   function getFilterFacets() {
-    return clinical.getFilterFacets(getActiveSourceList());
+    const src = getActiveSourceList();
+    if (
+      cachedFacets &&
+      cachedFacets.source === src &&
+      cachedFacets.length === src.length &&
+      cachedFacets.version === dataVersion
+    ) {
+      return cachedFacets.value;
+    }
+    const value = clinical.getFilterFacets(src);
+    cachedFacets = { source: src, length: src.length, version: dataVersion, value };
+    return value;
   }
 
   function getDisplayedAttentionId() {
@@ -146,12 +200,17 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   function replaceAttention(updated) {
     if (!updated) return;
+    let changed = false;
     const patch = (arr) => {
       const idx = arr.findIndex((a) => a.id === updated.id);
-      if (idx !== -1) arr[idx] = updated;
+      if (idx !== -1) {
+        arr[idx] = updated;
+        changed = true;
+      }
     };
     patch(state.myAttentions);
     patch(state.patientAttentions);
+    if (changed) invalidateDerivedCaches();
   }
 
   function applyCachedDataToAttention(att) {
@@ -237,6 +296,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       rawAppointments,
       session
     );
+    invalidateDerivedCaches();
     emit("header");
   }
 
@@ -264,6 +324,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.myAttentions = list;
     state.myRawCount = Number(rawCount || list.length);
     state.myHitCap = Boolean(hitCap);
+    invalidateDerivedCaches();
     emit("header", "list", "detail");
   }
 
@@ -362,6 +423,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.myAttentions = combined;
     state.myRawCount = Math.max(combined.length, state.myRawCount);
     state.myHitCap = Boolean(state.myHitCap || hitCap);
+    invalidateDerivedCaches();
     emit("header", "list", "detail");
   }
 
@@ -398,6 +460,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     if (fingerprintOf(merged) === beforeFp) return false;
 
     state.myAttentions = merged;
+    invalidateDerivedCaches();
     emit("header", "list", "detail");
     return true;
   }
@@ -419,7 +482,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       if (att && att.flags?.abierta) openTargets.push(att);
       return att;
     });
-    if (changed) emit("list");
+    if (changed) {
+      invalidateDerivedCaches();
+      emit("list");
+    }
     return openTargets;
   }
 
@@ -461,6 +527,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.icFilter = "";
     state.openOnlyFilter = false;
     state.pinnedId = att.id > 0 ? att.id : null;
+    invalidateDerivedCaches();
     emit("header", "split");
   }
 
@@ -478,6 +545,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.icFilter = "";
     state.openOnlyFilter = false;
     state.readerExpanded = false;
+    invalidateDerivedCaches();
     emit("header", "list", "detail", "split");
   }
 
@@ -518,6 +586,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       .sort((a, b) => b.fechaTs - a.fechaTs);
 
     state.patientAttentions = normalized;
+    invalidateDerivedCaches();
     if (normalized.length && !normalized.some((a) => a.id === state.pinnedId)) {
       state.pinnedId = normalized[0].id;
     } else if (!normalized.length) {
@@ -877,6 +946,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     };
     patchList(state.myAttentions);
     patchList(state.patientAttentions);
+    invalidateDerivedCaches();
 
     if (state.pinnedId === existing.id && nextId !== existing.id) {
       state.pinnedId = nextId;
