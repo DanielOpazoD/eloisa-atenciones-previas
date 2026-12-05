@@ -4,7 +4,7 @@
  * and all browser extension APIs flow through `ui/bridge.js`.
  */
 import * as C from "./lib/clinical/index.js";
-import { debounce, copyTextToClipboard, svgIcon } from "./ui/dom.js";
+import { el, debounce, copyTextToClipboard, svgIcon } from "./ui/dom.js";
 import {
   callEloisaBridge,
   openOrFocusEloisaTab,
@@ -24,6 +24,7 @@ import {
   callAiCompletion,
   testAiConnection,
   subscribeSessionBroadcast,
+  subscribeActivePatientBroadcast,
   getExtensionAssetUrl,
   loadPdfLib,
   loadHhrLogoDataUrl,
@@ -45,6 +46,7 @@ import { createDataLoader } from "./ui/data-loader.js";
 import { createCommandPalette } from "./ui/command-palette.js";
 import { createRxTextModal } from "./ui/rx-text-modal.js";
 import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
+import { createFollowPatientController } from "./ui/follow-patient.js";
 import { bindSplitResize, bindKeyboardShortcuts } from "./ui/shortcuts.js";
 
 const { ACTIONS, ERROR_CODES } = C;
@@ -74,6 +76,7 @@ const $ = (id) => document.getElementById(id);
 const dom = {
   app: $("app"),
   sessionSubtitle: $("sessionSubtitle"),
+  btnFollowPatient: $("btnFollowPatient"),
   btnPrivacyMode: $("btnPrivacyMode"),
   btnToggleExpand: $("btnToggleExpand"),
   expandGlyph: $("expandGlyph"),
@@ -269,6 +272,7 @@ async function loadPatientExtras(att) {
         idUsuario: Number(res.idUsuario || att.idUsuario || 0),
         profile: C.normalizePatientProfile(res.userAps),
         attachments: C.normalizePatientAttachments(res.attachments),
+        farmacosEnUso: C.normalizeFarmacosEnUso(res.farmacosEnUso),
       };
       if (entry.idUsuario > 0) patientExtrasCache.set(`U:${entry.idUsuario}`, entry);
       if (att.rutRaw) patientExtrasCache.set(`R:${att.rutRaw}`, entry);
@@ -459,6 +463,7 @@ const patientSummaryModal = createPatientSummaryModal({
         loading: state.patientLoading,
         profile: extras?.profile || null,
         attachments: extras?.attachments || [],
+        farmacosEnUso: extras?.farmacosEnUso || [],
         extrasLoading: Boolean(key && patientExtrasInFlight.has(key)),
       };
     }
@@ -481,6 +486,7 @@ const patientSummaryModal = createPatientSummaryModal({
       loading: state.myLoading,
       profile: extras?.profile || null,
       attachments: extras?.attachments || [],
+      farmacosEnUso: extras?.farmacosEnUso || [],
       extrasLoading: Boolean(key && patientExtrasInFlight.has(key)),
     };
   },
@@ -660,7 +666,35 @@ const commandPalette = createCommandPalette({
       );
     }
 
+    if (state.mode === "mine") {
+      const openCount = Number(store.getFilterFacets().openCount || 0);
+      if (openCount > 0 || state.openOnlyFilter) {
+        cmds.push({
+          id: "toggle-open-only",
+          icon: "🔓",
+          title: state.openOnlyFilter
+            ? "Mostrar todas las atenciones (quitar filtro abiertas)"
+            : `Revisar mis atenciones abiertas (${openCount})`,
+          subtitle: "Filtro rápido de fichas sin cerrar al final del turno",
+          keywords: "abiertas sin cerrar pendientes candado turno revisar",
+          run: () => store.toggleOpenOnlyFilter(),
+        });
+      }
+    }
+
     cmds.push(
+      {
+        id: "toggle-follow-patient",
+        icon: "🔗",
+        title: state.followActivePatient
+          ? "Pausar seguimiento automático del paciente en Eloísa"
+          : "Seguir automáticamente al paciente activo en Eloísa",
+        subtitle: state.followActivePatient
+          ? "Activo · cambia solo al seleccionar paciente en Eloísa"
+          : "Salta al instante al paciente que abras en Eloísa",
+        keywords: "seguir sincronizar auto paciente activo eloisa",
+        run: () => toggleFollowActivePatient(),
+      },
       {
         id: "focus-search",
         icon: "🔎",
@@ -865,6 +899,69 @@ async function handleLookupPatientByRut(rawQuery) {
     dom.searchInput.value = "";
     dom.btnClearSearch.classList.add("hidden");
     syncRutLookupBar("");
+    const ctx = state.patientContext || state.patientAttentions[0] || null;
+    if (ctx) loadPatientExtras(ctx).catch(() => {});
+  }
+}
+
+function hasBlockingModalOpen() {
+  return Boolean(
+    labOrderModal.isOpen() ||
+      imagingOrderModal.isOpen() ||
+      aiAssistantModal.isOpen() ||
+      anamnesisEditorModal.isOpen() ||
+      pdfViewer.isOpen() ||
+      rxTextModal.isOpen() ||
+      patientSummaryModal.isOpen()
+  );
+}
+
+const followPatientController = createFollowPatientController({
+  store,
+  clinical: C,
+  isBlockedByModal: hasBlockingModalOpen,
+  selectAttention: (att) => {
+    listView.ensureRendered(att.id);
+    store.pinAttention(att.id);
+    dataLoader.ensureAttentionDetail(att);
+    loadPatientExtras(att).catch(() => {});
+    const card = dom.attentionList.querySelector(`.att-card[data-id="${att.id}"]`);
+    if (card) card.scrollIntoView({ block: "nearest" });
+  },
+  openFullHistory: (att) => openPatientFullHistory(att),
+  lookupByRut: (rutRaw) => handleLookupPatientByRut(rutRaw),
+  clearConflictingFilters: () => {
+    dom.searchInput.value = "";
+    dom.btnClearSearch.classList.add("hidden");
+    syncRutLookupBar("");
+    store.setSearchQuery("", { silent: true });
+    store.clearClinicalFilters();
+  },
+  showToast,
+});
+
+function syncFollowButtonUI() {
+  if (!dom.btnFollowPatient) return;
+  const active = Boolean(state.followActivePatient);
+  dom.btnFollowPatient.setAttribute("aria-pressed", String(active));
+  dom.btnFollowPatient.title = active
+    ? "Siguiendo automáticamente al paciente activo en Eloísa (clic para pausar)"
+    : "Seguir automáticamente al paciente activo en Eloísa";
+  dom.btnFollowPatient.replaceChildren(
+    svgIcon("link", 11.5),
+    el("span", { text: "Seguir" })
+  );
+}
+
+function toggleFollowActivePatient() {
+  store.toggleFollowActivePatient();
+  if (state.followActivePatient) {
+    followPatientController.reset();
+    showToast("Seguimiento automático activado");
+    syncActivePatientOnce({ forceFollow: true });
+  } else {
+    followPatientController.reset();
+    showToast("Seguimiento automático pausado");
   }
 }
 
@@ -885,6 +982,8 @@ function updateHeaderUI() {
     state.session && state.session.loggedIn
       ? `${state.session.doctorName} · ${state.session.nodeName}`
       : "Sin sesión activa en Eloísa";
+
+  syncFollowButtonUI();
 
   dom.btnViewChrono.classList.toggle("active", state.viewMode === "chrono");
   dom.btnViewChrono.setAttribute("aria-pressed", String(state.viewMode === "chrono"));
@@ -923,6 +1022,7 @@ function updateHeaderUI() {
   if (
     state.session?.loggedIn &&
     state.mode === "mine" &&
+    !state.followActivePatient &&
     ap &&
     (ap.rutRaw || ap.name) &&
     !state.activePatientDismissed &&
@@ -952,6 +1052,7 @@ function updateHeaderUI() {
     Boolean(state.statusFilter) ||
     Boolean(state.attentionTypeFilter) ||
     Boolean(state.icFilter) ||
+    (!isHistory && Boolean(state.openOnlyFilter)) ||
     (!isHistory && state.datePresetDays === -1);
   dom.filterActiveDot.classList.toggle("hidden", !hasActiveFilter);
 
@@ -1027,6 +1128,7 @@ function handleSessionLost(message) {
   hydrator.cancel();
   dataLoader.resetTransientState();
   clearPatientExtrasState();
+  followPatientController.reset();
   sessionCache.purge().catch(() => {});
   encryptedVault.purge().catch(() => {});
   labOrderModal.close();
@@ -1096,6 +1198,11 @@ async function initializeConnection({ silent = false } = {}) {
     store.setSession(res.session, res.activePatient || null);
     await encryptedVault.ensureClinicianScope(res.session).catch(() => {});
     await dataLoader.loadMyAttentions();
+    if (state.followActivePatient && (res.activePatient || state.activePatientOnScreen)) {
+      followPatientController.applyActivePatient(
+        res.activePatient || state.activePatientOnScreen
+      );
+    }
   } catch (err) {
     if (!silent) {
       handleSessionLost(
@@ -1136,23 +1243,30 @@ function stepSelection(delta) {
   if (card) card.scrollIntoView({ block: "nearest" });
 }
 
-async function syncActivePatientOnce() {
+async function syncActivePatientOnce({ forceFollow = false } = {}) {
   if (document.visibilityState !== "visible") return;
   if (!state.session?.loggedIn) {
     await initializeConnection({ silent: true });
     return;
   }
-  if (state.mode !== "mine") return;
+  if (state.mode !== "mine" && !state.followActivePatient) return;
   try {
     const res = await callEloisaBridge({ action: ACTIONS.GET_ACTIVE_PATIENT });
     if (res && res.ok) {
       store.setActivePatient(res.activePatient || null);
-      if (Array.isArray(res.scheduledAppointments) && res.scheduledAppointments.length > 0) {
+      if (
+        state.mode === "mine" &&
+        Array.isArray(res.scheduledAppointments) &&
+        res.scheduledAppointments.length > 0
+      ) {
         const changed = store.mergeLiveScheduledAppointments(
           res.scheduledAppointments,
           dataLoader.getActiveRangeBounds()
         );
         if (changed) dataLoader.scheduleSessionCacheSync();
+      }
+      if (state.followActivePatient && res.activePatient) {
+        followPatientController.applyActivePatient(res.activePatient, { force: forceFollow });
       }
     }
   } catch {
@@ -1160,7 +1274,17 @@ async function syncActivePatientOnce() {
   }
 }
 
+const handleActivePatientSignal = debounce(() => {
+  if (state.followActivePatient || state.mode === "mine") {
+    syncActivePatientOnce();
+  }
+}, 120);
+
 function bindEvents() {
+  if (dom.btnFollowPatient) {
+    dom.btnFollowPatient.addEventListener("click", () => toggleFollowActivePatient());
+  }
+
   dom.btnRefresh.addEventListener("click", () => {
     if (!state.session?.loggedIn) return initializeConnection();
     return state.mode === "patientHistory"
@@ -1366,6 +1490,7 @@ function bindEvents() {
       if (wasLoggedOut || userChanged) {
         dataLoader.resetTransientState();
         clearPatientExtrasState();
+        followPatientController.reset();
         if (userChanged) {
           sessionCache.purge().catch(() => {});
           encryptedVault.purge().catch(() => {});
@@ -1390,6 +1515,10 @@ function bindEvents() {
       );
     }
   });
+
+  subscribeActivePatientBroadcast(() => {
+    handleActivePatientSignal();
+  });
 }
 
 async function boot() {
@@ -1406,11 +1535,15 @@ async function boot() {
   await initializeConnection();
 
   if (activePatientPollTimer != null) clearInterval(activePatientPollTimer);
-  activePatientPollTimer = setInterval(syncActivePatientOnce, 8000);
+  activePatientPollTimer = setInterval(() => {
+    syncActivePatientOnce();
+  }, 8000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") syncActivePatientOnce();
   });
-  window.addEventListener("focus", syncActivePatientOnce);
+  window.addEventListener("focus", () => {
+    syncActivePatientOnce();
+  });
 }
 
 boot();

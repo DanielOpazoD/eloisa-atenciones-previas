@@ -22,6 +22,7 @@ const INITIAL_DX_LIMIT = 10;
  *     loading?: boolean,
  *     profile?: any,
  *     attachments?: any[],
+ *     farmacosEnUso?: any[],
  *     extrasLoading?: boolean,
  *   },
  * }} opts
@@ -78,6 +79,7 @@ export function createPatientSummaryModal({
       patientContext: ctx.patientContext,
       isFullHistory: ctx.isFullHistory,
       rangeDays: ctx.rangeDays,
+      farmacosEnUso: ctx.farmacosEnUso,
     });
     const { patient, meta, allergies, antecedentes, diagnoses, medications, followUp } = summary;
     const profile = ctx.profile || null;
@@ -184,7 +186,7 @@ export function createPatientSummaryModal({
       bodyNodes.push(
         el("div", { className: "ps-extras-loading" }, [
           el("span", { className: "spinner spinner-xs" }),
-          el("span", { text: "Consultando previsión, teléfono y adjuntos…" }),
+          el("span", { text: "Consultando previsión, fármacos en uso y adjuntos…" }),
         ])
       );
     }
@@ -310,6 +312,14 @@ export function createPatientSummaryModal({
                 el("li", { className: "rx-text-row ps-compact-row" }, [
                   el("span", { className: "rx-text-row-main phi", text: m.compact }),
                   el("span", { className: "ps-row-meta" }, [
+                    m.fromFarmacoEnUso &&
+                      el("span", {
+                        className: "badge badge-slate",
+                        dataset: { psFarmacoEnUso: "1" },
+                        title:
+                          "Fármaco en uso registrado en Rayen (fuera del rango cargado o de otro profesional)",
+                        text: "En uso",
+                      }),
                     m.isExternal && el("span", { className: "badge badge-blue", text: "Externa" }),
                     m.date && el("span", { className: "ps-date-tag", text: m.date }),
                   ]),

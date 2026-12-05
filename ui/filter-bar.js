@@ -136,11 +136,37 @@ export function createFilterBar({ dom, store }) {
 
     // Active clinical filter chips below search bar
     const hasClinicalFilter = Boolean(
-      state.statusFilter || state.attentionTypeFilter || state.icFilter
+      state.statusFilter || state.attentionTypeFilter || state.icFilter || state.openOnlyFilter
     );
     dom.btnClearFilters.classList.toggle("hidden", !hasClinicalFilter);
 
     const pills = [];
+    const openCount = Number(facets.openCount || 0);
+    if (state.mode === "mine" && (openCount > 0 || state.openOnlyFilter)) {
+      const label =
+        openCount === 1 ? "🔓 1 abierta" : `🔓 ${openCount} abiertas`;
+      pills.push(
+        el(
+          "button",
+          {
+            className: `active-filter-pill open-alert-pill${
+              state.openOnlyFilter ? " is-active" : ""
+            }`,
+            type: "button",
+            dataset: { filterOpenOnly: "1" },
+            "aria-pressed": String(Boolean(state.openOnlyFilter)),
+            title: state.openOnlyFilter
+              ? "Quitar filtro de atenciones abiertas"
+              : "Mostrar solo tus atenciones abiertas sin cerrar (revisión fin de turno)",
+            onClick: () => store.toggleOpenOnlyFilter(),
+          },
+          [
+            el("span", { text: label }),
+            state.openOnlyFilter && el("span", { className: "pill-x", text: "×" }),
+          ]
+        )
+      );
+    }
     if (state.statusFilter) {
       pills.push(
         el(

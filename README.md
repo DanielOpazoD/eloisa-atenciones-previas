@@ -2,7 +2,12 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.7.0`)
+## Funcionalidades principales (`v4.8.0`)
+
+- **Seguir paciente activo en Eloísa, `FarmacoEnUso` en Resumen clínico y micro-aviso de «Atenciones abiertas» (`v4.8.0`):**
+  - **🔗 Seguir automáticamente al paciente activo en Eloísa (`Seguir` en barra superior o `Ctrl/Cmd + K`):** detecta al instante cuando cambias de paciente en *Pacientes citados* o abres su ficha en Eloísa y salta directo a su última atención o historial completo (incluso si nunca lo habías atendido antes mediante búsqueda por RUN), sin interrumpir nunca un modal abierto y sincronizando tu preferencia sin PHI.
+  - **Fármacos en uso completos en Resumen clínico (`FichaClinica/FarmacoEnUso`):** complementa el esquema farmacológico vigente en *Resumen clínico* con el registro longitudinal oficial de Rayen (capturando renovaciones crónicas fuera del rango de días cargado o emitidas por otros profesionales, respetando siempre suspensiones más recientes).
+  - **🔓 Micro-aviso de «Atenciones abiertas»:** al existir fichas propias sin cerrar (`🔓 N abiertas`), aparece una píldora discreta que filtra en 1 clic solo esas atenciones para revisión de fin de turno y desaparece por completo cuando todas están cerradas.
 
 - **Previsión FONASA/PRAIS automática, Teléfono 1-clic y Adjuntos externos del Gestor de Documentos (`v4.7.0`):**
   - **Previsión real en Orden de Laboratorio (dejando N° de Ficha vacío):** consulta `inscripcion/usuarioAps` y preselecciona automáticamente **FONASA (`A/B/C/D`)** y **PRAIS** al abrir *Orden de laboratorio*, respetando siempre cambios manuales y manteniendo **`N° Ficha` vacío**.
@@ -130,6 +135,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
+│   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
 │   ├── timeline-view.js     # Cronología longitudinal continua (cortes de año + toggle Solo médicas)
 │   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable
 │   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo
