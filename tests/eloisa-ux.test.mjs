@@ -1,0 +1,380 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { installFakeDom } from "./helpers/fake-dom.mjs";
+
+const require = createRequire(import.meta.url);
+const Contracts = require("../lib/rayen-contracts.js");
+const DomHelper = require("../content-eloisa-dom.js");
+const { createEloisaUxController, SNIPPETS_STORAGE_KEY } = require("../content-eloisa-ux.js");
+
+const { makeEl } = DomHelper;
+
+function makeMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+  };
+}
+
+function makeAttentionDrawer(doc, { headerTitle, buttonText = "Guardar", closed = false, bodyChildren = [] }) {
+  const saveBtn = makeEl(doc, "button", {
+    className: "add-header-button",
+    text: buttonText,
+  });
+  const header = makeEl(doc, "div", { className: "attention-form-header" }, [
+    makeEl(doc, "label", { text: headerTitle }),
+    saveBtn,
+  ]);
+  const body = makeEl(doc, "div", { className: "attention-forms-card-body" }, bodyChildren);
+  const drawer = makeEl(
+    doc,
+    "div",
+    { className: closed ? "attention-forms attention-form-anim-close" : "attention-forms" },
+    [header, body]
+  );
+  doc.body.appendChild(drawer);
+  return { drawer, saveBtn, body };
+}
+
+test("snippets bar attaches to Anamnesis & Indicaciones, inserts active meds, expands /macros, and persists custom macros", async () => {
+  const { fakeDoc: doc, fakeWin: win, restore } = installFakeDom();
+  const storage = makeMemoryStorage();
+
+  try {
+    // 1. Mount Anamnesis textarea (#historiaEnfermedad)
+    const historiaTa = makeEl(doc, "textarea", { id: "historiaEnfermedad" });
+    const anamGroup = makeEl(doc, "div", { className: "form-group" }, [historiaTa]);
+    doc.body.appendChild(anamGroup);
+
+    // 2. Mount an open Indicaciones drawer with a textarea
+    const indTa = makeEl(doc, "textarea", { id: "indicacionesText" });
+    const indGroup = makeEl(doc, "div", { className: "form-group" }, [indTa]);
+    makeAttentionDrawer(doc, { headerTitle: "Indicaciones", bodyChildren: [indGroup] });
+
+    let medsCalls = 0;
+    const bridge = {
+      handleAction: async (msg) => {
+        if (msg.action === Contracts.ACTIONS.FETCH_ACTIVE_MEDS_BRIEF) {
+          medsCalls += 1;
+          return {
+            ok: true,
+            activeCount: 2,
+            text: "Losartán 50 mg 1 comp c/24h · Metformina 850 mg 1 comp c/12h",
+          };
+        }
+        return { ok: false, error: "Unexpected action" };
+      },
+    };
+
+    const ctrl = createEloisaUxController({
+      contracts: Contracts,
+      bridge,
+      domHelper: DomHelper,
+      doc,
+      win,
+      storage,
+      timing: { toastMs: 5 },
+    });
+
+    assert.equal(ctrl.syncSnippetBars(), 2);
+    // Idempotent across repeated syncs
+    assert.equal(ctrl.syncSnippetBars(), 2);
+    assert.equal(doc.querySelectorAll('[data-eap-ux-snippets="1"]').length, 2);
+
+    // Click "Control" snippet chip on Anamnesis
+    const controlChip = anamGroup.querySelector('[data-eap-ux-snippet="/control"]');
+    assert.ok(controlChip);
+    controlChip.click();
+    assert.match(historiaTa.value, /Acude a control ambulatorio/);
+
+    // Click "💊 Fármacos activos" chip on Anamnesis
+    const medsBtn = anamGroup.querySelector('[data-eap-ux-action="insert-meds"]');
+    assert.ok(medsBtn);
+    medsBtn.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(medsCalls, 1);
+    assert.match(historiaTa.value, /Fármacos en uso: Losartán 50 mg/);
+
+    // Inline `/ef ` slash macro expansion inside Indicaciones textarea
+    indTa.value = "Paciente estable. /ef ";
+    indTa.selectionStart = indTa.value.length;
+    indTa.selectionEnd = indTa.value.length;
+    indTa.dispatch("input");
+    assert.match(indTa.value, /Paciente estable\. Examen físico: vigil, orientado/);
+
+    // Inline `/meds ` slash macro expansion
+    indTa.value = "Esquema: /meds ";
+    indTa.selectionStart = indTa.value.length;
+    indTa.selectionEnd = indTa.value.length;
+    indTa.dispatch("input");
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(medsCalls, 2);
+    assert.match(indTa.value, /Esquema: Fármacos en uso: Losartán 50 mg/);
+
+    // Open custom macro editor, save custom macro `/alta`, expand it, then delete it
+    const toggleBtn = anamGroup.querySelector('[data-eap-ux-action="toggle-snippet-editor"]');
+    assert.ok(toggleBtn);
+    toggleBtn.click();
+
+    const lblInput = anamGroup.querySelector('[data-eap-ux-new="label"]');
+    const trgInput = anamGroup.querySelector('[data-eap-ux-new="trigger"]');
+    const txtInput = anamGroup.querySelector('[data-eap-ux-new="text"]');
+    const saveMacroBtn = anamGroup.querySelector('[data-eap-ux-action="save-snippet"]');
+    assert.ok(lblInput && trgInput && txtInput && saveMacroBtn);
+
+    lblInput.value = "Alta clínica";
+    trgInput.value = "/alta";
+    txtInput.value = "Se indica alta con control en atención primaria.";
+    saveMacroBtn.click();
+
+    const stored = JSON.parse(storage.getItem(SNIPPETS_STORAGE_KEY));
+    const altaItem = stored.find((s) => s.trigger === "/alta");
+    assert.ok(altaItem);
+
+    indTa.value = "/alta ";
+    indTa.selectionStart = indTa.value.length;
+    indTa.selectionEnd = indTa.value.length;
+    indTa.dispatch("input");
+    assert.match(indTa.value, /Se indica alta con control en atención primaria\./);
+
+    // Delete custom macro from editor
+    const delBtn = anamGroup.querySelector(`[data-eap-ux-del-snippet="${altaItem.id}"]`);
+    assert.ok(delBtn);
+    delBtn.click();
+    const afterDel = JSON.parse(storage.getItem(SNIPPETS_STORAGE_KEY));
+    assert.equal(afterDel.some((s) => s.trigger === "/alta"), false);
+
+    ctrl.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Ctrl/Cmd + S triggers Guardar/Agregar on topmost open drawer only and respects open overlays", () => {
+  const { fakeDoc: doc, fakeWin: win, restore } = installFakeDom();
+  try {
+    const clicks = [];
+    const { saveBtn: firstBtn } = makeAttentionDrawer(doc, {
+      headerTitle: "Anamnesis",
+      buttonText: "Guardar",
+    });
+    firstBtn.addEventListener("click", () => clicks.push("anamnesis"));
+
+    const { saveBtn: secondBtn } = makeAttentionDrawer(doc, {
+      headerTitle: "Agregar diagnóstico",
+      buttonText: "Agregar",
+    });
+    secondBtn.addEventListener("click", () => clicks.push("dx"));
+
+    // Closed drawer on top should be ignored
+    const { saveBtn: closedBtn } = makeAttentionDrawer(doc, {
+      headerTitle: "Actividad cerrada",
+      buttonText: "Agregar",
+      closed: true,
+    });
+    closedBtn.addEventListener("click", () => clicks.push("closed"));
+
+    const ctrl = createEloisaUxController({
+      contracts: Contracts,
+      bridge: { handleAction: async () => ({ ok: true }) },
+      domHelper: DomHelper,
+      doc,
+      win,
+      storage: makeMemoryStorage(),
+      timing: { toastMs: 5 },
+    });
+    ctrl.start();
+
+    let prevented = false;
+    doc.dispatch("keydown", {
+      key: "s",
+      metaKey: true,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, true);
+    assert.deepEqual(clicks, ["dx"]);
+
+    // When Quick Nav overlay is open, Ctrl+S must NOT trigger drawer save
+    ctrl.openQuickNav();
+    assert.equal(ctrl.triggerTopDrawerSave(), false);
+    assert.deepEqual(clicks, ["dx"]);
+
+    // When button is disabled, triggerTopDrawerSave returns false
+    ctrl.closeQuickNav();
+    secondBtn.disabled = true;
+    assert.equal(ctrl.triggerTopDrawerSave(), false);
+    assert.deepEqual(clicks, ["dx"]);
+
+    ctrl.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Ctrl/Cmd + K opens Quick Navigation palette, filters commands, supports keyboard nav, and jumps/runs actions", () => {
+  const { fakeDoc: doc, fakeWin: win, restore } = installFakeDom();
+  try {
+    let scrolledTo = null;
+    const makeSection = (title, id) => {
+      const card = makeEl(doc, "div", { className: "card", id }, [
+        makeEl(doc, "div", { className: "card-header", text: title }),
+      ]);
+      card.scrollIntoView = () => {
+        scrolledTo = title;
+      };
+      doc.body.appendChild(card);
+      return card;
+    };
+
+    const anamCard = makeSection("Anamnesis", "sec-anam");
+    const recCard = makeSection("Recetas", "recetas");
+    const oaCard = makeSection("Orden de atención", "attentionOrders");
+
+    let recipeTriggerClicked = false;
+    const recipeTrigger = makeEl(doc, "button", {
+      text: "Copiar receta previa",
+      dataset: { eapRcTrigger: "1" },
+      onClick: () => {
+        recipeTriggerClicked = true;
+      },
+    });
+    doc.body.appendChild(recipeTrigger);
+
+    const ctrl = createEloisaUxController({
+      contracts: Contracts,
+      bridge: { handleAction: async () => ({ ok: true }) },
+      domHelper: DomHelper,
+      doc,
+      win,
+      storage: makeMemoryStorage(),
+      timing: { toastMs: 5 },
+    });
+    ctrl.start();
+
+    // Open with Ctrl+K
+    let prevented = false;
+    doc.dispatch("keydown", {
+      key: "k",
+      ctrlKey: true,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, true);
+    assert.equal(ctrl.isQuickNavOpen(), true);
+
+    // Filter to "receta" -> should include both "Copiar fármacos de receta previa" and "Ir a Recetas"
+    const searchInput = doc.querySelector('[data-eap-nav-input="1"]');
+    assert.ok(searchInput);
+    searchInput.value = "receta";
+    searchInput.dispatch("input");
+
+    const items = doc.querySelectorAll("[data-eap-nav-cmd]");
+    assert.equal(items.length, 2);
+    assert.equal(items[0].dataset.eapNavCmd, "act-copy-recipe");
+    assert.equal(items[1].dataset.eapNavCmd, "sec-recetas");
+
+    // ArrowDown -> select second item ("Ir a Recetas") -> Enter
+    searchInput.dispatch("keydown", { key: "ArrowDown", preventDefault: () => {} });
+    searchInput.dispatch("keydown", { key: "Enter", preventDefault: () => {} });
+    assert.equal(ctrl.isQuickNavOpen(), false);
+    assert.equal(scrolledTo, "Recetas");
+    assert.ok(recCard.classList.contains("eap-ux-flash-target"));
+
+    // Open again, execute contextual recipe trigger with Enter
+    ctrl.openQuickNav();
+    const input2 = doc.querySelector('[data-eap-nav-input="1"]');
+    input2.value = "copiar";
+    input2.dispatch("input");
+    input2.dispatch("keydown", { key: "Enter", preventDefault: () => {} });
+    assert.equal(recipeTriggerClicked, true);
+
+    // Open again and verify Escape closes cleanly
+    ctrl.openQuickNav();
+    assert.equal(ctrl.isQuickNavOpen(), true);
+    doc.dispatch("keydown", { key: "Escape", preventDefault: () => {} });
+    assert.equal(ctrl.isQuickNavOpen(), false);
+    assert.ok(anamCard && oaCard);
+
+    ctrl.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("non-blocking pre-close readiness strip renders before Cerrar atención, updates live, and jumps on click", () => {
+  const { fakeDoc: doc, fakeWin: win, restore } = installFakeDom();
+  try {
+    let jumped = null;
+    const makeCard = (title, id, itemsCount = 0) => {
+      const children = [makeEl(doc, "div", { className: "card-header", text: title })];
+      for (let i = 0; i < itemsCount; i += 1) {
+        children.push(makeEl(doc, "div", { className: "list-group-item", text: `Item ${i + 1}` }));
+      }
+      const card = makeEl(doc, "div", { className: "card", id }, children);
+      card.scrollIntoView = () => {
+        jumped = title;
+      };
+      doc.body.appendChild(card);
+      return card;
+    };
+
+    const anamCard = makeCard("Anamnesis", "sec-anam", 0);
+    makeCard("Diagnósticos", "sec-dx", 1);
+    makeCard("Actividades", "sec-act", 0);
+    makeCard("Recetas", "recetas", 1);
+    makeCard("Orden de atención", "attentionOrders", 0);
+
+    const closeBtn = makeEl(doc, "button", { text: "Cerrar atención" });
+    const footerBar = makeEl(doc, "div", { className: "encounter-actions" }, [closeBtn]);
+    doc.body.appendChild(footerBar);
+
+    const ctrl = createEloisaUxController({
+      contracts: Contracts,
+      bridge: { handleAction: async () => ({ ok: true }) },
+      domHelper: DomHelper,
+      doc,
+      win,
+      storage: makeMemoryStorage(),
+      timing: { toastMs: 5 },
+    });
+
+    assert.equal(ctrl.syncPreCloseIndicator(), true);
+
+    // Close button remains completely untouched and enabled (strictly non-blocking)
+    assert.equal(Boolean(closeBtn.disabled), false);
+
+    const strip = doc.querySelector('[data-eap-preclose="1"]');
+    assert.ok(strip);
+    assert.equal(strip.parentNode, footerBar);
+
+    const anamPill = strip.querySelector('[data-eap-preclose-item="anamnesis"]');
+    const dxPill = strip.querySelector('[data-eap-preclose-item="dx"]');
+    const actPill = strip.querySelector('[data-eap-preclose-item="actividad"]');
+    const rxPill = strip.querySelector('[data-eap-preclose-item="rx"]');
+    assert.equal(anamPill.dataset.eapPrecloseOk, "false");
+    assert.equal(dxPill.dataset.eapPrecloseOk, "true");
+    assert.equal(actPill.dataset.eapPrecloseOk, "false");
+    assert.equal(rxPill.dataset.eapPrecloseOk, "true");
+
+    // Clicking missing Anamnesis pill jumps to Anamnesis card
+    anamPill.click();
+    assert.equal(jumped, "Anamnesis");
+    assert.ok(anamCard.classList.contains("eap-ux-flash-target"));
+
+    // Adding anamnesis content updates readiness to true
+    anamCard.appendChild(makeEl(doc, "p", { text: "Paciente en buen estado general." }));
+    ctrl.syncPreCloseIndicator();
+    const updatedAnamPill = doc.querySelector('[data-eap-preclose-item="anamnesis"]');
+    assert.equal(updatedAnamPill.dataset.eapPrecloseOk, "true");
+
+    ctrl.stop();
+  } finally {
+    restore();
+  }
+});

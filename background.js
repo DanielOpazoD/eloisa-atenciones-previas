@@ -97,6 +97,7 @@
               "content.js",
               "content-recipe-copier.js",
               "content-clinical-accelerators.js",
+              "content-eloisa-ux.js",
             ],
           });
           await delay(80);

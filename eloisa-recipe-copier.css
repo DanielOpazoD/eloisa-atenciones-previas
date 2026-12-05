@@ -582,3 +582,218 @@
   justify-content: center;
   height: 30px;
 }
+
+/* Tier 2 Ergonomics: Snippets/Macros, Quick Nav Palette, Pre-close Strip, Toast */
+.eap-ux-snippet-bar {
+  margin-bottom: 6px;
+}
+
+.eap-acc-chip.is-meds {
+  border-color: #0d9488;
+  background: #ccfbf1;
+  color: #115e59;
+  font-weight: 700;
+}
+
+.eap-acc-chip.is-meds:hover {
+  background: #0d9488;
+  color: #ffffff;
+}
+
+.eap-ux-macro-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #99f6e4;
+}
+
+.eap-ux-macro-hint {
+  font-size: 10.5px;
+  color: #475569;
+}
+
+.eap-ux-macro-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.eap-ux-mini-input {
+  height: 28px;
+  font-size: 12px;
+}
+
+.eap-ux-mini-ta {
+  height: auto;
+  min-height: 48px;
+  padding: 5px 8px;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.eap-ux-save-macro {
+  height: 27px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.eap-ux-macro-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.eap-ux-macro-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  font-size: 11px;
+  color: #334155;
+}
+
+.eap-ux-macro-del {
+  border: 0;
+  height: 18px;
+  padding: 0 3px;
+}
+
+/* Non-blocking Pre-close Readiness Strip */
+.eap-ux-preclose {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-right: 8px;
+  vertical-align: middle;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.eap-ux-pill {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.eap-ux-pill.is-ok {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+.eap-ux-pill.is-missing {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.eap-ux-pill.is-neutral {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.eap-ux-pill:hover {
+  filter: brightness(0.95);
+}
+
+.eap-ux-flash-target {
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.45) !important;
+  transition: box-shadow 0.25s ease;
+}
+
+/* Quick Navigation Command Palette (Ctrl/Cmd + K) */
+.eap-ux-palette-modal {
+  max-width: 480px;
+}
+
+.eap-ux-palette-head {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.eap-ux-palette-input {
+  height: 36px;
+  font-size: 13.5px;
+}
+
+.eap-ux-palette-list {
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.eap-ux-palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.eap-ux-palette-item:hover,
+.eap-ux-palette-item.is-active {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+.eap-ux-palette-icon {
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.eap-ux-palette-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.eap-ux-palette-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: #0f172a;
+}
+
+.eap-ux-palette-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+/* Non-intrusive bottom-right Toast */
+.eap-ux-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2147483005;
+  padding: 8px 13px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #ffffff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+}
+
+.eap-ux-toast.eap-rc-hidden {
+  display: none;
+}

@@ -23,6 +23,7 @@ jobs:
           node --check content.js
           node --check content-recipe-copier.js
           node --check content-clinical-accelerators.js
+          node --check content-eloisa-ux.js
           node --check lib/lru.js
           node --check lib/rayen-contracts.js
           for f in lib/ai/*.js lib/clinical/*.js ui/*.js; do

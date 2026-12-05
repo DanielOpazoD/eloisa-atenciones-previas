@@ -79,6 +79,7 @@ test("handleBridgeCall auto-injects contracts + content.js when receiving end do
     "content.js",
     "content-recipe-copier.js",
     "content-clinical-accelerators.js",
+    "content-eloisa-ux.js",
   ]);
 });
 
