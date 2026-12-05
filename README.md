@@ -135,6 +135,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
+│   ├── patient-extras.js    # Gestor RAM LRU de previsión, teléfonos, FarmacoEnUso y apertura SAS de adjuntos
 │   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
 │   ├── timeline-view.js     # Cronología longitudinal continua (cortes de año + toggle Solo médicas)
 │   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable

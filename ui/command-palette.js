@@ -166,3 +166,253 @@ export function createCommandPalette({ modalEl, getCommands }) {
     isOpen: () => openFlag,
   };
 }
+
+/**
+ * Pure catalog builder for Side Panel `Ctrl/Cmd + K` commands.
+ * Centralizes command definitions out of `sidepanel.js` so they remain easy to test and maintain.
+ * @param {{
+ *   state: any,
+ *   activeAttention: any,
+ *   openCount?: number,
+ *   clinical: any,
+ *   actions: {
+ *     openSummary: (att: any) => void,
+ *     clinicalAction: (att: any, action: string) => void,
+ *     openRxText: (att: any) => void,
+ *     openFullHistory: (att: any) => void,
+ *     printOption: (att: any, mode: string) => void,
+ *     copyRut: (rutConDv: string) => void,
+ *     toggleTimeline: () => void,
+ *     backToMine: () => void,
+ *     toggleOpenOnly: () => void,
+ *     toggleFollowPatient: () => void,
+ *     focusSearch: () => void,
+ *     togglePrivacyMode: () => void,
+ *     toggleExpand: () => void,
+ *     toggleFilters: () => void,
+ *     refresh: () => void,
+ *   },
+ * }} ctx
+ */
+export function buildSidePanelCommands({
+  state,
+  activeAttention: att,
+  openCount = 0,
+  clinical,
+  actions,
+}) {
+  const cmds = [];
+
+  if (att) {
+    cmds.push(
+      {
+        id: "patient-summary",
+        icon: "📋",
+        title: "Resumen clínico del paciente (sin IA)",
+        subtitle: "Previsión · Teléfono · Alergias · Dx · Fármacos · Adjuntos",
+        keywords:
+          "resumen ficha consolidado alergias diagnosticos farmacos adjuntos telefono prevision",
+        run: () => actions.openSummary(att),
+      },
+      {
+        id: "lab",
+        icon: "🧪",
+        title: "Orden de laboratorio",
+        subtitle: "Autocompletada · exámenes HHR",
+        keywords: "lab examenes sangre orina",
+        run: () => actions.clinicalAction(att, "lab"),
+      },
+      {
+        id: "imaging",
+        icon: "🩻",
+        title: "Orden de imágenes",
+        subtitle: "Solicitud · Contraste · Consentimiento",
+        keywords: "imagenes rx tac eco resonancia",
+        run: () => actions.clinicalAction(att, "imaging"),
+      },
+      {
+        id: "ai",
+        icon: "✨",
+        title: "Asistente IA (sin ID)",
+        subtitle: "Resumen · Evolución · Fármacos · API",
+        keywords: "ia inteligencia artificial resumen borrador",
+        run: () => actions.clinicalAction(att, "ai"),
+      }
+    );
+
+    if (
+      att.prescripciones?.length > 0 ||
+      att.recetas?.length > 0 ||
+      att.tratamientoPaciente?.length > 0
+    ) {
+      cmds.push({
+        id: "rx-text",
+        icon: "💊",
+        title: "Ver receta en texto rápido",
+        subtitle: "Consulta sin PDF y copia simplificada",
+        keywords: "receta rx farmacos medicamentos texto copiar simplificado",
+        run: () => actions.openRxText(att),
+      });
+    }
+
+    if (clinical.canEditAttentionAnamnesis(att, state.session)) {
+      cmds.push({
+        id: "edit-anamnesis",
+        icon: "✎",
+        title: "Editar anamnesis en Eloísa",
+        subtitle: "Guardado directo sobre atención abierta",
+        keywords: "anamnesis editar guardar",
+        run: () => actions.clinicalAction(att, "edit-anamnesis"),
+      });
+    }
+
+    if (state.mode !== "patientHistory") {
+      cmds.push({
+        id: "history",
+        icon: "🕒",
+        title: "Ver historial completo del paciente",
+        subtitle: "Todas las atenciones y cronología",
+        keywords: "historial ficha cronologia",
+        run: () => actions.openFullHistory(att),
+      });
+    }
+
+    if (!att.isScheduledOnly && att.id > 0) {
+      cmds.push({
+        id: "print-current",
+        icon: "🖨",
+        title: "Imprimir atención actual",
+        subtitle: "Vista previa PDF / impresión",
+        keywords: "imprimir pdf actual",
+        run: () => actions.printOption(att, "current"),
+      });
+    }
+
+    cmds.push(
+      {
+        id: "print-medical",
+        icon: "🖨",
+        title: "Imprimir todas las atenciones médicas",
+        subtitle: "Informe consolidado de consultas médicas",
+        keywords: "imprimir medicas ficha",
+        run: () => actions.printOption(att, "medical"),
+      },
+      {
+        id: "print-full",
+        icon: "🖨",
+        title: "Imprimir ficha clínica completa",
+        subtitle: "Todas las atenciones del paciente",
+        keywords: "imprimir completa ficha",
+        run: () => actions.printOption(att, "full"),
+      }
+    );
+
+    const rutConDv = att.rutRaw || clinical.normalizeRut(att.rutFormatted);
+    if (rutConDv) {
+      cmds.push({
+        id: "copy-rut",
+        icon: "📋",
+        title: `Copiar RUN (${rutConDv})`,
+        subtitle: "Sin puntos ni guion (RUTCONDV)",
+        keywords: "copiar run rut",
+        run: () => actions.copyRut(rutConDv),
+      });
+    }
+  }
+
+  if (state.mode === "patientHistory") {
+    cmds.push(
+      {
+        id: "toggle-timeline",
+        icon: "📜",
+        title:
+          state.patientHistoryView === "timeline"
+            ? "Ver atenciones individuales"
+            : "Abrir Cronología continua",
+        subtitle: "Alternar vista longitudinal",
+        keywords: "cronologia timeline historia",
+        run: () => actions.toggleTimeline(),
+      },
+      {
+        id: "back-mine",
+        icon: "←",
+        title: "Volver a mis atenciones",
+        subtitle: "Salir del historial de este paciente",
+        keywords: "volver mis atenciones lista",
+        run: () => actions.backToMine(),
+      }
+    );
+  }
+
+  if (state.mode === "mine" && (openCount > 0 || state.openOnlyFilter)) {
+    cmds.push({
+      id: "toggle-open-only",
+      icon: "🔓",
+      title: state.openOnlyFilter
+        ? "Mostrar todas las atenciones (quitar filtro abiertas)"
+        : `Revisar mis atenciones abiertas (${openCount})`,
+      subtitle: "Filtro rápido de fichas sin cerrar al final del turno",
+      keywords: "abiertas sin cerrar pendientes candado turno revisar",
+      run: () => actions.toggleOpenOnly(),
+    });
+  }
+
+  cmds.push(
+    {
+      id: "toggle-follow-patient",
+      icon: "🔗",
+      title: state.followActivePatient
+        ? "Pausar seguimiento automático del paciente en Eloísa"
+        : "Seguir automáticamente al paciente activo en Eloísa",
+      subtitle: state.followActivePatient
+        ? "Activo · cambia solo al seleccionar paciente en Eloísa"
+        : "Salta al instante al paciente que abras en Eloísa",
+      keywords: "seguir sincronizar auto paciente activo eloisa",
+      run: () => actions.toggleFollowPatient(),
+    },
+    {
+      id: "focus-search",
+      icon: "🔎",
+      title: "Buscar paciente, RUN, dx o fármaco",
+      subtitle: "Enfoca el buscador superior (/)",
+      keywords: "buscar run rut filtro",
+      run: () => actions.focusSearch(),
+    },
+    {
+      id: "toggle-privacy",
+      icon: state.privacyMode ? "👁" : "🙈",
+      title: state.privacyMode
+        ? "Desactivar modo privacidad"
+        : "Activar modo privacidad (difuminar nombre y RUT)",
+      subtitle: "Atajo Alt+P · revela al pasar el cursor",
+      keywords: "privacidad ocultar difuminar blur nombre rut pantalla telemedicina",
+      run: () => actions.togglePrivacyMode(),
+    },
+    {
+      id: "toggle-expand",
+      icon: state.readerExpanded ? "⤡" : "⤢",
+      title: state.readerExpanded ? "Volver a vista dividida" : "Ampliar visor clínico",
+      subtitle: "Alternar lectura ampliada",
+      keywords: "ampliar expandir lista dividida",
+      run: () => actions.toggleExpand(),
+    },
+    {
+      id: "toggle-filters",
+      icon: "☰",
+      title: "Opciones de vista y filtros",
+      subtitle: "Estado, especialidad, interconsultas",
+      keywords: "filtros opciones estado especialidad ic",
+      run: () => actions.toggleFilters(),
+    },
+    {
+      id: "refresh",
+      icon: "↻",
+      title: "Actualizar desde Eloísa",
+      subtitle: "Sincroniza atenciones recientes",
+      keywords: "actualizar refrescar recargar",
+      run: () => actions.refresh(),
+    }
+  );
+
+  return cmds;
+}
