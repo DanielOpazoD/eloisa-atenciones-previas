@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import * as clinical from "../lib/clinical/index.js";
 import { createStore } from "../ui/store.js";
+import { createFilterBar } from "../ui/filter-bar.js";
+import { installFakeDom, createFakeElement } from "./helpers/fake-dom.mjs";
 
 const require = createRequire(import.meta.url);
 const { LruCache, RequestGate } = require("../lib/lru.js");
@@ -249,4 +251,117 @@ test("applyCachedMyAttentions and mergeRecentMyAttentionsResult preserve hydrate
   const openTargets = store.resetHydrationForOpenAttentions();
   assert.equal(openTargets.length, 1);
   assert.equal(openTargets[0].id, 40);
+});
+
+test("store memoizes getFilterFacets & getVisibleAttentions across UI toggles and filterBar skips redundant select rebuilds", () => {
+  const env = installFakeDom();
+  try {
+    const store = createStore({ LruCache, RequestGate, clinical });
+    const session = { loggedIn: true, fnpId: 100001, doctorName: "Dr. Test", nodeName: "HHR" };
+    store.applyMyAttentionsResult({
+      session,
+      activePatient: null,
+      hitCap: false,
+      rawAttentions: [
+        {
+          Id: 501,
+          Fecha: "20261204 090000",
+          RutPaciente: "111111111",
+          NombreCompleto: "Paciente Memo Uno",
+          TipoDeAtencion: "Control crónico",
+          EstadoAtencion: 2,
+        },
+        {
+          Id: 502,
+          Fecha: "20261204 100000",
+          RutPaciente: "222222222",
+          NombreCompleto: "Paciente Memo Dos",
+          TipoDeAtencion: "TLM Reumatología",
+          EstadoAtencion: 1,
+        },
+      ],
+    });
+
+    // 1. Repeated calls return exact cached references across non-data UI toggles
+    const facets1 = store.getFilterFacets();
+    const visible1 = store.getVisibleAttentions();
+    store.togglePrivacyMode();
+    store.toggleFollowActivePatient();
+    store.toggleReaderExpanded();
+    assert.equal(store.getFilterFacets(), facets1);
+    assert.equal(store.getVisibleAttentions(), visible1);
+
+    // 2. Changing a filter recomputes visible list while keeping facets memoized
+    store.setOpenOnlyFilter(true);
+    const visibleOpen = store.getVisibleAttentions();
+    assert.notEqual(visibleOpen, visible1);
+    assert.equal(visibleOpen.length, 1);
+    assert.equal(store.getFilterFacets(), facets1);
+
+    // 3. Hydrating full attention invalidates facets immediately
+    store.applyFullAttention(
+      501,
+      {
+        Id: 501,
+        Fecha: "20261204 090000",
+        EspecialidadesDerivadas: [{ Id: 9, Descripcion: "Cardiología" }],
+      },
+      777
+    );
+    const facetsAfterHydrate = store.getFilterFacets();
+    assert.notEqual(facetsAfterHydrate, facets1);
+    assert.equal(facetsAfterHydrate.icTotal, 1);
+
+    // 4. filterBar skips redundant <select> DOM rebuilds when facets & filter values did not change
+    let statusRebuilds = 0;
+    let typeRebuilds = 0;
+    let icRebuilds = 0;
+    const selectStatusFilter = createFakeElement("select");
+    const selectAttentionType = createFakeElement("select");
+    const selectIcFilter = createFakeElement("select");
+    const wrapReplace = (node, onCall) => {
+      const orig = node.replaceChildren.bind(node);
+      node.replaceChildren = (...args) => {
+        onCall();
+        return orig(...args);
+      };
+    };
+    wrapReplace(selectStatusFilter, () => {
+      statusRebuilds += 1;
+    });
+    wrapReplace(selectAttentionType, () => {
+      typeRebuilds += 1;
+    });
+    wrapReplace(selectIcFilter, () => {
+      icRebuilds += 1;
+    });
+
+    const filterBar = createFilterBar({
+      dom: {
+        selectStatusFilter,
+        selectAttentionType,
+        selectIcFilter,
+        btnClearFilters: createFakeElement("button"),
+        activeFiltersStrip: createFakeElement("div"),
+        optionsDrawer: createFakeElement("div"),
+        icHydrationHint: createFakeElement("div"),
+      },
+      store,
+    });
+
+    filterBar.sync();
+    assert.deepEqual([statusRebuilds, typeRebuilds, icRebuilds], [1, 1, 1]);
+
+    // Repeat syncs without facet/filter changes -> 0 select DOM rebuilds!
+    filterBar.sync();
+    filterBar.sync();
+    assert.deepEqual([statusRebuilds, typeRebuilds, icRebuilds], [1, 1, 1]);
+
+    // Changing only IC filter rebuilds ONLY selectIcFilter
+    store.setIcFilter("__ANY__");
+    filterBar.sync();
+    assert.deepEqual([statusRebuilds, typeRebuilds, icRebuilds], [1, 1, 2]);
+  } finally {
+    env.restore();
+  }
 });

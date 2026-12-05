@@ -39,100 +39,122 @@ export function describeIcFilter(value, facets) {
 }
 
 export function createFilterBar({ dom, store }) {
+  /** @type {any} */
+  let lastStatusFacets = null;
+  let lastStatusVal = null;
+  /** @type {any} */
+  let lastTypeFacets = null;
+  let lastTypeVal = null;
+  /** @type {any} */
+  let lastIcFacets = null;
+  let lastIcVal = null;
+
   function sync() {
     const { state } = store;
     const facets = store.getFilterFacets();
 
-    // Populate Estado de cita / atención select
+    // Populate Estado de cita / atención select only when facets or selected value changed
     if (dom.selectStatusFilter) {
-      const statusChildren = [el("option", { value: "", text: "Todos los estados" })];
-      const statusValues = new Set([""]);
-      for (const item of facets.statuses || []) {
-        statusValues.add(item.value);
-        statusChildren.push(
-          el("option", { value: item.value, text: `${item.label} (${item.count})` })
-        );
+      if (facets !== lastStatusFacets || state.statusFilter !== lastStatusVal) {
+        const statusChildren = [el("option", { value: "", text: "Todos los estados" })];
+        const statusValues = new Set([""]);
+        for (const item of facets.statuses || []) {
+          statusValues.add(item.value);
+          statusChildren.push(
+            el("option", { value: item.value, text: `${item.label} (${item.count})` })
+          );
+        }
+        if (state.statusFilter && !statusValues.has(state.statusFilter)) {
+          statusChildren.push(
+            el("option", {
+              value: state.statusFilter,
+              text: `${describeStatusFilter(state.statusFilter, facets)} (0)`,
+            })
+          );
+        }
+        dom.selectStatusFilter.replaceChildren(...statusChildren);
+        dom.selectStatusFilter.value = state.statusFilter;
+        lastStatusFacets = facets;
+        lastStatusVal = state.statusFilter;
       }
-      if (state.statusFilter && !statusValues.has(state.statusFilter)) {
-        statusChildren.push(
+    }
+
+    // Populate Tipo / Especialidad select only when facets or selected value changed
+    if (facets !== lastTypeFacets || state.attentionTypeFilter !== lastTypeVal) {
+      const typeChildren = [el("option", { value: "", text: "Todas las atenciones" })];
+      const typeValues = new Set([""]);
+
+      if (facets.tlmTotal > 0) {
+        const teleOpts = [
           el("option", {
-            value: state.statusFilter,
-            text: `${describeStatusFilter(state.statusFilter, facets)} (0)`,
+            value: "__TLM_ALL__",
+            text: `Todas Telemedicina (${facets.tlmTotal})`,
+          }),
+        ];
+        typeValues.add("__TLM_ALL__");
+        for (const item of facets.teleSpecialties) {
+          typeValues.add(item.value);
+          teleOpts.push(
+            el("option", { value: item.value, text: `${item.label} (${item.count})` })
+          );
+        }
+        typeChildren.push(el("optgroup", { label: "Telemedicina / TLM" }, teleOpts));
+      }
+
+      if (facets.exactTypes.length > 0) {
+        const exactOpts = facets.exactTypes.map((item) => {
+          typeValues.add(item.value);
+          return el("option", { value: item.value, text: `${item.label} (${item.count})` });
+        });
+        typeChildren.push(el("optgroup", { label: "Tipo exacto de atención" }, exactOpts));
+      }
+
+      if (state.attentionTypeFilter && !typeValues.has(state.attentionTypeFilter)) {
+        typeChildren.push(
+          el("option", {
+            value: state.attentionTypeFilter,
+            text: `${describeAttentionTypeFilter(state.attentionTypeFilter, facets)} (0)`,
           })
         );
       }
-      dom.selectStatusFilter.replaceChildren(...statusChildren);
-      dom.selectStatusFilter.value = state.statusFilter;
+      dom.selectAttentionType.replaceChildren(...typeChildren);
+      dom.selectAttentionType.value = state.attentionTypeFilter;
+      lastTypeFacets = facets;
+      lastTypeVal = state.attentionTypeFilter;
     }
 
-    // Populate Tipo / Especialidad select
-    const typeChildren = [el("option", { value: "", text: "Todas las atenciones" })];
-    const typeValues = new Set([""]);
-
-    if (facets.tlmTotal > 0) {
-      const teleOpts = [
+    // Populate Interconsultas (IC) select only when facets or selected value changed
+    if (facets !== lastIcFacets || state.icFilter !== lastIcVal) {
+      const icChildren = [
+        el("option", { value: "", text: "Sin filtro IC" }),
         el("option", {
-          value: "__TLM_ALL__",
-          text: `Todas Telemedicina (${facets.tlmTotal})`,
+          value: "__ANY__",
+          text: `Con cualquier IC emitida (${facets.icTotal})`,
         }),
       ];
-      typeValues.add("__TLM_ALL__");
-      for (const item of facets.teleSpecialties) {
-        typeValues.add(item.value);
-        teleOpts.push(
-          el("option", { value: item.value, text: `${item.label} (${item.count})` })
+      const icValues = new Set(["", "__ANY__"]);
+
+      if (facets.icSpecialties.length > 0) {
+        const icOpts = facets.icSpecialties.map((item) => {
+          icValues.add(item.value);
+          return el("option", { value: item.value, text: `IC · ${item.label} (${item.count})` });
+        });
+        icChildren.push(el("optgroup", { label: "IC por especialidad" }, icOpts));
+      }
+
+      if (state.icFilter && !icValues.has(state.icFilter)) {
+        icChildren.push(
+          el("option", {
+            value: state.icFilter,
+            text: `${describeIcFilter(state.icFilter, facets)} (0)`,
+          })
         );
       }
-      typeChildren.push(el("optgroup", { label: "Telemedicina / TLM" }, teleOpts));
+      dom.selectIcFilter.replaceChildren(...icChildren);
+      dom.selectIcFilter.value = state.icFilter;
+      lastIcFacets = facets;
+      lastIcVal = state.icFilter;
     }
-
-    if (facets.exactTypes.length > 0) {
-      const exactOpts = facets.exactTypes.map((item) => {
-        typeValues.add(item.value);
-        return el("option", { value: item.value, text: `${item.label} (${item.count})` });
-      });
-      typeChildren.push(el("optgroup", { label: "Tipo exacto de atención" }, exactOpts));
-    }
-
-    if (state.attentionTypeFilter && !typeValues.has(state.attentionTypeFilter)) {
-      typeChildren.push(
-        el("option", {
-          value: state.attentionTypeFilter,
-          text: `${describeAttentionTypeFilter(state.attentionTypeFilter, facets)} (0)`,
-        })
-      );
-    }
-    dom.selectAttentionType.replaceChildren(...typeChildren);
-    dom.selectAttentionType.value = state.attentionTypeFilter;
-
-    // Populate Interconsultas (IC) select
-    const icChildren = [
-      el("option", { value: "", text: "Sin filtro IC" }),
-      el("option", {
-        value: "__ANY__",
-        text: `Con cualquier IC emitida (${facets.icTotal})`,
-      }),
-    ];
-    const icValues = new Set(["", "__ANY__"]);
-
-    if (facets.icSpecialties.length > 0) {
-      const icOpts = facets.icSpecialties.map((item) => {
-        icValues.add(item.value);
-        return el("option", { value: item.value, text: `IC · ${item.label} (${item.count})` });
-      });
-      icChildren.push(el("optgroup", { label: "IC por especialidad" }, icOpts));
-    }
-
-    if (state.icFilter && !icValues.has(state.icFilter)) {
-      icChildren.push(
-        el("option", {
-          value: state.icFilter,
-          text: `${describeIcFilter(state.icFilter, facets)} (0)`,
-        })
-      );
-    }
-    dom.selectIcFilter.replaceChildren(...icChildren);
-    dom.selectIcFilter.value = state.icFilter;
 
     // Active clinical filter chips below search bar
     const hasClinicalFilter = Boolean(
