@@ -470,12 +470,26 @@ function updateHeaderUI() {
     : "Ampliar visor clínico a pantalla completa";
 
   const ap = state.activePatientOnScreen;
+  const pinnedAtt = state.pinnedId ? store.findAttentionById(state.pinnedId) : null;
+  const alreadyViewingActive = Boolean(
+    ap &&
+      pinnedAtt &&
+      ((ap.rutRaw &&
+        (pinnedAtt.rutRaw || C.normalizeRut(pinnedAtt.rutFormatted)) ===
+          C.normalizeRut(ap.rutRaw)) ||
+        (!ap.rutRaw &&
+          ap.name &&
+          pinnedAtt.patientName &&
+          C.stripAccents(pinnedAtt.patientName).toLowerCase() ===
+            C.stripAccents(ap.name).toLowerCase()))
+  );
   if (
     state.session?.loggedIn &&
     state.mode === "mine" &&
     ap &&
     (ap.rutRaw || ap.name) &&
-    !state.activePatientDismissed
+    !state.activePatientDismissed &&
+    !alreadyViewingActive
   ) {
     const label = [ap.name, ap.rutRaw ? C.formatRut(ap.rutRaw) : ""]
       .filter(Boolean)
@@ -505,13 +519,18 @@ function updateHeaderUI() {
   dom.filterActiveDot.classList.toggle("hidden", !hasActiveFilter);
 
   if (isHistory && state.patientContext) {
-    dom.drilldownPatientName.textContent = state.patientContext.patientName;
-    dom.drilldownPatientSub.textContent = [
+    const shortHistoryName = C.formatShortPatientName(state.patientContext.patientName);
+    const subMeta = [
       state.patientContext.rutFormatted ? `RUN ${state.patientContext.rutFormatted}` : "",
       state.patientContext.ageText,
     ]
       .filter(Boolean)
       .join(" · ");
+    dom.drilldownPatientName.textContent = shortHistoryName || state.patientContext.patientName;
+    dom.drilldownPatientName.title = [state.patientContext.patientName, subMeta]
+      .filter(Boolean)
+      .join(" · ");
+    dom.drilldownPatientSub.textContent = subMeta;
   }
 
   dom.selectDatePreset.value = String(state.datePresetDays);

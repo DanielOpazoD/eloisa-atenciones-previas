@@ -197,6 +197,29 @@
   opacity: 0.88;
 }
 
+.att-status-badge.is-icon.status-agendado,
+.badge.badge-icon.status-agendado {
+  color: #2563eb;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+.att-status-badge.is-icon.status-espera,
+.badge.badge-icon.status-espera {
+  color: #0f766e;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+}
+
+.att-status-badge.is-icon.status-pendiente,
+.badge.badge-icon.status-pendiente,
+.att-status-badge.is-icon.status-cancelado,
+.badge.badge-icon.status-cancelado {
+  color: var(--slate-500);
+  background: transparent;
+  opacity: 0.78;
+}
+
 .att-top {
   display: flex;
   align-items: center;
@@ -307,36 +330,60 @@
 
 .doc-icon-btn {
   cursor: pointer;
-  transition: transform 0.08s ease, filter 0.1s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
 }
 
 .doc-icon-btn:hover {
-  filter: brightness(0.92);
   transform: translateY(-0.5px);
 }
 
+/* Minimalist ghost document chips — crisp outline at rest, soft tint on hover */
 .doc-icon-rx {
+  background: transparent;
+  color: #0f766e;
+  border-color: #99f6e4;
+}
+
+.doc-icon-rx:hover {
   background: #d1fae5;
+  border-color: #34d399;
   color: #065f46;
-  border-color: #a7f3d0;
 }
 
 .doc-icon-oa {
-  background: #fef3c7;
-  color: #92400e;
+  background: transparent;
+  color: #b45309;
   border-color: #fde68a;
 }
 
+.doc-icon-oa:hover {
+  background: #fef3c7;
+  border-color: #fbbf24;
+  color: #92400e;
+}
+
 .doc-icon-ic {
-  background: #dbeafe;
-  color: #1e40af;
+  background: transparent;
+  color: #1d4ed8;
   border-color: #bfdbfe;
 }
 
+.doc-icon-ic:hover {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1e40af;
+}
+
 .doc-icon-ex {
-  background: #ede9fe;
-  color: #5b21b6;
+  background: transparent;
+  color: #6d28d9;
   border-color: #ddd6fe;
+}
+
+.doc-icon-ex:hover {
+  background: #ede9fe;
+  border-color: #a78bfa;
+  color: #5b21b6;
 }
 
 .att-rut {

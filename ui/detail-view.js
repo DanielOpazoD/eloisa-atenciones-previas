@@ -160,6 +160,10 @@ function renderPatientBanner(
     completado: { icon: "check", size: 11.5, title: "Completado" },
     iniciado: { icon: "unlock", size: 11, title: "Iniciado (atención abierta)" },
     inasistente: { icon: "userX", size: 11.5, title: "Inasistente" },
+    agendado: { icon: "calendar", size: 11, title: "Agendado" },
+    espera: { icon: "clock", size: 11, title: "En espera" },
+    pendiente: { icon: "clock", size: 11, title: "Pendiente" },
+    cancelado: { icon: "ban", size: 11, title: "Cancelado" },
   };
   const STATUS_BADGE_CLASS = {
     agendado: "badge-blue",

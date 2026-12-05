@@ -388,19 +388,28 @@
   margin-bottom: 6px;
 }
 
-/* Compact Clinical Section Cards (overflow: visible -> NEVER clips clinical prose) */
+/* Minimalist Editorial Clinical Sections (overflow: visible -> NEVER clips clinical prose) */
 .section-card {
   display: block;
-  background: var(--white);
-  border: 1px solid var(--slate-200);
-  border-radius: var(--radius-md);
-  margin-bottom: 6px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--slate-200);
+  border-radius: 0;
+  margin-bottom: 7px;
+  padding-bottom: 7px;
   overflow: visible;
 }
 
+.section-card:last-child {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+
 .section-card.warning {
-  border-color: #fcd34d;
+  border: 1px solid #fcd34d;
+  border-radius: var(--radius-md);
   background: #fffbeb;
+  padding: 0;
 }
 
 .section-header {
@@ -408,27 +417,28 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 4px 8px;
-  background: var(--slate-50);
-  border-bottom: 1px solid var(--slate-200);
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  font-size: 10.5px;
+  padding: 2px 0 4px;
+  background: transparent;
+  border-bottom: 0;
+  font-size: 10px;
   font-weight: 700;
-  color: var(--slate-700);
+  color: var(--teal-700);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.05em;
 }
 
 .section-card.warning .section-header {
+  padding: 4px 8px;
   background: var(--amber-100);
-  border-bottom-color: #fde68a;
+  border-bottom: 1px solid #fde68a;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
   color: var(--amber-800);
 }
 
 .section-copy-btn {
-  border: 1px solid var(--slate-300);
-  background: var(--white);
-  color: var(--slate-600);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--slate-500);
   border-radius: 4px;
   padding: 0 6px;
   height: 18px;
@@ -437,12 +447,23 @@
   text-transform: none;
   letter-spacing: 0;
   cursor: pointer;
+  opacity: 0.48;
+  transition: opacity 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.section-card:hover .section-copy-btn,
+.section-card:focus-within .section-copy-btn {
+  opacity: 1;
+  border-color: var(--slate-200);
+  background: var(--white);
+  color: var(--slate-700);
 }
 
 .section-copy-btn:hover {
-  border-color: var(--teal-600);
-  background: var(--teal-600);
-  color: var(--white);
+  opacity: 1;
+  border-color: var(--teal-600) !important;
+  background: var(--teal-600) !important;
+  color: var(--white) !important;
 }
 
 .section-header-actions {
@@ -452,6 +473,7 @@
 }
 
 .section-edit-btn {
+  opacity: 0.85;
   border-color: #99d5cf;
   background: var(--teal-50);
   color: var(--teal-700);
@@ -466,10 +488,14 @@
 }
 
 .section-content {
-  padding: 6px 8px;
+  padding: 2px 0 2px;
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+
+.section-card.warning .section-content {
+  padding: 6px 8px;
 }
 
 .motivo-inline {

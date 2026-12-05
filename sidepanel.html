@@ -52,14 +52,20 @@
         </button>
       </div>
 
-      <!-- Patient full-history drill-down bar -->
+      <!-- Patient full-history drill-down bar (ultra-compact single line) -->
       <div id="patientHistoryBar" class="drilldown-bar hidden">
-        <button id="btnBackToMine" class="back-btn" type="button">
-          ← Mis atenciones
+        <button
+          id="btnBackToMine"
+          class="back-btn"
+          type="button"
+          title="Volver a mis atenciones"
+          aria-label="Volver a mis atenciones"
+        >
+          ←
         </button>
         <div class="drilldown-meta">
-          <div id="drilldownPatientName" class="drilldown-name phi"></div>
-          <div id="drilldownPatientSub" class="drilldown-sub phi"></div>
+          <span id="drilldownPatientName" class="drilldown-name phi"></span>
+          <span id="drilldownPatientSub" class="drilldown-sub phi"></span>
         </div>
         <div class="drilldown-controls">
           <button
@@ -69,7 +75,7 @@
             aria-pressed="false"
             title="Ver todas las evoluciones del paciente en una sola cronología continua"
           >
-            Cronología
+            Cronol.
           </button>
           <button
             id="btnHistoryOnlyMine"
@@ -78,16 +84,16 @@
             aria-pressed="false"
             title="Mostrar solo las atenciones realizadas por ti"
           >
-            Solo mías
+            Mías
           </button>
           <select
             id="selectPatientRange"
             class="compact-select"
             aria-label="Rango de historial del paciente"
           >
-            <option value="365">1 año</option>
-            <option value="730">2 años</option>
-            <option value="1825">5 años</option>
+            <option value="365">1a</option>
+            <option value="730">2a</option>
+            <option value="1825">5a</option>
           </select>
         </div>
       </div>
