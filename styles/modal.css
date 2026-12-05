@@ -66,6 +66,22 @@
   background: var(--teal-600);
 }
 
+.pdf-btn.back-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 8px;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+  font-weight: 650;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.pdf-btn.back-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
 .pdf-doc-tabs {
   display: flex;
   flex-wrap: wrap;

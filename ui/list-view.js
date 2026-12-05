@@ -75,13 +75,43 @@ function resolveRowStatus(att, clinical) {
   return null;
 }
 
+const ICON_STATUS_META = Object.freeze({
+  completado: { icon: "check", size: 11, title: "Completado" },
+  iniciado: { icon: "unlock", size: 10.5, title: "Iniciado (atención abierta)" },
+  inasistente: { icon: "userX", size: 11, title: "Inasistente" },
+});
+
 function buildStatusBadgeNode(att, clinical) {
   const status = resolveRowStatus(att, clinical);
   if (!status || !status.label) return null;
+  const key = status.key || "agendado";
+  const iconMeta = ICON_STATUS_META[key];
+  if (iconMeta) {
+    return el(
+      "span",
+      {
+        className: `att-status-badge is-icon status-${key}`,
+        title: iconMeta.title,
+        "aria-label": status.label,
+        dataset: { status: key },
+      },
+      [svgIcon(iconMeta.icon, iconMeta.size)]
+    );
+  }
   return el("span", {
-    className: `att-status-badge status-${status.key || "agendado"}`,
+    className: `att-status-badge status-${key}`,
+    title: status.label,
+    "aria-label": status.label,
+    dataset: { status: key },
     text: status.label,
   });
+}
+
+function shouldShowSeparateLock(att, clinical) {
+  if (!att?.flags?.abierta) return false;
+  const status = resolveRowStatus(att, clinical);
+  // Avoid duplicating the amber unlock icon when the status slot already displays Iniciado
+  return status?.key !== "iniciado";
 }
 
 export function updateRowIndicators(listEl, att, { clinical, onOpenDocGroup }) {
@@ -93,7 +123,7 @@ export function updateRowIndicators(listEl, att, { clinical, onOpenDocGroup }) {
   }
   const lockSlots = listEl.querySelectorAll(`[data-lock-slot="${att.id}"]`);
   for (const slot of lockSlots) {
-    if (att.flags?.abierta) slot.replaceChildren(buildOpenLockNode());
+    if (shouldShowSeparateLock(att, clinical)) slot.replaceChildren(buildOpenLockNode());
     else slot.replaceChildren();
   }
   const statusSlots = listEl.querySelectorAll(`[data-status-slot="${att.id}"]`);
@@ -212,7 +242,7 @@ function buildCompactRow(
           el(
             "span",
             { className: "att-lock-slot", dataset: { lockSlot: att.id } },
-            att.flags.abierta ? [buildOpenLockNode()] : []
+            shouldShowSeparateLock(att, clinical) ? [buildOpenLockNode()] : []
           ),
         ]),
         el("span", { className: "att-date", text: dateLabel }),

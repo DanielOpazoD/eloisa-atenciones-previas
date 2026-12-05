@@ -324,15 +324,16 @@ export function createLabOrderModal({
     refs.printBtn = printBtn;
 
     const closeBtn = el("button", {
-      className: "pdf-btn close",
+      className: "pdf-btn back-nav-btn",
       type: "button",
-      text: "✕",
-      title: "Cerrar (Esc)",
-      "aria-label": "Cerrar orden de laboratorio",
+      text: "← Volver",
+      title: "Volver a la vista anterior (Esc)",
+      "aria-label": "Volver desde orden de laboratorio",
       onClick: close,
     });
 
     const topbar = el("div", { className: "order-modal-bar" }, [
+      closeBtn,
       el("div", { className: "order-modal-title-wrap" }, [
         el("span", { className: "order-modal-icon" }, [svgIcon("flask", 14)]),
         el("span", { className: "order-modal-title", text: "Orden de laboratorio" }),
@@ -345,7 +346,6 @@ export function createLabOrderModal({
           copiesInput,
         ]),
         printBtn,
-        closeBtn,
       ]),
     ]);
 

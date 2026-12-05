@@ -318,25 +318,41 @@ test("filter-bar, list-view, and detail-view support Estado filter and scheduled
     assert.equal(store.state.statusFilter, "");
     assert.equal(store.getVisibleAttentions().length, 3);
 
-    // Re-render all 3 patients -> ALL rows including regular HistorialAtencion Completado MUST show status pills!
+    // Re-render all 3 patients -> ALL rows show status indicators (subtle SVG icons for Completado/Inasistente/Iniciado, text badge for Agendado)
     listView.render();
     const statusBadges = dom.attentionList.querySelectorAll(".att-status-badge");
     assert.equal(statusBadges.length, 3);
     assert.deepEqual(
-      statusBadges.map((b) => b.textContent).sort(),
-      ["Agendado", "Completado", "Inasistente"]
+      statusBadges.map((b) => b.dataset.status).sort(),
+      ["agendado", "completado", "inasistente"]
     );
+    const completedBadge = statusBadges.find((b) => b.dataset.status === "completado");
+    const noshowBadge = statusBadges.find((b) => b.dataset.status === "inasistente");
+    const scheduledBadge = statusBadges.find((b) => b.dataset.status === "agendado");
+    assert.ok(completedBadge.classList.contains("is-icon"));
+    assert.equal(completedBadge.attributes["aria-label"], "Completado");
+    assert.ok(completedBadge.querySelector("svg"));
+    assert.ok(noshowBadge.classList.contains("is-icon"));
+    assert.equal(noshowBadge.attributes["aria-label"], "Inasistente");
+    assert.ok(noshowBadge.querySelector("svg"));
+    assert.equal(scheduledBadge.textContent, "Agendado");
 
-    // Pin the regular HistorialAtencion Completado row -> detail banner MUST show Completado badge too!
+    // Pin the regular HistorialAtencion Completado row -> detail banner MUST show subtle Completado icon!
     store.pinAttention(1001);
     detailView.render();
-    assert.ok(collectText(dom.detailBody).includes("Completado"));
+    const detailStatusIcon = dom.detailBody.querySelector('.badge-icon[data-status="completado"]');
+    assert.ok(detailStatusIcon && detailStatusIcon.querySelector("svg"));
+    assert.equal(detailStatusIcon.attributes["aria-label"], "Completado");
 
-    // Updating row status dynamically via updateRow (e.g. hydration) updates the status slot in place
+    // Updating row status dynamically via updateRow (e.g. hydration) updates status slot to subtle Iniciado icon without duplicating row-1 lock
     store.patchAttentionMeta(1001, { estadoAtencion: 1 });
     listView.updateRow(store.findAttentionById(1001));
     const slot1001 = dom.attentionList.querySelector('[data-status-slot="1001"]');
-    assert.ok(slot1001 && collectText(slot1001).includes("Iniciado"));
+    const iniciadoBadge = slot1001?.querySelector('.att-status-badge.is-icon[data-status="iniciado"]');
+    assert.ok(iniciadoBadge && iniciadoBadge.querySelector("svg"));
+    assert.equal(iniciadoBadge.attributes["aria-label"], "Iniciado");
+    const lockSlot1001 = dom.attentionList.querySelector('[data-lock-slot="1001"]');
+    assert.equal(lockSlot1001?.children?.length || 0, 0);
 
     detailView.destroy();
   } finally {
