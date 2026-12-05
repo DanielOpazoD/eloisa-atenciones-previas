@@ -67,13 +67,17 @@ function matchSingleToken(n, token) {
     const bIdx = token.indexOf("[");
     return matchSingleToken(n, token.slice(0, bIdx)) && matchSingleToken(n, token.slice(bIdx));
   }
+  if (token.includes(".") && !token.startsWith(".")) {
+    const dIdx = token.indexOf(".");
+    return matchSingleToken(n, token.slice(0, dIdx)) && matchSingleToken(n, token.slice(dIdx));
+  }
   return n.tagName === token.toUpperCase();
 }
 
 function queryAll(root, selector) {
   const groups = String(selector || "")
     .split(",")
-    .map((s) => s.trim().split(/\s+/).filter(Boolean))
+    .map((s) => s.trim().match(/(?:\[[^\]]*\]|[^\s])+/g) || [])
     .filter((g) => g.length > 0);
   if (!groups.length) return [];
 

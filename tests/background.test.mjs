@@ -75,8 +75,10 @@ test("handleBridgeCall auto-injects contracts + content.js when receiving end do
   assert.deepEqual(injectedCss[0].files, ["eloisa-compat.css", "eloisa-recipe-copier.css"]);
   assert.deepEqual(injectedScripts[0].files, [
     "lib/rayen-contracts.js",
+    "content-eloisa-dom.js",
     "content.js",
     "content-recipe-copier.js",
+    "content-clinical-accelerators.js",
   ]);
 });
 

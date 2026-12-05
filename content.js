@@ -55,6 +55,8 @@
       buildSaveAnamnesisPayload,
       formatRayenDateParam,
       normalizePreviousRecipesCatalog,
+      normalizePreviousDiagnosesCatalog,
+      formatActiveMedsBriefList,
     } = contracts;
 
     const API_BASE = `${origin}/API/api/rayen`;
@@ -1166,6 +1168,194 @@
       }
     }
 
+    async function resolveActivePatientIdentity(session, message = {}) {
+      const domPatient = readActivePatientFromDom();
+      let idUsuario = Number(message.idUsuario || 0);
+      let rutRaw = String(message.rutRaw || domPatient?.rutRaw || "")
+        .replace(/[^0-9kK]/g, "")
+        .toUpperCase();
+      let patientName = String(message.patientName || domPatient?.name || "").trim();
+
+      if (!(idUsuario > 0) && !rutRaw && patientName) {
+        const byName = await resolvePatientFromName(session, patientName);
+        if (byName) {
+          idUsuario = byName.idUsuario || 0;
+          rutRaw = byName.rutRaw || "";
+          if (byName.patientName) patientName = byName.patientName;
+        }
+      }
+
+      if (!(idUsuario > 0) && rutRaw.length >= 7) {
+        const nodeCandidates = session.nodeId > 0 ? [session.nodeId, 0] : [0];
+        for (const nodeParam of nodeCandidates) {
+          const lookup = await rayenFetch(
+            session,
+            `Inscripcion/UsuarioApsRut/${encodeURIComponent(rutRaw)}/${nodeParam}`,
+            { method: "GET", timeoutMs: 12000 }
+          );
+          if (!lookup.ok) {
+            if (lookup.code === ERROR_CODES.SESSION_EXPIRED) return { errorRes: lookup };
+            continue;
+          }
+          const parsed = parseUsuarioApsRecord(lookup.data, rutRaw);
+          if (parsed && parsed.idUsuario > 0) {
+            idUsuario = parsed.idUsuario;
+            rutRaw = parsed.rutRaw || rutRaw;
+            if (parsed.patientName) patientName = parsed.patientName;
+            break;
+          }
+        }
+      }
+
+      return { idUsuario, rutRaw, patientName, errorRes: null };
+    }
+
+    async function fetchPatientAttentionsSpan(session, idUsuario, rangeDays, abortKey) {
+      const now = new Date();
+      const clampedDays = Math.min(1825, Math.max(90, Number(rangeDays) || 540));
+      const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - clampedDays);
+      const fromDate = formatRayenDateParam(from, false);
+      const toDate = formatRayenDateParam(now, true);
+
+      const histRes = await fetchSinglePatientFullHistory(session, idUsuario, fromDate, toDate, 22000);
+      if (histRes && histRes.code === ERROR_CODES.SESSION_EXPIRED) {
+        return { errorRes: histRes, attentions: [] };
+      }
+      if (histRes && histRes.ok && Array.isArray(histRes.data)) {
+        return { errorRes: null, attentions: histRes.data };
+      }
+      if (
+        histRes &&
+        !histRes.ok &&
+        histRes.status === 400 &&
+        /100|rango|supera/i.test(String(histRes.error || ""))
+      ) {
+        const chunked = await fetchChunkedHistorial(session, {
+          nodeId: 0,
+          fnpId: null,
+          userId: idUsuario,
+          fromDate,
+          toDate,
+          abortKey,
+          allowLightweightFallback: false,
+        });
+        if (!chunked.ok && chunked.code === ERROR_CODES.SESSION_EXPIRED) {
+          return { errorRes: chunked, attentions: [] };
+        }
+        return {
+          errorRes: null,
+          attentions: chunked.ok && Array.isArray(chunked.attentions) ? chunked.attentions : [],
+        };
+      }
+      return { errorRes: null, attentions: [] };
+    }
+
+    async function fetchPreviousRecipesBundle(session, message = {}) {
+      const identity = await resolveActivePatientIdentity(session, message);
+      if (identity.errorRes) return identity.errorRes;
+      let { idUsuario, rutRaw, patientName } = identity;
+
+      if (!(idUsuario > 0)) {
+        return {
+          ok: false,
+          code: ERROR_CODES.USER_ID_NOT_FOUND,
+          error:
+            "No fue posible identificar automáticamente al paciente abierto. Ingresa su RUN para cargar sus recetas previas.",
+        };
+      }
+
+      const [farmacosEnUso, spanRes] = await Promise.all([
+        fetchSilentRayenGet(
+          session,
+          `FichaClinica/FarmacoEnUso/IdUsuario=${encodeURIComponent(idUsuario)}`,
+          12000
+        ),
+        fetchPatientAttentionsSpan(session, idUsuario, message.rangeDays || 540, "prevRecipesHistory"),
+      ]);
+
+      if (spanRes.errorRes) return spanRes.errorRes;
+      const rawAttentions = spanRes.attentions;
+
+      if (!patientName && rawAttentions.length > 0) {
+        patientName = String(
+          rawAttentions[0]?.NombreCompleto || rawAttentions[0]?.NombrePaciente || ""
+        ).trim();
+      }
+      if (!rutRaw && rawAttentions.length > 0) {
+        rutRaw = String(rawAttentions[0]?.RutPaciente || "")
+          .replace(/[^0-9kK]/g, "")
+          .toUpperCase();
+      }
+
+      const recipeTsById = new Map();
+      const recordRecipeId = (rid, rawDate) => {
+        const idNum = Number(rid || 0);
+        if (!(idNum > 0)) return;
+        const dateNum = Number(String(rawDate || "").replace(/[^0-9]/g, "").slice(0, 14) || 0);
+        const prev = recipeTsById.get(idNum) || 0;
+        if (dateNum >= prev) recipeTsById.set(idNum, dateNum);
+      };
+
+      for (const f of Array.isArray(farmacosEnUso) ? farmacosEnUso : []) {
+        recordRecipeId(f?.IdReceta, f?.FechaReceta);
+      }
+      for (const att of rawAttentions) {
+        const attDate = att?.Fecha || att?.FechaAtencion || "";
+        for (const r of Array.isArray(att?.Recetas) ? att.Recetas : []) {
+          recordRecipeId(r?.Id ?? r?.IdReceta, r?.FechaGeneracion || attDate);
+        }
+        for (const p of Array.isArray(att?.Prescripciones) ? att.Prescripciones : []) {
+          recordRecipeId(p?.IdReceta ?? p?.Receta?.Id, p?.Receta?.FechaGeneracion || attDate);
+        }
+      }
+
+      const recipeIds = [...recipeTsById.entries()]
+        .sort((a, b) => b[1] - a[1] || b[0] - a[0])
+        .map(([id]) => id)
+        .slice(0, 12);
+
+      const rawRecetas = [];
+      for (let i = 0; i < recipeIds.length; i += 4) {
+        const batch = recipeIds.slice(i, i + 4);
+        const batchRes = await Promise.all(
+          batch.map((rid) =>
+            fetchSilentRayenGet(
+              session,
+              `Farmacia/Receta/id=${encodeURIComponent(
+                rid
+              )};TraerPrescripciones=true;TraerAnexoReceta=true`,
+              12000
+            )
+          )
+        );
+        for (const item of batchRes) {
+          const list = Array.isArray(item?.Resultado)
+            ? item.Resultado
+            : Array.isArray(item)
+              ? item
+              : [];
+          for (const rec of list) {
+            if (rec && typeof rec === "object") rawRecetas.push(rec);
+          }
+        }
+      }
+
+      const catalog = normalizePreviousRecipesCatalog({
+        rawRecetas,
+        rawAttentions,
+        farmacosEnUso: Array.isArray(farmacosEnUso) ? farmacosEnUso : [],
+      });
+
+      return {
+        ok: true,
+        idUsuario,
+        patientName,
+        rutRaw,
+        recipes: catalog.recipes,
+        allDrugs: catalog.allDrugs,
+      };
+    }
+
     // Focused per-action handlers using canonical ACTIONS & ERROR_CODES
     const AUTH_ACTION_HANDLERS = {
       [ACTIONS.GET_ACTIVE_PATIENT]: async (session) => ({
@@ -1615,94 +1805,44 @@
         }
       },
 
-      [ACTIONS.FETCH_PREVIOUS_RECIPES_FOR_PATIENT]: async (session, message) => {
-        const domPatient = readActivePatientFromDom();
-        let idUsuario = Number(message.idUsuario || 0);
-        let rutRaw = String(message.rutRaw || domPatient?.rutRaw || "")
-          .replace(/[^0-9kK]/g, "")
-          .toUpperCase();
-        let patientName = String(message.patientName || domPatient?.name || "").trim();
+      [ACTIONS.FETCH_PREVIOUS_RECIPES_FOR_PATIENT]: async (session, message) =>
+        fetchPreviousRecipesBundle(session, message),
 
-        if (!(idUsuario > 0) && !rutRaw && patientName) {
-          const byName = await resolvePatientFromName(session, patientName);
-          if (byName) {
-            idUsuario = byName.idUsuario || 0;
-            rutRaw = byName.rutRaw || "";
-            if (byName.patientName) patientName = byName.patientName;
-          }
-        }
+      [ACTIONS.FETCH_ACTIVE_MEDS_BRIEF]: async (session, message) => {
+        const res = await fetchPreviousRecipesBundle(session, message);
+        if (!res || !res.ok) return res;
+        return {
+          ok: true,
+          idUsuario: res.idUsuario,
+          patientName: res.patientName,
+          rutRaw: res.rutRaw,
+          text: formatActiveMedsBriefList(res.allDrugs),
+          activeCount: res.allDrugs.filter((d) => !d.suspendido).length,
+        };
+      },
 
-        if (!(idUsuario > 0) && rutRaw.length >= 7) {
-          const nodeCandidates = session.nodeId > 0 ? [session.nodeId, 0] : [0];
-          for (const nodeParam of nodeCandidates) {
-            const lookup = await rayenFetch(
-              session,
-              `Inscripcion/UsuarioApsRut/${encodeURIComponent(rutRaw)}/${nodeParam}`,
-              { method: "GET", timeoutMs: 12000 }
-            );
-            if (!lookup.ok) {
-              if (lookup.code === ERROR_CODES.SESSION_EXPIRED) return lookup;
-              continue;
-            }
-            const parsed = parseUsuarioApsRecord(lookup.data, rutRaw);
-            if (parsed && parsed.idUsuario > 0) {
-              idUsuario = parsed.idUsuario;
-              rutRaw = parsed.rutRaw || rutRaw;
-              if (parsed.patientName) patientName = parsed.patientName;
-              break;
-            }
-          }
-        }
+      [ACTIONS.FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT]: async (session, message) => {
+        const identity = await resolveActivePatientIdentity(session, message);
+        if (identity.errorRes) return identity.errorRes;
+        let { idUsuario, rutRaw, patientName } = identity;
 
         if (!(idUsuario > 0)) {
           return {
             ok: false,
             code: ERROR_CODES.USER_ID_NOT_FOUND,
             error:
-              "No fue posible identificar automáticamente al paciente abierto. Ingresa su RUN para cargar sus recetas previas.",
+              "No fue posible identificar automáticamente al paciente abierto. Ingresa su RUN para cargar sus diagnósticos previos.",
           };
         }
 
-        const now = new Date();
-        const rangeDays = Math.min(1825, Math.max(90, Number(message.rangeDays) || 540));
-        const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - rangeDays);
-        const fromDate = formatRayenDateParam(from, false);
-        const toDate = formatRayenDateParam(now, true);
-
-        const [farmacosEnUso, histRes] = await Promise.all([
-          fetchSilentRayenGet(
-            session,
-            `FichaClinica/FarmacoEnUso/IdUsuario=${encodeURIComponent(idUsuario)}`,
-            12000
-          ),
-          fetchSinglePatientFullHistory(session, idUsuario, fromDate, toDate, 22000),
-        ]);
-
-        if (histRes && histRes.code === ERROR_CODES.SESSION_EXPIRED) {
-          return histRes;
-        }
-
-        let rawAttentions = histRes && histRes.ok && Array.isArray(histRes.data) ? histRes.data : [];
-        if (
-          !rawAttentions.length &&
-          histRes &&
-          !histRes.ok &&
-          histRes.status === 400 &&
-          /100|rango|supera/i.test(String(histRes.error || ""))
-        ) {
-          const chunked = await fetchChunkedHistorial(session, {
-            nodeId: 0,
-            fnpId: null,
-            userId: idUsuario,
-            fromDate,
-            toDate,
-            abortKey: "prevRecipesHistory",
-            allowLightweightFallback: false,
-          });
-          if (chunked.ok && Array.isArray(chunked.attentions)) {
-            rawAttentions = chunked.attentions;
-          }
-        }
+        const spanRes = await fetchPatientAttentionsSpan(
+          session,
+          idUsuario,
+          message.rangeDays || 730,
+          "prevDiagnosesHistory"
+        );
+        if (spanRes.errorRes) return spanRes.errorRes;
+        const rawAttentions = spanRes.attentions;
 
         if (!patientName && rawAttentions.length > 0) {
           patientName = String(
@@ -1715,73 +1855,13 @@
             .toUpperCase();
         }
 
-        // Collect unique recipe IDs ordered newest-first (capped to 12 most recent for snappy UX)
-        const recipeTsById = new Map();
-        const recordRecipeId = (rid, rawDate) => {
-          const idNum = Number(rid || 0);
-          if (!(idNum > 0)) return;
-          const dateNum = Number(String(rawDate || "").replace(/[^0-9]/g, "").slice(0, 14) || 0);
-          const prev = recipeTsById.get(idNum) || 0;
-          if (dateNum >= prev) recipeTsById.set(idNum, dateNum);
-        };
-
-        for (const f of Array.isArray(farmacosEnUso) ? farmacosEnUso : []) {
-          recordRecipeId(f?.IdReceta, f?.FechaReceta);
-        }
-        for (const att of rawAttentions) {
-          const attDate = att?.Fecha || att?.FechaAtencion || "";
-          for (const r of Array.isArray(att?.Recetas) ? att.Recetas : []) {
-            recordRecipeId(r?.Id ?? r?.IdReceta, r?.FechaGeneracion || attDate);
-          }
-          for (const p of Array.isArray(att?.Prescripciones) ? att.Prescripciones : []) {
-            recordRecipeId(p?.IdReceta ?? p?.Receta?.Id, p?.Receta?.FechaGeneracion || attDate);
-          }
-        }
-
-        const recipeIds = [...recipeTsById.entries()]
-          .sort((a, b) => b[1] - a[1] || b[0] - a[0])
-          .map(([id]) => id)
-          .slice(0, 12);
-
-        const rawRecetas = [];
-        for (let i = 0; i < recipeIds.length; i += 4) {
-          const batch = recipeIds.slice(i, i + 4);
-          const batchRes = await Promise.all(
-            batch.map((rid) =>
-              fetchSilentRayenGet(
-                session,
-                `Farmacia/Receta/id=${encodeURIComponent(
-                  rid
-                )};TraerPrescripciones=true;TraerAnexoReceta=true`,
-                12000
-              )
-            )
-          );
-          for (const item of batchRes) {
-            const list = Array.isArray(item?.Resultado)
-              ? item.Resultado
-              : Array.isArray(item)
-                ? item
-                : [];
-            for (const rec of list) {
-              if (rec && typeof rec === "object") rawRecetas.push(rec);
-            }
-          }
-        }
-
-        const catalog = normalizePreviousRecipesCatalog({
-          rawRecetas,
-          rawAttentions,
-          farmacosEnUso: Array.isArray(farmacosEnUso) ? farmacosEnUso : [],
-        });
-
+        const diagnoses = normalizePreviousDiagnosesCatalog({ rawAttentions });
         return {
           ok: true,
           idUsuario,
           patientName,
           rutRaw,
-          recipes: catalog.recipes,
-          allDrugs: catalog.allDrugs,
+          diagnoses,
         };
       },
 
