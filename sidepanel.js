@@ -42,6 +42,7 @@ import { createEncryptedVault } from "./ui/encrypted-vault.js";
 import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
 import { createCommandPalette } from "./ui/command-palette.js";
+import { createRxTextModal } from "./ui/rx-text-modal.js";
 import { bindSplitResize, bindKeyboardShortcuts } from "./ui/shortcuts.js";
 
 const { ACTIONS, ERROR_CODES } = C;
@@ -141,6 +142,7 @@ const dom = {
   aiAssistantModal: $("aiAssistantModal"),
   anamnesisEditorModal: $("anamnesisEditorModal"),
   commandPaletteModal: $("commandPaletteModal"),
+  rxTextModal: $("rxTextModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -274,6 +276,14 @@ function handleClinicalAction(att, action) {
   }
 }
 
+const rxTextModal = createRxTextModal({
+  modalEl: dom.rxTextModal,
+  clinical: C,
+  onCopy: copyWithToast,
+  onPrintPdf: (docs) => pdfViewer.openDocs(docs, 0),
+  getLatestAttention: (attId) => store.findAttentionById(attId),
+});
+
 const listView = createListView({
   dom,
   store,
@@ -282,6 +292,7 @@ const listView = createListView({
     onPin: handleSelectAttention,
     onExpand: handleExpandAttention,
     onOpenDocGroup: handleListDocIconClick,
+    onOpenRxText: handleOpenRxText,
     onTogglePatientGroup: (key) => store.togglePatientGroup(key),
     onLookupRut: (query) => handleLookupPatientByRut(query),
   },
@@ -331,6 +342,21 @@ const commandPalette = createCommandPalette({
           run: () => handleClinicalAction(att, "ai"),
         }
       );
+
+      if (
+        att.prescripciones?.length > 0 ||
+        att.recetas?.length > 0 ||
+        att.tratamientoPaciente?.length > 0
+      ) {
+        cmds.push({
+          id: "rx-text",
+          icon: "💊",
+          title: "Ver receta en texto rápido",
+          subtitle: "Consulta sin PDF y copia simplificada",
+          keywords: "receta rx farmacos medicamentos texto copiar simplificado",
+          run: () => handleOpenRxText(att),
+        });
+      }
 
       if (C.canEditAttentionAnamnesis(att, state.session)) {
         cmds.push({
@@ -477,6 +503,7 @@ const detailView = createDetailView({
       else pdfViewer.openDocs([doc], 0);
     },
     onOpenDocGroup: (docs) => pdfViewer.openDocs(docs, 0),
+    onOpenRxText: handleOpenRxText,
     onSelectFromTimeline: (att) => {
       store.selectFromTimeline(att.id);
       dataLoader.ensureAttentionDetail(att);
@@ -518,6 +545,7 @@ const hydrator = createHydrator({
   getViewportAttentionIds,
   onRowUpdated: (att) => {
     listView.updateRow(att);
+    rxTextModal.refreshIfOpen(att);
     if (store.getDisplayedAttentionId() === att.id) {
       detailView.render({ deferIfMenuOpen: true });
     }
@@ -539,7 +567,10 @@ const dataLoader = createDataLoader({
   showWorkspace,
   showToast,
   onSessionLost: handleSessionLost,
-  onRowUpdated: (att) => listView.updateRow(att),
+  onRowUpdated: (att) => {
+    listView.updateRow(att);
+    rxTextModal.refreshIfOpen(att);
+  },
   onRenderDetail: (opts) => detailView.render(opts),
   setRefreshing: (spinning) => dom.btnRefresh.classList.toggle("spinning", spinning),
   syncCustomDateInputs: (fromInput, toInput) => {
@@ -758,6 +789,13 @@ function handleListDocIconClick(att, docs) {
   pdfViewer.openDocs(docs, 0);
 }
 
+function handleOpenRxText(att, docs = []) {
+  if (!att) return;
+  store.pinAttention(att.id);
+  dataLoader.ensureAttentionDetail(att);
+  rxTextModal.open(store.findAttentionById(att.id) || att, docs);
+}
+
 function handleSessionLost(message) {
   hydrator.cancel();
   dataLoader.resetTransientState();
@@ -768,6 +806,7 @@ function handleSessionLost(message) {
   aiAssistantModal.close();
   anamnesisEditorModal.close();
   commandPalette.close();
+  rxTextModal.close();
   pdfViewer.clearCache();
   store.resetForLoggedOut();
   showGate({
@@ -1045,7 +1084,10 @@ function bindEvents() {
   dom.btnToggleExpand.addEventListener("click", () => store.toggleReaderExpanded());
 
   pdfViewer.bindEvents();
-  window.addEventListener("pagehide", () => detailView.destroy());
+  window.addEventListener("pagehide", () => {
+    listView.destroy();
+    detailView.destroy();
+  });
   bindSplitResize({
     dom,
     onDragRatio: (ratio) => store.setSplitRatio(ratio),
@@ -1057,7 +1099,14 @@ function bindEvents() {
     getState: () => state,
     pdfViewer,
     commandPalette,
-    orderModals: [labOrderModal, imagingOrderModal, aiAssistantModal, anamnesisEditorModal],
+    orderModals: [
+      labOrderModal,
+      imagingOrderModal,
+      aiAssistantModal,
+      anamnesisEditorModal,
+      rxTextModal,
+    ],
+    listView,
     detailView,
     onStepSelection: stepSelection,
     onExitTimeline: () => store.setPatientHistoryView("individual"),
@@ -1081,6 +1130,7 @@ function bindEvents() {
         aiAssistantModal.close();
         anamnesisEditorModal.close();
         commandPalette.close();
+        rxTextModal.close();
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);

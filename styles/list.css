@@ -344,7 +344,8 @@
   border-color: #99f6e4;
 }
 
-.doc-icon-rx:hover {
+.doc-icon-rx:hover,
+.doc-icon-rx.has-menu[aria-expanded="true"] {
   background: #d1fae5;
   border-color: #34d399;
   color: #065f46;

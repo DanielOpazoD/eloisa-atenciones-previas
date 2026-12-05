@@ -26,7 +26,7 @@ function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
   );
 }
 
-export function buildDocMiniButtons(att, { clinical, onOpenDocGroup }) {
+export function buildDocMiniButtons(att, { clinical, onOpenDocGroup, onOpenRxMenu = null }) {
   const docs = clinical.getEmittedDocuments(att);
   if (!docs.length) return [];
 
@@ -41,16 +41,25 @@ export function buildDocMiniButtons(att, { clinical, onOpenDocGroup }) {
     const group = byKind.get(meta.kind);
     if (!group || !group.length) continue;
     const summary = group.map((g) => g.label).join(" | ");
+    const useRxMenu = meta.kind === "receta" && typeof onOpenRxMenu === "function";
     buttons.push(
       el("button", {
-        className: `doc-icon-btn ${meta.cls}`,
+        className: `doc-icon-btn ${meta.cls}${useRxMenu ? " has-menu" : ""}`,
         type: "button",
-        text: meta.code,
-        title: `${meta.name} (clic para ver/imprimir PDF): ${summary}`,
-        "aria-label": `Imprimir ${meta.name}`,
+        text: useRxMenu ? `${meta.code} ▾` : meta.code,
+        title: useRxMenu
+          ? `Receta (clic para ver texto rápido o imprimir PDF): ${summary}`
+          : `${meta.name} (clic para ver/imprimir PDF): ${summary}`,
+        "aria-label": useRxMenu ? "Opciones de receta" : `Imprimir ${meta.name}`,
+        "aria-haspopup": useRxMenu ? "menu" : undefined,
+        dataset: useRxMenu ? { rxListTrigger: att.id } : undefined,
         onClick: (e) => {
           e.stopPropagation();
-          if (onOpenDocGroup) onOpenDocGroup(att, group);
+          if (useRxMenu) {
+            onOpenRxMenu(att, group, e.currentTarget);
+          } else if (onOpenDocGroup) {
+            onOpenDocGroup(att, group);
+          }
         },
       })
     );
@@ -118,11 +127,11 @@ function shouldShowSeparateLock(att, clinical) {
   return status?.key !== "iniciado";
 }
 
-export function updateRowIndicators(listEl, att, { clinical, onOpenDocGroup }) {
+export function updateRowIndicators(listEl, att, { clinical, onOpenDocGroup, onOpenRxMenu = null }) {
   if (!listEl || !att) return;
   const docSlots = listEl.querySelectorAll(`[data-doc-slot="${att.id}"]`);
   for (const slot of docSlots) {
-    const buttons = buildDocMiniButtons(att, { clinical, onOpenDocGroup });
+    const buttons = buildDocMiniButtons(att, { clinical, onOpenDocGroup, onOpenRxMenu });
     slot.replaceChildren(...buttons);
   }
   const lockSlots = listEl.querySelectorAll(`[data-lock-slot="${att.id}"]`);
@@ -149,7 +158,7 @@ export function syncListSelectionClasses(listEl, state) {
 
 function buildCompactRow(
   att,
-  { state, clinical, compactPatient, onPin, onExpand, onOpenDocGroup }
+  { state, clinical, compactPatient, onPin, onExpand, onOpenDocGroup, onOpenRxMenu = null }
 ) {
   const isPinned = state.pinnedId === att.id;
   const query = state.searchQuery;
@@ -220,7 +229,7 @@ function buildCompactRow(
     )
   );
 
-  const docIcons = buildDocMiniButtons(att, { clinical, onOpenDocGroup });
+  const docIcons = buildDocMiniButtons(att, { clinical, onOpenDocGroup, onOpenRxMenu });
 
   return el(
     "div",
@@ -271,6 +280,124 @@ export function createListView({ dom, store, clinical, callbacks }) {
     rowBase: null,
     compactPatient: false,
   };
+
+  /** @type {{ el: HTMLElement, anchor: HTMLElement | null } | null} */
+  let openRxPopover = null;
+
+  function closeMenus() {
+    if (!openRxPopover) return false;
+    if (openRxPopover.anchor) {
+      openRxPopover.anchor.setAttribute("aria-expanded", "false");
+    }
+    openRxPopover.el.remove();
+    openRxPopover = null;
+    return true;
+  }
+
+  function openRxMenu(att, group, anchorEl) {
+    if (typeof callbacks.onOpenRxText !== "function") {
+      if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, group);
+      return;
+    }
+    if (openRxPopover && openRxPopover.anchor === anchorEl) {
+      closeMenus();
+      return;
+    }
+    closeMenus();
+
+    const menuEl = el(
+      "div",
+      {
+        className: "print-menu list-rx-popover",
+        role: "menu",
+        "aria-label": "Opciones de receta",
+      },
+      [
+        el(
+          "button",
+          {
+            className: "print-menu-item doc-rx-menu-item",
+            type: "button",
+            role: "menuitem",
+            dataset: { rxMenuAction: "text" },
+            onClick: (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              closeMenus();
+              callbacks.onOpenRxText(att, group);
+            },
+          },
+          [svgIcon("fileText", 12), el("span", { text: "Ver texto rápido (sin PDF)" })]
+        ),
+        el(
+          "button",
+          {
+            className: "print-menu-item doc-rx-menu-item",
+            type: "button",
+            role: "menuitem",
+            dataset: { rxMenuAction: "pdf" },
+            onClick: (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              closeMenus();
+              if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, group);
+            },
+          },
+          [svgIcon("printer", 12), el("span", { text: "Imprimir / ver PDF" })]
+        ),
+      ]
+    );
+
+    if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
+      const rect = anchorEl.getBoundingClientRect();
+      const vw = (typeof window !== "undefined" && window.innerWidth) || 400;
+      const vh = (typeof window !== "undefined" && window.innerHeight) || 640;
+      const menuW = 196;
+      const menuH = 74;
+      const preferBelow = rect.bottom + 4 + menuH <= vh - 8;
+      const top = preferBelow ? rect.bottom + 4 : Math.max(8, rect.top - menuH - 4);
+      const left = Math.max(8, Math.min(rect.right - menuW, vw - menuW - 8));
+      menuEl.style.top = `${Math.round(top)}px`;
+      menuEl.style.left = `${Math.round(left)}px`;
+    }
+    if (anchorEl) anchorEl.setAttribute("aria-expanded", "true");
+    if (typeof document !== "undefined" && document.body) {
+      document.body.appendChild(menuEl);
+    }
+    openRxPopover = { el: menuEl, anchor: anchorEl || null };
+  }
+
+  function onDocPointerDown(e) {
+    if (!openRxPopover) return;
+    const target = /** @type {Node | null} */ (e.target);
+    if (target && (openRxPopover.el.contains(target) || openRxPopover.anchor?.contains(target))) {
+      return;
+    }
+    closeMenus();
+  }
+
+  function onListScroll() {
+    if (openRxPopover) closeMenus();
+  }
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("pointerdown", onDocPointerDown);
+  }
+  if (dom.attentionList && typeof dom.attentionList.addEventListener === "function") {
+    dom.attentionList.addEventListener("scroll", onListScroll, { passive: true });
+  }
+
+  function destroy() {
+    closeMenus();
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("pointerdown", onDocPointerDown);
+    }
+    if (dom.attentionList && typeof dom.attentionList.removeEventListener === "function") {
+      dom.attentionList.removeEventListener("scroll", onListScroll);
+    }
+  }
+
+  const rxMenuHandler = typeof callbacks.onOpenRxText === "function" ? openRxMenu : null;
 
   function appendNextFlatSlice(count = RENDER_INCREMENT) {
     const { items, renderedCount, rowBase, compactPatient } = progressive;
@@ -323,6 +450,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
   }
 
   function render() {
+    closeMenus();
     const { state } = store;
     const isHistory = state.mode === "patientHistory";
     const loading = isHistory ? state.patientLoading : state.myLoading;
@@ -414,6 +542,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
       onPin: callbacks.onPin,
       onExpand: callbacks.onExpand,
       onOpenDocGroup: callbacks.onOpenDocGroup,
+      onOpenRxMenu: rxMenuHandler,
     };
 
     if (!isHistory && state.viewMode === "patients") {
@@ -506,6 +635,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     updateRowIndicators(dom.attentionList, att, {
       clinical,
       onOpenDocGroup: callbacks.onOpenDocGroup,
+      onOpenRxMenu: rxMenuHandler,
     });
   }
 
@@ -515,5 +645,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     updateRow,
     appendMoreIfNearBottom,
     ensureRendered,
+    closeMenus,
+    destroy,
   };
 }

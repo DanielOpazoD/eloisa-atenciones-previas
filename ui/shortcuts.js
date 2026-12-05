@@ -40,6 +40,7 @@ export function bindKeyboardShortcuts({
   pdfViewer,
   commandPalette = null,
   orderModals = [],
+  listView = null,
   detailView,
   onStepSelection,
   onExitTimeline,
@@ -85,6 +86,9 @@ export function bindKeyboardShortcuts({
           modal.close();
           return;
         }
+      }
+      if (listView && typeof listView.closeMenus === "function" && listView.closeMenus()) {
+        return;
       }
       if (detailView && detailView.closeMenus()) {
         return;
