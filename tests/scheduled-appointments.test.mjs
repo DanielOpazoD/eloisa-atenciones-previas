@@ -285,7 +285,9 @@ test("filter-bar, list-view, and detail-view support Estado filter and scheduled
       callbacks: { onPin: () => {}, onExpand: () => {}, onOpenDocGroup: () => {}, onTogglePatientGroup: () => {} },
     });
     listView.render();
-    assert.ok(collectText(dom.attentionList).includes("Agendado"));
+    const firstScheduledBadge = dom.attentionList.querySelector('.att-status-badge.is-icon[data-status="agendado"]');
+    assert.ok(firstScheduledBadge && firstScheduledBadge.querySelector("svg"));
+    assert.equal(firstScheduledBadge.attributes["aria-label"], "Agendado");
 
     // Pin the scheduled-only Agendado appointment -> detail-view renders Cita programada card with CTAs
     const openedHistory = [];
@@ -335,7 +337,9 @@ test("filter-bar, list-view, and detail-view support Estado filter and scheduled
     assert.ok(noshowBadge.classList.contains("is-icon"));
     assert.equal(noshowBadge.attributes["aria-label"], "Inasistente");
     assert.ok(noshowBadge.querySelector("svg"));
-    assert.equal(scheduledBadge.textContent, "Agendado");
+    assert.ok(scheduledBadge.classList.contains("is-icon"));
+    assert.equal(scheduledBadge.attributes["aria-label"], "Agendado");
+    assert.ok(scheduledBadge.querySelector("svg"));
 
     // Pin the regular HistorialAtencion Completado row -> detail banner MUST show subtle Completado icon!
     store.pinAttention(1001);

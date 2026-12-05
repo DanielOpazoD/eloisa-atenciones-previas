@@ -799,99 +799,32 @@
   display: none;
 }
 
-/* Tier 3 Ergonomics: Pacientes citados (summary bar, instant filter, React-safe state badges, Copy RUN) */
+/* Tier 3 Ergonomics: Pacientes citados (single-line unified bar, React-safe state badges, Copy RUN) */
 .eap-ag-bar {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
   margin: 0 0 8px 0;
-  padding: 7px 10px;
-  border: 1px solid #cbd5e1;
+  padding: 5px 9px;
+  border: 1px solid #e2e8f0;
   border-radius: 8px;
   background: #f8fafc;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-.eap-ag-row-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.eap-ag-summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.eap-ag-stat {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 650;
-  border: 1px solid transparent;
-  white-space: nowrap;
-}
-
-.eap-ag-stat.is-total {
-  background: #ffffff;
-  border-color: #cbd5e1;
-  color: #0f172a;
-}
-
-.eap-ag-stat.is-done {
-  background: #ecfdf5;
-  border-color: #a7f3d0;
-  color: #065f46;
-}
-
-.eap-ag-stat.is-open {
-  background: #fffbeb;
-  border-color: #fde68a;
-  color: #b45309;
-}
-
-.eap-ag-stat.is-pending {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #1d4ed8;
-}
-
-.eap-ag-stat.is-noshow {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #b91c1c;
-}
-
-.eap-ag-stat.is-filtered {
-  background: #f0fdfa;
-  border-color: #5eead4;
-  color: #0f766e;
-}
-
-.eap-ag-search {
-  width: 240px;
-  max-width: 100%;
-  height: 28px;
-  font-size: 12px;
-}
-
 .eap-ag-chips {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
 .eap-ag-chip {
-  height: 23px;
-  padding: 0 9px;
+  height: 24px;
+  padding: 0 8px;
   border-radius: 999px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
@@ -900,7 +833,28 @@
   font-weight: 600;
   cursor: pointer;
   line-height: 1;
+  white-space: nowrap;
   transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.eap-ag-chip.is-done {
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.eap-ag-chip.is-open {
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.eap-ag-chip.is-pending {
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.eap-ag-chip.is-noshow {
+  border-color: #fecaca;
+  color: #b91c1c;
 }
 
 .eap-ag-chip:hover {
@@ -912,6 +866,31 @@
   background: #0d9488;
   border-color: #0d9488;
   color: #ffffff;
+}
+
+.eap-ag-search-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.eap-ag-shown {
+  font-size: 11px;
+  font-weight: 650;
+  color: #0f766e;
+  white-space: nowrap;
+}
+
+.eap-ag-shown.eap-rc-hidden {
+  display: none;
+}
+
+.eap-ag-search {
+  width: 190px;
+  max-width: 100%;
+  height: 26px;
+  font-size: 12px;
 }
 
 .eap-ag-row-hidden {

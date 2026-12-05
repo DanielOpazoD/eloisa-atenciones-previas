@@ -49,8 +49,8 @@
     let agendaFilterState = "all"; // "all" | "pending" | "iniciado" | "completado" | "inasistente"
     let agendaBarEl = null;
     let agendaSearchInputEl = null;
-    let agendaSummaryEl = null;
     let agendaChipsEl = null;
+    let agendaShownBadgeEl = null;
     let lastAgendaSig = "";
 
     function ensureAgendaBar(table) {
@@ -71,20 +71,20 @@
       const stale = doc.querySelector('[data-eap-agenda-bar="1"]');
       if (stale) stale.remove();
 
-      agendaSummaryEl = makeEl(doc, "div", {
-        className: "eap-ag-summary",
-        dataset: { eapAgSummary: "1" },
-      });
-
       agendaChipsEl = makeEl(doc, "div", {
         className: "eap-ag-chips",
         dataset: { eapAgChips: "1" },
       });
 
+      agendaShownBadgeEl = makeEl(doc, "span", {
+        className: "eap-ag-shown eap-rc-hidden",
+        dataset: { eapAgShown: "1" },
+      });
+
       agendaSearchInputEl = makeEl(doc, "input", {
         className: "eap-rc-input eap-ag-search",
         type: "search",
-        placeholder: "Filtrar citados por nombre, estado o tipo…",
+        placeholder: "Filtrar citados…",
         "aria-label": "Filtrar pacientes citados",
         dataset: { eapAgSearch: "1" },
         value: agendaFilterQuery,
@@ -111,11 +111,11 @@
           dataset: { eapAgendaBar: "1" },
         },
         [
-          makeEl(doc, "div", { className: "eap-ag-row-top" }, [
-            agendaSummaryEl,
+          agendaChipsEl,
+          makeEl(doc, "div", { className: "eap-ag-search-wrap" }, [
+            agendaShownBadgeEl,
             agendaSearchInputEl,
           ]),
-          agendaChipsEl,
         ]
       );
 
@@ -156,8 +156,8 @@
           agendaBarEl.remove();
           agendaBarEl = null;
           agendaSearchInputEl = null;
-          agendaSummaryEl = null;
           agendaChipsEl = null;
+          agendaShownBadgeEl = null;
           lastAgendaSig = "";
           agendaFilterQuery = "";
           agendaFilterState = "all";
@@ -233,57 +233,24 @@
       const toAttend = counts.iniciado + counts.agendado + counts.espera + counts.pendiente;
       const sig = `${counts.total}|${counts.shown}|${counts.completado}|${counts.iniciado}|${toAttend}|${counts.inasistente}|${agendaFilterState}|${agendaFilterQuery}`;
 
-      if (sig !== lastAgendaSig && agendaSummaryEl && agendaChipsEl) {
+      if (sig !== lastAgendaSig && agendaChipsEl) {
         lastAgendaSig = sig;
 
-        const summaryNodes = [
-          makeEl(doc, "span", {
-            className: "eap-ag-stat is-total",
-            text: `Citados: ${counts.total}`,
-          }),
-          makeEl(doc, "span", {
-            className: "eap-ag-stat is-done",
-            text: `✓ ${counts.completado} completados`,
-          }),
-          makeEl(doc, "span", {
-            className: "eap-ag-stat is-open",
-            text: `🔓 ${counts.iniciado} iniciados`,
-          }),
-          makeEl(doc, "span", {
-            className: "eap-ag-stat is-pending",
-            text: `⏳ ${counts.agendado + counts.espera + counts.pendiente} por iniciar`,
-          }),
-        ];
-        if (counts.inasistente > 0) {
-          summaryNodes.push(
-            makeEl(doc, "span", {
-              className: "eap-ag-stat is-noshow",
-              text: `✕ ${counts.inasistente} inasistentes`,
-            })
-          );
-        }
-        if (agendaFilterState !== "all" || agendaFilterQuery.trim()) {
-          summaryNodes.push(
-            makeEl(doc, "span", {
-              className: "eap-ag-stat is-filtered",
-              text: `Mostrando ${counts.shown}/${counts.total}`,
-            })
-          );
-        }
-        agendaSummaryEl.replaceChildren(...summaryNodes);
-
+        // Single-line unified bar: live counters ARE the clickable filter pills
         const filterDefs = [
-          { key: "all", label: `Todos (${counts.total})`, show: true },
-          { key: "pending", label: `Por atender (${toAttend})`, show: true },
+          { key: "all", tone: "total", label: `Citados (${counts.total})`, show: true },
+          { key: "pending", tone: "pending", label: `⏳ Por atender (${toAttend})`, show: true },
           {
             key: "iniciado",
-            label: `Iniciados (${counts.iniciado})`,
+            tone: "open",
+            label: `🔓 Iniciados (${counts.iniciado})`,
             show: counts.iniciado > 0 || agendaFilterState === "iniciado",
           },
-          { key: "completado", label: `Completados (${counts.completado})`, show: true },
+          { key: "completado", tone: "done", label: `✓ Completados (${counts.completado})`, show: true },
           {
             key: "inasistente",
-            label: `Inasistentes (${counts.inasistente})`,
+            tone: "noshow",
+            label: `✕ Inasistentes (${counts.inasistente})`,
             show: counts.inasistente > 0 || agendaFilterState === "inasistente",
           },
         ];
@@ -293,7 +260,7 @@
             .filter((f) => f.show)
             .map((f) =>
               makeEl(doc, "button", {
-                className: `eap-ag-chip${agendaFilterState === f.key ? " is-active" : ""}`,
+                className: `eap-ag-chip is-${f.tone}${agendaFilterState === f.key ? " is-active" : ""}`,
                 type: "button",
                 dataset: { eapAgFilter: f.key },
                 text: f.label,
@@ -306,6 +273,12 @@
               })
             )
         );
+
+        if (agendaShownBadgeEl) {
+          const isFiltered = agendaFilterState !== "all" || Boolean(agendaFilterQuery.trim());
+          agendaShownBadgeEl.textContent = isFiltered ? `${counts.shown}/${counts.total}` : "";
+          agendaShownBadgeEl.classList.toggle("eap-rc-hidden", !isFiltered);
+        }
       }
 
       return counts;

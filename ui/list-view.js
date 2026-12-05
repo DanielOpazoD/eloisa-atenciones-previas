@@ -79,6 +79,10 @@ const ICON_STATUS_META = Object.freeze({
   completado: { icon: "check", size: 11, title: "Completado" },
   iniciado: { icon: "unlock", size: 10.5, title: "Iniciado (atención abierta)" },
   inasistente: { icon: "userX", size: 11, title: "Inasistente" },
+  agendado: { icon: "calendar", size: 10.5, title: "Agendado" },
+  espera: { icon: "clock", size: 10.5, title: "En espera" },
+  pendiente: { icon: "clock", size: 10.5, title: "Pendiente" },
+  cancelado: { icon: "ban", size: 10.5, title: "Cancelado" },
 });
 
 function buildStatusBadgeNode(att, clinical) {
