@@ -1111,8 +1111,7 @@
       syncDiagnosisTriggerButton();
     }
 
-    let observer = null;
-    let syncTimer = null;
+    let unsubscribeDomSync = null;
 
     function onDocKeydown(e) {
       if (e.key === "Escape" && dxModalOpen && !dxRunning) {
@@ -1127,24 +1126,17 @@
       if (typeof doc.addEventListener === "function") {
         doc.addEventListener("keydown", onDocKeydown);
       }
-      const ObserverCtor = win?.MutationObserver || globalThis.MutationObserver;
-      if (typeof ObserverCtor === "function" && doc.body) {
-        observer = new ObserverCtor(() => {
-          if (syncTimer) clearTimeout(syncTimer);
-          syncTimer = setTimeout(syncAll, cfg.observerDebounceMs);
+      if (!unsubscribeDomSync && typeof domHelper.registerDomSync === "function") {
+        unsubscribeDomSync = domHelper.registerDomSync(doc, win, syncAll, {
+          debounceMs: cfg.observerDebounceMs,
         });
-        observer.observe(doc.body, { childList: true, subtree: true });
       }
     }
 
     function stop() {
-      if (syncTimer) {
-        clearTimeout(syncTimer);
-        syncTimer = null;
-      }
-      if (observer) {
-        observer.disconnect();
-        observer = null;
+      if (unsubscribeDomSync) {
+        unsubscribeDomSync();
+        unsubscribeDomSync = null;
       }
       if (doc && typeof doc.removeEventListener === "function") {
         doc.removeEventListener("keydown", onDocKeydown);

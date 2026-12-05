@@ -7,6 +7,24 @@
   const ELOISA_ORIGIN_PATTERN = "https://clinicohangaroa.eloisa.cl/*";
   const ELOISA_MAIN_URL = "https://clinicohangaroa.eloisa.cl/main";
 
+  /**
+   * Canonical list of CSS & JS files injected into Eloísa tabs.
+   * Verified for exact parity against `manifest.json` in `tests/background.test.mjs`.
+   */
+  const INPAGE_CSS_FILES = Object.freeze([
+    "eloisa-compat.css",
+    "eloisa-recipe-copier.css",
+  ]);
+
+  const INPAGE_SCRIPT_FILES = Object.freeze([
+    "lib/rayen-contracts.js",
+    "content-eloisa-dom.js",
+    "content.js",
+    "content-recipe-copier.js",
+    "content-clinical-accelerators.js",
+    "content-eloisa-ux.js",
+  ]);
+
   function rankCandidateTabs(tabs, focusedWindowId) {
     return [...(Array.isArray(tabs) ? tabs : [])].sort((a, b) => {
       const score = (tab) => {
@@ -45,20 +63,21 @@
       }
     }
 
+    async function injectInPageSuite(tabId) {
+      await chromeApi.scripting
+        .insertCSS({ target: { tabId }, files: [...INPAGE_CSS_FILES] })
+        .catch(() => {});
+      await chromeApi.scripting
+        .executeScript({ target: { tabId }, files: [...INPAGE_SCRIPT_FILES] })
+        .catch(() => {});
+    }
+
     async function injectCompatIntoOpenEloisaTabs() {
       try {
         const tabs = await chromeApi.tabs.query({ url: ELOISA_ORIGIN_PATTERN });
         for (const tab of tabs) {
           if (!tab.id) continue;
-          chromeApi.scripting
-            .insertCSS({ target: { tabId: tab.id }, files: ["eloisa-compat.css"] })
-            .catch(() => {});
-          chromeApi.scripting
-            .executeScript({
-              target: { tabId: tab.id },
-              files: ["lib/rayen-contracts.js", "content.js"],
-            })
-            .catch(() => {});
+          injectInPageSuite(tab.id).catch(() => {});
         }
       } catch {
         // Best-effort for already-open tabs
@@ -86,19 +105,12 @@
           await chromeApi.scripting
             .insertCSS({
               target: { tabId },
-              files: ["eloisa-compat.css", "eloisa-recipe-copier.css"],
+              files: [...INPAGE_CSS_FILES],
             })
             .catch(() => {});
           await chromeApi.scripting.executeScript({
             target: { tabId },
-            files: [
-              "lib/rayen-contracts.js",
-              "content-eloisa-dom.js",
-              "content.js",
-              "content-recipe-copier.js",
-              "content-clinical-accelerators.js",
-              "content-eloisa-ux.js",
-            ],
+            files: [...INPAGE_SCRIPT_FILES],
           });
           await delay(80);
           try {
@@ -323,6 +335,7 @@
 
     return {
       configureSidePanelBehavior,
+      injectInPageSuite,
       injectCompatIntoOpenEloisaTabs,
       getCandidateEloisaTabs,
       handleBridgeCall,
@@ -333,7 +346,12 @@
   }
 
   if (typeof module === "object" && module.exports) {
-    module.exports = { rankCandidateTabs, createBackgroundController };
+    module.exports = {
+      rankCandidateTabs,
+      createBackgroundController,
+      INPAGE_CSS_FILES,
+      INPAGE_SCRIPT_FILES,
+    };
     return;
   }
 
@@ -361,19 +379,14 @@
   controller.configureSidePanelBehavior();
   chrome.runtime.onMessage.addListener(controller.onMessage);
 
-  // When an Eloísa tab finishes loading or navigates to /main, ensure the bridge is injected
+  // When an Eloísa tab finishes loading or navigates to /main, ensure the full in-page suite is injected
   if (chrome.tabs?.onUpdated?.addListener) {
     chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
       const url = String(tab?.url || changeInfo?.url || "");
       if (changeInfo.status !== "complete" || !url.startsWith("https://clinicohangaroa.eloisa.cl/")) {
         return;
       }
-      chrome.scripting
-        .insertCSS({ target: { tabId }, files: ["eloisa-compat.css"] })
-        .catch(() => {});
-      chrome.scripting
-        .executeScript({ target: { tabId }, files: ["lib/rayen-contracts.js", "content.js"] })
-        .catch(() => {});
+      controller.injectInPageSuite(tabId).catch(() => {});
     });
   }
 })(typeof globalThis !== "undefined" ? globalThis : self);
