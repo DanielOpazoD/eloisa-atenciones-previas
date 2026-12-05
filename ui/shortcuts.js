@@ -45,6 +45,7 @@ export function bindKeyboardShortcuts({
   onStepSelection,
   onExitTimeline,
   onCollapseReader,
+  onTogglePrivacyMode = null,
 }) {
   document.addEventListener("keydown", (e) => {
     const target = /** @type {HTMLElement|null} */ (e.target);
@@ -52,6 +53,14 @@ export function bindKeyboardShortcuts({
     const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
     const anyOrderModalOpen = orderModals.some((m) => m && m.isOpen());
     const mod = Boolean(e.metaKey || e.ctrlKey) && !e.altKey;
+
+    if (e.altKey && !e.ctrlKey && !e.metaKey && String(e.key || "").toLowerCase() === "p") {
+      if (typeof onTogglePrivacyMode === "function") {
+        e.preventDefault();
+        onTogglePrivacyMode();
+        return;
+      }
+    }
 
     if (mod && String(e.key || "").toLowerCase() === "k" && commandPalette) {
       if (!anyOrderModalOpen && !pdfViewer.isOpen()) {

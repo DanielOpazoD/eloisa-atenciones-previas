@@ -2,7 +2,12 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.5.0`)
+## Funcionalidades principales (`v4.6.0`)
+
+- **Impresión 1-clic + `👁` vista previa en Órdenes, `Rx ▾` en las 3 vistas y Modo privacidad (`v4.6.0`):**
+  - **Impresión directa en 1 clic (Chrome y Opera):** en *Orden de laboratorio* y *Orden de imágenes* (*Solicitud*, *Contraste*, *Consentimiento* y *3 en 1*), **`🖨 Imprimir`** envía directo a pestaña completa de impresión sin pantalla intermedia, junto a un icono discreto **`👁`** para inspeccionar vista previa cuando se necesite.
+  - **Hábito `Rx ▾` unificado en Lista, Detalle y Cronología:** las recetas en *Cronología* ahora comparten el mismo menú **`Rx ▾`** (*Ver texto rápido sin PDF* / *Imprimir PDF*).
+  - **Modo privacidad discreto (`Alt + P`, `Ctrl/Cmd + K` o icono sutil de ojo):** difumina con `blur(5px)` únicamente **Nombre y RUT** en lista y cabeceras (revelándose al pasar el cursor), ideal para box compartido o telemedicina.
 
 - **Resumen clínico longitudinal instantáneo sin IA (`v4.5.0`) + Consulta rápida de receta en texto `Rx ▾` (`v4.4.1`):**
   - **Resumen clínico instantáneo (`Resumen` en barra de historial o `Ctrl/Cmd + K`):** consolida en `< 5 ms` (100 % local y determinístico, sin IA) **alergias**, **antecedentes**, **diagnósticos consolidados** (deduplicados con frecuencia y flags GES/ENO), **último esquema farmacológico vigente** (conservando la dosis más reciente y excluyendo fármacos suspendidos), **último control (OA)** e **interconsultas (IC)**, con copia 1-clic en formato **Clínico** o **Ultra-breve** listo para ficha, interconsulta o entrega de turno.
@@ -64,7 +69,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 | Eloísa (página) | `Ctrl / Cmd + S` | Guardar / Agregar el cajón lateral activo en Eloísa |
 | Eloísa (página) | `Ctrl / Cmd + K` | Paleta de navegación rápida a secciones y aceleradores en Eloísa |
 | Eloísa (Anamnesis / Indicaciones) | `/control `, `/ef `, `/plan `, `/alarma `, `/meds ` | Expansión automática de plantillas o fármacos activos al pulsar Espacio/Enter |
-| Panel Lateral | `Ctrl / Cmd + K` | Paleta universal de acciones rápidas (Lab, Imágenes, IA, Editar Anamnesis, Historial, Imprimir) |
+| Panel Lateral | `Ctrl / Cmd + K` | Paleta universal de acciones rápidas (Resumen, Lab, Imágenes, IA, Editar Anamnesis, Receta texto, Privacidad, Historial, Imprimir) |
+| Panel Lateral | `Alt + P` | Activar / desactivar Modo privacidad (difumina Nombre y RUT, revela al pasar el cursor) |
 | Panel Lateral | `/` | Enfocar buscador instantáneo |
 | Panel Lateral | `↑` / `↓` | Navegar atención anterior / siguiente |
 | Panel Lateral | `Esc` | Cerrar visor PDF / modales de órdenes o IA / menús / filtros / salir de cronología o pantalla completa |

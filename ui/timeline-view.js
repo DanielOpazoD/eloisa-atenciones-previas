@@ -2,7 +2,7 @@
  * Longitudinal patient timeline renderer (reverse-chronological continuous view)
  * with subtle year dividers, a "Solo médicas" toggle, and calm visual hierarchy.
  */
-import { el, buildHighlightedNodes } from "./dom.js";
+import { el, svgIcon, createDropdownMenu, buildHighlightedNodes } from "./dom.js";
 
 function extractYearLabel(att) {
   const raw = String(att?.fechaRaw || "");
@@ -21,16 +21,26 @@ function extractYearLabel(att) {
  *   visible: any[],
  *   clinical: any,
  *   actionsMenuNode: HTMLElement | null,
+ *   registerOpenMenu?: ((entry: { wrap: HTMLElement, close: () => void } | null) => void) | null,
  *   callbacks: {
  *     onCopy: (text: string, msg: string) => void,
  *     onSelectFromTimeline: (att: any) => void,
  *     onOpenDoc: (doc: any, mode: string) => void,
+ *     onOpenDocGroup?: (docs: any[]) => void,
+ *     onOpenRxText?: (att: any, docs: any[]) => void,
  *     onToggleTimelineOnlyMedical?: () => void,
  *   },
  * }} opts
  * @returns {HTMLElement[]}
  */
-export function buildTimelineNodes({ state, visible, clinical, actionsMenuNode, callbacks }) {
+export function buildTimelineNodes({
+  state,
+  visible,
+  clinical,
+  actionsMenuNode,
+  registerOpenMenu = null,
+  callbacks,
+}) {
   const query = state.searchQuery;
 
   if (!visible.length) {
@@ -133,6 +143,74 @@ export function buildTimelineNodes({ state, visible, clinical, actionsMenuNode, 
       .filter((p) => !p.suspendido)
       .map((p) => clinical.formatSimplifiedPrescription(p));
     const docs = clinical.getEmittedDocuments(att);
+    const rxDocs = docs.filter((d) => d.kind === "receta");
+    const nonRxDocs = docs.filter((d) => d.kind !== "receta");
+    const docActionNodes = [];
+
+    if (rxDocs.length > 0 && typeof callbacks.onOpenRxText === "function") {
+      docActionNodes.push(
+        createDropdownMenu({
+          wrapClass: "print-menu-wrap doc-rx-menu-wrap",
+          triggerClass: "doc-act-btn doc-icon-rx doc-rx-menu-trigger",
+          menuClass: "print-menu doc-rx-menu",
+          triggerTitle: `Receta (texto rápido o PDF): ${rxDocs.map((g) => g.label).join(" | ")}`,
+          triggerAriaLabel: "Opciones de receta",
+          menuAriaLabel: "Opciones de receta",
+          triggerChildren: [
+            el("span", { text: rxDocs.length > 1 ? `Rx (${rxDocs.length})` : "Rx" }),
+            el("span", { className: "print-caret", text: "▾" }),
+          ],
+          items: [
+            {
+              className: "print-menu-item doc-rx-menu-item",
+              dataset: { rxMenuAction: "text" },
+              children: [
+                svgIcon("fileText", 12),
+                el("span", { text: "Ver texto rápido (sin PDF)" }),
+              ],
+              onSelect: () => callbacks.onOpenRxText(att, rxDocs),
+            },
+            {
+              className: "print-menu-item doc-rx-menu-item",
+              dataset: { rxMenuAction: "pdf" },
+              children: [
+                svgIcon("printer", 12),
+                el("span", { text: "Imprimir / ver PDF" }),
+              ],
+              onSelect: () =>
+                callbacks.onOpenDocGroup
+                  ? callbacks.onOpenDocGroup(rxDocs)
+                  : callbacks.onOpenDoc(rxDocs[0], "preview"),
+            },
+          ],
+          registerOpenMenu,
+        })
+      );
+    } else {
+      for (const doc of rxDocs) {
+        docActionNodes.push(
+          el("button", {
+            className: "doc-act-btn",
+            type: "button",
+            text: `${doc.code} PDF`,
+            title: `Ver / imprimir ${doc.label}`,
+            onClick: () => callbacks.onOpenDoc(doc, "preview"),
+          })
+        );
+      }
+    }
+
+    for (const doc of nonRxDocs) {
+      docActionNodes.push(
+        el("button", {
+          className: "doc-act-btn",
+          type: "button",
+          text: `${doc.code} PDF`,
+          title: `Ver / imprimir ${doc.label}`,
+          onClick: () => callbacks.onOpenDoc(doc, "preview"),
+        })
+      );
+    }
 
     listNodes.push(
       el(
@@ -180,20 +258,8 @@ export function buildTimelineNodes({ state, visible, clinical, actionsMenuNode, 
               el("strong", { text: "Fármacos: " }),
               ...buildHighlightedNodes(activeRx.join(" · "), query),
             ]),
-          docs.length > 0 &&
-            el(
-              "div",
-              { className: "item-badges" },
-              docs.map((doc) =>
-                el("button", {
-                  className: "doc-act-btn",
-                  type: "button",
-                  text: `${doc.code} PDF`,
-                  title: `Ver / imprimir ${doc.label}`,
-                  onClick: () => callbacks.onOpenDoc(doc, "preview"),
-                })
-              )
-            ),
+          docActionNodes.length > 0 &&
+            el("div", { className: "item-badges" }, docActionNodes),
         ]
       )
     );

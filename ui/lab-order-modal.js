@@ -103,6 +103,7 @@ export function createLabOrderModal({
 
     const printable = getPrintablePatient();
     refs.printBtn.disabled = !printable;
+    if (refs.previewBtn) refs.previewBtn.disabled = !printable;
 
     if (refs.headerPatient) {
       refs.headerPatient.textContent = blankMode
@@ -226,7 +227,7 @@ export function createLabOrderModal({
     }
   }
 
-  async function handlePrint() {
+  async function handlePrint({ previewOnly = false } = {}) {
     const patient = getPrintablePatient();
     if (!patient) {
       setFeedback("Completa al menos un dato del paciente o elige 'Sin ID'.", true);
@@ -268,12 +269,18 @@ export function createLabOrderModal({
 
       const orderName = clinical.formatOrderPatientName(patient.name);
       const nameSlug = clinical.sanitizeFilePart(orderName || "paciente") || "paciente";
-      pdfViewer.openHtmlString({
+      const payload = {
         html,
         title: `Orden de laboratorio · ${orderName || "Sin identificación"}`,
         fileName: `Orden_Laboratorio_${nameSlug}.html`,
-      });
-      setFeedback("Vista previa lista. Puedes imprimir o volver a ajustar exámenes.");
+      };
+      if (!previewOnly && typeof pdfViewer.printHtmlString === "function") {
+        pdfViewer.printHtmlString(payload);
+        setFeedback("Orden enviada a impresión. Puedes volver a ajustar exámenes si lo necesitas.");
+      } else {
+        pdfViewer.openHtmlString(payload);
+        setFeedback("Vista previa lista. Puedes imprimir o volver a ajustar exámenes.");
+      }
     } catch (err) {
       setFeedback(
         `No se pudo generar la orden: ${err && err.message ? err.message : String(err)}`,
@@ -311,13 +318,28 @@ export function createLabOrderModal({
     });
     refs.copiesInput = copiesInput;
 
+    const previewBtn = el(
+      "button",
+      {
+        className: "pdf-btn order-preview-btn",
+        type: "button",
+        dataset: { orderAction: "preview" },
+        title: "Ver vista previa antes de imprimir",
+        "aria-label": "Ver vista previa antes de imprimir",
+        onClick: () => handlePrint({ previewOnly: true }),
+      },
+      [svgIcon("eye", 13)]
+    );
+    refs.previewBtn = previewBtn;
+
     const printBtn = el(
       "button",
       {
         className: "pdf-btn primary",
         type: "button",
-        title: "Generar vista previa oficial e imprimir",
-        onClick: handlePrint,
+        dataset: { orderAction: "print" },
+        title: "Imprimir orden oficial en 1 clic",
+        onClick: () => handlePrint({ previewOnly: false }),
       },
       [svgIcon("printer", 13), el("span", { text: "Imprimir" })]
     );
@@ -345,6 +367,7 @@ export function createLabOrderModal({
           el("span", { text: "Copias" }),
           copiesInput,
         ]),
+        previewBtn,
         printBtn,
       ]),
     ]);

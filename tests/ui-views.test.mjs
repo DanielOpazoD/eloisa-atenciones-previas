@@ -9,6 +9,7 @@ import { createListView, INITIAL_RENDER_LIMIT } from "../ui/list-view.js";
 import { createFilterBar } from "../ui/filter-bar.js";
 import { createPrintController } from "../ui/print-document.js";
 import { createCommandPalette } from "../ui/command-palette.js";
+import { bindKeyboardShortcuts } from "../ui/shortcuts.js";
 import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-dom.mjs";
 
 const require = createRequire(import.meta.url);
@@ -643,6 +644,45 @@ test("Side Panel command palette (Ctrl/Cmd+K) filters commands accent-insensitiv
     const input3 = modalEl.querySelector('[data-palette-input="1"]');
     input3.dispatch("keydown", { key: "Escape", preventDefault: () => {} });
     assert.equal(palette.isOpen(), false);
+  } finally {
+    env.restore();
+  }
+});
+
+test("Alt+P keyboard shortcut toggles discreet Privacy Mode cleanly", () => {
+  const env = installFakeDom();
+  try {
+    let privacyToggles = 0;
+    bindKeyboardShortcuts({
+      dom: {
+        searchInput: createFakeElement("input"),
+        optionsDrawer: createFakeElement("div"),
+        btnToggleOptions: createFakeElement("button"),
+      },
+      getState: () => ({ mode: "mine", readerExpanded: false }),
+      pdfViewer: { isOpen: () => false, close: () => {} },
+      detailView: { closeMenus: () => false },
+      onStepSelection: () => {},
+      onExitTimeline: () => {},
+      onCollapseReader: () => {},
+      onTogglePrivacyMode: () => {
+        privacyToggles += 1;
+      },
+    });
+
+    let prevented = false;
+    env.fakeDoc.dispatch("keydown", {
+      key: "p",
+      altKey: true,
+      ctrlKey: false,
+      metaKey: false,
+      target: env.fakeDoc.body,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, true);
+    assert.equal(privacyToggles, 1);
   } finally {
     env.restore();
   }
