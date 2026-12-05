@@ -131,6 +131,7 @@ export function createImagingOrderModal({
     if (!openState || !refs.printBtn) return;
     const printable = getPrintablePatient();
     refs.printBtn.disabled = printing || !printable;
+    if (refs.previewBtn) refs.previewBtn.disabled = printing || !printable;
     if (refs.printAllBtn) refs.printAllBtn.disabled = printing || !printable;
 
     if (refs.headerPatient) {
@@ -322,7 +323,7 @@ export function createImagingOrderModal({
     renderOverlays();
   }
 
-  async function handlePrintSingle() {
+  async function handlePrintSingle({ previewOnly = false } = {}) {
     const printable = getPrintablePatient();
     if (printing || !printable) return;
     const doc = clinical.IMAGING_DOCUMENTS[selectedDoc];
@@ -330,7 +331,7 @@ export function createImagingOrderModal({
 
     printing = true;
     updatePatientSummary();
-    refs.printBtnLabel.textContent = "Generando…";
+    refs.printBtnLabel.textContent = "Preparando…";
     setFeedback(`Rellenando ${doc.title}…`);
 
     try {
@@ -353,12 +354,18 @@ export function createImagingOrderModal({
       if (!openState) return;
       const orderName = clinical.formatOrderPatientName(printable.name);
       const nameSlug = clinical.sanitizeFilePart(orderName || "paciente") || "paciente";
-      pdfViewer.openPdfBlob({
+      const payload = {
         bytes,
         title: `${doc.title} · ${orderName || "Sin identificación"}`,
         fileName: `${doc.filePrefix}_${nameSlug}.pdf`,
-      });
-      setFeedback("PDF generado. Puedes imprimir y volver aquí para completar otro formulario.");
+      };
+      if (!previewOnly && typeof pdfViewer.printPdfBlob === "function") {
+        await pdfViewer.printPdfBlob(payload);
+        setFeedback("PDF enviado a impresión. Puedes volver aquí para completar otro formulario.");
+      } else {
+        pdfViewer.openPdfBlob(payload);
+        setFeedback("Vista previa lista. Puedes imprimir y volver aquí para completar otro formulario.");
+      }
     } catch (err) {
       if (!openState) return;
       setFeedback(
@@ -368,19 +375,19 @@ export function createImagingOrderModal({
     } finally {
       printing = false;
       if (openState && refs.printBtnLabel) {
-        refs.printBtnLabel.textContent = "Generar PDF";
+        refs.printBtnLabel.textContent = "Imprimir";
         updatePatientSummary();
       }
     }
   }
 
-  async function handlePrintAllThree() {
+  async function handlePrintAllThree({ previewOnly = false } = {}) {
     const printable = getPrintablePatient();
     if (printing || !printable) return;
 
     printing = true;
     updatePatientSummary();
-    if (refs.printAllBtn) refs.printAllBtn.textContent = "Generando…";
+    if (refs.printAllBtn) refs.printAllBtn.textContent = "Preparando…";
     setFeedback("Generando PDF combinado (Solicitud + Encuesta contraste + Consentimiento)…");
 
     try {
@@ -409,12 +416,18 @@ export function createImagingOrderModal({
       if (!openState) return;
       const orderName = clinical.formatOrderPatientName(printable.name);
       const nameSlug = clinical.sanitizeFilePart(orderName || "paciente") || "paciente";
-      pdfViewer.openPdfBlob({
+      const payload = {
         bytes,
         title: `Orden de imágenes (3 formularios) · ${orderName || "Sin identificación"}`,
         fileName: `Orden_Imagenes_Completa_${nameSlug}.pdf`,
-      });
-      setFeedback("PDF combinado de los 3 formularios listo para imprimir.");
+      };
+      if (!previewOnly && typeof pdfViewer.printPdfBlob === "function") {
+        await pdfViewer.printPdfBlob(payload);
+        setFeedback("PDF combinado de los 3 formularios enviado a impresión.");
+      } else {
+        pdfViewer.openPdfBlob(payload);
+        setFeedback("Vista previa del PDF combinado lista para imprimir.");
+      }
     } catch (err) {
       if (!openState) return;
       setFeedback(
@@ -440,20 +453,36 @@ export function createImagingOrderModal({
       className: "pdf-btn",
       type: "button",
       text: "3 en 1",
-      title: "Combinar Solicitud + Encuesta contraste + Consentimiento en un solo PDF",
-      onClick: handlePrintAllThree,
+      dataset: { orderAction: "print-all" },
+      title: "Imprimir los 3 formularios combinados (Solicitud + Contraste + Consentimiento)",
+      onClick: () => handlePrintAllThree({ previewOnly: false }),
     });
     refs.printAllBtn = printAllBtn;
 
-    const printBtnLabel = el("span", { text: "Generar PDF" });
+    const previewBtn = el(
+      "button",
+      {
+        className: "pdf-btn order-preview-btn",
+        type: "button",
+        dataset: { orderAction: "preview" },
+        title: "Ver vista previa del PDF antes de imprimir",
+        "aria-label": "Ver vista previa del PDF antes de imprimir",
+        onClick: () => handlePrintSingle({ previewOnly: true }),
+      },
+      [svgIcon("eye", 13)]
+    );
+    refs.previewBtn = previewBtn;
+
+    const printBtnLabel = el("span", { text: "Imprimir" });
     refs.printBtnLabel = printBtnLabel;
     const printBtn = el(
       "button",
       {
         className: "pdf-btn primary",
         type: "button",
-        title: "Generar PDF oficial rellenado del formulario activo",
-        onClick: handlePrintSingle,
+        dataset: { orderAction: "print" },
+        title: "Imprimir formulario activo en 1 clic",
+        onClick: () => handlePrintSingle({ previewOnly: false }),
       },
       [svgIcon("printer", 13), printBtnLabel]
     );
@@ -475,7 +504,7 @@ export function createImagingOrderModal({
         el("span", { className: "order-modal-title", text: "Orden de imágenes" }),
         headerPatient,
       ]),
-      el("div", { className: "order-modal-actions" }, [printAllBtn, printBtn]),
+      el("div", { className: "order-modal-actions" }, [printAllBtn, previewBtn, printBtn]),
     ]);
 
     // 3-Form Tab Bar

@@ -1073,6 +1073,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
       visible,
       clinical,
       actionsMenuNode,
+      registerOpenMenu,
       callbacks,
     });
     if (visible.length) lastRenderedDetailId = "TIMELINE";

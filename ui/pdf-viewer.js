@@ -103,7 +103,7 @@ export function createPdfViewer({
     return true;
   }
 
-  function openHtmlInPrintTab(blob, fallbackUrl = "") {
+  function openHtmlInPrintTab(blob, fallbackUrl = "", { title = "", fileName = "" } = {}) {
     const detachedUrl = createDetachedTabUrl(blob) || fallbackUrl;
     if (!detachedUrl) return false;
 
@@ -111,8 +111,8 @@ export function createPdfViewer({
     if (hostBase) {
       const params = new URLSearchParams({
         src: detachedUrl,
-        title: String(dom.pdfModalTitle?.textContent || "Documento clínico"),
-        file: String(activePdfState.fileName || "documento_eloisa.html"),
+        title: String(title || dom.pdfModalTitle?.textContent || "Documento clínico"),
+        file: String(fileName || activePdfState.fileName || "documento_eloisa.html"),
       });
       openNewTab(`${hostBase}#${params.toString()}`);
       showToast("Abriendo vista de impresión en pestaña nueva…");
@@ -122,6 +122,34 @@ export function createPdfViewer({
     openNewTab(detachedUrl);
     showToast("Documento abierto en pestaña nueva para imprimir (Cmd/Ctrl+P)");
     return true;
+  }
+
+  /**
+   * Prints a generated HTML order directly in 1 click via the full-tab print host
+   * (no intermediate Side Panel preview screen).
+   */
+  function printHtmlString({ html, title, fileName }) {
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    return openHtmlInPrintTab(blob, "", {
+      title: title || "Orden de laboratorio",
+      fileName: fileName || "orden_laboratorio.html",
+    });
+  }
+
+  /**
+   * Prints generated PDF bytes directly in 1 click via a detached full browser tab
+   * with standard PDF `/OpenAction /Named /Print` (no intermediate preview screen).
+   */
+  async function printPdfBlob({ bytes }) {
+    if (printInFlight) return false;
+    const blob =
+      bytes instanceof Blob ? bytes : new Blob([bytes], { type: "application/pdf" });
+    printInFlight = true;
+    try {
+      return await openPdfInPrintTab(blob, "");
+    } finally {
+      printInFlight = false;
+    }
   }
 
   function revokeEphemeral() {
@@ -487,6 +515,8 @@ export function createPdfViewer({
     openAsyncHtmlReport,
     openHtmlString,
     openPdfBlob,
+    printHtmlString,
+    printPdfBlob,
     downloadDoc,
     close,
     clearCache,

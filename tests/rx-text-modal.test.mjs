@@ -264,6 +264,49 @@ test("detail-view and list-view expose Rx ▾ dropdown with quick text dialog an
     assert.equal(listView.closeMenus(), true);
     assert.equal(env.fakeDoc.body.querySelector(".list-rx-popover"), null);
     listView.destroy();
+
+    // 3. Timeline view renders unified Rx ▾ dropdown with text & PDF actions
+    store.enterPatientHistory(store.findAttentionById(4410));
+    store.applyPatientHistoryResult({
+      rawAttentions: [rawAtt],
+      hitCap: false,
+    });
+    store.togglePatientHistoryView();
+    let tlTextCalls = 0;
+    let tlPdfCalls = 0;
+    const tlDetailView = createDetailView({
+      dom: { detailEmpty, detailContentWrap, detailBody },
+      store,
+      clinical: C,
+      callbacks: {
+        onCopy: () => {},
+        onOpenHistory: () => {},
+        onPrintOption: () => {},
+        onOpenDoc: () => {
+          tlPdfCalls += 1;
+        },
+        onOpenDocGroup: () => {
+          tlPdfCalls += 1;
+        },
+        onOpenRxText: () => {
+          tlTextCalls += 1;
+        },
+        onSelectFromTimeline: () => {},
+      },
+    });
+    tlDetailView.render();
+
+    const tlRxTrigger = detailBody.querySelector(".timeline-entry .doc-rx-menu-trigger");
+    assert.ok(tlRxTrigger);
+    tlRxTrigger.click();
+    detailBody.querySelector('.timeline-entry [data-rx-menu-action="text"]').click();
+    assert.equal(tlTextCalls, 1);
+    assert.equal(tlPdfCalls, 0);
+
+    tlRxTrigger.click();
+    detailBody.querySelector('.timeline-entry [data-rx-menu-action="pdf"]').click();
+    assert.equal(tlPdfCalls, 1);
+    tlDetailView.destroy();
   } finally {
     env.restore();
   }

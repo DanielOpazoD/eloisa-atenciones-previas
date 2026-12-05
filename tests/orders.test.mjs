@@ -798,3 +798,102 @@ test("Chrome printing opens detached full tab for PDFs and packaged print.html h
     env.restore();
   }
 });
+
+test("Lab & Imaging orders print directly in 1 click and open preview modal via discreet eye button", async () => {
+  const env = installFakeDom();
+  const PDFLib = loadBundledPdfLib();
+  try {
+    const labModalEl = createFakeElement("div");
+    labModalEl.classList.add("hidden");
+    const directHtml = [];
+    const previewHtml = [];
+    let resolveNext = null;
+    const waitNext = () => new Promise((r) => { resolveNext = r; });
+
+    const labModal = createLabOrderModal({
+      modalEl: labModalEl,
+      clinical,
+      pdfViewer: {
+        printHtmlString: (p) => {
+          directHtml.push(p);
+          if (resolveNext) { const fn = resolveNext; resolveNext = null; fn(p); }
+        },
+        openHtmlString: (p) => {
+          previewHtml.push(p);
+          if (resolveNext) { const fn = resolveNext; resolveNext = null; fn(p); }
+        },
+      },
+      loadLogoDataUrl: async () => "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      loadStoredGroups: async () => [],
+      saveStoredGroups: () => {},
+      showToast: () => {},
+    });
+
+    const att = makeSampleAttention();
+    await labModal.open(att, { doctorName: "Dr. Clinico Prueba" });
+
+    // Primary Imprimir sends directly to 1-click print
+    const p1 = waitNext();
+    labModalEl.querySelector('[data-order-action="print"]').click();
+    await p1;
+    assert.equal(directHtml.length, 1);
+    assert.equal(previewHtml.length, 0);
+
+    // Discreet eye button opens preview modal instead
+    const p2 = waitNext();
+    labModalEl.querySelector('[data-order-action="preview"]').click();
+    await p2;
+    assert.equal(previewHtml.length, 1);
+    labModal.close();
+
+    // Imaging modal: primary Imprimir -> printPdfBlob, eye button -> openPdfBlob
+    const imgModalEl = createFakeElement("div");
+    imgModalEl.classList.add("hidden");
+    const directPdf = [];
+    const previewPdf = [];
+    let resolveImg = null;
+    const waitImg = () => new Promise((r) => { resolveImg = r; });
+
+    const imgModal = createImagingOrderModal({
+      modalEl: imgModalEl,
+      clinical,
+      pdfViewer: {
+        printPdfBlob: async (p) => {
+          directPdf.push(p);
+          if (resolveImg) { const fn = resolveImg; resolveImg = null; fn(p); }
+        },
+        openPdfBlob: (p) => {
+          previewPdf.push(p);
+          if (resolveImg) { const fn = resolveImg; resolveImg = null; fn(p); }
+        },
+      },
+      getAssetUrl: (rel) => path.join(ROOT_DIR, rel),
+      loadPdfLib: async () => PDFLib,
+      fetchImpl: async (filePath) => {
+        const buf = fs.readFileSync(String(filePath));
+        return /** @type {any} */ ({
+          ok: true,
+          arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+        });
+      },
+      showToast: () => {},
+    });
+
+    imgModal.open(att, { doctorName: "Dr. Clinico Prueba" });
+    const ip1 = waitImg();
+    imgModalEl.querySelector('[data-order-action="print"]').click();
+    await ip1;
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(directPdf.length, 1);
+    assert.equal(previewPdf.length, 0);
+
+    const ip2 = waitImg();
+    imgModalEl.querySelector('[data-order-action="preview"]').click();
+    await ip2;
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(previewPdf.length, 1);
+    imgModal.close();
+  } finally {
+    env.restore();
+  }
+});

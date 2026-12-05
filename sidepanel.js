@@ -4,7 +4,7 @@
  * and all browser extension APIs flow through `ui/bridge.js`.
  */
 import * as C from "./lib/clinical/index.js";
-import { debounce, copyTextToClipboard } from "./ui/dom.js";
+import { debounce, copyTextToClipboard, svgIcon } from "./ui/dom.js";
 import {
   callEloisaBridge,
   openOrFocusEloisaTab,
@@ -60,6 +60,7 @@ const sessionCache = createSessionCache({
 });
 
 let isConnecting = false;
+let privacyModeEnabled = false;
 
 /** @type {ReturnType<typeof setTimeout>|null} */
 let toastTimer = null;
@@ -72,6 +73,7 @@ const $ = (id) => document.getElementById(id);
 const dom = {
   app: $("app"),
   sessionSubtitle: $("sessionSubtitle"),
+  btnPrivacyMode: $("btnPrivacyMode"),
   btnToggleExpand: $("btnToggleExpand"),
   expandGlyph: $("expandGlyph"),
   btnRefresh: $("btnRefresh"),
@@ -158,6 +160,26 @@ const dom = {
   btnPdfNewTab: $("btnPdfNewTab"),
   btnPdfClose: $("btnPdfClose"),
 };
+
+function syncPrivacyModeUI() {
+  if (dom.app) dom.app.classList.toggle("is-privacy-mode", privacyModeEnabled);
+  if (!dom.btnPrivacyMode) return;
+  dom.btnPrivacyMode.setAttribute("aria-pressed", String(privacyModeEnabled));
+  dom.btnPrivacyMode.title = privacyModeEnabled
+    ? "Desactivar modo privacidad (Alt+P)"
+    : "Modo privacidad: difuminar nombre y RUT (Alt+P)";
+  dom.btnPrivacyMode.replaceChildren(svgIcon(privacyModeEnabled ? "eyeOff" : "eye", 12));
+}
+
+function togglePrivacyMode() {
+  privacyModeEnabled = !privacyModeEnabled;
+  syncPrivacyModeUI();
+  showToast(
+    privacyModeEnabled
+      ? "Modo privacidad activado (pasa el cursor para revelar)"
+      : "Modo privacidad desactivado"
+  );
+}
 
 function showToast(msg) {
   dom.toast.textContent = msg;
@@ -504,6 +526,16 @@ const commandPalette = createCommandPalette({
           dom.searchInput.focus();
           dom.searchInput.select();
         },
+      },
+      {
+        id: "toggle-privacy",
+        icon: privacyModeEnabled ? "👁" : "🙈",
+        title: privacyModeEnabled
+          ? "Desactivar modo privacidad"
+          : "Activar modo privacidad (difuminar nombre y RUT)",
+        subtitle: "Atajo Alt+P · revela al pasar el cursor",
+        keywords: "privacidad ocultar difuminar blur nombre rut pantalla telemedicina",
+        run: () => togglePrivacyMode(),
       },
       {
         id: "toggle-expand",
@@ -1139,6 +1171,10 @@ function bindEvents() {
     hydrator.hydrateVisible(20);
   });
   dom.btnToggleExpand.addEventListener("click", () => store.toggleReaderExpanded());
+  if (dom.btnPrivacyMode) {
+    dom.btnPrivacyMode.addEventListener("click", () => togglePrivacyMode());
+  }
+  syncPrivacyModeUI();
 
   pdfViewer.bindEvents();
   window.addEventListener("pagehide", () => {
@@ -1169,6 +1205,7 @@ function bindEvents() {
     onStepSelection: stepSelection,
     onExitTimeline: () => store.setPatientHistoryView("individual"),
     onCollapseReader: () => store.setReaderExpanded(false),
+    onTogglePrivacyMode: togglePrivacyMode,
   });
 
   subscribeSessionBroadcast((s) => {
