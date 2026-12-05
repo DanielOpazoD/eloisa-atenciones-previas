@@ -445,7 +445,10 @@ function renderScheduledAppointmentSection(
   ]);
 }
 
-function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGroup }) {
+function renderEmittedDocumentsSection(
+  att,
+  { clinical, onOpenDoc, onOpenDocGroup, onOpenRxText = null, registerOpenMenu = null }
+) {
   if (att?.isScheduledOnly) return null;
   const docs = clinical.getEmittedDocuments(att);
 
@@ -487,6 +490,47 @@ function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGrou
         ? group[0].label.replace(/^Receta\s+/i, "").slice(0, 26)
         : `${def.name} (${group.length})`;
 
+    if (def.kind === "receta" && typeof onOpenRxText === "function") {
+      statusChips.push(
+        createDropdownMenu({
+          wrapClass: "print-menu-wrap doc-rx-menu-wrap",
+          triggerClass: `doc-status-chip active ${def.cls} doc-rx-menu-trigger`,
+          menuClass: "print-menu doc-rx-menu",
+          triggerTitle: `Receta (texto rápido o PDF): ${group.map((g) => g.label).join(" | ")}`,
+          triggerAriaLabel: "Opciones de receta",
+          menuAriaLabel: "Opciones de receta",
+          triggerChildren: [
+            el("span", { className: "doc-chip-code", text: def.code }),
+            el("span", { text: chipLabel }),
+            el("span", { className: "print-caret", text: "▾" }),
+          ],
+          items: [
+            {
+              className: "print-menu-item doc-rx-menu-item",
+              dataset: { rxMenuAction: "text" },
+              children: [
+                svgIcon("fileText", 12),
+                el("span", { text: "Ver texto rápido (sin PDF)" }),
+              ],
+              onSelect: () => onOpenRxText(att, group),
+            },
+            {
+              className: "print-menu-item doc-rx-menu-item",
+              dataset: { rxMenuAction: "pdf" },
+              children: [
+                svgIcon("printer", 12),
+                el("span", { text: "Imprimir / ver PDF" }),
+              ],
+              onSelect: () =>
+                onOpenDocGroup ? onOpenDocGroup(group) : onOpenDoc(group[0], "preview"),
+            },
+          ],
+          registerOpenMenu,
+        })
+      );
+      continue;
+    }
+
     statusChips.push(
       el(
         "button",
@@ -494,8 +538,12 @@ function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGrou
           className: `doc-status-chip active ${def.cls}`,
           type: "button",
           title: `Imprimir ${def.name}: ${group.map((g) => g.label).join(" | ")}`,
-          onClick: () =>
-            onOpenDocGroup ? onOpenDocGroup(group) : onOpenDoc(group[0], "preview"),
+          onClick: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (onOpenDocGroup) onOpenDocGroup(group);
+            else onOpenDoc(group[0], "preview");
+          },
         },
         [
           el("span", { className: "doc-chip-code", text: def.code }),
@@ -532,6 +580,18 @@ function renderEmittedDocumentsSection(att, { clinical, onOpenDoc, onOpenDocGrou
         doc.sublabel && el("div", { className: "doc-row-sub", text: doc.sublabel }),
       ]),
       el("div", { className: "doc-row-actions" }, [
+        doc.kind === "receta" &&
+          typeof onOpenRxText === "function" &&
+          el(
+            "button",
+            {
+              className: "icon-act-btn",
+              type: "button",
+              title: "Ver receta en texto rápido (sin PDF)",
+              onClick: () => onOpenRxText(att, [doc]),
+            },
+            [svgIcon("fileText", 12)]
+          ),
         el(
           "button",
           {
@@ -1097,6 +1157,8 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
         clinical,
         onOpenDoc: callbacks.onOpenDoc,
         onOpenDocGroup: callbacks.onOpenDocGroup,
+        onOpenRxText: callbacks.onOpenRxText,
+        registerOpenMenu,
       }),
       renderDiagnosesSection(att, query, copyCtx),
       renderAnamnesisSection(att, query, copyCtx),

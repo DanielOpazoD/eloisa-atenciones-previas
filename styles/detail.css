@@ -441,6 +441,36 @@
   filter: brightness(0.93);
 }
 
+.doc-rx-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.doc-rx-menu-trigger[aria-expanded="true"] {
+  background: #d1fae5;
+  border-color: #34d399;
+  color: #065f46;
+}
+
+.doc-rx-menu {
+  left: 0;
+  right: auto;
+  min-width: 196px;
+}
+
+.doc-rx-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.list-rx-popover {
+  position: fixed;
+  right: auto;
+  min-width: 196px;
+  z-index: 45;
+}
+
 .doc-status-chip.empty {
   background: var(--slate-50);
   border-color: var(--slate-200);
