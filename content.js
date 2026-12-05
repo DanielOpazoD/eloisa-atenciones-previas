@@ -1837,7 +1837,7 @@
           };
         }
 
-        const [profileRes, docsRes] = await Promise.all([
+        const [profileRes, docsRes, farmacosRes] = await Promise.all([
           rayenFetch(
             session,
             `inscripcion/usuarioAps/ids=${encodeURIComponent(uid)};TraerTutor=true`,
@@ -1850,11 +1850,17 @@
             )};TraerAsociacionDocumentos=true`,
             { method: "GET", timeoutMs: 12000 }
           ).catch(() => ({ ok: false, code: "", data: null })),
+          rayenFetch(
+            session,
+            `FichaClinica/FarmacoEnUso/IdUsuario=${encodeURIComponent(uid)}`,
+            { method: "GET", timeoutMs: 12000 }
+          ).catch(() => ({ ok: false, code: "", data: null })),
         ]);
 
         if (
           profileRes?.code === ERROR_CODES.SESSION_EXPIRED ||
-          docsRes?.code === ERROR_CODES.SESSION_EXPIRED
+          docsRes?.code === ERROR_CODES.SESSION_EXPIRED ||
+          farmacosRes?.code === ERROR_CODES.SESSION_EXPIRED
         ) {
           return {
             ok: false,
@@ -1870,12 +1876,15 @@
           : null;
         const attachments =
           docsRes?.ok && Array.isArray(docsRes.data) ? docsRes.data : [];
+        const farmacosEnUso =
+          farmacosRes?.ok && Array.isArray(farmacosRes.data) ? farmacosRes.data : [];
 
         return {
           ok: true,
           idUsuario: uid,
           userAps,
           attachments,
+          farmacosEnUso,
         };
       },
 
@@ -1950,6 +1959,7 @@
 
     return {
       readRayenSession,
+      readActivePatientFromDom,
       sanitizeSession,
       handleAction,
       clearDomCache: () => {
@@ -1992,16 +2002,48 @@
   });
 
   let lastSessionFingerprint = "";
+  let lastActivePatientFp = "";
   let sessionPollTimer = null;
+  let disposeActivePatientSync = null;
 
   function teardownZombieRuntime() {
     if (sessionPollTimer != null) {
       clearInterval(sessionPollTimer);
       sessionPollTimer = null;
     }
+    if (typeof disposeActivePatientSync === "function") {
+      disposeActivePatientSync();
+      disposeActivePatientSync = null;
+    }
     window.removeEventListener("storage", onStorageChange);
     window.removeEventListener("focus", checkSessionChange);
     document.removeEventListener("visibilitychange", onVisibilityChange);
+  }
+
+  function checkActivePatientChange() {
+    if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.id) {
+      teardownZombieRuntime();
+      return;
+    }
+    const session = bridge.readRayenSession();
+    if (!session) {
+      lastActivePatientFp = "";
+      return;
+    }
+    const ap = bridge.readActivePatientFromDom();
+    const fp = ap && (ap.rutRaw || ap.name) ? `${ap.rutRaw || ""}|${ap.name || ""}` : "";
+    if (!fp || fp === lastActivePatientFp) return;
+    lastActivePatientFp = fp;
+    try {
+      // Broadcast zero-PHI signal only; Side Panel pulls patient details via GET_ACTIVE_PATIENT if Follow is active.
+      chrome.runtime
+        .sendMessage({
+          type: bridge.RUNTIME_EVENTS.ACTIVE_PATIENT_CHANGED,
+        })
+        .catch(() => {});
+    } catch {
+      teardownZombieRuntime();
+    }
   }
 
   function checkSessionChange() {
@@ -2016,7 +2058,10 @@
       : "LOGGED_OUT";
     if (fp !== lastSessionFingerprint) {
       lastSessionFingerprint = fp;
-      if (!session) bridge.clearDomCache();
+      if (!session) {
+        lastActivePatientFp = "";
+        bridge.clearDomCache();
+      }
       try {
         chrome.runtime
           .sendMessage({
@@ -2035,10 +2080,22 @@
   }
 
   function onVisibilityChange() {
-    if (document.visibilityState === "visible") checkSessionChange();
+    if (document.visibilityState === "visible") {
+      checkSessionChange();
+      checkActivePatientChange();
+    }
   }
 
   checkSessionChange();
+  checkActivePatientChange();
+  if (root.EloisaInPageDom && typeof root.EloisaInPageDom.registerDomSync === "function") {
+    disposeActivePatientSync = root.EloisaInPageDom.registerDomSync(
+      document,
+      window,
+      checkActivePatientChange,
+      { debounceMs: 260 }
+    );
+  }
   window.addEventListener("storage", onStorageChange);
   window.addEventListener("focus", checkSessionChange);
   document.addEventListener("visibilitychange", onVisibilityChange);

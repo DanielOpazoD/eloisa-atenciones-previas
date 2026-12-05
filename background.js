@@ -348,6 +348,18 @@
         return false;
       }
 
+      if (message.type === RUNTIME_EVENTS.ACTIVE_PATIENT_CHANGED) {
+        chromeApi.runtime
+          .sendMessage({
+            type: RUNTIME_EVENTS.ACTIVE_PATIENT_BROADCAST,
+            tabId: sender && sender.tab ? sender.tab.id : null,
+          })
+          .catch(() => {
+            // Side panel may be closed; ignore cleanly.
+          });
+        return false;
+      }
+
       return false;
     }
 

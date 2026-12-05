@@ -73,7 +73,11 @@ test("store applyPreferences validates bounds and ignores legacy/invalid values"
     viewMode: "patients",
     splitRatio: 0.36,
     historySplitRatio: 0.3,
+    followActivePatient: false,
   });
+
+  store.applyPreferences({ followActivePatient: true });
+  assert.equal(store.state.followActivePatient, true);
 });
 
 test("store patchAttentionMeta and applyFullAttention update state immutably", () => {

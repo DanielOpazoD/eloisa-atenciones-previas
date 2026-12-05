@@ -248,6 +248,15 @@ export function subscribeSessionBroadcast(handler) {
   return () => chrome.runtime.onMessage.removeListener(listener);
 }
 
+export function subscribeActivePatientBroadcast(handler) {
+  const listener = (message) => {
+    if (!message || message.type !== RUNTIME_EVENTS.ACTIVE_PATIENT_BROADCAST) return;
+    handler(message.tabId ?? null);
+  };
+  chrome.runtime.onMessage.addListener(listener);
+  return () => chrome.runtime.onMessage.removeListener(listener);
+}
+
 /**
  * Resolves a packaged extension asset path cleanly through the single chrome.* boundary.
  * Falls back to the relative path in Node tests or standalone pages.

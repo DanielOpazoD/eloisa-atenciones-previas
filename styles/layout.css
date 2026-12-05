@@ -60,6 +60,24 @@
   border-color: rgba(255, 255, 255, 0.55);
 }
 
+/* Discreet Follow Active Patient toggle */
+.follow-toggle-btn {
+  padding: 0 6px;
+  font-size: 10.5px;
+  gap: 3px;
+}
+
+.follow-toggle-btn[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(255, 255, 255, 0.96);
+  color: var(--teal-700);
+  font-weight: 650;
+}
+
+.follow-toggle-btn[aria-pressed="true"]:hover {
+  background: var(--white);
+}
+
 /* Discreet Privacy Mode toggle (near-invisible at rest, clear on hover or active) */
 .privacy-toggle-btn {
   padding: 0 5px;
@@ -530,6 +548,26 @@
   border-color: #fcd34d;
   background: var(--amber-100);
   color: var(--amber-800);
+}
+
+.active-filter-pill.open-alert-pill {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.active-filter-pill.open-alert-pill:hover {
+  background: #fef3c7;
+}
+
+.active-filter-pill.open-alert-pill.is-active {
+  border-color: #d97706;
+  background: #d97706;
+  color: var(--white);
+}
+
+.active-filter-pill.open-alert-pill.is-active:hover {
+  background: #b45309;
 }
 
 .active-filter-pill.ic-pill:hover,
