@@ -3,7 +3,7 @@
  * Strictly XSS-safe (`el`, `svgIcon`, `textContent` only; zero `innerHTML`,
  * zero direct extension API calls, zero direct store mutations).
  */
-import { el, svgIcon } from "./dom.js";
+import { el, svgIcon, createFocusRestorer } from "./dom.js";
 
 /**
  * @param {{
@@ -21,6 +21,7 @@ export function createRxTextModal({
   onPrintPdf = () => {},
   getLatestAttention = null,
 }) {
+  const focusRestorer = createFocusRestorer();
   let openFlag = false;
   /** @type {any} */
   let currentAtt = null;
@@ -34,6 +35,7 @@ export function createRxTextModal({
   }
 
   function close() {
+    const wasOpen = openFlag;
     openFlag = false;
     currentAtt = null;
     currentPdfDocs = [];
@@ -41,6 +43,7 @@ export function createRxTextModal({
       modalEl.classList.add("hidden");
       modalEl.replaceChildren();
     }
+    if (wasOpen) focusRestorer.restore();
   }
 
   function resolvePdfDocs(att, explicitDocs) {
@@ -365,11 +368,16 @@ export function createRxTextModal({
 
   function open(att, pdfDocs = []) {
     if (!modalEl || !att) return;
+    if (!openFlag) focusRestorer.capture();
     currentAtt = att;
     currentPdfDocs = Array.isArray(pdfDocs) ? pdfDocs : [];
     openFlag = true;
     modalEl.classList.remove("hidden");
     render();
+    const closeBtn = modalEl.querySelector(".rx-text-back-btn");
+    if (closeBtn && typeof /** @type {HTMLElement} */ (closeBtn).focus === "function") {
+      /** @type {HTMLElement} */ (closeBtn).focus();
+    }
   }
 
   function refreshIfOpen(updatedAtt = null) {

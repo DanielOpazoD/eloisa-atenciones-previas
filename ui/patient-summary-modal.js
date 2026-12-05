@@ -3,7 +3,7 @@
  * Strictly XSS-safe (`el`, `svgIcon`, `textContent` only; zero `innerHTML`,
  * zero direct extension API calls, zero direct store mutations).
  */
-import { el, svgIcon } from "./dom.js";
+import { el, svgIcon, createFocusRestorer } from "./dom.js";
 
 const INITIAL_DX_LIMIT = 10;
 
@@ -35,6 +35,7 @@ export function createPatientSummaryModal({
   onOpenAttachment = null,
   getLiveContext = null,
 }) {
+  const focusRestorer = createFocusRestorer();
   let openFlag = false;
   /** @type {any} */
   let seedAtt = null;
@@ -49,6 +50,7 @@ export function createPatientSummaryModal({
   }
 
   function close() {
+    const wasOpen = openFlag;
     openFlag = false;
     seedAtt = null;
     explicitAttentions = null;
@@ -57,6 +59,7 @@ export function createPatientSummaryModal({
       modalEl.classList.add("hidden");
       modalEl.replaceChildren();
     }
+    if (wasOpen) focusRestorer.restore();
   }
 
   function resolveContext() {
@@ -530,12 +533,17 @@ export function createPatientSummaryModal({
 
   function open(att = null, explicitList = null) {
     if (!modalEl) return;
+    if (!openFlag) focusRestorer.capture();
     seedAtt = att || null;
     explicitAttentions = Array.isArray(explicitList) ? explicitList : null;
     showAllDx = false;
     openFlag = true;
     modalEl.classList.remove("hidden");
     render();
+    const closeBtn = modalEl.querySelector('[data-ps-action="close"]');
+    if (closeBtn && typeof /** @type {HTMLElement} */ (closeBtn).focus === "function") {
+      /** @type {HTMLElement} */ (closeBtn).focus();
+    }
   }
 
   function refreshIfOpen() {

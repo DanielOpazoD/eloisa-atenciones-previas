@@ -3,7 +3,7 @@
  * Zero extra chrome in the main UI; mirrors Eloísa's in-page Ctrl/Cmd + K mental model.
  * Strictly XSS-safe (`el` + `textContent` only; zero `innerHTML`, zero extension-API calls).
  */
-import { el } from "./dom.js";
+import { el, createFocusRestorer } from "./dom.js";
 
 function normalizeQuery(str) {
   return String(str || "")
@@ -20,6 +20,7 @@ function normalizeQuery(str) {
  * }} opts
  */
 export function createCommandPalette({ modalEl, getCommands }) {
+  const focusRestorer = createFocusRestorer();
   let openFlag = false;
   let query = "";
   let activeIdx = 0;
@@ -39,7 +40,8 @@ export function createCommandPalette({ modalEl, getCommands }) {
     });
   }
 
-  function close() {
+  function close({ restoreFocus = true } = {}) {
+    const wasOpen = openFlag;
     openFlag = false;
     inputEl = null;
     listEl = null;
@@ -47,6 +49,8 @@ export function createCommandPalette({ modalEl, getCommands }) {
       modalEl.classList.add("hidden");
       modalEl.replaceChildren();
     }
+    if (wasOpen && restoreFocus) focusRestorer.restore();
+    else focusRestorer.clear();
   }
 
   function renderList() {
@@ -63,7 +67,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
               type: "button",
               dataset: { paletteCmd: cmd.id },
               onClick: () => {
-                close();
+                close({ restoreFocus: false });
                 cmd.run();
               },
             },
@@ -88,6 +92,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
 
   function open() {
     if (!modalEl) return;
+    if (!openFlag) focusRestorer.capture();
     openFlag = true;
     query = "";
     activeIdx = 0;
@@ -119,7 +124,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
             e.preventDefault();
             const chosen = cmds[activeIdx];
             if (chosen) {
-              close();
+              close({ restoreFocus: false });
               chosen.run();
             }
           } else if (e.key === "Escape") {

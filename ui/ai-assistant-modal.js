@@ -10,7 +10,7 @@
  * Strictly XSS-safe (`textContent` / DOM nodes only) and zero direct browser extension API calls
  * (all platform IO is injected through `ui/bridge.js`).
  */
-import { el, svgIcon, copyTextToClipboard } from "./dom.js";
+import { el, svgIcon, copyTextToClipboard, createFocusRestorer } from "./dom.js";
 
 export const AI_CONFIG_META_KEY = "eloisa_ap_ai_config_v1";
 export const AI_KEY_STORAGE_KEY = "eloisa_ap_ai_keys_v1";
@@ -145,6 +145,7 @@ export function createAiAssistantModal({
   copyText = copyTextToClipboard,
   showToast = () => {},
 }) {
+  const focusRestorer = createFocusRestorer();
   let openFlag = false;
   let currentAtt = null;
   let currentSession = null;
@@ -1037,6 +1038,7 @@ export function createAiAssistantModal({
 
   async function open(att, session = null) {
     if (!att || !modalEl) return;
+    if (!openFlag) focusRestorer.capture();
     currentAtt = att;
     currentSession = session;
     scope = "single";
@@ -1063,6 +1065,7 @@ export function createAiAssistantModal({
   }
 
   function close() {
+    const wasOpen = openFlag;
     openFlag = false;
     busy = false;
     testingConn = false;
@@ -1070,6 +1073,7 @@ export function createAiAssistantModal({
       modalEl.classList.add("hidden");
       modalEl.textContent = "";
     }
+    if (wasOpen) focusRestorer.restore();
   }
 
   function isOpen() {

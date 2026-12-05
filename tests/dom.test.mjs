@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as clinical from "../lib/clinical/index.js";
-import { buildHighlightedNodes, el } from "../ui/dom.js";
+import { buildHighlightedNodes, el, createFocusRestorer } from "../ui/dom.js";
+import { createCommandPalette } from "../ui/command-palette.js";
 import { populatePrintableClinicalDocument } from "../ui/print-document.js";
 import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-dom.mjs";
 
@@ -99,4 +100,75 @@ test("populatePrintableClinicalDocument builds XSS-safe clinical print sheet wit
   const hasScriptTag = (n) =>
     n.tagName === "SCRIPT" || (n.children || []).some(hasScriptTag);
   assert.equal(hasScriptTag(fakeDoc.body), false);
+});
+
+test("createFocusRestorer and commandPalette restore prior focus on Esc and avoid yanking focus when running commands", () => {
+  const env = installFakeDom();
+  try {
+    let triggerFocusCount = 0;
+    const triggerBtn = createFakeElement("button");
+    triggerBtn.isConnected = true;
+    triggerBtn.focus = () => {
+      triggerFocusCount += 1;
+      env.fakeDoc.activeElement = triggerBtn;
+    };
+
+    env.fakeDoc.activeElement = triggerBtn;
+
+    // 1. Direct createFocusRestorer restores connected element and skips detached ones
+    const restorer = createFocusRestorer();
+    restorer.capture();
+    env.fakeDoc.activeElement = env.fakeDoc.body;
+    restorer.restore();
+    assert.equal(triggerFocusCount, 1);
+
+    // Detached element is safely skipped
+    env.fakeDoc.activeElement = triggerBtn;
+    restorer.capture();
+    triggerBtn.isConnected = false;
+    restorer.restore();
+    assert.equal(triggerFocusCount, 1);
+
+    // 2. Command palette: Esc restores prior focus; selecting a command does NOT steal focus back
+    triggerBtn.isConnected = true;
+    env.fakeDoc.activeElement = triggerBtn;
+    let searchFocusCount = 0;
+    const searchInput = createFakeElement("input");
+    searchInput.focus = () => {
+      searchFocusCount += 1;
+      env.fakeDoc.activeElement = searchInput;
+    };
+
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const palette = createCommandPalette({
+      modalEl,
+      getCommands: () => [
+        {
+          id: "focus-search",
+          icon: "🔎",
+          title: "Buscar",
+          run: () => searchInput.focus(),
+        },
+      ],
+    });
+
+    // Open -> Escape -> restores triggerBtn focus
+    palette.open();
+    const input = modalEl.querySelector('[data-palette-input="1"]');
+    input.dispatch("keydown", { key: "Escape", preventDefault() {} });
+    assert.equal(palette.isOpen(), false);
+    assert.equal(triggerFocusCount, 2);
+
+    // Open -> Enter -> executes command and keeps focus on searchInput
+    palette.open();
+    const input2 = modalEl.querySelector('[data-palette-input="1"]');
+    input2.dispatch("keydown", { key: "Enter", preventDefault() {} });
+    assert.equal(palette.isOpen(), false);
+    assert.equal(searchFocusCount, 1);
+    assert.equal(triggerFocusCount, 2);
+    assert.equal(env.fakeDoc.activeElement, searchInput);
+  } finally {
+    env.restore();
+  }
 });

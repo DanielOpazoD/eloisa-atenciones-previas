@@ -401,3 +401,38 @@ export function createDropdownMenu({
   wrapEl = el("div", { className: wrapClass }, [triggerBtn, menuEl]);
   return wrapEl;
 }
+
+/**
+ * Captures the focused element before opening a modal and restores focus gently on close
+ * (only if still connected and focusable; safe in both browser DOM and Node fake-DOM).
+ */
+export function createFocusRestorer() {
+  /** @type {any} */
+  let previousEl = null;
+
+  function capture() {
+    if (typeof document === "undefined") return;
+    const active = /** @type {any} */ (document.activeElement);
+    if (active && active !== document.body && typeof active.focus === "function") {
+      previousEl = active;
+    }
+  }
+
+  function restore() {
+    const target = previousEl;
+    previousEl = null;
+    if (!target || typeof target.focus !== "function") return;
+    if ("isConnected" in target && target.isConnected === false) return;
+    try {
+      target.focus();
+    } catch {
+      // Ignore focus errors on hidden/detached controls
+    }
+  }
+
+  function clear() {
+    previousEl = null;
+  }
+
+  return { capture, restore, clear };
+}

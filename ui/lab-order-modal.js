@@ -3,7 +3,7 @@
  * Strictly XSS-safe (createElement/textContent only — zero innerHTML/document.write),
  * zero direct extension API calls (storage & assets injected), zero direct store mutations.
  */
-import { el } from "./dom.js";
+import { el, createFocusRestorer } from "./dom.js";
 import {
   buildOrderPatientCard,
   buildOrderModalTopbar,
@@ -33,6 +33,7 @@ export function createLabOrderModal({
   loadPatientProfile = null,
   showToast = () => {},
 }) {
+  const focusRestorer = createFocusRestorer();
   let openState = false;
   let openSeq = 0;
   let draft = null;
@@ -63,6 +64,7 @@ export function createLabOrderModal({
   }
 
   function close() {
+    const wasOpen = openState;
     openState = false;
     draft = null;
     selectedKeys = new Set();
@@ -73,6 +75,7 @@ export function createLabOrderModal({
     modalEl.classList.add("hidden");
     modalEl.replaceChildren();
     refs = {};
+    if (wasOpen) focusRestorer.restore();
   }
 
   function getPrintablePatient() {
@@ -743,6 +746,7 @@ export function createLabOrderModal({
    * @param {any} [session]
    */
   async function open(att, session = null) {
+    if (!openState) focusRestorer.capture();
     const seq = ++openSeq;
     draft = clinical.buildOrderPatientDraft(att, session);
     blankMode = false;

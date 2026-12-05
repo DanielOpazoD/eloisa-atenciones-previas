@@ -969,3 +969,14 @@ td.eap-ag-st-cancelado {
   background: #0d9488;
   color: #ffffff;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .eap-ux-flash,
+  .eap-rc-modal,
+  .eap-ux-palette,
+  .eap-toast,
+  .eap-ag-copy-run-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}
