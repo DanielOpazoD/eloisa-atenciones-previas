@@ -437,6 +437,35 @@
     if (state.el) state.el.classList.add("eap-rc-hidden");
   }
 
+  /**
+   * Selectors for all root UI containers injected into Eloísa by our `inpage/*` modules.
+   * Swept once per fresh isolated world so reloading the extension (`↻`) without refreshing
+   * Eloísa (`F5`) never leaves behind stale buttons with dead event listeners.
+   */
+  const INPAGE_OWNED_SELECTORS = [
+    '[data-eap-rc-trigger="1"]',
+    '[data-eap-oa-presets="1"]',
+    '[data-eap-act-favs="1"]',
+    '[data-eap-dx-trigger="1"]',
+    '[data-eap-ux-snippets="1"]',
+    '[data-eap-preclose="1"]',
+    '[data-eap-agenda-bar="1"]',
+    '[data-eap-ag-copy-run="1"]',
+    "#eapRecipeCopyOverlay",
+    "#eapDxCopyOverlay",
+    "#eapQuickNavOverlay",
+    "#eapUxToast",
+  ].join(", ");
+
+  function purgeStaleInPageNodes(doc) {
+    if (!doc || typeof doc.querySelectorAll !== "function") return 0;
+    const stale = doc.querySelectorAll(INPAGE_OWNED_SELECTORS);
+    for (let i = 0; i < stale.length; i += 1) {
+      stale[i].remove();
+    }
+    return stale.length;
+  }
+
   const api = {
     normalizeText,
     makeEl,
@@ -459,10 +488,20 @@
     findSelectedPatientBanner,
     showToast,
     clearToast,
+    purgeStaleInPageNodes,
   };
 
   if (typeof module === "object" && module.exports) {
     module.exports = api;
+    return;
+  }
+
+  // Browser isolated-world bootstrap: run once per fresh extension reload
+  if (!root.__ELOISA_INPAGE_DOM_BOOTED__) {
+    root.__ELOISA_INPAGE_DOM_BOOTED__ = true;
+    if (typeof document !== "undefined") {
+      purgeStaleInPageNodes(document);
+    }
   }
   root.EloisaInPageDom = api;
 })(typeof globalThis !== "undefined" ? globalThis : window);

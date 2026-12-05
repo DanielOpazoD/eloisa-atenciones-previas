@@ -6,6 +6,7 @@
 
 declare const chrome: {
   runtime: {
+    id?: string;
     getURL?(path: string): string;
     sendMessage(message: any): Promise<any>;
     onMessage: {

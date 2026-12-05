@@ -595,3 +595,50 @@ test("registerDomSync coalesces multiple in-page modules onto 1 shared MutationO
     restore();
   }
 });
+
+test("hot-reload resilience: purgeStaleInPageNodes sweeps orphan DOM nodes and WeakSet allows clean macro rebinding", () => {
+  const { fakeDoc: doc, fakeWin: win, restore } = installFakeDom();
+  try {
+    // Simulate orphan nodes left in Eloísa DOM from a previously unloaded extension world
+    const ta = makeEl(doc, "textarea", { id: "historiaEnfermedad" });
+    const orphanSnippets = makeEl(doc, "div", { dataset: { eapUxSnippets: "1" } });
+    const orphanCopyRun = makeEl(doc, "button", { dataset: { eapAgCopyRun: "1" } });
+    const orphanTrigger = makeEl(doc, "button", { dataset: { eapRcTrigger: "1" } });
+    const anamGroup = makeEl(doc, "div", { className: "form-group" }, [orphanSnippets, ta]);
+    doc.body.appendChild(anamGroup);
+    doc.body.appendChild(orphanCopyRun);
+    doc.body.appendChild(orphanTrigger);
+
+    // Native Eloísa element must never be touched
+    const nativeBtn = makeEl(doc, "button", { text: "Guardar" });
+    doc.body.appendChild(nativeBtn);
+
+    const removed = DomHelper.purgeStaleInPageNodes(doc);
+    assert.equal(removed, 3);
+    assert.equal(doc.querySelector('[data-eap-ux-snippets="1"]'), null);
+    assert.equal(doc.querySelector('[data-eap-ag-copy-run="1"]'), null);
+    assert.equal(doc.querySelector('[data-eap-rc-trigger="1"]'), null);
+    assert.equal(nativeBtn.parentNode, doc.body);
+
+    // Fresh controller re-attaches live snippet bar and /macro expansion onto the same textarea
+    const ctrl = createEloisaUxController({
+      contracts: Contracts,
+      bridge: { handleAction: async () => ({ ok: true }) },
+      domHelper: DomHelper,
+      doc,
+      win,
+      storage: makeMemoryStorage(),
+      timing: { toastMs: 5 },
+    });
+    assert.equal(ctrl.syncSnippetBars(), 1);
+    ta.value = "/ef ";
+    ta.selectionStart = ta.value.length;
+    ta.selectionEnd = ta.value.length;
+    ta.dispatch("input");
+    assert.match(ta.value, /Examen físico: vigil, orientado/);
+
+    ctrl.stop();
+  } finally {
+    restore();
+  }
+});

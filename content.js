@@ -1898,7 +1898,24 @@
   });
 
   let lastSessionFingerprint = "";
+  let sessionPollTimer = null;
+
+  function teardownZombieRuntime() {
+    if (sessionPollTimer != null) {
+      clearInterval(sessionPollTimer);
+      sessionPollTimer = null;
+    }
+    window.removeEventListener("storage", onStorageChange);
+    window.removeEventListener("focus", checkSessionChange);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  }
+
   function checkSessionChange() {
+    // Self-cleanup if this isolated world's extension was reloaded/uninstalled
+    if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.id) {
+      teardownZombieRuntime();
+      return;
+    }
     const session = bridge.readRayenSession();
     const fp = session
       ? `${session.nodeId}:${session.fnpId}:${Boolean(session.accessToken)}`
@@ -1906,26 +1923,34 @@
     if (fp !== lastSessionFingerprint) {
       lastSessionFingerprint = fp;
       if (!session) bridge.clearDomCache();
-      chrome.runtime
-        .sendMessage({
-          type: bridge.RUNTIME_EVENTS.SESSION_CHANGED,
-          session: bridge.sanitizeSession(session),
-        })
-        .catch(() => {});
+      try {
+        chrome.runtime
+          .sendMessage({
+            type: bridge.RUNTIME_EVENTS.SESSION_CHANGED,
+            session: bridge.sanitizeSession(session),
+          })
+          .catch(() => {});
+      } catch {
+        teardownZombieRuntime();
+      }
     }
   }
 
-  checkSessionChange();
-  window.addEventListener("storage", (event) => {
+  function onStorageChange(event) {
     if (!event.key || event.key === "userSession") checkSessionChange();
-  });
-  window.addEventListener("focus", checkSessionChange);
-  document.addEventListener("visibilitychange", () => {
+  }
+
+  function onVisibilityChange() {
     if (document.visibilityState === "visible") checkSessionChange();
-  });
+  }
+
+  checkSessionChange();
+  window.addEventListener("storage", onStorageChange);
+  window.addEventListener("focus", checkSessionChange);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   // HTML5 `storage` event does NOT fire in the same tab that wrote localStorage.userSession.
   // Lightweight same-tab check (only when tab is visible) detects SPA login/logout immediately.
-  setInterval(() => {
+  sessionPollTimer = setInterval(() => {
     if (document.visibilityState === "visible") checkSessionChange();
   }, 2500);
 })(typeof globalThis !== "undefined" ? globalThis : window);
