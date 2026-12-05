@@ -20,6 +20,7 @@
     "content.js",
     "content-recipe-copier.js",
     "content-clinical-accelerators.js",
+    "content-eloisa-ux.js",
     "sidepanel.js",
     "lib/**/*.js",
     "ui/**/*.js"
