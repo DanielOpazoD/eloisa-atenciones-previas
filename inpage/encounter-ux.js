@@ -144,9 +144,12 @@
       }
     }
 
+    /** Track bound textareas in memory (WeakSet) so extension hot-reloads re-bind cleanly. */
+    const boundMacroTextareas = new WeakSet();
+
     function bindSlashMacroExpansion(textarea) {
-      if (!textarea || textarea.dataset?.eapMacroBound === "1") return;
-      textarea.dataset.eapMacroBound = "1";
+      if (!textarea || boundMacroTextareas.has(textarea)) return;
+      boundMacroTextareas.add(textarea);
       let expanding = false;
       textarea.addEventListener("input", () => {
         if (expanding) return;
