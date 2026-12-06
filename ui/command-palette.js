@@ -247,6 +247,14 @@ export function buildSidePanelCommands({
         run: () => actions.clinicalAction(att, "mmrad"),
       },
       {
+        id: "syslab",
+        icon: "🧪",
+        title: "Resultados Lab SYSLAB",
+        subtitle: "Exámenes de laboratorio · Comparar evolución · PDF oficial",
+        keywords: "syslab laboratorio resultados examenes sangre hemograma creatinina pcr tsh pdf evolucion",
+        run: () => actions.clinicalAction(att, "syslab"),
+      },
+      {
         id: "ai",
         icon: "✨",
         title: "Asistente IA (sin ID)",

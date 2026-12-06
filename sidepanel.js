@@ -28,6 +28,12 @@ import {
   searchMmradExams,
   fetchMmradReport,
   fetchMmradPdf,
+  hasSyslabPermission,
+  requestSyslabPermission,
+  checkSyslabHealth,
+  searchSyslabExams,
+  fetchSyslabDetails,
+  fetchSyslabPdf,
   subscribeSessionBroadcast,
   subscribeActivePatientBroadcast,
   getExtensionAssetUrl,
@@ -54,6 +60,7 @@ import { createCommandPalette, buildSidePanelCommands } from "./ui/command-palet
 import { createRxTextModal } from "./ui/rx-text-modal.js";
 import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
 import { createMmradModal } from "./ui/mmrad-modal.js";
+import { createSyslabModal } from "./ui/syslab-modal.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
 import { buildExtensionHealthReport } from "./ui/health-status.js";
@@ -159,6 +166,7 @@ const dom = {
   rxTextModal: $("rxTextModal"),
   patientSummaryModal: $("patientSummaryModal"),
   mmradModal: $("mmradModal"),
+  syslabModal: $("syslabModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -437,6 +445,28 @@ const mmradModal = createMmradModal({
   showToast,
 });
 
+const syslabModal = createSyslabModal({
+  modalEl: dom.syslabModal,
+  LruCache,
+  clinical: C,
+  hasPermission: hasSyslabPermission,
+  requestPermission: requestSyslabPermission,
+  checkHealth: checkSyslabHealth,
+  searchExams: searchSyslabExams,
+  fetchDetails: fetchSyslabDetails,
+  fetchPdf: fetchSyslabPdf,
+  loadStoredValue,
+  saveStoredValue,
+  removeStoredValue,
+  loadSessionValue,
+  saveSessionValue,
+  removeSessionValue,
+  openPdfBytes: ({ bytes, title, fileName }) =>
+    pdfViewer.openPdfBlob({ bytes, title, fileName }),
+  onCopy: copyWithToast,
+  showToast,
+});
+
 const clinicalModals = [
   labOrderModal,
   imagingOrderModal,
@@ -445,6 +475,7 @@ const clinicalModals = [
   rxTextModal,
   patientSummaryModal,
   mmradModal,
+  syslabModal,
 ];
 
 function closeAllModals({ except = null, includePdf = false } = {}) {
@@ -463,6 +494,7 @@ const CLINICAL_ACTION_MODALS = {
   lab: labOrderModal,
   imaging: imagingOrderModal,
   mmrad: mmradModal,
+  syslab: syslabModal,
   ai: aiAssistantModal,
   "edit-anamnesis": anamnesisEditorModal,
 };
@@ -890,7 +922,10 @@ const sessionController = createSessionController({
   patientExtras,
   followPatientController,
   closeAllModals,
-  onClearExtraCaches: () => mmradModal.clearCache(),
+  onClearExtraCaches: () => {
+    mmradModal.clearCache();
+    syslabModal.clearCache();
+  },
   showToast,
 });
 

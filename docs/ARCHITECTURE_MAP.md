@@ -1,4 +1,4 @@
-# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v5.0.0`)
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v5.1.0`)
 
 Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas`** (Panel Lateral + capa `inpage/` dentro de Eloísa) y mantiene documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`).
 
@@ -6,7 +6,7 @@ Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas
 
 ---
 
-## 1. Mapa actual de capas (`v5.0.0`)
+## 1. Mapa actual de capas (`v5.1.0`)
 
 ```mermaid
 flowchart TB
@@ -20,8 +20,8 @@ flowchart TB
   end
 
   subgraph SW["Service Worker MV3"]
-    BG["background.js\nLista única INPAGE_CSS/SCRIPT_FILES\nSelección de pestaña, auto-inyección, relay sin PHI, gateway IA y puente MMRAD"]
-    AIP["lib/ai/providers.js + lib/mmrad.js\nAnthropic Claude · OpenAI · DeepSeek · MMRAD RIS / Universitas"]
+    BG["background.js\nLista única INPAGE_CSS/SCRIPT_FILES\nSelección de pestaña, auto-inyección, relay sin PHI, gateways IA / MMRAD / SYSLAB (+ keepalive MV3)"]
+    AIP["lib/ai/providers.js + lib/mmrad.js + lib/syslab.js\nAnthropic Claude · OpenAI · DeepSeek · MMRAD RIS · Puente SYSLAB (Mac Mini)"]
     BG --> AIP
   end
 
@@ -30,7 +30,7 @@ flowchart TB
     ST["ui/store.js\nEstado reactivo + slices sucios (incluye privacyMode, followActivePatient, openOnlyFilter)"]
     DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + hydrator.js + patient-extras.js\nSWR RAM (<50 ms) + Bóveda AES-GCM 256 (TTL 72h) + extras RAM LRU"]
     DOM["lib/clinical/*\nDominio puro: normalizer, scheduled, prescriptions, queries, patient-summary, patient-profile,\norders-{common,lab,imaging}, deidentify, ai-context, write-contracts"]
-    UI["Vistas, Controladores y Modales XSS-safe\nlist-view · detail-header · detail-view · timeline-view · filter-bar · follow-patient · session-controller\nhealth-status · command-palette · pdf-viewer · print-host · rx-text · patient-summary · mmrad-modal · lab/imaging · ai · anamnesis-editor"]
+    UI["Vistas, Controladores y Modales XSS-safe\nlist-view · detail-header · detail-view · timeline-view · filter-bar · follow-patient · session-controller\nhealth-status · command-palette · pdf-viewer · print-host · rx-text · patient-summary · mmrad-modal · syslab-modal · lab/imaging · ai · anamnesis-editor"]
     BR <--> ST
     DL <--> ST
     DOM --> ST

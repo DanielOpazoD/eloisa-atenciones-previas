@@ -61,8 +61,10 @@
     contracts,
     aiProviders = null,
     mmradApi = null,
+    syslabApi = null,
     fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
     delay = (ms) => new Promise((r) => setTimeout(r, ms)),
+    keepaliveIntervalMs = 20000,
     deleteVaultDb = () => defaultDeleteVaultDb(contracts?.VAULT_DB_NAME),
   }) {
     const { ERROR_CODES, RUNTIME_EVENTS } = contracts;
@@ -344,6 +346,130 @@
       };
     }
 
+    /**
+     * Prevents Chrome MV3 service-worker idle termination (~30 s) during slower
+     * upstream SYSLAB scrapes (up to 4 sequential 20 s hops for PDF/details).
+     */
+    async function withWorkerKeepalive(fn) {
+      const intervalMs = Number(keepaliveIntervalMs);
+      let timer = null;
+      if (intervalMs > 0 && typeof setInterval === "function") {
+        timer = setInterval(() => {
+          try {
+            if (typeof chromeApi?.runtime?.getPlatformInfo === "function") {
+              Promise.resolve(chromeApi.runtime.getPlatformInfo()).catch(() => {});
+            } else if (typeof chromeApi?.storage?.session?.get === "function") {
+              Promise.resolve(chromeApi.storage.session.get("__eloisa_keepalive")).catch(() => {});
+            }
+          } catch {
+            // Best-effort keepalive ping
+          }
+        }, intervalMs);
+      }
+      try {
+        return await fn();
+      } finally {
+        if (timer != null) clearInterval(timer);
+      }
+    }
+
+    /**
+     * Routes SYSLAB Mac Mini bridge requests through the MV3 Service Worker with
+     * least-privilege optional_host_permissions enforcement and Bearer token hygiene.
+     */
+    async function handleSyslabRequest(type, reqPayload) {
+      if (!syslabApi) {
+        return {
+          ok: false,
+          code: ERROR_CODES.BACKGROUND_ERROR,
+          error: "Módulo SYSLAB no disponible en el service worker.",
+        };
+      }
+      if (typeof fetchImpl !== "function") {
+        return {
+          ok: false,
+          code: ERROR_CODES.BACKGROUND_ERROR,
+          error: "Fetch no disponible en el entorno de ejecución.",
+        };
+      }
+
+      const payload = reqPayload && typeof reqPayload === "object" ? reqPayload : {};
+      const baseUrl = syslabApi.normalizeSyslabBaseUrl(
+        payload.baseUrl || syslabApi.DEFAULT_SYSLAB_BASE_URL
+      );
+      const originPattern = baseUrl ? syslabApi.getSyslabOriginPattern(baseUrl) : null;
+      if (!baseUrl || !originPattern) {
+        return {
+          ok: false,
+          code: ERROR_CODES.SYSLAB_INVALID_CONFIG,
+          error: "URL del puente SYSLAB inválida. Debe ser HTTPS (o localhost/127.0.0.1).",
+        };
+      }
+
+      if (chromeApi.permissions?.contains) {
+        let granted = false;
+        try {
+          granted = Boolean(
+            await chromeApi.permissions.contains({ origins: [originPattern] })
+          );
+        } catch {
+          granted = false;
+        }
+        if (!granted) {
+          return {
+            ok: false,
+            code: ERROR_CODES.SYSLAB_PERMISSION_DENIED,
+            originPattern,
+            error: `Autoriza primero el acceso opcional al puente SYSLAB (${originPattern}).`,
+          };
+        }
+      }
+
+      return await withWorkerKeepalive(async () => {
+        if (type === RUNTIME_EVENTS.SYSLAB_HEALTH) {
+          return await syslabApi.checkSyslabHealth({
+            fetchImpl,
+            baseUrl,
+            token: payload.token,
+            timeoutMs: payload.timeoutMs,
+          });
+        }
+        if (type === RUNTIME_EVENTS.SYSLAB_SEARCH) {
+          return await syslabApi.searchSyslabExams({
+            fetchImpl,
+            baseUrl,
+            token: payload.token,
+            rut: payload.rut,
+            timeoutMs: payload.timeoutMs,
+          });
+        }
+        if (type === RUNTIME_EVENTS.SYSLAB_DETAILS) {
+          return await syslabApi.fetchSyslabDetails({
+            fetchImpl,
+            baseUrl,
+            token: payload.token,
+            links: payload.links,
+            timeoutMs: payload.timeoutMs,
+          });
+        }
+        if (type === RUNTIME_EVENTS.SYSLAB_PDF) {
+          return await syslabApi.fetchSyslabPdf({
+            fetchImpl,
+            baseUrl,
+            token: payload.token,
+            link: payload.link,
+            fileName: payload.fileName,
+            timeoutMs: payload.timeoutMs,
+          });
+        }
+        return {
+          ok: false,
+          code: ERROR_CODES.SYSLAB_ERROR,
+          error: "Acción SYSLAB desconocida.",
+        };
+      });
+    }
+
     function onMessage(message, sender, sendResponse) {
       if (!message || !message.type) return false;
 
@@ -412,6 +538,29 @@
         return true;
       }
 
+      if (
+        message.type === RUNTIME_EVENTS.SYSLAB_HEALTH ||
+        message.type === RUNTIME_EVENTS.SYSLAB_SEARCH ||
+        message.type === RUNTIME_EVENTS.SYSLAB_DETAILS ||
+        message.type === RUNTIME_EVENTS.SYSLAB_PDF
+      ) {
+        handleSyslabRequest(message.type, message.payload)
+          .then((res) => sendResponse(res))
+          .catch((err) =>
+            sendResponse({
+              ok: false,
+              code: ERROR_CODES.SYSLAB_ERROR,
+              error: syslabApi
+                ? syslabApi.sanitizeSyslabError(
+                    err && err.message ? err.message : err,
+                    message.payload?.token
+                  )
+                : String(err && err.message ? err.message : err),
+            })
+          );
+        return true;
+      }
+
       if (message.type === RUNTIME_EVENTS.SESSION_CHANGED) {
         if (!message.session || !message.session.loggedIn) {
           try {
@@ -461,6 +610,7 @@
       handleBridgeCall,
       handleAiRequest,
       handleMmradRequest,
+      handleSyslabRequest,
       openOrFocusEloisaTab,
       onMessage,
     };
@@ -478,7 +628,7 @@
 
   // Service worker runtime registration
   if (typeof importScripts === "function") {
-    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js", "lib/mmrad.js");
+    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js", "lib/mmrad.js", "lib/syslab.js");
   }
 
   const controller = createBackgroundController({
@@ -486,6 +636,7 @@
     contracts: root.EloisaContracts,
     aiProviders: root.EloisaAiProviders,
     mmradApi: root.EloisaMmrad,
+    syslabApi: root.EloisaSyslab,
   });
 
   chrome.runtime.onInstalled.addListener(() => {

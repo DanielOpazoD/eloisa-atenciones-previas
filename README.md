@@ -2,7 +2,11 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v5.0.0`)
+## Funcionalidades principales (`v5.1.0`)
+
+- **🧪 Integración Laboratorio SYSLAB vía puente Mac Mini (`v5.1.0`):**
+  - **Resultados de laboratorio SYSLAB (`📋+ ▾` → *Resultados Lab SYSLAB* o `Ctrl/Cmd + K`):** usa `optional_host_permissions` bajo demanda para el túnel HTTPS del puente local (`https://elm-rented-cinnamon.ngrok-free.dev/*`) y autenticación `Authorization: Bearer <SYSLAB_EXTENSION_TOKEN>` + cabecera `ngrok-skip-browser-warning: true` (el token nunca se sube al código ni se sincroniza a `chrome.storage.sync`; se guarda en **solo RAM de sesión** por defecto o en este navegador si el clínico lo elige).
+  - **Órdenes, resultados estructurados, comparador longitudinal y PDF oficial:** lista órdenes del paciente enviando únicamente el cuerpo numérico del RUT (5–9 dígitos sin DV), despliega tablas limpias por sección con alertas conservadoras de rango (`↑` / `↓`), distingue resultados cualitativos y órdenes pendientes de validación (`omittedUrls`), permite comparar **2 a 3 órdenes cronológicamente** con copia 1-clic en formato ficha HHR, y descarga el **PDF oficial** (≤ 4 MiB) directamente al visor integrado con protección keepalive MV3 para consultas largas (> 30 s).
 
 - **Estética clínica serena + Integración Imágenes e Informes MMRAD (`v5.0.0`):**
   - **Tema oscuro clínico (`light` / `dark` / `auto`) + densidad `Compacto`/`Cómodo` (sincronizado sin PHI):** botón discreto en la barra superior (`btnThemeToggle`) y comandos en `Ctrl/Cmd + K` para elegir tema y densidad, manteniendo hojas de impresión/PDF en blanco puro, números alineados con `tabular-nums`, filetes laterales semánticos en las secciones clínicas y *skeleton* de carga respetuoso de `prefers-reduced-motion`.
@@ -98,8 +102,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 ## Arquitectura modular (ES Modules nativos, sin build step)
 
 ```text
-├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (APIs IA)
-├── background.js            # Service Worker: selección de pestaña Eloísa, inyección única in-page y gateway directo IA
+├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (IA, MMRAD, SYSLAB)
+├── background.js            # Service Worker: selección de pestaña Eloísa, inyección in-page y gateways IA / MMRAD / SYSLAB
 ├── content.js               # Puente same-origin inyectable (token Rayen confinado; nunca accede a claves IA)
 ├── inpage/                  # Capa in-page dentro de Eloísa (1 archivo por flujo + 1 MutationObserver compartido):
 │   ├── dom.js               # Helpers XSS-safe, setters React, observador DOM único, selectores Eloísa y toast compartido
@@ -113,6 +117,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── lru.js               # LruCache acotado con onEvict + RequestGate anti-race-condition
 │   ├── rayen-contracts.js   # Fuente única de verdad (chunking >100d, ReportePDF, estado abierto, eventos)
 │   ├── mmrad.js             # Motor MMRAD RIS + Visualizador Universitas (sesión propia Chrome, cero contraseñas)
+│   ├── syslab.js            # Cliente SYSLAB Mac Mini (Bearer + ngrok-skip-browser-warning, lotes ≤3, PDF ≤4 MiB)
 │   ├── ai/
 │   │   └── providers.js     # Adaptadores directos Anthropic Claude, OpenAI, DeepSeek + guard PHI en salida
 │   └── clinical/            # Dominio clínico ESM puro:
