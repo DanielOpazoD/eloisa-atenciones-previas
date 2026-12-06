@@ -241,8 +241,10 @@ interface EloisaAiProvidersApi {
   readonly AI_PROVIDERS: Readonly<Record<string, EloisaAiProviderMeta>>;
   readonly AI_PROVIDER_LIST: ReadonlyArray<EloisaAiProviderMeta>;
   getAiProvider(providerId: string): EloisaAiProviderMeta | null;
+  resolveStoredModelId(providerId: string, savedModel?: string, isCustom?: boolean): string;
+  isAnthropicSamplingUnsupported(model: string): boolean;
   sanitizeErrorMessage(msg: any, apiKey?: string): string;
-  assertNoObviousPhi(text: string): { safe: boolean; reason?: string };
+  assertNoObviousPhi(text: string): { safe: boolean; violations: string[]; reason?: string };
   buildProviderRequest(opts: Record<string, any>): {
     provider: string;
     model: string;

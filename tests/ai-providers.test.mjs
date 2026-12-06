@@ -6,21 +6,52 @@ const require = createRequire(import.meta.url);
 const AiProviders = require("../lib/ai/providers.js");
 
 test("buildProviderRequest constructs valid Claude, OpenAI (standard + reasoning), and DeepSeek requests", () => {
-  const claude = AiProviders.buildProviderRequest({
+  const anthropicIds = AiProviders.AI_PROVIDERS.anthropic.models.map((m) => m.id);
+  assert.deepEqual(anthropicIds, [
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
+    "claude-fable-5-2",
+    "claude-haiku-5-5",
+  ]);
+  assert.equal(AiProviders.AI_PROVIDERS.anthropic.defaultModel, "claude-sonnet-5-5");
+  assert.equal(AiProviders.resolveStoredModelId("anthropic", "claude-sonnet-4-5", false), "claude-sonnet-5-5");
+  assert.equal(AiProviders.resolveStoredModelId("anthropic", "claude-haiku-4-5", false), "claude-haiku-5-5");
+  assert.equal(AiProviders.resolveStoredModelId("anthropic", "claude-sonnet-4-5", true), "claude-sonnet-4-5");
+
+  const claude55 = AiProviders.buildProviderRequest({
     provider: "anthropic",
     apiKey: "sk-ant-test-key-1234",
-    model: "claude-sonnet-4-5",
+    model: "claude-sonnet-5-5",
     systemPrompt: "Eres un asistente clínico.",
     userPrompt: "Resume el caso.",
     maxTokens: 900,
     temperature: 0.2,
   });
-  assert.equal(claude.url, "https://api.anthropic.com/v1/messages");
-  assert.equal(claude.headers["x-api-key"], "sk-ant-test-key-1234");
-  assert.equal(claude.headers["anthropic-version"], "2023-06-01");
-  assert.equal(claude.headers["anthropic-dangerous-direct-browser-access"], "true");
-  assert.equal(claude.body.system, "Eres un asistente clínico.");
-  assert.equal(claude.body.max_tokens, 900);
+  assert.equal(claude55.url, "https://api.anthropic.com/v1/messages");
+  assert.equal(claude55.headers["x-api-key"], "sk-ant-test-key-1234");
+  assert.equal(claude55.headers["anthropic-version"], "2023-06-01");
+  assert.equal(claude55.headers["anthropic-dangerous-direct-browser-access"], "true");
+  assert.equal(claude55.body.system, "Eres un asistente clínico.");
+  assert.equal(claude55.body.max_tokens, 900);
+  assert.equal("temperature" in claude55.body, false, "Claude 5.5 must omit deprecated temperature param");
+
+  const claudeFable = AiProviders.buildProviderRequest({
+    provider: "anthropic",
+    apiKey: "sk-ant-test-key-1234",
+    model: "claude-fable-5-2",
+    userPrompt: "Analiza.",
+    temperature: 0,
+  });
+  assert.equal("temperature" in claudeFable.body, false, "Claude Fable 5.2 must omit temperature param");
+
+  const claudeLegacy = AiProviders.buildProviderRequest({
+    provider: "anthropic",
+    apiKey: "sk-ant-test-key-1234",
+    model: "claude-sonnet-4-5",
+    userPrompt: "Resume.",
+    temperature: 0.2,
+  });
+  assert.equal(claudeLegacy.body.temperature, 0.2);
 
   const openaiStd = AiProviders.buildProviderRequest({
     provider: "openai",

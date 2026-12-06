@@ -374,6 +374,8 @@ const aiAssistantModal = createAiAssistantModal({
   loadStoredValue,
   saveStoredValue,
   removeStoredValue,
+  loadSyncedValue,
+  saveSyncedValue,
   loadSessionValue,
   saveSessionValue,
   removeSessionValue,

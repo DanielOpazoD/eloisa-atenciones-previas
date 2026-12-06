@@ -4,8 +4,11 @@
  * Supports:
  *  - Zero-cost offline workflow: inspect exact de-identified Markdown/JSON and copy in 1 click
  *    for external LLM web UIs without configuring any API key.
- *  - Direct BYOK API workflow: Anthropic Claude, OpenAI, and DeepSeek routed directly through
- *    the MV3 Service Worker with least-privilege optional host permissions and fail-closed PHI gates.
+ *  - Direct BYOK API workflow: Anthropic Claude (Sonnet 5.5, Opus 5.5, Fable 5.2, Haiku 5.5),
+ *    OpenAI, and DeepSeek routed directly through the MV3 Service Worker with least-privilege
+ *    optional host permissions and fail-closed PHI gates.
+ *  - Per-task saved custom prompts (Resumen, Evolución, Fármacos, Interconsulta, Pregunta libre)
+ *    persisted cleanly without PHI and restorable to clinical defaults in 1 click.
  *
  * Strictly XSS-safe (`textContent` / DOM nodes only) and zero direct browser extension API calls
  * (all platform IO is injected through `ui/bridge.js`).
@@ -14,6 +17,7 @@ import { el, svgIcon, copyTextToClipboard, createFocusRestorer } from "./dom.js"
 
 export const AI_CONFIG_META_KEY = "eloisa_ap_ai_config_v1";
 export const AI_KEY_STORAGE_KEY = "eloisa_ap_ai_keys_v1";
+export const AI_PROMPTS_STORAGE_KEY = "eloisa_ap_ai_prompts_v1";
 
 /**
  * Renders bold inline spans (`**text**`) strictly as Text + <strong> DOM nodes (XSS-safe).
@@ -106,6 +110,22 @@ export function renderSafeMarkdownNodes(markdown) {
 }
 
 /**
+ * Compact display label for the currently selected model (e.g. "Sonnet 5.5").
+ * @param {any} provider
+ * @param {string} activeModel
+ */
+function formatCompactModelLabel(provider, activeModel) {
+  const preset = provider?.models?.find((m) => m.id === activeModel);
+  if (preset) {
+    return preset.label
+      .replace(/\s*\([^)]*\)\s*$/, "")
+      .replace(/^Claude\s+/i, "")
+      .trim();
+  }
+  return activeModel || provider?.defaultModel || "";
+}
+
+/**
  * @param {{
  *   modalEl: HTMLElement,
  *   clinical: typeof import("../lib/clinical/index.js"),
@@ -117,6 +137,8 @@ export function renderSafeMarkdownNodes(markdown) {
  *   loadStoredValue?: (key: string) => Promise<any>,
  *   saveStoredValue?: (key: string, val: any) => any,
  *   removeStoredValue?: (key: string) => Promise<any>,
+ *   loadSyncedValue?: (key: string) => Promise<any>,
+ *   saveSyncedValue?: (key: string, val: any) => Promise<any>,
  *   loadSessionValue?: (key: string) => Promise<any>,
  *   saveSessionValue?: (key: string, val: any) => Promise<any>,
  *   removeSessionValue?: (key: string) => Promise<any>,
@@ -137,6 +159,8 @@ export function createAiAssistantModal({
   loadStoredValue = async () => undefined,
   saveStoredValue = () => {},
   removeStoredValue = async () => {},
+  loadSyncedValue = null,
+  saveSyncedValue = null,
   loadSessionValue = async () => undefined,
   saveSessionValue = async () => true,
   removeSessionValue = async () => {},
@@ -158,7 +182,17 @@ export function createAiAssistantModal({
   let selectedTaskId = "summary";
   let customQuestion = "";
   let configExpanded = false;
+  /** @type {"api"|"prompts"} */
+  let configTab = "api";
   let previewExpanded = false;
+  let showApiKey = false;
+
+  // Saved custom prompts per task id (`summary`, `evolution_draft`, `med_review`, `referral_draft`, `custom`)
+  /** @type {Record<string, string>} */
+  let customPrompts = {};
+  let promptEditorTaskId = "summary";
+  let promptEditorDraft = "";
+  let promptEditorDirty = false;
 
   // Provider configuration state (keys live only in RAM or user-opted storage)
   let providerId = "anthropic";
@@ -194,6 +228,28 @@ export function createAiAssistantModal({
     return String(apiKeysByProvider[getActiveProvider().id] || "").trim();
   }
 
+  function getTaskPromptInfo(taskId) {
+    if (typeof clinical.resolveAiTaskInstruction === "function") {
+      return clinical.resolveAiTaskInstruction(taskId, customPrompts);
+    }
+    const task = clinical.getAiClinicalTask(taskId);
+    const saved = String(customPrompts[task.id] || "").trim();
+    const isCustom = Boolean(saved) && saved !== task.instruction.trim();
+    return {
+      task,
+      instruction: isCustom ? saved : task.instruction,
+      defaultInstruction: task.instruction,
+      isCustom,
+    };
+  }
+
+  function selectPromptEditorTask(taskId) {
+    const info = getTaskPromptInfo(taskId);
+    promptEditorTaskId = info.task.id;
+    promptEditorDraft = info.instruction;
+    promptEditorDirty = false;
+  }
+
   function getPatientKey(att) {
     if (!att) return "";
     return att.idUsuario > 0
@@ -222,8 +278,34 @@ export function createAiAssistantModal({
       session: currentSession,
       taskId: selectedTaskId,
       customQuestion,
+      customPrompts,
     });
     return lastBundle;
+  }
+
+  async function loadSavedPrompts() {
+    const raw = loadSyncedValue
+      ? await loadSyncedValue(AI_PROMPTS_STORAGE_KEY)
+      : await loadStoredValue(AI_PROMPTS_STORAGE_KEY);
+    customPrompts =
+      typeof clinical.normalizeCustomAiPrompts === "function"
+        ? clinical.normalizeCustomAiPrompts(raw)
+        : raw && typeof raw === "object"
+          ? { ...raw }
+          : {};
+  }
+
+  async function persistSavedPrompts() {
+    const clean =
+      typeof clinical.normalizeCustomAiPrompts === "function"
+        ? clinical.normalizeCustomAiPrompts(customPrompts)
+        : customPrompts;
+    customPrompts = clean;
+    if (saveSyncedValue) {
+      await saveSyncedValue(AI_PROMPTS_STORAGE_KEY, clean);
+    } else {
+      saveStoredValue(AI_PROMPTS_STORAGE_KEY, clean);
+    }
   }
 
   async function loadSavedConfig() {
@@ -232,6 +314,7 @@ export function createAiAssistantModal({
         loadStoredValue(AI_CONFIG_META_KEY),
         loadSessionValue(AI_KEY_STORAGE_KEY),
         loadStoredValue(AI_KEY_STORAGE_KEY),
+        loadSavedPrompts(),
       ]);
 
       if (meta && typeof meta === "object") {
@@ -242,14 +325,19 @@ export function createAiAssistantModal({
           storageMode = meta.storageMode;
         }
         const def = getActiveProvider();
-        if (typeof meta.model === "string" && meta.model.trim()) {
-          const isPreset = def.models.some((m) => m.id === meta.model.trim());
+        const rawSavedModel = typeof meta.model === "string" ? meta.model.trim() : "";
+        const resolvedModel =
+          typeof clinical.resolveStoredModelId === "function"
+            ? clinical.resolveStoredModelId(def.id, rawSavedModel, Boolean(meta.isCustomModel))
+            : rawSavedModel || def.defaultModel;
+        if (resolvedModel) {
+          const isPreset = def.models.some((m) => m.id === resolvedModel);
           if (isPreset) {
-            modelId = meta.model.trim();
+            modelId = resolvedModel;
             customModelId = "";
           } else {
             modelId = "__custom__";
-            customModelId = meta.model.trim();
+            customModelId = resolvedModel;
           }
         } else {
           modelId = def.defaultModel;
@@ -266,8 +354,10 @@ export function createAiAssistantModal({
       // Fall back cleanly to defaults
     }
 
+    selectPromptEditorTask(selectedTaskId);
     hostPermissionGranted = await hasAiHostPermission(getActiveProvider().originPattern);
     configExpanded = !getActiveApiKey();
+    configTab = "api";
   }
 
   async function persistConfig({ showFeedback = true } = {}) {
@@ -276,6 +366,7 @@ export function createAiAssistantModal({
     saveStoredValue(AI_CONFIG_META_KEY, {
       provider: activeProvider.id,
       model: resolvedModel,
+      isCustomModel: modelId === "__custom__",
       storageMode,
     });
 
@@ -305,6 +396,52 @@ export function createAiAssistantModal({
           : "Configuración IA guardada solo en RAM de sesión"
       );
     }
+  }
+
+  async function handleSaveTaskPrompt() {
+    const task = clinical.getAiClinicalTask(promptEditorTaskId);
+    const trimmed = String(promptEditorDraft || "").replace(/\r\n/g, "\n").trim();
+
+    if (trimmed) {
+      const phiCheck = clinical.assertNoObviousPhi(trimmed);
+      if (!phiCheck.safe) {
+        statusTone = "error";
+        statusMsg = `No se guardó el prompt: evita incluir RUT o correos personales (${phiCheck.violations[0]}).`;
+        render();
+        return;
+      }
+    }
+
+    if (!trimmed || trimmed === task.instruction.trim()) {
+      delete customPrompts[task.id];
+      promptEditorDraft = task.instruction;
+    } else {
+      customPrompts[task.id] = trimmed.slice(0, clinical.AI_CUSTOM_PROMPT_MAX_CHARS || 2400);
+      promptEditorDraft = customPrompts[task.id];
+    }
+
+    promptEditorDirty = false;
+    await persistSavedPrompts();
+    rebuildBundle();
+    statusMsg = "";
+    showToast(
+      customPrompts[task.id]
+        ? `Prompt guardado para «${task.label}»`
+        : `Prompt de «${task.label}» restaurado al valor por defecto`
+    );
+    render();
+  }
+
+  async function handleResetTaskPrompt() {
+    const task = clinical.getAiClinicalTask(promptEditorTaskId);
+    delete customPrompts[task.id];
+    promptEditorDraft = task.instruction;
+    promptEditorDirty = false;
+    await persistSavedPrompts();
+    rebuildBundle();
+    statusMsg = "";
+    showToast(`Prompt por defecto restaurado para «${task.label}»`);
+    render();
   }
 
   async function ensureLongitudinalHistory() {
@@ -350,7 +487,6 @@ export function createAiAssistantModal({
         const normalized = rawList
           .map((raw) => clinical.normalizeAttention(raw))
           .filter(Boolean);
-        // Merge current detailed encounter if present so hydrated fields aren't lost
         historyAttentions = normalized.map((item) =>
           item.id === currentAtt.id && currentAtt.detailLoaded ? currentAtt : item
         );
@@ -388,6 +524,7 @@ export function createAiAssistantModal({
       statusTone = "error";
       statusMsg = `Ingresa tu clave API de ${provider.label} antes de probar la conexión.`;
       configExpanded = true;
+      configTab = "api";
       render();
       return;
     }
@@ -447,8 +584,9 @@ export function createAiAssistantModal({
     const apiKey = getActiveApiKey();
     if (!apiKey) {
       configExpanded = true;
+      configTab = "api";
       statusTone = "info";
-      statusMsg = `Configura tu clave API de ${provider.label} para ejecutar directamente, o usa «Copiar caso anonimizado» sin clave API.`;
+      statusMsg = `Configura tu clave API de ${provider.label} para ejecutar directamente, o usa «Copiar para IA» sin clave API.`;
       render();
       return;
     }
@@ -579,6 +717,7 @@ export function createAiAssistantModal({
       ]
     );
 
+    const compactModel = formatCompactModelLabel(provider, getActiveModel());
     const gearBtn = el(
       "button",
       {
@@ -586,8 +725,8 @@ export function createAiAssistantModal({
         type: "button",
         dataset: { aiAction: "toggle-config" },
         title: activeKey
-          ? `API configurada: ${provider.shortLabel} (${getActiveModel()})`
-          : "Configurar proveedor y clave API (opcional)",
+          ? `Configuración IA: ${provider.shortLabel} · ${getActiveModel()} (API y prompts)`
+          : "Configurar modelo, clave API y prompts guardados",
         "aria-expanded": String(configExpanded),
         onClick: () => {
           configExpanded = !configExpanded;
@@ -596,6 +735,10 @@ export function createAiAssistantModal({
       },
       [
         el("span", { text: "⚙" }),
+        el("span", {
+          className: "ai-gear-label",
+          text: activeKey ? `${provider.shortLabel} · ${compactModel}` : "Configurar",
+        }),
         activeKey && el("span", { className: "ai-ready-dot", "aria-hidden": "true" }),
       ]
     );
@@ -631,18 +774,43 @@ export function createAiAssistantModal({
   }
 
   function buildTaskCard(bundle, provider, activeKey, activeTask, isSafe) {
-    const taskChips = clinical.AI_CLINICAL_TASKS.map((task) =>
-      el("button", {
-        className: `ai-task-chip${selectedTaskId === task.id ? " active" : ""}`,
-        type: "button",
-        dataset: { aiTask: task.id },
-        text: task.shortLabel,
-        onClick: () => {
-          selectedTaskId = task.id;
-          render();
+    const activePromptInfo = getTaskPromptInfo(selectedTaskId);
+
+    const taskChips = clinical.AI_CLINICAL_TASKS.map((task) => {
+      const hasCustom = Boolean(customPrompts[task.id]);
+      return el(
+        "button",
+        {
+          className: `ai-task-chip${selectedTaskId === task.id ? " active" : ""}`,
+          type: "button",
+          dataset: { aiTask: task.id },
+          title: hasCustom ? `${task.label} (usa prompt personalizado)` : task.label,
+          onClick: () => {
+            selectedTaskId = task.id;
+            if (!promptEditorDirty) selectPromptEditorTask(task.id);
+            render();
+          },
         },
-      })
-    );
+        [
+          el("span", { text: task.shortLabel }),
+          hasCustom && el("span", { className: "ai-chip-custom-dot", "aria-hidden": "true" }),
+        ]
+      );
+    });
+
+    const editPromptBtn = el("button", {
+      className: `ai-inline-link-btn${activePromptInfo.isCustom ? " is-custom" : ""}`,
+      type: "button",
+      dataset: { aiAction: "edit-task-prompt" },
+      title: `Editar y guardar el prompt para «${activeTask.label}»`,
+      text: activePromptInfo.isCustom ? "✎ Prompt personalizado" : "✎ Editar prompt",
+      onClick: () => {
+        selectPromptEditorTask(selectedTaskId);
+        configExpanded = true;
+        configTab = "prompts";
+        render();
+      },
+    });
 
     const questionArea = el("textarea", {
       className: "ai-textarea",
@@ -650,7 +818,7 @@ export function createAiAssistantModal({
       placeholder:
         selectedTaskId === "custom"
           ? "Ej: ¿Qué exámenes prioritarios faltan según la evolución renal y terapia actual?"
-          : "Indicación adicional opcional (se anonimiza automáticamente antes de enviar)…",
+          : "Indicación puntual adicional opcional (se anonimiza automáticamente)…",
       value: customQuestion,
       onInput: (e) => {
         customQuestion = e.target.value;
@@ -758,36 +926,45 @@ export function createAiAssistantModal({
 
     return el("section", { className: "ai-card" }, [
       el("div", { className: "ai-task-chips" }, taskChips),
-      el("div", { className: "ai-task-desc", text: activeTask.description }),
+      el("div", { className: "ai-task-meta-row" }, [
+        el("div", { className: "ai-task-desc", text: activeTask.description }),
+        editPromptBtn,
+      ]),
       questionArea,
       el("div", { className: "ai-run-row" }, actionRowChildren),
     ]);
   }
 
-  function buildConfigDrawer(provider, activeKey) {
-    const providerSelect = el(
-      "select",
-      {
-        className: "ai-select",
-        dataset: { aiInput: "provider" },
-        onChange: async (e) => {
-          providerId = e.target.value;
-          const nextDef = getActiveProvider();
-          modelId = nextDef.defaultModel;
-          customModelId = "";
-          hostPermissionGranted = await hasAiHostPermission(nextDef.originPattern);
-          render();
-        },
-      },
-      clinical.AI_PROVIDER_LIST.map((p) =>
-        el("option", {
-          value: p.id,
-          text: p.label,
-          selected: p.id === provider.id || undefined,
-        })
-      )
+  function buildApiConfigTab(provider, activeKey) {
+    const providerPills = el(
+      "div",
+      { className: "ai-provider-pills", role: "group", "aria-label": "Proveedor de IA" },
+      clinical.AI_PROVIDER_LIST.map((p) => {
+        const hasKey = Boolean(String(apiKeysByProvider[p.id] || "").trim());
+        return el(
+          "button",
+          {
+            className: `ai-provider-pill${p.id === provider.id ? " active" : ""}`,
+            type: "button",
+            dataset: { aiProvider: p.id },
+            onClick: async () => {
+              if (providerId === p.id) return;
+              providerId = p.id;
+              const nextDef = getActiveProvider();
+              modelId = nextDef.defaultModel;
+              customModelId = "";
+              showApiKey = false;
+              hostPermissionGranted = await hasAiHostPermission(nextDef.originPattern);
+              render();
+            },
+          },
+          [
+            el("span", { text: p.shortLabel }),
+            hasKey && el("span", { className: "ai-pill-dot", "aria-hidden": "true" }),
+          ]
+        );
+      })
     );
-    /** @type {any} */ (providerSelect).value = provider.id;
 
     const modelOptions = [
       ...provider.models.map((m) =>
@@ -818,8 +995,8 @@ export function createAiAssistantModal({
     /** @type {any} */ (modelSelect).value = modelId;
 
     const keyInput = el("input", {
-      className: "ai-input",
-      type: "password",
+      className: "ai-input ai-key-input",
+      type: showApiKey ? "text" : "password",
       autocomplete: "off",
       spellcheck: "false",
       placeholder: provider.keyPlaceholder,
@@ -830,6 +1007,21 @@ export function createAiAssistantModal({
       },
     });
     /** @type {any} */ (keyInput).value = activeKey;
+
+    const toggleKeyBtn = el(
+      "button",
+      {
+        className: "ai-key-reveal-btn",
+        type: "button",
+        title: showApiKey ? "Ocultar clave API" : "Mostrar clave API",
+        "aria-label": showApiKey ? "Ocultar clave API" : "Mostrar clave API",
+        onClick: () => {
+          showApiKey = !showApiKey;
+          render();
+        },
+      },
+      [svgIcon(showApiKey ? "eyeOff" : "eye", 13)]
+    );
 
     const storageSelect = el(
       "select",
@@ -856,8 +1048,14 @@ export function createAiAssistantModal({
     /** @type {any} */ (storageSelect).value = storageMode;
 
     const configFields = [
-      el("label", { className: "ai-field" }, [el("span", { text: "Proveedor API" }), providerSelect]),
-      el("label", { className: "ai-field" }, [el("span", { text: "Modelo" }), modelSelect]),
+      el("div", { className: "ai-field full" }, [
+        el("span", { text: "Proveedor API" }),
+        providerPills,
+      ]),
+      el("label", { className: "ai-field full" }, [
+        el("span", { text: `Modelo (${provider.label})` }),
+        modelSelect,
+      ]),
     ];
 
     if (modelId === "__custom__") {
@@ -881,17 +1079,26 @@ export function createAiAssistantModal({
     }
 
     configFields.push(
-      el("label", { className: "ai-field" }, [
-        el("span", { text: `Clave API (${provider.shortLabel})` }),
-        keyInput,
+      el("div", { className: "ai-field full" }, [
+        el("div", { className: "ai-field-head" }, [
+          el("span", { text: `Clave API (${provider.shortLabel})` }),
+          el("a", {
+            className: "ai-docs-link",
+            href: provider.docsUrl,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            text: "Obtener clave ↗",
+          }),
+        ]),
+        el("div", { className: "ai-key-wrap" }, [keyInput, toggleKeyBtn]),
       ]),
-      el("label", { className: "ai-field" }, [
+      el("label", { className: "ai-field full" }, [
         el("span", { text: "Persistencia de clave" }),
         storageSelect,
       ]),
       el("div", { className: "ai-config-actions" }, [
         el("button", {
-          className: "ai-mini-btn",
+          className: "ai-mini-btn ai-mini-btn-primary",
           type: "button",
           dataset: { aiAction: "save-config" },
           text: "Guardar",
@@ -924,9 +1131,119 @@ export function createAiAssistantModal({
       ]),
       el("div", {
         className: "ai-config-note",
-        text: `Conexión directa HTTPS desde la extensión hacia ${provider.endpoint} (sin servidores intermedios). Eloísa nunca tiene acceso a tu clave API.`,
+        text: `Conexión directa HTTPS hacia ${provider.endpoint} (sin servidores intermedios). Eloísa nunca tiene acceso a tu clave API.`,
       })
     );
+
+    return el("div", { className: "ai-config-grid" }, configFields);
+  }
+
+  function buildPromptsConfigTab() {
+    const info = getTaskPromptInfo(promptEditorTaskId);
+    const maxLen = clinical.AI_CUSTOM_PROMPT_MAX_CHARS || 2400;
+    const isDifferentFromDefault =
+      promptEditorDraft.replace(/\r\n/g, "\n").trim() !== info.defaultInstruction.trim();
+    const charCountEl = el("span", {
+      className: "ai-prompt-count",
+      text: `${promptEditorDraft.length}/${maxLen}`,
+    });
+
+    const promptTaskPills = el(
+      "div",
+      { className: "ai-prompt-task-pills", role: "tablist", "aria-label": "Tipo de documento" },
+      clinical.AI_CLINICAL_TASKS.map((task) => {
+        const hasCustom = Boolean(customPrompts[task.id]);
+        return el(
+          "button",
+          {
+            className: `ai-prompt-task-pill${promptEditorTaskId === task.id ? " active" : ""}`,
+            type: "button",
+            role: "tab",
+            "aria-selected": String(promptEditorTaskId === task.id),
+            dataset: { aiPromptTask: task.id },
+            onClick: () => {
+              selectPromptEditorTask(task.id);
+              render();
+            },
+          },
+          [
+            el("span", { text: task.shortLabel }),
+            hasCustom && el("span", { className: "ai-pill-dot", "aria-hidden": "true" }),
+          ]
+        );
+      })
+    );
+
+    const promptTextarea = el("textarea", {
+      className: "ai-textarea ai-prompt-textarea",
+      dataset: { aiInput: "taskPrompt" },
+      maxlength: String(maxLen),
+      rows: "7",
+      placeholder: info.defaultInstruction,
+      value: promptEditorDraft,
+      onInput: (e) => {
+        promptEditorDraft = e.target.value;
+        promptEditorDirty = true;
+        charCountEl.textContent = `${promptEditorDraft.length}/${maxLen}`;
+      },
+    });
+    /** @type {any} */ (promptTextarea).value = promptEditorDraft;
+
+    const statusBadgeText = info.isCustom
+      ? promptEditorDirty
+        ? "Personalizado · sin guardar"
+        : "Personalizado guardado"
+      : promptEditorDirty
+        ? "Editado · sin guardar"
+        : "Por defecto";
+
+    return el("div", { className: "ai-prompts-panel" }, [
+      promptTaskPills,
+      el("div", { className: "ai-field-head" }, [
+        el("span", { className: "ai-prompt-title", text: `Prompt · ${info.task.label}` }),
+        el("div", { className: "ai-prompt-badges" }, [
+          el("span", {
+            className: `ai-details-badge${info.isCustom ? " ok" : ""}`,
+            text: statusBadgeText,
+          }),
+          charCountEl,
+        ]),
+      ]),
+      promptTextarea,
+      el("div", { className: "ai-config-actions" }, [
+        el("button", {
+          className: "ai-mini-btn ai-mini-btn-primary",
+          type: "button",
+          dataset: { aiAction: "save-prompt" },
+          text: "Guardar prompt",
+          onClick: () => handleSaveTaskPrompt(),
+        }),
+        el("button", {
+          className: "ai-mini-btn",
+          type: "button",
+          disabled: !info.isCustom && !isDifferentFromDefault,
+          dataset: { aiAction: "reset-prompt" },
+          text: "Restaurar por defecto",
+          onClick: () => handleResetTaskPrompt(),
+        }),
+      ]),
+      el("div", {
+        className: "ai-config-note",
+        text:
+          info.task.id === "custom"
+            ? "Este prompt define el estilo base de tus preguntas libres; la consulta puntual del paciente se escribe abajo."
+            : "Cada tipo guarda su propio prompt sin datos de pacientes y se usa automáticamente al generar o copiar.",
+      }),
+    ]);
+  }
+
+  function buildConfigDrawer(provider, activeKey) {
+    const customCount = Object.keys(customPrompts).length;
+    const statusText = activeKey
+      ? hostPermissionGranted
+        ? "Lista"
+        : "Falta permiso"
+      : "Sin clave";
 
     return el(
       "section",
@@ -935,18 +1252,42 @@ export function createAiAssistantModal({
         dataset: { aiDrawer: "config" },
       },
       [
-        el("div", { className: "ai-drawer-meta" }, [
-          el("span", { text: `API · ${provider.shortLabel} (${getActiveModel()})` }),
+        el("div", { className: "ai-drawer-meta ai-config-tabs-bar" }, [
+          el("div", { className: "ai-config-tabs", role: "tablist" }, [
+            el("button", {
+              className: `ai-config-tab${configTab === "api" ? " active" : ""}`,
+              type: "button",
+              role: "tab",
+              "aria-selected": String(configTab === "api"),
+              dataset: { aiConfigTab: "api" },
+              text: "API y modelo",
+              onClick: () => {
+                configTab = "api";
+                render();
+              },
+            }),
+            el("button", {
+              className: `ai-config-tab${configTab === "prompts" ? " active" : ""}`,
+              type: "button",
+              role: "tab",
+              "aria-selected": String(configTab === "prompts"),
+              dataset: { aiConfigTab: "prompts" },
+              text: customCount > 0 ? `Prompts (${customCount})` : "Prompts",
+              onClick: () => {
+                configTab = "prompts";
+                if (!promptEditorDirty) selectPromptEditorTask(selectedTaskId);
+                render();
+              },
+            }),
+          ]),
           el("span", {
             className: `ai-details-badge${activeKey ? " ok" : ""}`,
-            text: activeKey
-              ? hostPermissionGranted
-                ? "Lista"
-                : "Falta permiso"
-              : "Sin clave",
+            text: statusText,
           }),
         ]),
-        el("div", { className: "ai-config-grid" }, configFields),
+        configTab === "prompts"
+          ? buildPromptsConfigTab()
+          : buildApiConfigTab(provider, activeKey),
       ]
     );
   }
@@ -1060,6 +1401,8 @@ export function createAiAssistantModal({
     statusMsg = "";
     busy = false;
     testingConn = false;
+    showApiKey = false;
+    promptEditorDirty = false;
     openFlag = true;
     modalEl.classList.remove("hidden");
 
@@ -1080,6 +1423,8 @@ export function createAiAssistantModal({
     openFlag = false;
     busy = false;
     testingConn = false;
+    showApiKey = false;
+    promptEditorDirty = false;
     if (modalEl) {
       modalEl.classList.add("hidden");
       modalEl.textContent = "";
