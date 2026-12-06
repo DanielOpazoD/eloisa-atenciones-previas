@@ -7,6 +7,7 @@
  * - Bounded in-memory RAM cache purged on logout/clinician switch.
  */
 import { el, svgIcon, createFocusRestorer } from "./dom.js";
+import { base64ToUint8Array, sanitizeDownloadFileName } from "./binary.js";
 import {
   MMRAD_HOME_URL,
   MMRAD_DASHBOARD_URL,
@@ -19,13 +20,8 @@ import Contracts from "../lib/clinical/contracts.js";
 
 const { ERROR_CODES } = Contracts;
 
-function base64ToUint8Array(base64) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+function sanitizeFileName(raw) {
+  return sanitizeDownloadFileName(raw, "informe_mmrad");
 }
 
 function modalityTone(mod) {
@@ -88,15 +84,6 @@ function estadoBadgeTone(exam) {
   if (/\b(?:validado|informado|firmado)\b/.test(norm)) return "badge-teal";
   if (/(?:por\s*informar|pendiente)/.test(norm)) return "badge-amber";
   return "badge-slate";
-}
-
-function sanitizeFileName(raw) {
-  return String(raw || "informe_mmrad")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9._-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 80);
 }
 
 /**

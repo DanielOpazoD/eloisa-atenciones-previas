@@ -8,6 +8,7 @@
  * - Bounded in-memory RAM cache purged on logout/clinician switch.
  */
 import { el, svgIcon, createFocusRestorer } from "./dom.js";
+import { base64ToUint8Array, sanitizeDownloadFileName } from "./binary.js";
 import {
   DEFAULT_SYSLAB_BASE_URL,
   SYSLAB_MIN_TOKEN_LENGTH,
@@ -34,22 +35,8 @@ const { ERROR_CODES } = Contracts;
 export const SYSLAB_CONFIG_META_KEY = "eloisa_ap_syslab_config_v1";
 export const SYSLAB_TOKEN_KEY = "eloisa_ap_syslab_token_v1";
 
-function base64ToUint8Array(base64) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
 function sanitizeFileName(raw) {
-  return String(raw || "laboratorio_syslab")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9._-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 80);
+  return sanitizeDownloadFileName(raw, "laboratorio_syslab");
 }
 
 function formatCompactOrderDateLabel(order) {
