@@ -35,7 +35,7 @@ Ver [docs/ARCHITECTURE_MAP.md](docs/ARCHITECTURE_MAP.md) para el catálogo compl
 
 - **Presupuesto de tamaño:** apunta a **200–650 líneas por archivo**. Antes de hacer crecer un archivo por encima de **800–900 líneas**, extrae la lógica pura o la subvista cohesiva a un módulo hermano en lugar de apilar funciones.
 - **Fuente única de verdad:** si una lógica aparece en 2 vistas (menús `▾`, normalización de adjuntos, utilidades binarias), unifícala en un helper compartido en lugar de copiar y pegar.
-- **Tokens CSS obligatorios:** en `styles/*.css` del Side Panel usa variables de `styles/tokens.css` (`--white`, `--slate-*`, `--teal-*`, `--surface-*`, `--amber-*`) para garantizar soporte automático de tema claro y oscuro.
+- **Tokens CSS obligatorios:** en `styles/*.css` del Side Panel usa variables de `styles/tokens.css` (`--white`, `--slate-*`, `--teal-*`, `--surface-*`, `--tone-*`, `--amber-*`) para garantizar soporte automático de tema claro y oscuro (salvo superficies de papel imprimible como `.document-paper`).
 - **Contratos de dominio:** no inventes campos de API de Eloísa/MMRAD/SYSLAB/Exalab; verifica siempre en `lib/rayen-contracts.js`, `docs/ARCHITECTURE_MAP.md` o fixtures reales.
 - **Pruebas obligatorias:** todo bugfix o feature agrega prueba sintética (0 PHI) en `tests/`. Si toca UI visual relevante, verifica también con captura real en Chromium headless antes de mergear.
 
@@ -57,8 +57,9 @@ node --input-type=module --check < sidepanel.js
 ! git grep -nE '(^|[^a-zA-Z0-9_])chrome\.' -- sidepanel.js 'ui/*.js' 'lib/clinical/*.js' ':!ui/bridge.js'
 ! git grep -nE '(^|[^a-zA-Z0-9_])state\.[a-zA-Z0-9_]+([[:space:]]*=[^=]|\.(set|delete|add|clear|push|splice)[[:space:]]*\()' -- sidepanel.js 'ui/*.js' ':!ui/store.js'
 
-# 3. Tipado estático JSDoc (sin build) + Suite completa
+# 3. Tipado estático JSDoc (global + strictNullChecks en núcleo) + Suite completa
 npx --yes -p typescript tsc -p jsconfig.json --noEmit
+npx --yes -p typescript tsc -p jsconfig.strict.json --noEmit
 node --test tests/*.test.mjs
 ```
 

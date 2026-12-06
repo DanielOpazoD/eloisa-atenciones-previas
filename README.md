@@ -2,7 +2,7 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v5.5.1`)
+## Funcionalidades principales (`v6.0.0`)
 
 - **Menús desplegables `▾` unificados en `Rx`, `OA`, `IC`, `Ex` y `Adj` + Adjuntos clínicos clasificados (`v5.4.3`–`v5.5.1`):**
   - **Todas las etiquetas con múltiples archivos** muestran menú desplegable `▾` en lista, visor clínico y cronología (`ui/doc-menus.js`) para abrir/imprimir cada documento individualmente o todos juntos, con alineación automática en los bordes del panel.
@@ -21,7 +21,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 - **Resultados Exalab SSMO (`v5.3.0`–`v5.3.1`).** Abre una atención y elige **Acciones clínicas → Resultados Exalab SSMO**, o busca Exalab en `Ctrl/Cmd + K`. En **Abrir Exalab**, ingresa con ClaveÚnica desde el mismo perfil de Chrome. Vuelve a la atención, elige el período y pulsa **Consultar folios**. Chrome pide acceso opcional al portal en la primera consulta o comprobación. **Ver PDF** abre el informe original tras verificar que corresponde al RUT de esa atención. El comando **Comprobar sesión de Exalab** verifica el acceso sin consultar un paciente.
 
 - **🧪 Integración Laboratorio SYSLAB minimalista + Párrafo clínico ultra-resumido (`v5.1.0`–`v5.2.0`):**
-  - **Resultados de laboratorio SYSLAB (`📋+ ▾` → *Resultados Lab SYSLAB* o `Ctrl/Cmd + K`):** usa `optional_host_permissions` bajo demanda para el túnel HTTPS del puente local (`https://elm-rented-cinnamon.ngrok-free.dev/*`) y autenticación `Authorization: Bearer <SYSLAB_EXTENSION_TOKEN>` + cabecera `ngrok-skip-browser-warning: true` (el token nunca se sube al código ni se sincroniza a `chrome.storage.sync`; se guarda en **solo RAM de sesión** por defecto o en este navegador si el clínico lo elige).
+  - **Resultados de laboratorio SYSLAB (`📋+ ▾` → *Resultados Lab SYSLAB* o `Ctrl/Cmd + K`):** usa `optional_host_permissions` bajo demanda para el túnel HTTPS del puente local (`https://*.ngrok-free.dev/*`) y autenticación `Authorization: Bearer <SYSLAB_EXTENSION_TOKEN>` + cabecera `ngrok-skip-browser-warning: true` (el token nunca se sube al código ni se sincroniza a `chrome.storage.sync`; se guarda en **solo RAM de sesión** por defecto o en este navegador si el clínico lo elige).
   - **Presentación minimalista y Párrafo ultra-resumido en 1 clic (`⚡ Párrafo` / `📋 Copiar párrafo` / `✎ A Anamnesis`):** tarjetas compactas sin ruido crudo de firmas de validación, normalización real de SYSLAB HHR (`o/o` → `%`, `10^3/ul`, separación sangre/orina para `RAC`/`RPC` y separador de miles chileno), filtros **`Esenciales | Alterados | Todos`**, generador de párrafo clínico ultra-resumido (`HTO 44% RGB 8900 PMN 70% BUN 30 Creat 1.2 ... PCR 50 mg/L Troponina US ...`) con botón directo **`✎ A Anamnesis`** en atenciones abiertas, comparador cronológico deduplicado de **2 a 3 órdenes** y **PDF oficial** (≤ 4 MiB) en visor integrado con protección keepalive MV3.
 
 - **Estética clínica serena + Integración Imágenes e Informes MMRAD (`v5.0.0`):**
@@ -157,8 +157,9 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 ├── ui/
 │   ├── bridge.js            # Frontera ÚNICA para APIs chrome.* (runtime, storage local/sync/session, tabs, permissions)
 │   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, createDropdownMenu, debounce
-│   ├── doc-menus.js         # Constructores unificados de menús desplegables (Rx, OA, IC, Ex, Adj)
+│   ├── doc-menus.js / binary.js # Menús desplegables unificados (Rx, OA, IC, Ex, Adj) y utilidades binarias
 │   ├── store.js             # Estado canónico reactivo con slices sucios
+│   ├── modal-registry.js    # Registro central de los 10 modales clínicos y enrutador de acciones
 │   ├── session-cache.js     # Caché RAM de sesión (TTL 4h, aislamiento por profesional, cero disco)
 │   ├── encrypted-vault.js   # Bóveda local cifrada AES-GCM 256 (IndexedDB) solo para atenciones cerradas (TTL 72h, purga en logout)
 │   ├── ai-key-vault.js      # Bóveda nube cifrada PBKDF2/AES-GCM para claves API IA en storage.sync (cero texto plano)
@@ -167,22 +168,22 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
 │   ├── pdf-viewer.js / print-document.js / print-host.js
 │   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
-│   ├── document-generator.js / document-signing-assets.js # Hoja viva editable A4/Carta + firma/timbre en IndexedDB
-│   ├── ai-assistant-modal.js # Modal Asistente IA sin ID + bóveda Sync + prompts guardados + puente a Anamnesis
+│   ├── document-generator.js / document-sheet-view.js / document-signing-assets.js # Hoja viva editable A4/Carta + firma/timbre en IndexedDB
+│   ├── ai-assistant-modal.js / ai-config-store.js / ai-config-panel.js # Asistente IA sin ID + bóveda Sync + prompts guardados
 │   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
-│   ├── mmrad-modal.js / syslab-modal.js / exalab-client.js / exalab-modal.js
+│   ├── mmrad-modal.js / syslab-modal.js / syslab-results-view.js / exalab-client.js / exalab-modal.js
 │   ├── patient-extras.js    # Gestor RAM LRU de previsión, teléfonos, FarmacoEnUso y apertura SAS de adjuntos
 │   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
 │   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
 │   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
 │   ├── timeline-view.js / shortcuts.js / list-view.js / detail-header.js / detail-view.js
-├── styles/                  # CSS por capas (tokens, layout, list, detail, modal, orders, document-generator, ai)
+├── styles/                  # CSS por capas (tokens, layout, list, detail, modal, mmrad, syslab, orders, document-generator, ai)
 ├── sidepanel.html / .css / .js
 ├── docs/
-│   ├── ARCHITECTURE_MAP.md  # Mapa completo de capas, contratos de escritura (Anamnesis/Receta/OA/Cierre) y hoja de ruta v4.x
+│   ├── ARCHITECTURE_MAP.md  # Mapa completo de capas, contratos de escritura (Anamnesis/Receta/OA/Cierre) y evolución v4–v6
 │   └── SMOKE_CHECKLIST.md   # Checklist de humo manual de 2 minutos en Eloísa real antes de etiquetar una versión
 └── tests/                   # Suite unitaria en Node 22 + fake-dom compartido (sin build step ni deps)
 ```
@@ -198,6 +199,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 
 ```bash
 npx --yes -p typescript tsc -p jsconfig.json --noEmit
+npx --yes -p typescript tsc -p jsconfig.strict.json --noEmit
 node --test tests/*.test.mjs
 ```
 

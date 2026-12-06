@@ -9,64 +9,31 @@ import {
   callEloisaBridge,
   openOrFocusEloisaTab,
   openUrlInNewTab,
-  loadStoredValue,
-  saveStoredValue,
-  removeStoredValue,
   loadSyncedValue,
   saveSyncedValue,
-  removeSyncedValue,
   subscribeSyncedChanges,
   loadSessionValue,
   saveSessionValue,
-  removeSessionValue,
   clearSessionStorage,
-  hasAiHostPermission,
-  requestAiHostPermission,
-  callAiCompletion,
-  testAiConnection,
-  hasMmradPermission,
-  requestMmradPermission,
-  searchMmradExams,
-  fetchMmradReport,
-  fetchMmradPdf,
-  hasSyslabPermission,
-  requestSyslabPermission,
-  checkSyslabHealth,
-  searchSyslabExams,
-  fetchSyslabDetails,
-  fetchSyslabPdf,
-  requestExalabPermission,
   subscribeSessionBroadcast,
   subscribeActivePatientBroadcast,
   getExtensionAssetUrl,
   getExtensionVersion,
   isSyncStorageAvailable,
   loadPdfLib,
-  loadHhrLogoDataUrl,
-  loadNeutralLogoDataUrl,
 } from "./ui/bridge.js";
 import { createStore, PREFS_KEY } from "./ui/store.js";
 import { createListView } from "./ui/list-view.js";
 import { createDetailView } from "./ui/detail-view.js";
 import { createFilterBar } from "./ui/filter-bar.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
-import { createLabOrderModal } from "./ui/lab-order-modal.js";
-import { createImagingOrderModal } from "./ui/imaging-order-modal.js";
-import { createDocumentGenerator } from "./ui/document-generator.js";
-import { createDocumentSigningStore } from "./ui/document-signing-assets.js";
-import { createAiAssistantModal } from "./ui/ai-assistant-modal.js";
-import { createAnamnesisEditorModal } from "./ui/anamnesis-editor-modal.js";
+import { createModalRegistry } from "./ui/modal-registry.js";
 import { createPrintController } from "./ui/print-document.js";
 import { createSessionCache } from "./ui/session-cache.js";
 import { computeClinicianScope, createEncryptedVault } from "./ui/encrypted-vault.js";
 import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
 import { createCommandPalette, buildSidePanelCommands } from "./ui/command-palette.js";
-import { createRxTextModal } from "./ui/rx-text-modal.js";
-import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
-import { createMmradModal } from "./ui/mmrad-modal.js";
-import { createSyslabModal } from "./ui/syslab-modal.js";
-import { createExalabModal } from "./ui/exalab-modal.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
 import { buildExtensionHealthReport } from "./ui/health-status.js";
@@ -320,250 +287,26 @@ function syncHistorySummaryBadge() {
       : "Resumen longitudinal instantáneo del paciente (sin IA)";
 }
 
-const labOrderModal = createLabOrderModal({
-  modalEl: dom.labOrderModal,
+const modalRegistry = createModalRegistry({
+  dom,
+  store,
   clinical: C,
+  LruCache,
   pdfViewer,
-  loadLogoDataUrl: loadHhrLogoDataUrl,
-  loadStoredGroups: () => loadSyncedValue(C.LAB_GROUPS_STORAGE_KEY),
-  saveStoredGroups: (groups) => {
-    saveSyncedValue(C.LAB_GROUPS_STORAGE_KEY, groups).catch(() => {});
-  },
-  loadPatientProfile: async (att) => {
-    const extras = await patientExtras.load(att);
-    return extras ? extras.profile : null;
-  },
+  patientExtras,
+  computeClinicianScope,
+  callEloisaBridge,
+  openUrlInNewTab,
+  copyWithToast,
   showToast,
-});
-
-const imagingOrderModal = createImagingOrderModal({
-  modalEl: dom.imagingOrderModal,
-  clinical: C,
-  pdfViewer,
-  getAssetUrl: getExtensionAssetUrl,
-  loadPdfLib,
-  showToast,
-});
-
-const documentGenerator = createDocumentGenerator({
-  dialog: dom.documentGenerator,
-  getContext: () => ({
-    attention: store.findAttentionById(store.getDisplayedAttentionId()),
-    scope: computeClinicianScope(state.session),
-    screenPatient: state.activePatientOnScreen,
-  }),
-  signingStore: createDocumentSigningStore(),
-  loadLogo: (variant) => variant === "hhr" ? loadHhrLogoDataUrl() : loadNeutralLogoDataUrl(),
-  printHtml: pdfViewer.printHtmlString,
-  showToast,
-});
-
-const anamnesisEditorModal = createAnamnesisEditorModal({
-  modalEl: dom.anamnesisEditorModal,
-  clinical: C,
-  callBridge: callEloisaBridge,
   onSessionExpired: (msg) => handleSessionLost(msg),
-  onSaved: ({ att, record, motivo, historia }) => {
-    store.applySavedAnamnesis({
-      attId: record?.id || att?.id || 0,
-      idCita: record?.idCita || att?.idCita || 0,
-      motivo,
-      historia,
-    });
-    if (state.mode === "mine") {
-      dataLoader.scheduleSessionCacheSync();
-    }
-  },
-  showToast,
-});
-
-const aiAssistantModal = createAiAssistantModal({
-  modalEl: dom.aiAssistantModal,
-  clinical: C,
-  callBridge: callEloisaBridge,
-  callAiCompletion,
-  testAiConnection,
-  hasAiHostPermission,
-  requestAiHostPermission,
-  loadStoredValue,
-  saveStoredValue,
-  removeStoredValue,
-  loadSyncedValue,
-  saveSyncedValue,
-  removeSyncedValue,
-  isSyncStorageAvailable,
-  loadSessionValue,
-  saveSessionValue,
-  removeSessionValue,
-  getLoadedPatientAttentions: (att) => {
-    if (!att) return [];
-    const pool =
-      state.mode === "patientHistory" ? state.patientAttentions : state.myAttentions;
-    return pool.filter(
-      (a) =>
-        (att.idUsuario > 0 && a.idUsuario === att.idUsuario) ||
-        (att.rutRaw && a.rutRaw === att.rutRaw)
-    );
-  },
-  onSendToAnamnesisEditor: (att, draftText, draftSourceLabel) => {
-    closeAllModals({ except: anamnesisEditorModal });
-    anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
-  },
-  showToast,
-});
-
-const rxTextModal = createRxTextModal({
-  modalEl: dom.rxTextModal,
-  clinical: C,
-  onCopy: copyWithToast,
-  onPrintPdf: (docs) => pdfViewer.openDocs(docs, 0),
-  getLatestAttention: (attId) => store.findAttentionById(attId),
-});
-
-const patientSummaryModal = createPatientSummaryModal({
-  modalEl: dom.patientSummaryModal,
-  clinical: C,
-  onCopy: copyWithToast,
+  onScheduleSessionCacheSync: () => dataLoader.scheduleSessionCacheSync(),
   onOpenFullHistory: (att) => openPatientFullHistory(att),
-  onOpenAttachment: (doc) =>
-    patientExtras.openAttachment(doc, state.patientContext?.idUsuario || 0),
-  getLiveContext: (seedAtt) => {
-    if (state.mode === "patientHistory") {
-      const ctx = state.patientContext || seedAtt || state.patientAttentions[0] || null;
-      const extras = patientExtras.getCached(ctx);
-      return {
-        attentions: state.patientAttentions,
-        patientContext: ctx,
-        isFullHistory: true,
-        rangeDays: state.patientHistoryRangeDays,
-        loading: state.patientLoading,
-        profile: extras?.profile || null,
-        attachments: extras?.attachments || [],
-        farmacosEnUso: extras?.farmacosEnUso || [],
-        extrasLoading: patientExtras.isLoading(ctx),
-      };
-    }
-    const target = seedAtt || store.findAttentionById(store.getDisplayedAttentionId());
-    const matched = target
-      ? state.myAttentions.filter(
-          (a) =>
-            (target.idUsuario > 0 && a.idUsuario === target.idUsuario) ||
-            (target.rutRaw && a.rutRaw === target.rutRaw) ||
-            a.id === target.id
-        )
-      : [];
-    const extras = patientExtras.getCached(target);
-    return {
-      attentions: matched,
-      patientContext: target,
-      isFullHistory: false,
-      rangeDays: state.datePresetDays,
-      loading: state.myLoading,
-      profile: extras?.profile || null,
-      attachments: extras?.attachments || [],
-      farmacosEnUso: extras?.farmacosEnUso || [],
-      extrasLoading: patientExtras.isLoading(target),
-    };
-  },
+  getCommandPalette: () => commandPalette,
 });
 
-const mmradModal = createMmradModal({
-  modalEl: dom.mmradModal,
-  LruCache,
-  clinical: C,
-  hasPermission: hasMmradPermission,
-  requestPermission: requestMmradPermission,
-  searchExams: searchMmradExams,
-  fetchReport: fetchMmradReport,
-  fetchPdf: fetchMmradPdf,
-  openPdfBytes: ({ bytes, title, fileName }) =>
-    pdfViewer.openPdfBlob({ bytes, title, fileName }),
-  openExternalUrl: (url) => openUrlInNewTab(url),
-  onSendToAnamnesisEditor: (att, draftText, draftSourceLabel) => {
-    closeAllModals({ except: anamnesisEditorModal });
-    anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
-  },
-  onCopy: copyWithToast,
-  showToast,
-});
-
-const syslabModal = createSyslabModal({
-  modalEl: dom.syslabModal,
-  LruCache,
-  clinical: C,
-  hasPermission: hasSyslabPermission,
-  requestPermission: requestSyslabPermission,
-  checkHealth: checkSyslabHealth,
-  searchExams: searchSyslabExams,
-  fetchDetails: fetchSyslabDetails,
-  fetchPdf: fetchSyslabPdf,
-  loadStoredValue,
-  saveStoredValue,
-  removeStoredValue,
-  loadSessionValue,
-  saveSessionValue,
-  removeSessionValue,
-  openPdfBytes: ({ bytes, title, fileName }) =>
-    pdfViewer.openPdfBlob({ bytes, title, fileName }),
-  onSendToAnamnesisEditor: (att, draftText, draftSourceLabel) => {
-    closeAllModals({ except: anamnesisEditorModal });
-    anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
-  },
-  onCopy: copyWithToast,
-  showToast,
-});
-
-const exalabModal = createExalabModal({
-  modalEl: dom.exalabModal,
-  requestPermission: requestExalabPermission,
-  openExternalUrl: openUrlInNewTab,
-  openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
-});
-
-const clinicalModals = [
-  labOrderModal,
-  imagingOrderModal,
-  documentGenerator,
-  aiAssistantModal,
-  anamnesisEditorModal,
-  rxTextModal,
-  patientSummaryModal,
-  mmradModal,
-  syslabModal,
-  exalabModal,
-];
-
-function closeAllModals({ except = null, includePdf = false } = {}) {
-  for (const modal of clinicalModals) {
-    if (modal !== except) modal.close();
-  }
-  if (commandPalette !== except) commandPalette.close();
-  if (includePdf) pdfViewer.clearCache();
-}
-
-function hasBlockingModalOpen() {
-  return pdfViewer.isOpen() || clinicalModals.some((modal) => modal.isOpen());
-}
-
-const CLINICAL_ACTION_MODALS = {
-  lab: labOrderModal,
-  imaging: imagingOrderModal,
-  "generate-document": documentGenerator,
-  mmrad: mmradModal,
-  syslab: syslabModal,
-  exalab: exalabModal,
-  ai: aiAssistantModal,
-  "edit-anamnesis": anamnesisEditorModal,
-};
-
-function handleClinicalAction(att, action) {
-  if (!att) return;
-  if (action === "exalab" && !state.session?.loggedIn) return;
-  const target = CLINICAL_ACTION_MODALS[action];
-  if (!target) return;
-  closeAllModals({ except: target });
-  target.open(att, state.session);
-}
+const { documentGenerator, rxTextModal, patientSummaryModal, exalabModal } = modalRegistry.modals;
+const { clinicalModals, closeAllModals, hasBlockingModalOpen, handleClinicalAction } = modalRegistry;
 
 const listView = createListView({
   dom,
@@ -1006,8 +749,7 @@ const sessionController = createSessionController({
   followPatientController,
   closeAllModals,
   onClearExtraCaches: () => {
-    mmradModal.clearCache();
-    syslabModal.clearCache();
+    modalRegistry.clearExternalCaches();
   },
   showToast,
 });
