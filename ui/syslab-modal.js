@@ -1,6 +1,6 @@
 /**
  * SYSLAB Laboratory Results Modal (connected via Mac Mini Express bridge + ngrok HTTPS tunnel).
- * - Uses optional_host_permissions + Bearer SYSLAB_EXTENSION_TOKEN (never synced to chrome.storage.sync).
+ * - Uses optional_host_permissions + Bearer SYSLAB_EXTENSION_TOKEN (never mirrored to browser sync storage).
  * - Lists patient lab orders by RUT body (5–9 digits), expands structured findings grouped by section
  *   with conservative out-of-range indicators and 1-click HHR evolution copy, opens official PDFs in
  *   `pdfViewer`, and compares 2–3 selected orders side-by-side chronologically.
@@ -100,7 +100,7 @@ export function createSyslabModal({
   let currentRutDisplay = "";
   let currentPatientName = "";
 
-  // Bridge config (token NEVER goes to chrome.storage.sync)
+  // Bridge config (token NEVER goes to browser sync storage)
   let baseUrl = DEFAULT_SYSLAB_BASE_URL;
   let tokenValue = "";
   /** @type {"session"|"local"} */
