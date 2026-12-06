@@ -4,9 +4,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 4px 8px;
-  background: linear-gradient(135deg, var(--teal-600), var(--teal-700));
-  color: var(--white);
+  padding: 5px 8px;
+  background: linear-gradient(135deg, var(--surface-topbar-start), var(--surface-topbar-end));
+  border-bottom: 1px solid var(--surface-topbar-border);
+  color: #f8fafc;
   flex-shrink: 0;
   z-index: 5;
 }
@@ -43,12 +44,13 @@
   height: 22px;
   padding: 0 7px;
   border-radius: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--white);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.14s ease;
 }
 
 .icon-btn:hover {
@@ -78,18 +80,22 @@
   background: var(--white);
 }
 
-/* Discreet Privacy Mode toggle (near-invisible at rest, clear on hover or active) */
-.privacy-toggle-btn {
+/* Discreet Privacy & Theme toggles (near-invisible at rest, clear on hover or active) */
+.privacy-toggle-btn,
+.theme-toggle-btn {
   padding: 0 5px;
   border-color: transparent;
   background: transparent;
-  opacity: 0.28;
+  opacity: 0.34;
   transition: opacity 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .topbar:hover .privacy-toggle-btn,
+.topbar:hover .theme-toggle-btn,
 .privacy-toggle-btn:focus-visible,
-.privacy-toggle-btn[aria-pressed="true"] {
+.theme-toggle-btn:focus-visible,
+.privacy-toggle-btn[aria-pressed="true"],
+.theme-toggle-btn[aria-pressed="true"] {
   opacity: 1;
 }
 

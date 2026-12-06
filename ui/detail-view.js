@@ -10,6 +10,7 @@ function makeSection(
   contentNodes,
   {
     variant = "",
+    kind = "",
     collapsible = false,
     open = false,
     onCopyAction = null,
@@ -17,11 +18,13 @@ function makeSection(
     headerActions = [],
   } = {}
 ) {
+  const dataset = kind ? { sectionKind: kind } : undefined;
   if (collapsible) {
     return el(
       "details",
       {
         className: `section-card ${variant}`.trim(),
+        dataset,
         open: open ? true : null,
       },
       [
@@ -54,7 +57,7 @@ function makeSection(
     headerChildren.push(el("div", { className: "section-header-actions" }, actionNodes));
   }
 
-  return el("section", { className: `section-card ${variant}`.trim() }, [
+  return el("section", { className: `section-card ${variant}`.trim(), dataset }, [
     el("div", { className: "section-header" }, headerChildren),
     el("div", { className: "section-content" }, contentNodes),
   ]);
@@ -354,24 +357,28 @@ function renderAnamnesisSection(att, query, { state, clinical, onCopy, onClinica
 
   if (!att.anamnesis.length) {
     if (!canEdit) return null;
-    return makeSection("Anamnesis / Evolución", [
-      el("div", { className: "anam-empty-edit" }, [
-        el("span", {
-          className: "item-sub",
-          text: "Atención abierta sin anamnesis guardada aún.",
-        }),
-        el(
-          "button",
-          {
-            className: "primary-sm-btn",
-            type: "button",
-            dataset: { detailAction: "edit-anamnesis" },
-            onClick: () => onClinicalAction(att, "edit-anamnesis"),
-          },
-          [svgIcon("edit", 11), el("span", { text: "Redactar en Eloísa" })]
-        ),
-      ]),
-    ]);
+    return makeSection(
+      "Anamnesis / Evolución",
+      [
+        el("div", { className: "anam-empty-edit" }, [
+          el("span", {
+            className: "item-sub",
+            text: "Atención abierta sin anamnesis guardada aún.",
+          }),
+          el(
+            "button",
+            {
+              className: "primary-sm-btn",
+              type: "button",
+              dataset: { detailAction: "edit-anamnesis" },
+              onClick: () => onClinicalAction(att, "edit-anamnesis"),
+            },
+            [svgIcon("edit", 11), el("span", { text: "Redactar en Eloísa" })]
+          ),
+        ]),
+      ],
+      { kind: "anamnesis" }
+    );
   }
 
   const nodes = [];
@@ -411,6 +418,7 @@ function renderAnamnesisSection(att, query, { state, clinical, onCopy, onClinica
     : [];
 
   return makeSection("Anamnesis / Evolución", nodes, {
+    kind: "anamnesis",
     onCopyAction: text ? () => onCopy(text, "Anamnesis copiada") : null,
     headerActions,
   });
@@ -430,6 +438,7 @@ function renderDiagnosesSection(att, query, { clinical, onCopy }) {
   });
   const text = clinical.buildSectionPlainText(att, "diagnosticos");
   return makeSection("Diagnósticos", [el("ul", { className: "item-list" }, items)], {
+    kind: "dx",
     onCopyAction: text ? () => onCopy(text, "Diagnósticos copiados") : null,
   });
 }
@@ -448,7 +457,9 @@ function renderIndicationsSection(att, query, { clinical }) {
         ]),
     ])
   );
-  return makeSection("Indicaciones y controles", [el("ul", { className: "item-list" }, list)]);
+  return makeSection("Indicaciones y controles", [el("ul", { className: "item-list" }, list)], {
+    kind: "plan",
+  });
 }
 
 function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
@@ -531,6 +542,7 @@ function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
     [el("ul", { className: "item-list" }, list)],
     {
       variant: "section-recetas",
+      kind: "rx",
       onCopyAction: activeRxText
         ? () => onCopy(activeRxText, "Fármacos activos copiados")
         : null,
@@ -572,7 +584,9 @@ function renderExamsSection(att, query, clinical) {
       ])
     );
   }
-  return makeSection("Exámenes y pruebas diagnósticas", [el("ul", { className: "item-list" }, list)]);
+  return makeSection("Exámenes y pruebas diagnósticas", [el("ul", { className: "item-list" }, list)], {
+    kind: "exams",
+  });
 }
 
 function renderPhysicalExamSection(att) {
@@ -828,9 +842,14 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
 
     if (att.detailLoading) {
       nodes.push(
-        el("div", { className: "detail-loading-pill" }, [
-          el("span", { className: "spinner" }),
-          el("span", { text: "Cargando detalle completo…" }),
+        el("div", { className: "detail-skeleton", "aria-busy": "true", "aria-live": "polite" }, [
+          el("div", { className: "detail-loading-pill" }, [
+            el("span", { className: "spinner" }),
+            el("span", { text: "Cargando detalle completo…" }),
+          ]),
+          el("div", { className: "skeleton-line is-w60", "aria-hidden": "true" }),
+          el("div", { className: "skeleton-line is-w95", "aria-hidden": "true" }),
+          el("div", { className: "skeleton-line is-w78", "aria-hidden": "true" }),
         ])
       );
     } else if (att.detailError) {

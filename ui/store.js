@@ -77,6 +77,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     pinnedId: null,
     readerExpanded: false,
     privacyMode: false,
+    /** @type {"light"|"dark"|"auto"} */
+    theme: "light",
+    /** @type {"compact"|"comfortable"} */
+    density: "compact",
     splitRatio: 0.36,
     historySplitRatio: 0.30,
 
@@ -999,6 +1003,42 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     if (typeof prefs.followActivePatient === "boolean") {
       state.followActivePatient = prefs.followActivePatient;
     }
+    if (prefs.theme === "light" || prefs.theme === "dark" || prefs.theme === "auto") {
+      state.theme = prefs.theme;
+    }
+    if (prefs.density === "compact" || prefs.density === "comfortable") {
+      state.density = prefs.density;
+    }
+  }
+
+  function setTheme(nextTheme) {
+    if (nextTheme !== "light" && nextTheme !== "dark" && nextTheme !== "auto") return;
+    if (state.theme === nextTheme) return;
+    state.theme = nextTheme;
+    emit("header", "prefs");
+  }
+
+  function cycleTheme() {
+    const order = /** @type {const} */ (["light", "dark", "auto"]);
+    const idx = order.indexOf(state.theme);
+    const next = order[(idx + 1) % order.length];
+    state.theme = next;
+    emit("header", "prefs");
+    return next;
+  }
+
+  function setDensity(nextDensity) {
+    if (nextDensity !== "compact" && nextDensity !== "comfortable") return;
+    if (state.density === nextDensity) return;
+    state.density = nextDensity;
+    emit("header", "prefs");
+  }
+
+  function toggleDensity() {
+    const next = state.density === "comfortable" ? "compact" : "comfortable";
+    state.density = next;
+    emit("header", "prefs");
+    return next;
   }
 
   function serializePreferences() {
@@ -1008,6 +1048,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       splitRatio: state.splitRatio,
       historySplitRatio: state.historySplitRatio,
       followActivePatient: state.followActivePatient,
+      theme: state.theme,
+      density: state.density,
     };
   }
 
@@ -1056,6 +1098,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     toggleFollowActivePatient,
     setPrivacyMode,
     togglePrivacyMode,
+    setTheme,
+    cycleTheme,
+    setDensity,
+    toggleDensity,
     clearClinicalFilters,
     togglePatientGroup,
     setReaderExpanded,

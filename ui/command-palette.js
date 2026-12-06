@@ -193,6 +193,8 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *     toggleFollowPatient: () => void,
  *     focusSearch: () => void,
  *     togglePrivacyMode: () => void,
+ *     cycleTheme?: () => void,
+ *     toggleDensity?: () => void,
  *     toggleExpand: () => void,
  *     toggleFilters: () => void,
  *     refresh: () => void,
@@ -394,6 +396,42 @@ export function buildSidePanelCommands({
       keywords: "privacidad ocultar difuminar blur nombre rut pantalla telemedicina",
       run: () => actions.togglePrivacyMode(),
     },
+    ...(typeof actions.cycleTheme === "function"
+      ? [
+          {
+            id: "cycle-theme",
+            icon: state.theme === "dark" ? "🌙" : state.theme === "auto" ? "🌓" : "☀️",
+            title: `Tema visual: ${
+              state.theme === "dark"
+                ? "Oscuro"
+                : state.theme === "auto"
+                  ? "Automático"
+                  : "Claro"
+            } (cambiar)`,
+            subtitle: "Alterna entre Claro, Oscuro clínico y Automático del sistema",
+            keywords: "tema oscuro claro dark light automatico noche apariencia visual",
+            run: () => actions.cycleTheme(),
+          },
+        ]
+      : []),
+    ...(typeof actions.toggleDensity === "function"
+      ? [
+          {
+            id: "toggle-density",
+            icon: "↕",
+            title:
+              state.density === "comfortable"
+                ? "Cambiar a densidad Compacta"
+                : "Cambiar a densidad Cómoda (texto más amplio)",
+            subtitle:
+              state.density === "comfortable"
+                ? "Actual: Cómoda · más aire visual para monitor de box"
+                : "Actual: Compacta · máxima densidad en pantallas pequeñas",
+            keywords: "densidad comoda compacta letra fuente tamano lectura espaciado",
+            run: () => actions.toggleDensity(),
+          },
+        ]
+      : []),
     {
       id: "toggle-expand",
       icon: state.readerExpanded ? "⤡" : "⤢",

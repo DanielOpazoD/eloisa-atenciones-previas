@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --teal-700: #00695c;
   --teal-600: #00897b;
   --teal-500: #009788;
@@ -21,11 +22,184 @@
   --amber-100: #fef3c7;
   --blue-700: #1d4ed8;
   --blue-100: #dbeafe;
+  --surface-hover: #f5fbfa;
+  --surface-banner-bg: var(--teal-50);
+  --surface-banner-border: #cce7e4;
+  --surface-card-soft: #fbfcfd;
+  --surface-warning-bg: #fffbeb;
+  --surface-warning-border: #fcd34d;
+  --surface-topbar-start: #0f766e;
+  --surface-topbar-end: #0d5f59;
+  --surface-topbar-border: rgba(15, 23, 42, 0.14);
+  --skeleton-base: #e2e8f0;
+  --skeleton-highlight: #f1f5f9;
+  --accent-dx: #0d9488;
+  --accent-anamnesis: #0284c7;
+  --accent-rx: #7c3aed;
+  --accent-plan: #d97706;
+  --accent-exams: #059669;
   --radius-sm: 5px;
   --radius-md: 7px;
   --radius-lg: 10px;
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
+/* Clinical Dark Theme (manual `data-theme="dark"` or system `data-theme="auto"`) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --teal-700: #5eead4;
+  --teal-600: #14b8a6;
+  --teal-500: #2dd4bf;
+  --teal-100: #163b3c;
+  --teal-50: #10292b;
+  --slate-900: #f8fafc;
+  --slate-800: #e8eef6;
+  --slate-700: #d5dfec;
+  --slate-600: #b2c1d6;
+  --slate-500: #8fa1ba;
+  --slate-400: #6c7f99;
+  --slate-300: #36455e;
+  --slate-200: #253247;
+  --slate-100: #1b2537;
+  --slate-50: #0d1320;
+  --white: #141c2c;
+  --red-700: #fca5a5;
+  --red-100: #3b1822;
+  --amber-800: #fcd34d;
+  --amber-100: #352711;
+  --blue-700: #93c5fd;
+  --blue-100: #162947;
+  --surface-hover: #192639;
+  --surface-banner-bg: #11282c;
+  --surface-banner-border: #1e4b4d;
+  --surface-card-soft: #172133;
+  --surface-warning-bg: #2c2210;
+  --surface-warning-border: #664d16;
+  --surface-topbar-start: #0f262a;
+  --surface-topbar-end: #111b2b;
+  --surface-topbar-border: rgba(148, 163, 184, 0.16);
+  --skeleton-base: #1e293b;
+  --skeleton-highlight: #2a3a54;
+  --accent-dx: #2dd4bf;
+  --accent-anamnesis: #38bdf8;
+  --accent-rx: #a78bfa;
+  --accent-plan: #fbbf24;
+  --accent-exams: #34d399;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.48);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    color-scheme: dark;
+    --teal-700: #5eead4;
+    --teal-600: #14b8a6;
+    --teal-500: #2dd4bf;
+    --teal-100: #163b3c;
+    --teal-50: #10292b;
+    --slate-900: #f8fafc;
+    --slate-800: #e8eef6;
+    --slate-700: #d5dfec;
+    --slate-600: #b2c1d6;
+    --slate-500: #8fa1ba;
+    --slate-400: #6c7f99;
+    --slate-300: #36455e;
+    --slate-200: #253247;
+    --slate-100: #1b2537;
+    --slate-50: #0d1320;
+    --white: #141c2c;
+    --red-700: #fca5a5;
+    --red-100: #3b1822;
+    --amber-800: #fcd34d;
+    --amber-100: #352711;
+    --blue-700: #93c5fd;
+    --blue-100: #162947;
+    --surface-hover: #192639;
+    --surface-banner-bg: #11282c;
+    --surface-banner-border: #1e4b4d;
+    --surface-card-soft: #172133;
+    --surface-warning-bg: #2c2210;
+    --surface-warning-border: #664d16;
+    --surface-topbar-start: #0f262a;
+    --surface-topbar-end: #111b2b;
+    --surface-topbar-border: rgba(148, 163, 184, 0.16);
+    --skeleton-base: #1e293b;
+    --skeleton-highlight: #2a3a54;
+    --accent-dx: #2dd4bf;
+    --accent-anamnesis: #38bdf8;
+    --accent-rx: #a78bfa;
+    --accent-plan: #fbbf24;
+    --accent-exams: #34d399;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.48);
+  }
+}
+
+/* Keep crisp white paper surfaces and high-contrast CTA labels in dark theme */
+:root[data-theme="dark"] .primary-btn,
+:root[data-theme="dark"] .primary-sm-btn,
+:root[data-theme="dark"] .ai-run-btn {
+  color: #071918;
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .pdf-frame,
+:root[data-theme="dark"] .imaging-canvas {
+  background: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] .primary-btn,
+  :root[data-theme="auto"] .primary-sm-btn,
+  :root[data-theme="auto"] .ai-run-btn {
+    color: #071918;
+    font-weight: 700;
+  }
+
+  :root[data-theme="auto"] .pdf-frame,
+  :root[data-theme="auto"] .imaging-canvas {
+    background: #ffffff;
+  }
+}
+
+/* Comfortable reading density for large box monitors */
+:root[data-density="comfortable"] body {
+  font-size: 13px;
+  line-height: 1.48;
+}
+
+:root[data-density="comfortable"] .att-card {
+  padding: 6px 9px;
+}
+
+:root[data-density="comfortable"] .detail-body {
+  padding: 8px 11px 32px;
+}
+
+:root[data-density="comfortable"] .section-card {
+  margin-bottom: 10px;
+  padding-bottom: 9px;
+}
+
+:root[data-density="comfortable"] .clinical-prose {
+  font-size: 12.8px;
+  line-height: 1.54;
+}
+
+/* Tabular numerals for clinical timestamps, RUTs, ages, and counters */
+.brand-subtitle,
+.att-time,
+.att-date,
+.att-age,
+.rut-copy-btn,
+.count-pill,
+.open-alert-pill,
+.ps-date-tag,
+.timeline-date,
+.order-count-pill,
+.badge {
+  font-variant-numeric: tabular-nums;
 }
 
 * {
