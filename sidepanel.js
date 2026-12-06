@@ -463,6 +463,10 @@ const syslabModal = createSyslabModal({
   removeSessionValue,
   openPdfBytes: ({ bytes, title, fileName }) =>
     pdfViewer.openPdfBlob({ bytes, title, fileName }),
+  onSendToAnamnesisEditor: (att, draftText, draftSourceLabel) => {
+    closeAllModals({ except: anamnesisEditorModal });
+    anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
+  },
   onCopy: copyWithToast,
   showToast,
 });

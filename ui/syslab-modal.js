@@ -1,9 +1,10 @@
 /**
  * SYSLAB Laboratory Results Modal (connected via Mac Mini Express bridge + ngrok HTTPS tunnel).
  * - Uses optional_host_permissions + Bearer SYSLAB_EXTENSION_TOKEN (never mirrored to browser sync storage).
- * - Lists patient lab orders by RUT body (5–9 digits), expands structured findings grouped by section
- *   with conservative out-of-range indicators and 1-click HHR evolution copy, opens official PDFs in
- *   `pdfViewer`, and compares 2–3 selected orders side-by-side chronologically.
+ * - Minimalist clinical presentation: compact scannable order cards, 1-click ultra-compact paragraph
+ *   copy (`HTO 44% RGB 8900 PMN 70% BUN 30 Creat 1.2 ... PCR 50 mg/L Troponina US ...`), optional
+ *   1-click send to open Eloísa Anamnesis editor, deduplicated Esenciales/Alterados/Todos table,
+ *   chronological 2–3 order comparison, and official PDF viewer integration.
  * - Bounded in-memory RAM cache purged on logout/clinician switch.
  */
 import { el, svgIcon, createFocusRestorer } from "./dom.js";
@@ -16,7 +17,12 @@ import {
   validateSyslabToken,
   extractRutBodyForSyslab,
   orderKey,
-  evaluateFindingRange,
+  prepareOrderFindings,
+  parseValidationSignature,
+  formatSyslabExamChip,
+  formatSyslabOrigin,
+  buildSyslabUltraCompactText,
+  buildSyslabMultiOrderUltraCompactText,
   buildSyslabOrderClipboardText,
   buildSyslabComparisonModel,
   buildSyslabComparisonClipboardText,
@@ -46,6 +52,21 @@ function sanitizeFileName(raw) {
     .slice(0, 80);
 }
 
+function formatCompactOrderDateLabel(order) {
+  const d = String(order?.date || "").trim();
+  const t = String(order?.time || "").trim().slice(0, 5);
+  const m = d.match(/^(\d{2})[/.-](\d{2})[/.-](\d{4})$/);
+  const shortDate = m ? `${m[1]}/${m[2]}/${m[3].slice(-2)}` : d;
+  return [shortDate, t].filter(Boolean).join(" · ") || "Sin fecha";
+}
+
+function originBadgeTone(shortOrigin) {
+  if (shortOrigin === "Urg") return "badge-amber";
+  if (shortOrigin === "Hosp") return "badge-blue";
+  if (shortOrigin === "Poli") return "badge-teal";
+  return "badge-slate";
+}
+
 /**
  * @param {{
  *   modalEl: HTMLElement | null,
@@ -64,6 +85,7 @@ function sanitizeFileName(raw) {
  *   saveSessionValue?: (key: string, val: any) => Promise<any>,
  *   removeSessionValue?: (key: string) => Promise<any>,
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
+ *   onSendToAnamnesisEditor?: ((att: any, draftText: string, sourceLabel?: string) => void) | null,
  *   onCopy: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
  * }} deps
@@ -85,6 +107,7 @@ export function createSyslabModal({
   saveSessionValue = async () => true,
   removeSessionValue = async () => {},
   openPdfBytes,
+  onSendToAnamnesisEditor = null,
   onCopy,
   showToast,
 }) {
@@ -95,7 +118,11 @@ export function createSyslabModal({
   let openFlag = false;
   let requestSeq = 0;
 
-  // Patient context
+  // Active patient & session context (enables direct send-to-Anamnesis on own open encounters)
+  /** @type {any} */
+  let currentAtt = null;
+  /** @type {any} */
+  let currentSession = null;
   let currentRutBody = "";
   let currentRutDisplay = "";
   let currentPatientName = "";
@@ -118,12 +145,16 @@ export function createSyslabModal({
   let needsConfig = false;
   let errorMsg = "";
   let filterText = "";
+  /** @type {"essential"|"abnormal"|"all"} */
+  let detailViewFilter = "essential";
   /** @type {any[]} */
   let orders = [];
   /** @type {Set<string>} */
   let expandedOrderKeys = new Set();
   /** @type {Set<string>} */
   let loadingDetailKeys = new Set();
+  /** @type {Set<string>} */
+  let loadingQuickCopyKeys = new Set();
   /** @type {Set<string>} */
   let loadingPdfKeys = new Set();
   /** @type {Set<string>} */
@@ -136,10 +167,22 @@ export function createSyslabModal({
   let selectedKeys = new Set();
   let comparisonOpen = false;
   let comparisonLoading = false;
+  let multiCopyLoading = false;
   let comparisonError = "";
+  /** @type {"essential"|"abnormal"|"all"} */
+  let compareViewFilter = "essential";
 
   function isOpen() {
     return openFlag;
+  }
+
+  function canSendToAnamnesis() {
+    return Boolean(
+      typeof onSendToAnamnesisEditor === "function" &&
+        currentAtt &&
+        typeof clinical?.canEditAttentionAnamnesis === "function" &&
+        clinical.canEditAttentionAnamnesis(currentAtt, currentSession)
+    );
   }
 
   function getActiveOriginPattern() {
@@ -153,6 +196,7 @@ export function createSyslabModal({
     orders = [];
     expandedOrderKeys = new Set();
     loadingDetailKeys = new Set();
+    loadingQuickCopyKeys = new Set();
     loadingPdfKeys = new Set();
     omittedLinks = new Set();
     detailErrors = new Map();
@@ -259,8 +303,9 @@ export function createSyslabModal({
     comparisonOpen = false;
     needsConfig = true;
     configExpanded = true;
+    errorMsg = "";
     healthTone = "info";
-    healthMsg = "Token SYSLAB eliminado de la extensión.";
+    healthMsg = "Token SYSLAB eliminado.";
     showToast("Token SYSLAB eliminado");
     render();
   }
@@ -346,6 +391,7 @@ export function createSyslabModal({
     needsPermission = false;
     configExpanded = false;
     healthMsg = "";
+    errorMsg = "";
     await runSearch({ forceRefresh: true });
   }
 
@@ -367,6 +413,7 @@ export function createSyslabModal({
       loading = false;
       errorMsg = "";
       render();
+      focusTokenInput();
       return;
     }
 
@@ -417,8 +464,12 @@ export function createSyslabModal({
         ) {
           configExpanded = true;
           healthTone = "error";
-          healthMsg = res.error || "Verifica el token SYSLAB en Configuración.";
-          errorMsg = res.error || "Credencial SYSLAB inválida o revocada.";
+          const doubleHint =
+            tokenValue.length > 100
+              ? ` (${tokenValue.length} caracteres: revisa si se pegó dos veces).`
+              : "";
+          healthMsg = `${res.error || "Credencial SYSLAB rechazada."}${doubleHint}`;
+          errorMsg = "";
         } else {
           errorMsg = (res && res.error) || "No se pudieron consultar los exámenes en SYSLAB.";
         }
@@ -428,7 +479,6 @@ export function createSyslabModal({
 
       orders = Array.isArray(res.data) ? res.data : [];
       ordersCache.set(cacheKey, orders);
-      // Drop selections that no longer exist after refresh
       const liveKeys = new Set(orders.map(orderKey));
       selectedKeys = new Set([...selectedKeys].filter((k) => liveKeys.has(k)));
       if (selectedKeys.size < 2) comparisonOpen = false;
@@ -519,6 +569,48 @@ export function createSyslabModal({
     }
   }
 
+  /**
+   * 1-click fast path: fetches order details if needed and immediately copies the
+   * ultra-compact clinical paragraph without even having to expand the card.
+   */
+  async function handleQuickCopyCompact(order) {
+    const k = orderKey(order);
+    if (!k || !order.link || loadingQuickCopyKeys.has(k)) return;
+
+    if (!detailsCache.has(k) && !omittedLinks.has(k)) {
+      loadingQuickCopyKeys.add(k);
+      render();
+      try {
+        const outcome = await fetchMissingDetails([order.link]);
+        if (outcome.stale) return;
+        loadingQuickCopyKeys.delete(k);
+        render();
+        if (!outcome.ok) {
+          showToast(outcome.error || "No se pudo leer la orden para resumir");
+          return;
+        }
+      } catch (err) {
+        loadingQuickCopyKeys.delete(k);
+        render();
+        showToast(`Error al resumir orden: ${err && err.message ? err.message : err}`);
+        return;
+      }
+    }
+
+    if (omittedLinks.has(k)) {
+      showToast("Orden pendiente de validación en SYSLAB");
+      return;
+    }
+
+    const detail = detailsCache.get(k);
+    const compactText = buildSyslabUltraCompactText(order, detail);
+    if (!compactText) {
+      showToast("Sin resultados resumibles en esta orden");
+      return;
+    }
+    await onCopy(compactText, "Párrafo clínico ultra-resumido copiado");
+  }
+
   function handleToggleSelect(order) {
     const k = orderKey(order);
     if (!k || !order.link) return;
@@ -558,6 +650,49 @@ export function createSyslabModal({
     }
   }
 
+  /**
+   * 1-click multi-order ultra-compact copy: fetches any uncached selected orders (max 3)
+   * and copies consecutive `Lab HHR (DD-MM-YYYY): ...` paragraphs separated by blank lines.
+   */
+  async function handleCopySelectedParagraphs({ sendToAnamnesis = false } = {}) {
+    const chosen = orders.filter((o) => selectedKeys.has(orderKey(o)) && o.link);
+    if (chosen.length < 2 || multiCopyLoading) return;
+
+    const needsFetch = chosen.some(
+      (o) => !detailsCache.has(orderKey(o)) && !omittedLinks.has(orderKey(o))
+    );
+    if (needsFetch) {
+      multiCopyLoading = true;
+      render();
+      try {
+        const outcome = await fetchMissingDetails(chosen.map((o) => o.link));
+        if (outcome.stale) return;
+        multiCopyLoading = false;
+        render();
+        if (!outcome.ok) {
+          showToast(outcome.error || "No se pudieron leer las órdenes seleccionadas");
+          return;
+        }
+      } catch (err) {
+        multiCopyLoading = false;
+        render();
+        showToast(`Error al leer órdenes: ${err && err.message ? err.message : err}`);
+        return;
+      }
+    }
+
+    const text = buildSyslabMultiOrderUltraCompactText(chosen, detailsCache);
+    if (!text) {
+      showToast("Sin resultados validados para resumir en las órdenes seleccionadas");
+      return;
+    }
+    if (sendToAnamnesis && canSendToAnamnesis()) {
+      onSendToAnamnesisEditor?.(currentAtt, text, "Laboratorio SYSLAB");
+      return;
+    }
+    await onCopy(text, `${chosen.length} párrafos Lab HHR copiados`);
+  }
+
   async function handleOpenPdf(order) {
     if (!order.link) return;
     const k = orderKey(order);
@@ -595,7 +730,9 @@ export function createSyslabModal({
       const bytes = base64ToUint8Array(res.base64);
       openPdfBytes({
         bytes,
-        title: [order.date, order.origin, "SYSLAB"].filter(Boolean).join(" · ") || "Laboratorio SYSLAB",
+        title:
+          [order.date, formatSyslabOrigin(order.origin), "SYSLAB"].filter(Boolean).join(" · ") ||
+          "Laboratorio SYSLAB",
         fileName: res.fileName || fileName,
       });
     } catch (err) {
@@ -603,6 +740,14 @@ export function createSyslabModal({
       loadingPdfKeys.delete(k);
       render();
       showToast(`Error al descargar PDF SYSLAB: ${err && err.message ? err.message : err}`);
+    }
+  }
+
+  function focusTokenInput() {
+    if (!modalEl) return;
+    const tokInput = modalEl.querySelector('[data-syslab-input="token"]');
+    if (tokInput && typeof /** @type {HTMLElement} */ (tokInput).focus === "function") {
+      /** @type {HTMLElement} */ (tokInput).focus();
     }
   }
 
@@ -645,11 +790,12 @@ export function createSyslabModal({
           className: `pdf-btn${configExpanded ? " primary" : ""}`,
           type: "button",
           dataset: { syslabAction: "toggle-config" },
-          title: "Configurar URL del puente Mac Mini y token SYSLAB",
+          title: "Configurar puente Mac Mini y token SYSLAB",
           text: "⚙ Config",
           onClick: () => {
             configExpanded = !configExpanded;
             render();
+            if (configExpanded && !validateSyslabToken(tokenValue).ok) focusTokenInput();
           },
         }),
       ]),
@@ -659,21 +805,9 @@ export function createSyslabModal({
   function buildConfigDrawer() {
     if (!configExpanded) return null;
 
-    const urlInput = /** @type {HTMLInputElement} */ (
-      el("input", {
-        className: "syslab-input",
-        type: "url",
-        placeholder: DEFAULT_SYSLAB_BASE_URL,
-        autocomplete: "off",
-        spellcheck: "false",
-        dataset: { syslabInput: "base-url" },
-        value: baseUrl,
-        onInput: (e) => {
-          baseUrl = e.target.value;
-        },
-      })
-    );
-    urlInput.value = baseUrl;
+    const tokLen = String(tokenValue || "").trim().length;
+    const tokValid = validateSyslabToken(tokenValue).ok;
+    const looksDuplicated = tokLen > 100;
 
     const tokenInput = /** @type {HTMLInputElement} */ (
       el("input", {
@@ -690,6 +824,22 @@ export function createSyslabModal({
       })
     );
     tokenInput.value = tokenValue;
+
+    const urlInput = /** @type {HTMLInputElement} */ (
+      el("input", {
+        className: "syslab-input",
+        type: "url",
+        placeholder: DEFAULT_SYSLAB_BASE_URL,
+        autocomplete: "off",
+        spellcheck: "false",
+        dataset: { syslabInput: "base-url" },
+        value: baseUrl,
+        onInput: (e) => {
+          baseUrl = e.target.value;
+        },
+      })
+    );
+    urlInput.value = baseUrl;
 
     const storageSelect = /** @type {HTMLSelectElement} */ (
       el(
@@ -709,36 +859,23 @@ export function createSyslabModal({
     );
     storageSelect.value = storageMode;
 
-    const tokValid = validateSyslabToken(tokenValue).ok;
+    const badgeText = !tokValid
+      ? "Sin token"
+      : looksDuplicated
+        ? `${tokLen} car. · ¿duplicado?`
+        : `${tokLen} car. ✓`;
+    const badgeClass = !tokValid || looksDuplicated ? "badge-amber" : "badge-teal";
+    const hostLabel = String(baseUrl || DEFAULT_SYSLAB_BASE_URL).replace(/^https?:\/\//i, "");
 
     return el("section", { className: "syslab-config-card", dataset: { syslabConfig: "1" } }, [
       el("div", { className: "syslab-config-head" }, [
         el("span", { className: "syslab-config-title", text: "Puente SYSLAB (Mac Mini)" }),
-        el("span", {
-          className: `badge ${tokValid ? "badge-teal" : "badge-amber"}`,
-          text: tokValid ? "Token listo" : "Sin token",
-        }),
+        el("span", { className: `badge ${badgeClass}`, text: badgeText }),
       ]),
       el("p", {
         className: "syslab-config-note",
-        text: "El token nunca se sincroniza con tu cuenta Google ni se guarda en código. Puedes rotarlo en el Mac Mini sin reiniciar.",
+        text: "El token nunca se sincroniza ni se guarda en código. Puedes rotarlo en el Mac Mini sin reiniciar.",
       }),
-      el("label", { className: "syslab-field" }, [
-        el("span", { className: "syslab-field-label" }, [
-          "URL del puente",
-          baseUrl !== DEFAULT_SYSLAB_BASE_URL &&
-            el("button", {
-              className: "syslab-link-btn",
-              type: "button",
-              text: "Restaurar predeterminada",
-              onClick: () => {
-                baseUrl = DEFAULT_SYSLAB_BASE_URL;
-                render();
-              },
-            }),
-        ]),
-        urlInput,
-      ]),
       el("label", { className: "syslab-field" }, [
         el("span", { className: "syslab-field-label", text: "Token Bearer (SYSLAB_EXTENSION_TOKEN)" }),
         tokenInput,
@@ -747,6 +884,35 @@ export function createSyslabModal({
         el("span", { className: "syslab-field-label", text: "Persistencia del token" }),
         storageSelect,
       ]),
+      el(
+        "details",
+        {
+          className: "syslab-adv-details",
+          open: baseUrl !== DEFAULT_SYSLAB_BASE_URL ? true : undefined,
+        },
+        [
+          el("summary", {
+            className: "syslab-adv-summary",
+            text: `Avanzado · ${hostLabel}`,
+          }),
+          el("label", { className: "syslab-field", style: "margin-top:6px" }, [
+            el("span", { className: "syslab-field-label" }, [
+              "URL del puente",
+              baseUrl !== DEFAULT_SYSLAB_BASE_URL &&
+                el("button", {
+                  className: "syslab-link-btn",
+                  type: "button",
+                  text: "Restaurar predeterminada",
+                  onClick: () => {
+                    baseUrl = DEFAULT_SYSLAB_BASE_URL;
+                    render();
+                  },
+                }),
+            ]),
+            urlInput,
+          ]),
+        ]
+      ),
       el("div", { className: "syslab-config-actions" }, [
         el("button", {
           className: "primary-sm-btn",
@@ -782,11 +948,28 @@ export function createSyslabModal({
     ]);
   }
 
+  function buildFilterPills(currentMode, { totalCount, essentialCount, abnormalCount }, onChange) {
+    const makePill = (mode, label) =>
+      el("button", {
+        className: `syslab-seg-btn${currentMode === mode ? " is-active" : ""}`,
+        type: "button",
+        dataset: { syslabFilterMode: mode },
+        text: label,
+        onClick: () => onChange(mode),
+      });
+
+    return el("div", { className: "syslab-seg-group", role: "group", "aria-label": "Filtrar resultados" }, [
+      makePill("essential", `Esenciales (${essentialCount})`),
+      makePill("abnormal", `Alterados (${abnormalCount})`),
+      makePill("all", `Todos (${totalCount})`),
+    ]);
+  }
+
   function buildOrderFindingsBox(order, k) {
     if (!expandedOrderKeys.has(k)) return null;
 
     if (loadingDetailKeys.has(k)) {
-      return el("div", { className: "mmrad-report-box" }, [
+      return el("div", { className: "syslab-detail-box" }, [
         el("div", { className: "mmrad-inline-loading" }, [
           el("span", { className: "spinner spinner-xs" }),
           el("span", { text: "Leyendo resultados desde SYSLAB…" }),
@@ -796,87 +979,132 @@ export function createSyslabModal({
 
     const err = detailErrors.get(k);
     if (err) {
-      return el("div", { className: "mmrad-report-box inline-error", text: err });
+      return el("div", { className: "syslab-detail-box inline-error", text: err });
     }
 
     if (omittedLinks.has(k)) {
       return el("div", {
-        className: "mmrad-report-box syslab-pending-note",
+        className: "syslab-detail-box syslab-pending-note",
         dataset: { syslabState: "pending-validation" },
         text: "Informe pendiente de validación en SYSLAB (sin resultados definitivos aún).",
       });
     }
 
     const detail = detailsCache.get(k);
-    const findings = Array.isArray(detail?.findings) ? detail.findings : [];
-    if (!findings.length) {
+    const prepared = prepareOrderFindings(detail?.findings || []);
+    if (!prepared.length) {
       return el("div", {
-        className: "mmrad-report-box mmrad-empty-note",
+        className: "syslab-detail-box mmrad-empty-note",
         text: "Esta orden no contiene resultados estructurados disponibles.",
       });
     }
 
-    const grouped = new Map();
-    for (const f of findings) {
-      const sec = f.section || "Resultados";
-      if (!grouped.has(sec)) grouped.set(sec, []);
-      grouped.get(sec).push(f);
-    }
+    const compactText = buildSyslabUltraCompactText(order, detail);
+    const detailedListText = buildSyslabOrderClipboardText(order, detail);
+    const essentialList = prepared.filter((f) => f.essential);
+    const abnormalList = prepared.filter((f) => f.status === "high" || f.status === "low");
 
-    const copyText = buildSyslabOrderClipboardText(order, detail);
-    const tableBlocks = [];
-    for (const [sectionName, items] of grouped.entries()) {
-      const rows = items.map((f) => {
-        const status = evaluateFindingRange(f.result, f.refValue, f.qualitative);
-        const flagText = status === "high" ? " ↑" : status === "low" ? " ↓" : "";
-        const valDisplay = [f.result, f.unit].filter(Boolean).join(" ").trim() + flagText;
-        return el("tr", { className: status === "high" || status === "low" ? `is-${status}` : "" }, [
-          el("td", { className: "syslab-col-name", text: f.analysis }),
-          el("td", {
-            className: `syslab-col-val${status === "high" || status === "low" ? ` is-${status}` : ""}`,
-            text: valDisplay || "—",
-          }),
-          el("td", { className: "syslab-col-ref" }, [
-            f.qualitative
-              ? el("span", { className: "badge badge-slate", text: f.refValue || "Cualitativo" })
-              : f.refValue || "—",
+    const visibleRows =
+      detailViewFilter === "abnormal"
+        ? abnormalList
+        : detailViewFilter === "essential" && essentialList.length > 0
+          ? essentialList
+          : prepared;
+
+    const summaryCard = compactText
+      ? el("div", { className: "syslab-summary-card", dataset: { syslabCompactBox: "1" } }, [
+          el("div", { className: "syslab-summary-head" }, [
+            el("span", { className: "syslab-summary-label", text: "Párrafo ultra-resumido" }),
+            el("div", { className: "syslab-summary-actions" }, [
+              el("button", {
+                className: "syslab-copy-primary-btn",
+                type: "button",
+                dataset: { syslabAction: "copy-compact" },
+                text: "📋 Copiar párrafo",
+                onClick: () => onCopy(compactText, "Párrafo clínico ultra-resumido copiado"),
+              }),
+              canSendToAnamnesis() &&
+                el("button", {
+                  className: "syslab-mini-btn is-accent",
+                  type: "button",
+                  dataset: { syslabAction: "send-anamnesis" },
+                  title: "Llevar este párrafo al editor de Anamnesis abierta en Eloísa",
+                  text: "✎ A Anamnesis",
+                  onClick: () =>
+                    onSendToAnamnesisEditor?.(currentAtt, compactText, "Laboratorio SYSLAB"),
+                }),
+              detailedListText &&
+                el("button", {
+                  className: "syslab-mini-btn",
+                  type: "button",
+                  dataset: { syslabAction: "copy-order" },
+                  title: "Copiar lista completa con rangos de referencia",
+                  text: "Lista",
+                  onClick: () => onCopy(detailedListText, "Lista detallada SYSLAB copiada"),
+                }),
+            ]),
           ]),
-        ]);
-      });
+          el("p", { className: "syslab-summary-text", text: compactText }),
+        ])
+      : null;
 
-      tableBlocks.push(
-        el("div", { className: "syslab-sec-block" }, [
-          grouped.size > 1 && el("div", { className: "syslab-sec-title", text: sectionName }),
-          el("table", { className: "syslab-table" }, [
+    const tableRows = visibleRows.map((f) => {
+      const flagText = f.status === "high" ? " ↑" : f.status === "low" ? " ↓" : "";
+      const unitOut = f.cleanUnit === "%" ? "%" : f.cleanUnit ? ` ${f.cleanUnit}` : "";
+      const valDisplay = `${f.result}${unitOut}${flagText}`.trim();
+      const rowTone = f.status === "high" || f.status === "low" ? `is-${f.status}` : "";
+      const nameExtra =
+        f.specimen === "urine" && !/orina/i.test(f.canonicalAnalysis) ? " (orina)" : "";
+
+      return el("tr", { className: rowTone }, [
+        el("td", {
+          className: "syslab-col-name",
+          text: `${f.canonicalAnalysis}${nameExtra}`,
+          title: f.section || undefined,
+        }),
+        el("td", {
+          className: `syslab-col-val${rowTone ? ` ${rowTone}` : ""}`,
+          text: valDisplay || "—",
+        }),
+        el("td", { className: "syslab-col-ref" }, [
+          f.qualitative
+            ? el("span", { className: "badge badge-slate", text: f.refValue || "Cualit." })
+            : f.refValue || "—",
+        ]),
+      ]);
+    });
+
+    return el("div", { className: "syslab-detail-box", dataset: { syslabDetail: "1" } }, [
+      summaryCard,
+      el("div", { className: "syslab-detail-toolbar" }, [
+        buildFilterPills(
+          detailViewFilter,
+          {
+            totalCount: prepared.length,
+            essentialCount: essentialList.length || prepared.length,
+            abnormalCount: abnormalList.length,
+          },
+          (nextMode) => {
+            detailViewFilter = nextMode;
+            render();
+          }
+        ),
+      ]),
+      visibleRows.length === 0
+        ? el("div", {
+            className: "mmrad-empty-note",
+            text: "Todos los resultados de esta orden están dentro de rango.",
+          })
+        : el("table", { className: "syslab-table" }, [
             el("thead", {}, [
               el("tr", {}, [
-                el("th", { text: "Análisis" }),
+                el("th", { text: "Parámetro" }),
                 el("th", { text: "Resultado" }),
-                el("th", { text: "Referencia" }),
+                el("th", { text: "Ref." }),
               ]),
             ]),
-            el("tbody", {}, rows),
+            el("tbody", {}, tableRows),
           ]),
-        ])
-      );
-    }
-
-    return el("div", { className: "mmrad-report-box", dataset: { syslabDetail: "1" } }, [
-      el("div", { className: "mmrad-report-head" }, [
-        el("span", {
-          className: "mmrad-report-title",
-          text: `${findings.length} resultado${findings.length === 1 ? "" : "s"} validado${findings.length === 1 ? "" : "s"}`,
-        }),
-        copyText &&
-          el("button", {
-            className: "rx-row-copy-btn",
-            type: "button",
-            dataset: { syslabAction: "copy-order" },
-            text: "📋 Copiar resultados",
-            onClick: () => onCopy(copyText, "Resultados SYSLAB copiados (formato ficha)"),
-          }),
-      ]),
-      ...tableBlocks,
     ]);
   }
 
@@ -901,25 +1129,65 @@ export function createSyslabModal({
     const selectedOrders = orders.filter((o) => selectedKeys.has(orderKey(o)));
     const pendingSelected = selectedOrders.filter((o) => omittedLinks.has(orderKey(o)));
     const model = buildSyslabComparisonModel(selectedOrders, detailsCache);
-    const copyText = buildSyslabComparisonClipboardText(model);
+    const essentialRows = model.rows.filter((r) => r.essential);
+    const abnormalRows = model.rows.filter((r) => r.hasAbnormal);
+    const visibleRows =
+      compareViewFilter === "abnormal"
+        ? abnormalRows
+        : compareViewFilter === "essential" && essentialRows.length > 0
+          ? essentialRows
+          : model.rows;
+
+    const multiParagraphText = buildSyslabMultiOrderUltraCompactText(selectedOrders, detailsCache);
+    const copyText = buildSyslabComparisonClipboardText(model, {
+      onlyEssential: compareViewFilter !== "all",
+    });
 
     return el("section", { className: "syslab-compare-box", dataset: { syslabCompare: "1" } }, [
       el("div", { className: "mmrad-report-head" }, [
         el("span", {
           className: "mmrad-report-title",
-          text: `Evolución comparativa (${model.columns.length} órdenes)`,
+          text: `Evolución (${model.columns.length} órdenes)`,
         }),
         el("div", { className: "mmrad-bar-actions" }, [
+          multiParagraphText &&
+            el("button", {
+              className: "syslab-copy-primary-btn",
+              type: "button",
+              dataset: { syslabAction: "copy-compare-paragraphs" },
+              title: "Copiar cada orden como párrafo ultra-resumido Lab HHR (DD-MM-YYYY)",
+              text: "📋 Copiar párrafos",
+              onClick: () =>
+                onCopy(
+                  multiParagraphText,
+                  `${model.columns.length} párrafos Lab HHR copiados`
+                ),
+            }),
           copyText &&
             el("button", {
-              className: "rx-row-copy-btn",
+              className: "syslab-mini-btn",
               type: "button",
               dataset: { syslabAction: "copy-compare" },
-              text: "📋 Copiar evolución",
+              title: "Copiar tabla de evolución con flechas (->)",
+              text: "Evolución",
               onClick: () => onCopy(copyText, "Evolución de laboratorio copiada"),
             }),
+          (multiParagraphText || copyText) &&
+            canSendToAnamnesis() &&
+            el("button", {
+              className: "syslab-mini-btn is-accent",
+              type: "button",
+              dataset: { syslabAction: "send-compare-anamnesis" },
+              text: "✎ A Anamnesis",
+              onClick: () =>
+                onSendToAnamnesisEditor?.(
+                  currentAtt,
+                  multiParagraphText || copyText,
+                  "Laboratorio SYSLAB"
+                ),
+            }),
           el("button", {
-            className: "chip-btn",
+            className: "syslab-mini-btn",
             type: "button",
             dataset: { syslabAction: "close-compare" },
             text: "×",
@@ -936,10 +1204,26 @@ export function createSyslabModal({
           className: "syslab-pending-note",
           text: `${pendingSelected.length} orden(es) omitida(s) por estar pendiente(s) de validación.`,
         }),
-      model.rows.length === 0
+      model.rows.length > 0 &&
+        buildFilterPills(
+          compareViewFilter,
+          {
+            totalCount: model.rows.length,
+            essentialCount: essentialRows.length || model.rows.length,
+            abnormalCount: abnormalRows.length,
+          },
+          (nextMode) => {
+            compareViewFilter = nextMode;
+            render();
+          }
+        ),
+      visibleRows.length === 0
         ? el("div", {
             className: "mmrad-empty-note",
-            text: "No hay resultados validados disponibles para comparar en las órdenes seleccionadas.",
+            text:
+              model.rows.length === 0
+                ? "No hay resultados validados disponibles para comparar."
+                : "Sin parámetros alterados en las órdenes seleccionadas.",
           })
         : el("div", { className: "syslab-compare-scroll" }, [
             el("table", { className: "syslab-table syslab-compare-table" }, [
@@ -952,8 +1236,8 @@ export function createSyslabModal({
               el(
                 "tbody",
                 {},
-                model.rows.map((row) =>
-                  el("tr", {}, [
+                visibleRows.map((row) =>
+                  el("tr", { className: row.hasAbnormal ? "is-altered-row" : "" }, [
                     el("td", {
                       className: "syslab-col-name",
                       text: row.unit ? `${row.analysis} (${row.unit})` : row.analysis,
@@ -962,8 +1246,9 @@ export function createSyslabModal({
                       const cell = row.cells[col.key];
                       if (!cell) return el("td", { className: "syslab-col-val is-empty", text: "—" });
                       const flag = cell.status === "high" ? " ↑" : cell.status === "low" ? " ↓" : "";
+                      const tone = cell.status === "high" || cell.status === "low" ? ` is-${cell.status}` : "";
                       return el("td", {
-                        className: `syslab-col-val${cell.status === "high" || cell.status === "low" ? ` is-${cell.status}` : ""}`,
+                        className: `syslab-col-val${tone}`,
                         title: cell.refValue ? `Ref: ${cell.refValue}` : undefined,
                         text: `${cell.result}${flag}`,
                       });
@@ -980,8 +1265,9 @@ export function createSyslabModal({
     const k = orderKey(order);
     const expanded = expandedOrderKeys.has(k);
     const pdfBusy = loadingPdfKeys.has(k);
+    const quickBusy = loadingQuickCopyKeys.has(k);
     const checked = selectedKeys.has(k);
-    const isPending = omittedLinks.has(k);
+    const isOmitted = omittedLinks.has(k);
     const selectDisabled = !order.link || (!checked && selectedKeys.size >= SYSLAB_DETAILS_MAX_BATCH);
 
     const checkbox = /** @type {HTMLInputElement} */ (
@@ -996,45 +1282,99 @@ export function createSyslabModal({
     );
     checkbox.checked = checked;
 
-    const dateLabel = [order.date, order.time ? order.time.slice(0, 5) : ""].filter(Boolean).join(" ");
+    const shortOrigin = formatSyslabOrigin(order.origin);
+    const sigInfo = parseValidationSignature(order.validationSignature);
+    const pendingSet = new Set(sigInfo.pendingExams.map((x) => x.toLowerCase()));
+
+    // Deduplicate clean exam labels for calm visual scannability
+    const rawCleanLabels = [];
+    const seenExam = new Set();
+    for (const rawEx of order.exams || []) {
+      const label = formatSyslabExamChip(rawEx);
+      if (!label) continue;
+      const low = label.toLowerCase();
+      if (seenExam.has(low)) continue;
+      seenExam.add(low);
+      rawCleanLabels.push({ label, low, pending: pendingSet.has(low) });
+    }
+    const hasCreatVfg = seenExam.has("creat + vfg");
+    const cleanExamLabels = hasCreatVfg
+      ? rawCleanLabels.filter((x) => x.low !== "creatinina")
+      : rawCleanLabels;
+
+    const examNodes = [];
+    cleanExamLabels.forEach((item, idx) => {
+      if (idx > 0) examNodes.push(el("span", { className: "syslab-exam-sep", text: "·" }));
+      examNodes.push(
+        el("span", {
+          className: `syslab-exam-token${item.pending ? " is-pending" : ""}`,
+          title: item.pending ? `${item.label} (pendiente de validación)` : undefined,
+          text: item.pending ? `● ${item.label}` : item.label,
+        })
+      );
+    });
 
     return el(
       "article",
-      { className: `mmrad-exam-card${checked ? " is-selected" : ""}`, dataset: { syslabOrder: "1" } },
+      {
+        className: `syslab-order-card${checked ? " is-selected" : ""}${expanded ? " is-expanded" : ""}`,
+        dataset: { syslabOrder: "1" },
+      },
       [
-        el("div", { className: "mmrad-exam-top" }, [
-          checkbox,
-          el("span", { className: "ps-date-tag", text: dateLabel || "Sin fecha" }),
-          order.origin && el("span", { className: "badge badge-teal", text: order.origin }),
-          isPending && el("span", { className: "badge badge-amber", text: "Pendiente validación" }),
+        el("div", { className: "syslab-order-head" }, [
+          el("div", { className: "syslab-order-meta" }, [
+            checkbox,
+            el("span", { className: "syslab-order-date", text: formatCompactOrderDateLabel(order) }),
+            shortOrigin &&
+              el("span", {
+                className: `badge ${originBadgeTone(shortOrigin)}`,
+                title: order.origin,
+                text: shortOrigin,
+              }),
+            (isOmitted || sigInfo.pendingCount > 0) &&
+              el("span", {
+                className: "badge badge-amber",
+                title: sigInfo.pendingExams.length
+                  ? `Pendiente validación: ${sigInfo.pendingExams.join(", ")}`
+                  : "Pendiente de validación",
+                text:
+                  sigInfo.pendingCount > 0
+                    ? `${sigInfo.pendingCount} pend.`
+                    : "Pendiente",
+              }),
+          ]),
+          el("div", { className: "syslab-order-actions" }, [
+            order.link &&
+              el("button", {
+                className: "syslab-mini-btn is-accent",
+                type: "button",
+                disabled: quickBusy,
+                dataset: { syslabOrderAction: "quick-copy" },
+                title: "Copiar párrafo clínico ultra-resumido en 1 clic",
+                text: quickBusy ? "…" : "⚡ Párrafo",
+                onClick: () => handleQuickCopyCompact(order),
+              }),
+            order.link &&
+              el("button", {
+                className: `syslab-mini-btn${expanded ? " is-active" : ""}`,
+                type: "button",
+                dataset: { syslabOrderAction: "details" },
+                text: expanded ? "Ocultar" : "Ver",
+                onClick: () => handleToggleOrderDetails(order),
+              }),
+            order.link &&
+              el("button", {
+                className: "syslab-mini-btn",
+                type: "button",
+                disabled: pdfBusy,
+                dataset: { syslabOrderAction: "pdf" },
+                title: "Abrir PDF oficial de SYSLAB",
+                text: pdfBusy ? "…" : "PDF",
+                onClick: () => handleOpenPdf(order),
+              }),
+          ]),
         ]),
-        order.exams.length > 0 &&
-          el(
-            "div",
-            { className: "syslab-exam-pills" },
-            order.exams.map((ex) => el("span", { className: "syslab-exam-pill", text: ex }))
-          ),
-        order.validationSignature &&
-          el("div", { className: "syslab-sig-line", text: `Validación: ${order.validationSignature}` }),
-        el("div", { className: "mmrad-exam-actions" }, [
-          order.link &&
-            el("button", {
-              className: `mmrad-act-btn${expanded ? " is-active" : ""}`,
-              type: "button",
-              dataset: { syslabOrderAction: "details" },
-              text: expanded ? "Ocultar resultados" : "📊 Ver resultados",
-              onClick: () => handleToggleOrderDetails(order),
-            }),
-          order.link &&
-            el("button", {
-              className: "mmrad-act-btn is-primary",
-              type: "button",
-              disabled: pdfBusy,
-              dataset: { syslabOrderAction: "pdf" },
-              text: pdfBusy ? "Descargando PDF…" : "⬇ PDF oficial",
-              onClick: () => handleOpenPdf(order),
-            }),
-        ]),
+        examNodes.length > 0 && el("div", { className: "syslab-exam-line" }, examNodes),
         buildOrderFindingsBox(order, k),
       ]
     );
@@ -1104,7 +1444,7 @@ export function createSyslabModal({
     const toolbarItems = [
       el("span", {
         className: "mmrad-count-label",
-        text: `${orders.length} orden${orders.length === 1 ? "" : "es"} en SYSLAB`,
+        text: `${orders.length} ${orders.length === 1 ? "orden" : "órdenes"} en SYSLAB`,
       }),
     ];
     if (selectedKeys.size >= 2) {
@@ -1113,9 +1453,20 @@ export function createSyslabModal({
           el("button", {
             className: "primary-sm-btn",
             type: "button",
-            disabled: comparisonLoading,
+            disabled: multiCopyLoading || comparisonLoading,
+            dataset: { syslabAction: "copy-selected-paragraphs" },
+            title: "Copiar las órdenes seleccionadas como párrafos Lab HHR (DD-MM-YYYY)",
+            text: multiCopyLoading
+              ? "Copiando…"
+              : `📋 Párrafos (${selectedKeys.size})`,
+            onClick: () => handleCopySelectedParagraphs({ sendToAnamnesis: false }),
+          }),
+          el("button", {
+            className: "chip-btn",
+            type: "button",
+            disabled: comparisonLoading || multiCopyLoading,
             dataset: { syslabAction: "compare" },
-            text: `📊 Comparar (${selectedKeys.size}/${SYSLAB_DETAILS_MAX_BATCH})`,
+            text: `Comparar (${selectedKeys.size}/${SYSLAB_DETAILS_MAX_BATCH})`,
             onClick: () => handleOpenComparison(),
           }),
           el("button", {
@@ -1135,7 +1486,7 @@ export function createSyslabModal({
       toolbarItems.push(
         el("span", {
           className: "syslab-hint-label",
-          text: "Marca 2–3 órdenes para comparar",
+          text: "Marca 2–3 para copiar párrafos o comparar",
         })
       );
     }
@@ -1149,7 +1500,7 @@ export function createSyslabModal({
         el("input", {
           className: "mmrad-filter-input",
           type: "search",
-          placeholder: "Filtrar por examen o procedencia (ej: hemograma, TSH, urgencia)…",
+          placeholder: "Filtrar por examen o procedencia (ej: hemograma, TSH, urg)…",
           dataset: { syslabInput: "filter" },
           value: filterText,
           onInput: (e) => {
@@ -1165,14 +1516,15 @@ export function createSyslabModal({
     const q = clinical.stripAccents(filterText || "").toLowerCase().trim();
     const visibleOrders = q
       ? orders.filter((o) => {
+          const cleanLabels = (o.exams || []).map(formatSyslabExamChip).join(" ");
           const hay = clinical
-            .stripAccents(`${o.date || ""} ${o.origin || ""} ${(o.exams || []).join(" ")}`)
+            .stripAccents(`${o.date || ""} ${o.origin || ""} ${(o.exams || []).join(" ")} ${cleanLabels}`)
             .toLowerCase();
           return hay.includes(q);
         })
       : orders;
 
-    if (!errorMsg && visibleOrders.length === 0) {
+    if (!errorMsg && !healthMsg && visibleOrders.length === 0) {
       nodes.push(
         el("div", {
           className: "mmrad-empty-note",
@@ -1182,7 +1534,7 @@ export function createSyslabModal({
               : "Ninguna orden coincide con el filtro actual.",
         })
       );
-    } else {
+    } else if (visibleOrders.length > 0) {
       for (const order of visibleOrders) {
         nodes.push(buildOrderCard(order));
       }
@@ -1196,13 +1548,15 @@ export function createSyslabModal({
     modalEl.replaceChildren(buildHeader(), buildBody());
   }
 
-  async function open(att) {
+  async function open(att, session = null) {
     if (!modalEl || !att) return;
     if (!openFlag) focusRestorer.capture();
     const formatted = att.rutFormatted || (att.rutRaw ? clinical.formatRut(att.rutRaw) : "");
     const nextRutBody = extractRutBodyForSyslab(formatted || att.rutRaw || "");
     const rutChanged = nextRutBody !== currentRutBody;
 
+    currentAtt = att;
+    currentSession = session || currentSession;
     currentRutBody = nextRutBody;
     currentRutDisplay = formatted;
     currentPatientName = att.patientName || "";
@@ -1211,6 +1565,7 @@ export function createSyslabModal({
       orders = [];
       expandedOrderKeys = new Set();
       loadingDetailKeys = new Set();
+      loadingQuickCopyKeys = new Set();
       loadingPdfKeys = new Set();
       omittedLinks = new Set();
       detailErrors = new Map();
@@ -1229,9 +1584,13 @@ export function createSyslabModal({
     }
     render();
 
-    const closeBtn = modalEl.querySelector('[data-syslab-action="close"]');
-    if (closeBtn && typeof /** @type {HTMLElement} */ (closeBtn).focus === "function") {
-      /** @type {HTMLElement} */ (closeBtn).focus();
+    if (!validateSyslabToken(tokenValue).ok) {
+      focusTokenInput();
+    } else {
+      const closeBtn = modalEl.querySelector('[data-syslab-action="close"]');
+      if (closeBtn && typeof /** @type {HTMLElement} */ (closeBtn).focus === "function") {
+        /** @type {HTMLElement} */ (closeBtn).focus();
+      }
     }
 
     await runSearch({ forceRefresh: false });

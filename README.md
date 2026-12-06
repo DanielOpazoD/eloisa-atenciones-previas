@@ -2,11 +2,11 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v5.1.0`)
+## Funcionalidades principales (`v5.2.0`)
 
-- **🧪 Integración Laboratorio SYSLAB vía puente Mac Mini (`v5.1.0`):**
+- **🧪 Integración Laboratorio SYSLAB minimalista + Párrafo clínico ultra-resumido (`v5.1.0`–`v5.2.0`):**
   - **Resultados de laboratorio SYSLAB (`📋+ ▾` → *Resultados Lab SYSLAB* o `Ctrl/Cmd + K`):** usa `optional_host_permissions` bajo demanda para el túnel HTTPS del puente local (`https://elm-rented-cinnamon.ngrok-free.dev/*`) y autenticación `Authorization: Bearer <SYSLAB_EXTENSION_TOKEN>` + cabecera `ngrok-skip-browser-warning: true` (el token nunca se sube al código ni se sincroniza a `chrome.storage.sync`; se guarda en **solo RAM de sesión** por defecto o en este navegador si el clínico lo elige).
-  - **Órdenes, resultados estructurados, comparador longitudinal y PDF oficial:** lista órdenes del paciente enviando únicamente el cuerpo numérico del RUT (5–9 dígitos sin DV), despliega tablas limpias por sección con alertas conservadoras de rango (`↑` / `↓`), distingue resultados cualitativos y órdenes pendientes de validación (`omittedUrls`), permite comparar **2 a 3 órdenes cronológicamente** con copia 1-clic en formato ficha HHR, y descarga el **PDF oficial** (≤ 4 MiB) directamente al visor integrado con protección keepalive MV3 para consultas largas (> 30 s).
+  - **Presentación minimalista y Párrafo ultra-resumido en 1 clic (`⚡ Párrafo` / `📋 Copiar párrafo` / `✎ A Anamnesis`):** tarjetas compactas sin ruido crudo de firmas de validación, normalización real de SYSLAB HHR (`o/o` → `%`, `10^3/ul`, separación sangre/orina para `RAC`/`RPC` y separador de miles chileno), filtros **`Esenciales | Alterados | Todos`**, generador de párrafo clínico ultra-resumido (`HTO 44% RGB 8900 PMN 70% BUN 30 Creat 1.2 ... PCR 50 mg/L Troponina US ...`) con botón directo **`✎ A Anamnesis`** en atenciones abiertas, comparador cronológico deduplicado de **2 a 3 órdenes** y **PDF oficial** (≤ 4 MiB) en visor integrado con protección keepalive MV3.
 
 - **Estética clínica serena + Integración Imágenes e Informes MMRAD (`v5.0.0`):**
   - **Tema oscuro clínico (`light` / `dark` / `auto`) + densidad `Compacto`/`Cómodo` (sincronizado sin PHI):** botón discreto en la barra superior (`btnThemeToggle`) y comandos en `Ctrl/Cmd + K` para elegir tema y densidad, manteniendo hojas de impresión/PDF en blanco puro, números alineados con `tabular-nums`, filetes laterales semánticos en las secciones clínicas y *skeleton* de carga respetuoso de `prefers-reduced-motion`.

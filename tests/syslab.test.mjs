@@ -72,15 +72,110 @@ test("lib/syslab validates base URLs, tokens, RUT body extraction (5-9 digits), 
   assert.equal(Syslab.normalizeSyslabRutBody("1234"), "");
   assert.equal(Syslab.normalizeSyslabRutBody("1234567890"), "");
 
-  // Conservative clinical range checks
+  // Conservative clinical range checks (including Chilean thousands separator 1.720 U/L)
   assert.equal(Syslab.evaluateFindingRange("13.4", "12.0 - 16.0"), "normal");
   assert.equal(Syslab.evaluateFindingRange("10,2", "12,0 - 16,0"), "low");
   assert.equal(Syslab.evaluateFindingRange("1.45", "0.60 - 1.10"), "high");
+  assert.equal(Syslab.evaluateFindingRange("1.720", "10 - 71", false, "U/L"), "high");
   assert.equal(Syslab.evaluateFindingRange("8.2", "< 5.0"), "high");
   assert.equal(Syslab.evaluateFindingRange("3.1", "< 5.0"), "normal");
   assert.equal(Syslab.evaluateFindingRange("42", ">= 60"), "low");
   assert.equal(Syslab.evaluateFindingRange("Negativo", "Negativo", true), "qualitative");
   assert.equal(Syslab.evaluateFindingRange("14.0", "Hombre: 13-17 / Mujer: 12-16"), "unknown");
+
+  // HHR SYSLAB normalization, validationSignature parsing, exam chips & specimen separation
+  assert.equal(Syslab.normalizeSyslabUnit("o/o"), "%");
+  assert.equal(Syslab.normalizeSyslabUnit("mg/lt"), "mg/L");
+  assert.equal(Syslab.normalizeSyslabUnit("1O^3/ul"), "10^3/ul");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("Sodio ( Na )"), "Sodio");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("Triglic#ridos"), "Triglicéridos");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("LDL Colesterol"), "LDL");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("HDL Colesterol"), "HDL");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("V.H.S"), "VHS");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("T. Protrombina %"), "Protrombina");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("PCR SARS-CoV-19", "SARS COV-2"), "PCR SARS-CoV-19");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("Relacion Albuminuria/Creatininuria", "ALBUMINURIA / CREATININURIA"), "RAC");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("Relacion Proteinuria/Creatininuria", "PROTEINURIA / CREATININURIA"), "RPC");
+  assert.equal(Syslab.formatSyslabExamChip("HEMOGRAMA #NUEVO."), "Hemograma");
+  assert.equal(Syslab.formatSyslabExamChip("PROTEINA C REACTIVA."), "PCR");
+  assert.equal(Syslab.formatSyslabExamChip("CREA + VFG MDRD MUJER."), "Creat + VFG");
+  assert.equal(Syslab.formatSyslabExamChip("Relac. Albumina/creatinuria"), "RAC");
+  assert.equal(Syslab.formatSyslabExamChip("VHS # 2"), "VHS");
+  assert.equal(Syslab.formatSyslabExamChip("CK-TOTAL"), "CK Total");
+  assert.equal(Syslab.formatSyslabOrigin("HOSPITALIZADO"), "Hosp");
+  assert.equal(Syslab.formatSyslabOrigin("URGENCIA"), "Urg");
+
+  const sig = Syslab.parseValidationSignature("HEMOGRAMA #NUEVO.(V)|VIH AG-AC.(P)|VIRUS HEPATITIS B.(P)");
+  assert.equal(sig.validatedCount, 1);
+  assert.equal(sig.pendingCount, 2);
+  assert.deepEqual(sig.pendingExams, ["VIH", "VHB"]);
+
+  // Ultra-compact clinical paragraph matching HHR evolution style (units kept on PCR, Troponina US, RAC/RPC)
+  const fullOrder = { id: "ord-full", link: "opaque-full", date: "04/11/2026", time: "07:26", origin: "HOSPITALIZADO" };
+  const fullDetail = {
+    url: "opaque-full",
+    findings: [
+      { section: "HEMOGRAMA", analysis: "Hematocrito", result: "44,0", unit: "o/o", refValue: "37 - 47" },
+      { section: "HEMOGRAMA", analysis: "Hemoglobina", result: "13,0", unit: "g/dL", refValue: "12,0 - 16,0" },
+      { section: "HEMOGRAMA", analysis: "Vol. Corp. Medio VCM", result: "70,0", unit: "fl", refValue: "80 - 100" },
+      { section: "HEMOGRAMA", analysis: "Recuento Leucocitos", result: "8,9", unit: "1O^3/ul", refValue: "4,0 - 11,0" },
+      { section: "FORMULA", analysis: "Segmentados", result: "70,0", unit: "o/o", refValue: "50 - 70" },
+      { section: "FORMULA", analysis: "Linfocitos", result: "20,0", unit: "o/o", refValue: "20 - 40" },
+      { section: "HEMOGRAMA", analysis: "Recuento de Plaquetas", result: "261", unit: "1O^3/ul", refValue: "150 - 450" },
+      { section: "HEMOGRAMA", analysis: "V.H.S", result: "40", unit: "mm/h", refValue: "< 10" },
+      { section: "COAGULACION", analysis: "T. Protrombina %", result: "100,0", unit: "o/o", refValue: "70,0 - 100,0" },
+      { section: "HEMOGRAMA", analysis: "RDW", result: "13,3", unit: "o/o", refValue: "11,5 - 14,5" },
+      { section: "PERFIL HEPATICO", analysis: "Raz#n A/G", result: "0,90", unit: "", refValue: "" },
+      { section: "HBA1C", analysis: "CONTROL BUENO", result: "6,5 -", unit: "", refValue: "8,0 %" },
+      { section: "UREMIA-BUN", analysis: "Nitrogeno Ureico", result: "30", unit: "mg/dL", refValue: "7 - 20" },
+      { section: "UREMIA-BUN", analysis: "Uremia", result: "64", unit: "mg/dL", refValue: "15 - 45" },
+      { section: "CREA + VFG", analysis: "Creatinina", result: "1,2", unit: "mg/dL", refValue: "0,60 - 1,10" },
+      { section: "CREATININA", analysis: "Creatinina", result: "1,2", unit: "mg/dL", refValue: "0,60 - 1,10" },
+      { section: "ELP", analysis: "Potasio ( K )", result: "4,0", unit: "mmol/L", refValue: "3,5 - 5,1" },
+      { section: "ELP", analysis: "Sodio ( Na )", result: "140", unit: "mmol/L", refValue: "136 - 145" },
+      { section: "ELP", analysis: "Cloro ( Cl )", result: "108", unit: "mmol/L", refValue: "98 - 107" },
+      { section: "PERFIL LIPIDICO", analysis: "Colesterol Total", result: "198", unit: "mg/dL", refValue: "< 200" },
+      { section: "PERFIL LIPIDICO", analysis: "LDL Colesterol", result: "80", unit: "mg/dL", refValue: "< 100" },
+      { section: "PERFIL LIPIDICO", analysis: "HDL Colesterol", result: "70", unit: "mg/dL", refValue: "> 40" },
+      { section: "HEMOGLOBINA GLICOSILADA #2", analysis: "Hemoglobina Glicosilada", result: "6,4", unit: "o/o", refValue: "4,0 - 6,0" },
+      { section: "ALBUMINURIA / CREATININURIA", analysis: "Relacion Albumina/Creatininuria", result: "300", unit: "mg/g", refValue: "< 30" },
+      { section: "PROTEINURIA / CREATININURIA", analysis: "Relacion Proteinuria/Creatininuria", result: "40", unit: "mg/g", refValue: "< 150" },
+      { section: "TIROIDES", analysis: "TSH", result: "5,0", unit: "uUI/mL", refValue: "0,27 - 4,20" },
+      { section: "TIROIDES", analysis: "T4 Libre", result: "1,2", unit: "ng/dL", refValue: "0,93 - 1,70" },
+      { section: "PCR", analysis: "Proteina C Reactiva", result: "50", unit: "mg/lt", refValue: "< 5,0" },
+      { section: "CARDIACO", analysis: "Troponina I", result: "14,2", unit: "ng/L", refValue: "< 14" },
+      { section: "SEDIMENTO URINARIO", analysis: "Leucocitos", result: "2", unit: "x campo", refValue: "0 - 5" },
+    ],
+  };
+
+  // Deduplication removes duplicate Creatinina, drops CONTROL BUENO legend, and hides Razón A/G & RDW from Esenciales
+  const prepared = Syslab.prepareOrderFindings(fullDetail.findings);
+  assert.equal(prepared.filter((f) => f.canonicalAnalysis === "Creatinina").length, 1);
+  assert.equal(prepared.some((f) => f.canonicalAnalysis === "CONTROL BUENO"), false);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "RDW").essential, false);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "Razón A/G").essential, false);
+
+  const ultra = Syslab.buildSyslabUltraCompactText(fullOrder, fullDetail);
+  assert.ok(ultra.startsWith("Lab HHR (04-11-2026): "));
+  assert.ok(ultra.includes("HTO 44% Hb 13 VCM 70 RGB 8900 PMN 70% Linf 1780 Plaquetas 261.000"));
+  assert.ok(ultra.includes("VHS 40"));
+  assert.ok(ultra.includes("TP 100%"));
+  assert.ok(ultra.includes("BUN 30"));
+  assert.equal(ultra.includes("Uremia"), false, "Should omit redundant Uremia when BUN is present");
+  assert.ok(ultra.includes("Creat 1.2"));
+  assert.ok(ultra.includes("K 4"));
+  assert.ok(ultra.includes("Na 140"));
+  assert.ok(ultra.includes("Cl 108"));
+  assert.ok(ultra.includes("Col total 198"));
+  assert.ok(ultra.includes("LDL 80"));
+  assert.ok(ultra.includes("HDL 70"));
+  assert.ok(ultra.includes("Hb glic 6.4%"));
+  assert.ok(ultra.includes("RAC 300 mg/g"));
+  assert.ok(ultra.includes("RPC 40 mg/g"));
+  assert.ok(ultra.includes("TSH 5"));
+  assert.ok(ultra.includes("T4L 1.2"));
+  assert.ok(ultra.includes("PCR 50 mg/L"));
+  assert.ok(ultra.includes("Troponina US 14.2 ng/L"));
 
   const order1 = { id: "1", link: "opaque-1", date: "01/12/2026", time: "08:30", origin: "Urgencia" };
   const order2 = { id: "2", link: "opaque-2", date: "03/12/2026", time: "09:15", origin: "Hospitalizados" };
@@ -95,6 +190,7 @@ test("lib/syslab validates base URLs, tokens, RUT body extraction (5-9 digits), 
     url: "opaque-2",
     findings: [
       { section: "Bioquímica", analysis: "Creatinina", result: "0.94", unit: "mg/dL", refValue: "0.60 - 1.10" },
+      { section: "CREA + VFG", analysis: "Creatinina", result: "0.94", unit: "mg/dL", refValue: "0.60 - 1.10" },
     ],
   };
 
@@ -102,13 +198,21 @@ test("lib/syslab validates base URLs, tokens, RUT body extraction (5-9 digits), 
   assert.ok(singleClip.includes("Laboratorio SYSLAB (01/12/2026 08:30 · Urgencia):"));
   assert.ok(singleClip.includes("Creatinina: 1.45 mg/dL [↑] (Ref: 0.60 - 1.10)"));
 
-  // Comparison orders chronologically oldest -> newest even if supplied newest first
+  // Comparison orders chronologically oldest -> newest and deduplicates Creatinina across sections
   const cmp = Syslab.buildSyslabComparisonModel([order2, order1], new Map([["opaque-1", detail1], ["opaque-2", detail2]]));
   assert.equal(cmp.columns.length, 2);
   assert.equal(cmp.columns[0].key, "opaque-1");
   assert.equal(cmp.columns[1].key, "opaque-2");
+  assert.equal(cmp.rows.filter((r) => r.analysis === "Creatinina").length, 1);
   const cmpClip = Syslab.buildSyslabComparisonClipboardText(cmp);
   assert.ok(cmpClip.includes("Creatinina: 1.45↑ -> 0.94 mg/dL"));
+
+  // Multi-order paragraphs formatted as newest-first `Lab HHR (DD-MM-YYYY): ...` blocks separated by blank line
+  const multiParagraphs = Syslab.buildSyslabMultiOrderUltraCompactText(
+    [order1, order2],
+    new Map([["opaque-1", detail1], ["opaque-2", detail2]])
+  );
+  assert.ok(multiParagraphs.startsWith("Lab HHR (03-12-2026): Creat 0.94\n\nLab HHR (01-12-2026): Creat 1.45"));
 });
 
 test("lib/syslab transport sends ngrok header + Bearer auth, chunks details in batches of 3, validates PDFs, and handles errors safely", async () => {
@@ -337,6 +441,7 @@ test("ui/syslab-modal handles onboarding config, search, details copy, 2-order c
     const sessionStore = new Map();
     let permGranted = false;
     const copied = [];
+    const sentToAnamnesis = [];
     const openedPdfs = [];
     const toasts = [];
     let searchCalls = 0;
@@ -436,19 +541,23 @@ test("ui/syslab-modal handles onboarding config, search, details copy, 2-order c
       },
       removeSessionValue: async (k) => sessionStore.delete(k),
       openPdfBytes: (opts) => openedPdfs.push(opts),
+      onSendToAnamnesisEditor: (attObj, text, label) => sentToAnamnesis.push({ id: attObj.id, text, label }),
       onCopy: (text, msg) => copied.push({ text, msg }),
       showToast: (msg) => toasts.push(msg),
     });
 
+    const session = { loggedIn: true, fnpId: 42, nodeId: 5576, doctorName: "Dr. Prueba" };
     const att = clinical.normalizeAttention({
       Id: 500,
       RutPaciente: "152345678",
       NombreCompleto: "María José Pérez Gómez",
       Fecha: "20261204 090000",
+      EstadoAtencion: 1,
+      FuncionariosPrestadores: [{ Id: 42, NombreCompleto: "Dr. Prueba" }],
     });
 
     // 1. Opens with no token -> shows Config drawer
-    await modal.open(att);
+    await modal.open(att, session);
     assert.equal(modal.isOpen(), true);
     assert.ok(modalEl.querySelector('[data-syslab-config="1"]'));
 
@@ -465,32 +574,54 @@ test("ui/syslab-modal handles onboarding config, search, details copy, 2-order c
     assert.equal(searchCalls, 1);
     assert.equal(modalEl.querySelectorAll('[data-syslab-order="1"]').length, 3);
 
-    // 3. Expand first order -> renders findings & copies clinical summary
+    // 2b. 1-click quick-copy ⚡ copies ultra-compact paragraph without even expanding the order
+    modalEl.querySelectorAll('[data-syslab-order-action="quick-copy"]')[0].click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(copied.length, 1);
+    assert.ok(copied[0].text.includes("Hb 13.2") && copied[0].text.includes("Creat 0.94"));
+
+    // 3. Expand first order -> renders ultra-compact box, detailed list copy, and ✎ A Anamnesis bridge
     const detailBtns = modalEl.querySelectorAll('[data-syslab-order-action="details"]');
     detailBtns[0].click();
     await new Promise((r) => setTimeout(r, 20));
     assert.ok(collectText(modalEl).includes("0.94 mg/dL"));
+    assert.ok(modalEl.querySelector('[data-syslab-compact-box="1"]'));
+    modalEl.querySelector('[data-syslab-action="copy-compact"]').click();
+    assert.equal(copied.length, 2);
+    modalEl.querySelector('[data-syslab-action="send-anamnesis"]').click();
+    assert.equal(sentToAnamnesis.length, 1);
+    assert.ok(sentToAnamnesis[0].text.includes("Creat 0.94"));
     modalEl.querySelector('[data-syslab-action="copy-order"]').click();
-    assert.equal(copied.length, 1);
-    assert.ok(copied[0].text.includes("Creatinina: 0.94 mg/dL"));
+    assert.equal(copied.length, 3);
+    assert.ok(copied[2].text.includes("Creatinina: 0.94 mg/dL"));
 
     // 4. Expand pending validation order -> displays pending notice
     modalEl.querySelectorAll('[data-syslab-order-action="details"]')[2].click();
     await new Promise((r) => setTimeout(r, 20));
     assert.ok(modalEl.querySelector('[data-syslab-state="pending-validation"]'));
 
-    // 5. Select 2 orders -> open comparison -> copy longitudinal trend
+    // 5. Select 2 orders -> copy multi-order Lab HHR paragraphs directly + open comparison
     const checkboxes = modalEl.querySelectorAll(".syslab-check");
     checkboxes[0].dispatch("change");
     modalEl.querySelectorAll(".syslab-check")[1].dispatch("change");
+    const multiCopyBtn = modalEl.querySelector('[data-syslab-action="copy-selected-paragraphs"]');
+    assert.ok(multiCopyBtn);
+    multiCopyBtn.click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(copied.length, 4);
+    assert.ok(
+      copied[3].text.includes("Lab HHR (03-12-2026):") &&
+        copied[3].text.includes("\n\nLab HHR (01-12-2026):")
+    );
+
     const cmpBtn = modalEl.querySelector('[data-syslab-action="compare"]');
     assert.ok(cmpBtn);
     cmpBtn.click();
     await new Promise((r) => setTimeout(r, 25));
     assert.ok(modalEl.querySelector('[data-syslab-compare="1"]'));
     modalEl.querySelector('[data-syslab-action="copy-compare"]').click();
-    assert.equal(copied.length, 2);
-    assert.ok(copied[1].text.includes("Creatinina: 1.45↑ -> 0.94 mg/dL"));
+    assert.equal(copied.length, 5);
+    assert.ok(copied[4].text.includes("Creatinina: 1.45↑ -> 0.94 mg/dL"));
 
     // 6. Open official PDF
     modalEl.querySelectorAll('[data-syslab-order-action="pdf"]')[0].click();
