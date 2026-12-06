@@ -1123,3 +1123,88 @@ test("All 5 tags (Rx, OA, IC, Ex, Adj) render individual-print dropdowns when >1
     env.restore();
   }
 });
+
+test("Single-recipe Rx dropdown shows recipe type, emission date, and duration (never Próx. despacho)", () => {
+  const env = installUiEnv();
+  try {
+    const store = createStore({ LruCache, RequestGate, clinical });
+    store.applyMyAttentionsResult({
+      session: { loggedIn: true, fnpId: 100001 },
+      activePatient: null,
+      rawAttentions: [
+        {
+          Id: 701,
+          IdCita: 7010,
+          IdNodo: 5576,
+          IdUsuario: 88011,
+          Fecha: "20261203 144300",
+          Paciente: "PACIENTE SINTETICO CRONICO",
+          Rut: "12345678-5",
+          Edad: "53 años",
+          Recetas: [
+            {
+              Id: 9101,
+              IdAtencion: 701,
+              TipoReceta: "Crónica",
+              EstadoReceta: "Por Despachar",
+              FechaGeneracion: "20261203 144300",
+              FechaProximoDespacho: "20270102 000000",
+              EsExterna: false,
+            },
+          ],
+          Prescripciones: [
+            {
+              Id: 1,
+              IdReceta: 9101,
+              Descripcion: "Enalapril 10 mg Comprimidos: 1 comp cada 12 horas por 6 meses",
+            },
+          ],
+        },
+      ],
+      hitCap: false,
+    });
+    store.pinAttention(701);
+
+    const listDom = {
+      attentionList: createFakeElement("div"),
+      listLoading: createFakeElement("div"),
+      listLoadingText: createFakeElement("span"),
+      listCapWarning: createFakeElement("div"),
+      listError: createFakeElement("div"),
+      resultCount: createFakeElement("span"),
+    };
+    const openedGroups = [];
+    const listView = createListView({
+      dom: listDom,
+      store,
+      clinical,
+      callbacks: {
+        onPin: () => {},
+        onExpand: () => {},
+        onOpenDocGroup: (_att, docs) => openedGroups.push(docs),
+        onOpenRxText: () => {},
+        onTogglePatientGroup: () => {},
+      },
+    });
+    listView.render();
+
+    const rxBtn = listDom.attentionList.querySelector('[data-rx-list-trigger="701"]');
+    assert.ok(rxBtn);
+    rxBtn.click();
+    const pop = env.fakeDoc.body.querySelector(".list-rx-popover");
+    assert.ok(pop);
+    const popText = collectText(pop);
+    assert.ok(popText.includes("Ver texto rápido (sin PDF)"));
+    assert.ok(popText.includes("Crónica · PDF"));
+    assert.ok(popText.includes("Emitida: 03-12-2026 · Duración: 6 meses"));
+    assert.equal(popText.includes("despacho"), false);
+
+    pop.querySelector('[data-rx-menu-action="pdf"]').click();
+    assert.equal(openedGroups.length, 1);
+    assert.equal(openedGroups[0][0].id, 9101);
+
+    listView.destroy();
+  } finally {
+    env.restore();
+  }
+});

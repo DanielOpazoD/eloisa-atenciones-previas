@@ -161,7 +161,7 @@ export function buildTimelineNodes({
         createDropdownMenu({
           wrapClass: "print-menu-wrap doc-rx-menu-wrap",
           triggerClass: `doc-act-btn doc-icon-rx doc-rx-menu-trigger${isMultiRx ? " doc-group-menu-trigger" : ""}`,
-          menuClass: isMultiRx ? "print-menu doc-group-menu" : "print-menu doc-rx-menu",
+          menuClass: "print-menu doc-group-menu",
           triggerTitle: isMultiRx
             ? `Recetas (${rxDocs.length} · texto rápido o elegir PDF): ${rxDocs.map((g) => g.label).join(" | ")}`
             : `Receta (texto rápido o PDF): ${rxDocs.map((g) => g.label).join(" | ")}`,
