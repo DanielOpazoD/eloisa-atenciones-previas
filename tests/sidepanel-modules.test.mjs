@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import * as clinical from "../lib/clinical/index.js";
+import { EXALAB_ORIGIN_PATTERN } from "../ui/exalab-client.js";
+import { DEFAULT_SYSLAB_ORIGIN_PATTERN } from "../lib/clinical/syslab.js";
 import { createStore } from "../ui/store.js";
 import { createPatientExtrasManager } from "../ui/patient-extras.js";
 import { buildSidePanelCommands } from "../ui/command-palette.js";
@@ -421,4 +424,59 @@ test("buildExtensionHealthReport and encryptedVault.getStats produce strictly ze
   densityCmd.run();
   assert.equal(themeTriggered, 1);
   assert.equal(densityTriggered, 1);
+});
+
+test("manifest optional_host_permissions covers AI, MMRAD, Exalab, and rotated ngrok SYSLAB origins, and sidepanel wiring matches sidepanel.html", () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  const html = fs.readFileSync(new URL("../sidepanel.html", import.meta.url), "utf8");
+  const sidepanelSrc = fs.readFileSync(new URL("../sidepanel.js", import.meta.url), "utf8");
+
+  const optionalPatterns = manifest.optional_host_permissions || [];
+  const matchesPattern = (pattern, originUrl) => {
+    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+    return new RegExp(`^${escaped}$`).test(originUrl);
+  };
+  const isCovered = (originUrl) => optionalPatterns.some((p) => matchesPattern(p, originUrl));
+
+  const AiProviders = require("../lib/ai/providers.js");
+  const Mmrad = require("../lib/mmrad.js");
+  for (const prov of AiProviders.AI_PROVIDER_LIST) {
+    assert.ok(isCovered(prov.originPattern), `AI provider ${prov.id} must be covered by optional_host_permissions`);
+  }
+  assert.ok(isCovered(Mmrad.MMRAD_ORIGIN_PATTERN), "MMRAD origin must be covered");
+  assert.ok(isCovered(EXALAB_ORIGIN_PATTERN), "Exalab origin must be covered");
+  assert.ok(isCovered(DEFAULT_SYSLAB_ORIGIN_PATTERN), "Default SYSLAB ngrok origin must be covered");
+  assert.ok(
+    isCovered("https://rotated-tunnel-example.ngrok-free.dev/*"),
+    "Rotated ngrok-free.dev subdomains must be covered without manifest edits"
+  );
+
+  // Every $("id") referenced in sidepanel.js must exist in sidepanel.html
+  const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  const missingIds = [...sidepanelSrc.matchAll(/\$\("([^"]+)"\)/g)]
+    .map((m) => m[1])
+    .filter((id) => !htmlIds.has(id));
+  assert.deepEqual(missingIds, []);
+
+  // Every clinical action key must be wired in the modal registry (sidepanel.js or ui/modal-registry.js)
+  const modalRegistryPath = new URL("../ui/modal-registry.js", import.meta.url);
+  const registrySrc = fs.existsSync(modalRegistryPath)
+    ? fs.readFileSync(modalRegistryPath, "utf8")
+    : sidepanelSrc;
+  const requiredActions = [
+    "lab",
+    "imaging",
+    "generate-document",
+    "mmrad",
+    "syslab",
+    "exalab",
+    "ai",
+    "edit-anamnesis",
+  ];
+  for (const action of requiredActions) {
+    assert.ok(
+      registrySrc.includes(`"${action}":`) || registrySrc.includes(`${action}:`),
+      `Clinical action "${action}" must be wired into modal registry`
+    );
+  }
 });

@@ -19,7 +19,7 @@
     "https://api.deepseek.com/*",
     "https://ris.mmrad.cl/*",
     "https://exalab.saludoriente.cl/*",
-    "https://elm-rented-cinnamon.ngrok-free.dev/*"
+    "https://*.ngrok-free.dev/*"
   ],
   "background": {
     "service_worker": "background.js"

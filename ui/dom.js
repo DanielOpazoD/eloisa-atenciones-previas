@@ -188,7 +188,8 @@ export function el(tag, attrs = {}, children = []) {
 }
 
 export function debounce(fn, waitMs = 120) {
-  let timer = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
   return (...args) => {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), waitMs);

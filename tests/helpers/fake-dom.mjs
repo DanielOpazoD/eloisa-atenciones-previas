@@ -250,6 +250,14 @@ export function createFakeElement(tag) {
     querySelector(sel) {
       return queryAll(this, sel)[0] || null;
     },
+    closest(sel) {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (matchSingleToken(cur, sel)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    },
   };
 
   return node;
@@ -293,6 +301,11 @@ export function installFakeDom({ mockBlobUrls = false, blobPrefix = "blob:test-"
       appendChild(c) {
         this.children.push(c);
         return c;
+      },
+      append(...items) {
+        for (const c of items) {
+          if (c) this.children.push(c);
+        }
       },
     }),
     addEventListener(type, fn) {
