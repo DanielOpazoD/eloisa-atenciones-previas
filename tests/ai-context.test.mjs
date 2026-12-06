@@ -6,6 +6,8 @@ import {
   AI_CLINICAL_TASKS,
   buildClinicalCasePayload,
   buildAiPromptBundle,
+  normalizeCustomAiPrompts,
+  resolveAiTaskInstruction,
 } from "../lib/clinical/index.js";
 
 function makeEncounter(idx, daysAgo) {
@@ -147,4 +149,36 @@ test("buildAiPromptBundle supports all 5 clinical presets and scrubs accidental 
       assert.ok(bundle.scrubbedQuestion.includes("[RUT]"));
     }
   }
+});
+
+test("default summary prompt enforces narrative paragraphs without tables or internal codes, and custom prompts override safely", () => {
+  const att = makeEncounter(0, 0);
+  const summaryTask = AI_CLINICAL_TASKS.find((t) => t.id === "summary");
+  assert.match(summaryTask.instruction, /sin tablas/i);
+  assert.match(summaryTask.instruction, /sin códigos internos/i);
+  assert.match(summaryTask.instruction, /párrafos breves/i);
+
+  const normalized = normalizeCustomAiPrompts({
+    summary: "Resume en 3 líneas clínicas.",
+    evolution_draft: "   ",
+    unknown_task: "Ignorar",
+  });
+  assert.deepEqual(normalized, { summary: "Resume en 3 líneas clínicas." });
+
+  const resolved = resolveAiTaskInstruction("summary", normalized);
+  assert.equal(resolved.isCustom, true);
+  assert.equal(resolved.instruction, "Resume en 3 líneas clínicas.");
+
+  const bundle = buildAiPromptBundle({
+    attentions: [att],
+    taskId: "summary",
+    customPrompts: {
+      summary: "Resume el caso de Sepulveda (16.234.567-8) en prosa breve.",
+    },
+  });
+  assert.equal(bundle.usingCustomPrompt, true);
+  assert.equal(bundle.verification.safe, true);
+  assert.ok(!bundle.userPrompt.includes("Sepulveda"));
+  assert.ok(!bundle.userPrompt.includes("16.234.567-8"));
+  assert.ok(bundle.userPrompt.includes("en prosa breve."));
 });

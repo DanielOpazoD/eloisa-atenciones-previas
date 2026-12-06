@@ -7,6 +7,7 @@ import {
   renderSafeMarkdownNodes,
   AI_CONFIG_META_KEY,
   AI_KEY_STORAGE_KEY,
+  AI_PROMPTS_STORAGE_KEY,
 } from "../ui/ai-assistant-modal.js";
 
 function makeSyntheticAttention() {
@@ -250,6 +251,112 @@ test("ai-assistant-modal switches storage mode cleanly, clears keys from both st
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(localStore.has(AI_KEY_STORAGE_KEY), false);
     assert.equal(sessionStore.has(AI_KEY_STORAGE_KEY), false);
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("ai-assistant-modal exposes Claude 5.5/5.2 defaults, upgrades legacy saved Sonnet 4.5, and saves/resets per-task prompts", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const localStore = new Map([
+      [AI_CONFIG_META_KEY, { provider: "anthropic", model: "claude-sonnet-4-5", storageMode: "session" }],
+    ]);
+    const syncedStore = new Map();
+    const sessionStore = new Map([[AI_KEY_STORAGE_KEY, { anthropic: "sk-ant-test-key" }]]);
+    const aiCalls = [];
+
+    const modal = createAiAssistantModal({
+      modalEl,
+      clinical,
+      callAiCompletion: async (payload) => {
+        aiCalls.push(payload);
+        return { ok: true, provider: payload.provider, model: payload.model, text: "Prosa clínica." };
+      },
+      testAiConnection: async () => ({ ok: true, text: "OK" }),
+      loadStoredValue: async (k) => localStore.get(k),
+      saveStoredValue: (k, v) => localStore.set(k, v),
+      removeStoredValue: async (k) => localStore.delete(k),
+      loadSyncedValue: async (k) => syncedStore.get(k),
+      saveSyncedValue: async (k, v) => {
+        syncedStore.set(k, v);
+        return { ok: true };
+      },
+      loadSessionValue: async (k) => sessionStore.get(k),
+      saveSessionValue: async (k, v) => {
+        sessionStore.set(k, v);
+        return true;
+      },
+      removeSessionValue: async (k) => sessionStore.delete(k),
+    });
+
+    await modal.open(makeSyntheticAttention(), { loggedIn: true });
+
+    // Open config drawer -> verify legacy Sonnet 4.5 upgraded cleanly to Sonnet 5.5 + all 4 Claude presets appear
+    modalEl.querySelector('[data-ai-action="toggle-config"]').click();
+    const modelSelect = modalEl.querySelector('[data-ai-input="model"]');
+    assert.equal(modelSelect.value, "claude-sonnet-5-5");
+    const optionValues = modelSelect.children.map((opt) => opt.value);
+    assert.deepEqual(optionValues, [
+      "claude-sonnet-5-5",
+      "claude-opus-5-5",
+      "claude-fable-5-2",
+      "claude-haiku-5-5",
+      "__custom__",
+    ]);
+
+    // Switch directly to task prompt editor via ✎ Editar prompt
+    modalEl.querySelector('[data-ai-action="edit-task-prompt"]').click();
+    const promptArea = modalEl.querySelector('[data-ai-input="taskPrompt"]');
+    assert.ok(promptArea);
+
+    // Guard blocks saving a prompt containing a raw RUT
+    promptArea.value = "Resume el caso de 12.345.678-9 en un párrafo.";
+    promptArea.dispatch("input");
+    modalEl.querySelector('[data-ai-action="save-prompt"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(syncedStore.has(AI_PROMPTS_STORAGE_KEY), false);
+
+    // Save clean custom prompt for summary & verify it feeds into AI execution
+    const promptAreaClean = modalEl.querySelector('[data-ai-input="taskPrompt"]');
+    promptAreaClean.value = "Redacta resumen clínico narrativo en 3 párrafos sin tablas.";
+    promptAreaClean.dispatch("input");
+    modalEl.querySelector('[data-ai-action="save-prompt"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(syncedStore.get(AI_PROMPTS_STORAGE_KEY), {
+      summary: "Redacta resumen clínico narrativo en 3 párrafos sin tablas.",
+    });
+
+    // Save a second prompt for med_review ("Fármacos")
+    modalEl.querySelector('[data-ai-prompt-task="med_review"]').click();
+    const rxArea = modalEl.querySelector('[data-ai-input="taskPrompt"]');
+    rxArea.value = "Lista solo fármacos activos y RAM relevantes.";
+    rxArea.dispatch("input");
+    modalEl.querySelector('[data-ai-action="save-prompt"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(syncedStore.get(AI_PROMPTS_STORAGE_KEY), {
+      summary: "Redacta resumen clínico narrativo en 3 párrafos sin tablas.",
+      med_review: "Lista solo fármacos activos y RAM relevantes.",
+    });
+
+    // Run AI on summary -> uses saved custom prompt and upgraded claude-sonnet-5-5
+    modalEl.querySelector('[data-ai-action="run"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(aiCalls.length, 1);
+    assert.equal(aiCalls[0].model, "claude-sonnet-5-5");
+    assert.ok(aiCalls[0].userPrompt.includes("Redacta resumen clínico narrativo en 3 párrafos sin tablas."));
+
+    // Reset summary prompt -> removes summary override while keeping med_review
+    modalEl.querySelector('[data-ai-prompt-task="summary"]').click();
+    modalEl.querySelector('[data-ai-action="reset-prompt"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(syncedStore.get(AI_PROMPTS_STORAGE_KEY), {
+      med_review: "Lista solo fármacos activos y RAM relevantes.",
+    });
 
     modal.close();
   } finally {
