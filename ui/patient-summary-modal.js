@@ -359,10 +359,23 @@ export function createPatientSummaryModal({
         "ul",
         { className: "rx-text-list" },
         attachments.map((doc) => {
+          const study =
+            doc.studyType ||
+            (typeof clinical?.classifyClinicalAttachment === "function"
+              ? clinical.classifyClinicalAttachment(doc)
+              : null);
           const metaParts = [doc.origen, doc.fechaShort, doc.sizeLabel].filter(Boolean);
           const subLine = [metaParts.join(" · "), doc.comentario].filter(Boolean).join(" — ");
           return el("li", { className: "rx-text-row ps-attach-row" }, [
             el("div", { className: "ps-attach-copy" }, [
+              el("div", { className: "attach-tags-row" }, [
+                el("span", { className: "attach-tag tone-common", text: "Archivo adjunto" }),
+                study?.isSpecific &&
+                  el("span", {
+                    className: `attach-tag tone-${study.tone || "slate"}`,
+                    text: study.label,
+                  }),
+              ]),
               el("div", {
                 className: "rx-text-row-main ps-attach-name phi",
                 title: doc.fileName,

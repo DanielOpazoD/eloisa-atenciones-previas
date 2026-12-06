@@ -28,6 +28,7 @@ function extractYearLabel(att) {
  *     onOpenDoc: (doc: any, mode: string) => void,
  *     onOpenDocGroup?: (docs: any[]) => void,
  *     onOpenRxText?: (att: any, docs: any[]) => void,
+ *     onOpenAttachment?: (att: any, doc: any) => void,
  *     onToggleTimelineOnlyMedical?: () => void,
  *   },
  * }} opts
@@ -200,14 +201,125 @@ export function buildTimelineNodes({
       }
     }
 
+    const nonRxByKind = new Map();
     for (const doc of nonRxDocs) {
+      if (!nonRxByKind.has(doc.kind)) nonRxByKind.set(doc.kind, []);
+      nonRxByKind.get(doc.kind).push(doc);
+    }
+
+    const kindCls = {
+      orden: "doc-icon-oa",
+      interconsulta: "doc-icon-ic",
+      examen: "doc-icon-ex",
+    };
+
+    for (const [kind, group] of nonRxByKind.entries()) {
+      const code = group[0]?.code || "Doc";
+      const cls = kindCls[kind] || "doc-icon-ex";
+      if (group.length > 1) {
+        docActionNodes.push(
+          createDropdownMenu({
+            wrapClass: "print-menu-wrap doc-rx-menu-wrap",
+            triggerClass: `doc-act-btn ${cls} doc-group-menu-trigger`,
+            menuClass: "print-menu doc-group-menu",
+            triggerTitle: `${code} (${group.length}): ${group.map((g) => g.label).join(" | ")}`,
+            triggerAriaLabel: `Ver ${group.length} ${code}`,
+            menuAriaLabel: `Detalle de ${code}`,
+            triggerChildren: [
+              el("span", { text: `${code} (${group.length})` }),
+              el("span", { className: "print-caret", text: "▾" }),
+            ],
+            items: [
+              ...group.map((doc) => ({
+                className: "print-menu-item doc-group-menu-item",
+                dataset: { docMenuItem: String(doc.id || doc.label) },
+                children: [
+                  svgIcon("printer", 12),
+                  el("span", { className: "doc-group-menu-copy" }, [
+                    el("span", {
+                      className: "doc-group-menu-main phi",
+                      text: String(doc.label || code)
+                        .replace(/^Orden(?:\s+de)?\s+atenci[oó]n:\s*/i, "")
+                        .replace(/^Interconsulta:\s*/i, ""),
+                    }),
+                    doc.sublabel &&
+                      el("span", { className: "doc-group-menu-sub", text: doc.sublabel }),
+                  ]),
+                ],
+                onSelect: () => callbacks.onOpenDoc(doc, "preview"),
+              })),
+              {
+                className: "print-menu-item doc-group-menu-all",
+                dataset: { docMenuAction: "all" },
+                children: [
+                  svgIcon("printer", 12),
+                  el("span", { text: `Imprimir todos (${group.length})` }),
+                ],
+                onSelect: () =>
+                  callbacks.onOpenDocGroup
+                    ? callbacks.onOpenDocGroup(group)
+                    : callbacks.onOpenDoc(group[0], "preview"),
+              },
+            ],
+            registerOpenMenu,
+          })
+        );
+      } else {
+        const doc = group[0];
+        docActionNodes.push(
+          el("button", {
+            className: `doc-act-btn ${cls}`,
+            type: "button",
+            text: `${doc.code} PDF`,
+            title: `Ver / imprimir ${doc.label}`,
+            onClick: () => callbacks.onOpenDoc(doc, "preview"),
+          })
+        );
+      }
+    }
+
+    const attAttachments = Array.isArray(att.archivosAdjuntos) ? att.archivosAdjuntos : [];
+    if (attAttachments.length === 1 && typeof callbacks.onOpenAttachment === "function") {
+      const a = attAttachments[0];
+      const tag = a.studyType?.isSpecific ? `Adj · ${a.studyType.shortLabel}` : "Adjunto";
       docActionNodes.push(
         el("button", {
-          className: "doc-act-btn",
+          className: "doc-act-btn doc-icon-adj",
           type: "button",
-          text: `${doc.code} PDF`,
-          title: `Ver / imprimir ${doc.label}`,
-          onClick: () => callbacks.onOpenDoc(doc, "preview"),
+          text: `${tag} ↗`,
+          title: `Abrir archivo adjunto (${a.studyType?.label || "Adjunto"}): ${a.fileName}`,
+          onClick: () => callbacks.onOpenAttachment(att, a),
+        })
+      );
+    } else if (attAttachments.length > 1 && typeof callbacks.onOpenAttachment === "function") {
+      docActionNodes.push(
+        createDropdownMenu({
+          wrapClass: "print-menu-wrap doc-rx-menu-wrap",
+          triggerClass: "doc-act-btn doc-icon-adj doc-group-menu-trigger",
+          menuClass: "print-menu doc-group-menu",
+          triggerTitle: `Archivos adjuntos (${attAttachments.length})`,
+          triggerAriaLabel: `Ver ${attAttachments.length} archivos adjuntos`,
+          menuAriaLabel: "Archivos adjuntos",
+          triggerChildren: [
+            el("span", { text: `Adj (${attAttachments.length})` }),
+            el("span", { className: "print-caret", text: "▾" }),
+          ],
+          items: attAttachments.map((a) => ({
+            className: "print-menu-item doc-group-menu-item",
+            dataset: { attachMenuItem: a.pathAzure },
+            children: [
+              svgIcon("fileText", 12),
+              el("span", { className: "doc-group-menu-copy" }, [
+                el("span", {
+                  className: "doc-group-menu-main",
+                  text: a.studyType?.isSpecific ? a.studyType.label : "Archivo adjunto",
+                }),
+                el("span", { className: "doc-group-menu-sub phi", text: a.fileName }),
+              ]),
+            ],
+            onSelect: () => callbacks.onOpenAttachment(att, a),
+          })),
+          registerOpenMenu,
         })
       );
     }

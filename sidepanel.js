@@ -286,6 +286,9 @@ const patientExtras = createPatientExtrasManager({
   onUpdated: () => {
     syncHistorySummaryBadge();
     patientSummaryModal.refreshIfOpen();
+    if (store.getDisplayedAttentionId() != null) {
+      detailView.render({ deferIfMenuOpen: true });
+    }
   },
   showToast,
 });
@@ -558,6 +561,7 @@ const listView = createListView({
     onExpand: handleExpandAttention,
     onOpenDocGroup: handleListDocIconClick,
     onOpenRxText: handleOpenRxText,
+    onOpenAttachment: (att, doc) => patientExtras.openAttachment(doc, att),
     onTogglePatientGroup: (key) => store.togglePatientGroup(key),
     onLookupRut: (query) => handleLookupPatientByRut(query),
   },
@@ -636,6 +640,8 @@ const detailView = createDetailView({
     },
     onOpenDocGroup: (docs) => pdfViewer.openDocs(docs, 0),
     onOpenRxText: handleOpenRxText,
+    onOpenAttachment: (att, doc) => patientExtras.openAttachment(doc, att),
+    getPatientExtras: (att) => patientExtras.getCached(att),
     onSelectFromTimeline: (att) => {
       store.selectFromTimeline(att.id);
       dataLoader.ensureAttentionDetail(att);

@@ -123,15 +123,31 @@ export function createPatientExtrasManager({
     return req;
   }
 
-  async function openAttachment(doc, fallbackPatientId = 0) {
+  /**
+   * @param {any} doc
+   * @param {number | Record<string, any> | null} [fallback]
+   */
+  async function openAttachment(doc, fallback = 0) {
     if (!doc || !doc.pathAzure || doc.restricted) return false;
     const session = typeof getSession === "function" ? getSession() : null;
+    /** @type {any} */
+    const fallbackObj = fallback && typeof fallback === "object" ? fallback : null;
+    const fallbackPatientId = fallbackObj
+      ? Number(fallbackObj.idUsuario || 0)
+      : Number(fallback || 0);
+    const cachedExtras = fallbackObj ? getCached(fallbackObj) : null;
+    const resolvedPatientId = Number(
+      doc.idUsuario || fallbackPatientId || cachedExtras?.idUsuario || 0
+    );
     showToast(`Abriendo ${doc.fileName || "adjunto"}…`);
     try {
       const res = await callBridge({
         action: ACTIONS.RESOLVE_ATTACHMENT_URL,
-        patientId: Number(doc.idUsuario || fallbackPatientId || 0),
-        nodeId: Number(doc.idNodo || session?.nodeId || 0),
+        patientId: resolvedPatientId,
+        attentionId: Number(doc.idAtencion || (fallbackObj?.id > 0 ? fallbackObj.id : 0) || 0),
+        idCita: Number(fallbackObj?.idCita || 0),
+        rutRaw: fallbackObj?.rutRaw || "",
+        nodeId: Number(doc.idNodo || fallbackObj?.idNodo || session?.nodeId || 0),
         pathAzure: doc.pathAzure,
       });
       if (!res || !res.ok || !res.url) {

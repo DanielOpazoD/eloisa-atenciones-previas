@@ -705,3 +705,162 @@ test("Alt+P keyboard shortcut toggles discreet Privacy Mode cleanly", () => {
     env.restore();
   }
 });
+
+test("list-view and detail-view show OA ▾ dropdown menu for multiple OAs (without OA OA duplication) and render clinical attachments with study tags", () => {
+  const env = installUiEnv();
+  try {
+    const store = createStore({ LruCache, RequestGate, clinical });
+    store.applyMyAttentionsResult({
+      session: { loggedIn: true, fnpId: 100001 },
+      activePatient: null,
+      rawAttentions: [
+        {
+          Id: 501,
+          IdCita: 601,
+          IdNodo: 5576,
+          IdUsuario: 99001,
+          Fecha: "20261204 104700",
+          RutPaciente: "123456780",
+          NombreCompleto: "Paciente Sintetico Prueba",
+          TipoDeAtencion: "Control Medicina Interna",
+          OrdenAtencionInterna: [
+            { Id: 7001, IdAtencion: 501, Motivo: "Control Medicina Interna", CuantosDiasMas: 30, FechaSugerida: "20270104 000000" },
+            { Id: 7002, IdAtencion: 501, Motivo: "Control Enfermería CV", CuantosDiasMas: 15, FechaSugerida: "20261219 000000" },
+          ],
+          ArchivosAdjunto: [
+            { NombreArchivo: "HOLTER DE RITMO PACIENTE SINTETICO.pdf", PathAzure: "att_holter.pdf" },
+            { NombreArchivo: "INFORME_ECOCARDIOGRAMA_TT.pdf", PathAzure: "att_ecocg.pdf" },
+          ],
+        },
+      ],
+      hitCap: false,
+    });
+    store.pinAttention(501);
+
+    const listDom = {
+      attentionList: createFakeElement("div"),
+      listLoading: createFakeElement("div"),
+      listLoadingText: createFakeElement("span"),
+      listCapWarning: createFakeElement("div"),
+      listError: createFakeElement("div"),
+      resultCount: createFakeElement("span"),
+    };
+    const openedGroups = [];
+    const openedAttachments = [];
+
+    const listView = createListView({
+      dom: listDom,
+      store,
+      clinical,
+      callbacks: {
+        onPin: () => {},
+        onExpand: () => {},
+        onOpenDocGroup: (_att, group) => openedGroups.push(group),
+        onOpenAttachment: (_att, doc) => openedAttachments.push(doc),
+        onTogglePatientGroup: () => {},
+      },
+    });
+    listView.render();
+
+    // 1. Left list shows OA ▾ and Adj ▾ with popover menus
+    const oaListBtn = listDom.attentionList.querySelector('[data-doc-list-trigger="orden:501"]');
+    assert.ok(oaListBtn, "List row with 2 OAs must render OA dropdown trigger");
+    assert.equal(oaListBtn.textContent, "OA ▾");
+    oaListBtn.click();
+    const oaPopover = env.fakeDoc.body.querySelector(".list-doc-popover");
+    assert.ok(oaPopover, "Clicking OA ▾ must open popover listing both OAs");
+    assert.ok(collectText(oaPopover).includes("Control Medicina Interna"));
+    assert.ok(collectText(oaPopover).includes("Control Enfermería CV"));
+    assert.ok(collectText(oaPopover).includes("Imprimir todos (2)"));
+    oaPopover.querySelector('[data-doc-menu-item="7002"]').click();
+    assert.equal(openedGroups.length, 1);
+    assert.equal(openedGroups[0].length, 1);
+    assert.equal(openedGroups[0][0].id, 7002);
+
+    const adjListBtn = listDom.attentionList.querySelector('[data-attach-list-trigger="501"]');
+    assert.ok(adjListBtn, "List row with 2 attachments must render Adj ▾ trigger");
+    assert.equal(adjListBtn.textContent, "Adj ▾");
+    adjListBtn.click();
+    const adjPopover = env.fakeDoc.body.querySelector(".list-doc-popover");
+    assert.ok(adjPopover);
+    assert.ok(collectText(adjPopover).includes("Holter de ritmo"));
+    assert.ok(collectText(adjPopover).includes("Ecocardiograma"));
+    adjPopover.querySelector('[data-attach-menu-item="att_holter.pdf"]').click();
+    assert.equal(openedAttachments.length, 1);
+    assert.equal(openedAttachments[0].pathAzure, "att_holter.pdf");
+
+    // 2. Detail view renders OA (2) ▾ (no duplicate "OA OA (2)") + Attachments section with EDA from patientExtras
+    const detailDom = {
+      detailEmpty: createFakeElement("div"),
+      detailContentWrap: createFakeElement("div"),
+      detailBody: createFakeElement("div"),
+    };
+    const openedSingleDocs = [];
+    const detailView = createDetailView({
+      dom: detailDom,
+      store,
+      clinical,
+      callbacks: {
+        onCopy: () => {},
+        onOpenHistory: () => {},
+        onPrintOption: () => {},
+        onClinicalAction: () => {},
+        onOpenDoc: (doc) => openedSingleDocs.push(doc),
+        onOpenDocGroup: (docs) => openedGroups.push(docs),
+        onOpenAttachment: (_att, doc) => openedAttachments.push(doc),
+        getPatientExtras: () => ({
+          attachments: clinical.normalizePatientAttachments([
+            {
+              Id: 901,
+              IdAtencion: 0,
+              IdNodo: 5576,
+              IdUsuario: 99001,
+              NombreArchivo: "INFORME_COLONOSCOPIA_2026.pdf",
+              PathAzure: "att_colono.pdf",
+              Fecha: "20261015 090000",
+              Origen: "Endoscopía",
+              TamanoArchivo: 410,
+            },
+          ]),
+        }),
+        onSelectFromTimeline: () => {},
+      },
+    });
+    detailView.render();
+
+    const detailText = collectText(detailDom.detailBody);
+    assert.equal(detailText.includes("OA OA"), false, "Must never duplicate OA label as OA OA (2)");
+    const oaDetailTrigger = detailDom.detailBody.querySelector(".doc-group-menu-trigger.doc-icon-oa");
+    assert.ok(oaDetailTrigger, "Detail view must render OA dropdown menu trigger with ▾");
+    assert.ok(collectText(oaDetailTrigger).includes("OA"));
+    assert.ok(collectText(oaDetailTrigger).includes("(2)"));
+    assert.ok(collectText(oaDetailTrigger).includes("▾"));
+
+    // Click OA dropdown in detail view -> pick 1st OA directly
+    oaDetailTrigger.click();
+    const oaItem1 = detailDom.detailBody.querySelector('[data-doc-menu-item="7001"]');
+    assert.ok(oaItem1);
+    oaItem1.click();
+    assert.equal(openedSingleDocs.length, 1);
+    assert.equal(openedSingleDocs[0].id, 7001);
+
+    // Dedicated clinical attachments section renders common tag + detected study types
+    const attachSec = detailDom.detailBody.querySelector('[data-section-kind="attachments"]');
+    assert.ok(attachSec, "Clinical viewer must include Archivos adjuntos section");
+    const attachText = collectText(attachSec);
+    assert.ok(attachText.includes("Archivos adjuntos (3)"));
+    assert.ok(attachText.includes("Archivo adjunto"));
+    assert.ok(attachText.includes("Holter de ritmo"));
+    assert.ok(attachText.includes("Ecocardiograma"));
+    assert.ok(attachText.includes("Colonoscopía"));
+
+    attachSec.querySelector('[data-open-attachment="att_colono.pdf"]').click();
+    assert.equal(openedAttachments.length, 2);
+    assert.equal(openedAttachments[1].pathAzure, "att_colono.pdf");
+
+    listView.destroy();
+    detailView.destroy();
+  } finally {
+    env.restore();
+  }
+});
