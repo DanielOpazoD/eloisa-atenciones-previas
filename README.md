@@ -2,7 +2,11 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v4.9.2`)
+## Funcionalidades principales (`v5.0.0`)
+
+- **Estética clínica serena + Integración Imágenes e Informes MMRAD (`v5.0.0`):**
+  - **Tema oscuro clínico (`light` / `dark` / `auto`) + densidad `Compacto`/`Cómodo` (sincronizado sin PHI):** botón discreto en la barra superior (`btnThemeToggle`) y comandos en `Ctrl/Cmd + K` para elegir tema y densidad, manteniendo hojas de impresión/PDF en blanco puro, números alineados con `tabular-nums`, filetes laterales semánticos en las secciones clínicas y *skeleton* de carga respetuoso de `prefers-reduced-motion`.
+  - **🩻 Imágenes e Informes MMRAD + Visualizador Universitas (`📋+ ▾` → *Imágenes e informes MMRAD* o `Ctrl/Cmd + K`):** usa `optional_host_permissions` para `https://ris.mmrad.cl/*` y reutiliza tu propia sesión activa de Chrome en MMRAD (**cero contraseñas almacenadas**). Lista los estudios radiológicos del paciente por RUT, ofrece rescate secuencial de **dígito verificador mal digitado** verificado por coincidencia de nombre, despliega informes estructurados (*Técnica*, *Hallazgos*, *Impresión*) con copia en 1 clic en formato ficha HHR, abre el **PDF oficial** dentro del visor integrado y abre **Visualizador Universitas** en pestaña completa con 1 clic.
 
 - **Estabilidad de red hospitalaria, fluidez silenciosa, contratos tipados y accesibilidad (`v4.9.0`–`v4.9.2`):**
   - **Reintento seguro ante microcortes de red y reconexión `offline`/`online`:** en `content.js`, todas las lecturas idempotentes (`GET`, `fetchSilentRayenGet`, `HistorialAtencion`, `HistorialAtencionDetalle` y `ReportePDF`) realizan 1 reintento automático con espera breve (~450 ms, respetando `AbortSignal`) ante errores `502`/`503`/`504`/`429` o microcortes de red — sin reintentar jamás `404` ni escrituras `PUT`. El coordinador `ui/session-controller.js` gestiona conexión, cambio de profesional, pausa `offline`/reconexión `online` y captura de rechazos no controlados sin exponer PHI.
@@ -108,6 +112,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 ├── lib/
 │   ├── lru.js               # LruCache acotado con onEvict + RequestGate anti-race-condition
 │   ├── rayen-contracts.js   # Fuente única de verdad (chunking >100d, ReportePDF, estado abierto, eventos)
+│   ├── mmrad.js             # Motor MMRAD RIS + Visualizador Universitas (sesión propia Chrome, cero contraseñas)
 │   ├── ai/
 │   │   └── providers.js     # Adaptadores directos Anthropic Claude, OpenAI, DeepSeek + guard PHI en salida
 │   └── clinical/            # Dominio clínico ESM puro:
@@ -123,6 +128,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │       ├── deidentify.js    # Motor de desidentificación clínica (doble capa + verificador fail-closed)
 │       ├── ai-context.js    # Empaquetador ClinicalCaseV1, presupuesto de tokens y 5 presets clínicos
 │       ├── ai-providers.js  # Accessor ESM de proveedores IA
+│       ├── mmrad.js         # Accessor ESM del motor MMRAD RIS / Universitas
 │       ├── write-contracts.js # Elegibilidad de escritura, normalización de borradores IA y contratos v4.0
 │       └── types.js         # Contratos JSDoc canónicos verificados con tsc --noEmit
 ├── ui/
@@ -142,6 +148,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
+│   ├── mmrad-modal.js       # Modal de estudios radiológicos, informes copiables, PDF y acceso Universitas MMRAD
 │   ├── patient-extras.js    # Gestor RAM LRU de previsión, teléfonos, FarmacoEnUso y apertura SAS de adjuntos
 │   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
 │   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
@@ -176,5 +183,5 @@ node --test tests/*.test.mjs
 ## Privacidad y seguridad
 
 - `host_permissions` permanentes se limitan exclusivamente a `https://clinicohangaroa.eloisa.cl/*`.
-- Las APIs de IA (`api.anthropic.com`, `api.openai.com`, `api.deepseek.com`) son **100 % opcionales** (`optional_host_permissions`), se activan solo si el clínico lo autoriza, reciben únicamente casos verificados sin PHI y nunca pasan por servidores intermedios ni por `content.js`.
+- Las APIs de IA (`api.anthropic.com`, `api.openai.com`, `api.deepseek.com`) y el portal radiológico MMRAD (`ris.mmrad.cl`) son **100 % opcionales** (`optional_host_permissions`), se activan solo si el clínico lo autoriza, y MMRAD reutiliza únicamente tu sesión activa del navegador (jamás guarda contraseñas). Las APIs de IA reciben únicamente casos verificados sin PHI y nunca pasan por servidores intermedios ni por `content.js`.
 - **Cero nubes externas para datos clínicos:** la extensión nunca envía atenciones ni PHI a bases de datos de terceros. La caché delta local (`ui/encrypted-vault.js`) almacena únicamente atenciones cerradas cifradas en el propio equipo con Web Crypto `AES-GCM 256` (llave no-extraíble + AAD por profesional + TTL 72 h) y se elimina completamente al cerrar sesión en Eloísa o cambiar de profesional; `chrome.storage.sync` solo sincroniza preferencias genéricas sin PHI (macros, actividades favoritas, grupos de laboratorio y diseño del panel) protegidas por guardia anti-RUT/correo/secretos.

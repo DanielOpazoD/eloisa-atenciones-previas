@@ -1,4 +1,4 @@
-# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v4.9.2`)
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v5.0.0`)
 
 Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas`** (Panel Lateral + capa `inpage/` dentro de Eloísa) y mantiene documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`).
 
@@ -6,7 +6,7 @@ Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas
 
 ---
 
-## 1. Mapa actual de capas (`v4.9.2`)
+## 1. Mapa actual de capas (`v5.0.0`)
 
 ```mermaid
 flowchart TB
@@ -20,8 +20,8 @@ flowchart TB
   end
 
   subgraph SW["Service Worker MV3"]
-    BG["background.js\nLista única INPAGE_CSS/SCRIPT_FILES\nSelección de pestaña, auto-inyección, relay sin PHI y gateway IA"]
-    AIP["lib/ai/providers.js\nAnthropic Claude · OpenAI · DeepSeek"]
+    BG["background.js\nLista única INPAGE_CSS/SCRIPT_FILES\nSelección de pestaña, auto-inyección, relay sin PHI, gateway IA y puente MMRAD"]
+    AIP["lib/ai/providers.js + lib/mmrad.js\nAnthropic Claude · OpenAI · DeepSeek · MMRAD RIS / Universitas"]
     BG --> AIP
   end
 
@@ -30,7 +30,7 @@ flowchart TB
     ST["ui/store.js\nEstado reactivo + slices sucios (incluye privacyMode, followActivePatient, openOnlyFilter)"]
     DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + hydrator.js + patient-extras.js\nSWR RAM (<50 ms) + Bóveda AES-GCM 256 (TTL 72h) + extras RAM LRU"]
     DOM["lib/clinical/*\nDominio puro: normalizer, scheduled, prescriptions, queries, patient-summary, patient-profile,\norders-{common,lab,imaging}, deidentify, ai-context, write-contracts"]
-    UI["Vistas, Controladores y Modales XSS-safe\nlist-view · detail-header · detail-view · timeline-view · filter-bar · follow-patient · session-controller\nhealth-status · command-palette · pdf-viewer · print-host · rx-text · patient-summary · lab/imaging · ai · anamnesis-editor"]
+    UI["Vistas, Controladores y Modales XSS-safe\nlist-view · detail-header · detail-view · timeline-view · filter-bar · follow-patient · session-controller\nhealth-status · command-palette · pdf-viewer · print-host · rx-text · patient-summary · mmrad-modal · lab/imaging · ai · anamnesis-editor"]
     BR <--> ST
     DL <--> ST
     DOM --> ST
@@ -329,3 +329,4 @@ Antes de implementar cualquier función que escriba datos en Eloísa desde el Pa
 | **`v4.8.0`** | **Entregado** | **🔗 Seguir automáticamente al paciente activo en Eloísa**, **`FarmacoEnUso`** longitudinal en Resumen clínico, **🔓 micro-aviso de atenciones abiertas** y **higiene modular del Panel Lateral** (`ui/patient-extras.js`, registro único de modales, poda de código/CSS muerto). | `ui/follow-patient.js`, `ui/patient-extras.js`, `ui/command-palette.js`, `ui/filter-bar.js`, `sidepanel.js`. |
 | **`v4.9.0`** | **Entregado** | **Cimientos de estabilidad, eficiencia y accesibilidad:** auto-desmontaje zombi MV3 en `inpage/dom.js`, separación de `scheduled.js` y `detail-header.js`, reintento único seguro en lecturas ante microcortes, memoización en `store.js`/`filter-bar.js`, restauración de foco en los 7 modales + `prefers-reduced-motion`, y comando `🩺 Estado del panel (sin PHI)`. | `inpage/dom.js`, `lib/clinical/scheduled.js`, `ui/detail-header.js`, `ui/health-status.js`, `content.js`, `ui/store.js`, `ui/dom.js`. |
 | **`v4.9.1–v4.9.2`** | **Entregado** | **Cierre fino y deuda técnica cero:** reintento único en `ReportePDF` y `fetchSilentRayenGet` unificado sobre `rayenFetch`, reconexión `offline`/`online`, accesibilidad 8/8 modales (`pdf-viewer.js`) + `:focus-visible`, fuente única `VAULT_DB_NAME` y `stripDxStatusTags`, tipado real `EloisaContractsApi`/`EloisaAiProvidersApi` en `tsc`, extracción y tests de `ui/session-controller.js`, descomposición interna de renderizadores largos y `docs/SMOKE_CHECKLIST.md`. | `ui/session-controller.js`, `types/globals.d.ts`, `lib/rayen-contracts.js`, `background.js`, `content.js`, `ui/pdf-viewer.js`, `docs/SMOKE_CHECKLIST.md`. |
+| **`v5.0.0`** | **Entregado** | **Estética clínica serena + Imágenes e Informes MMRAD:** tema oscuro/automático y densidad cómoda sincronizados sin PHI, `tabular-nums`, filetes semánticos y *skeleton* de carga; e integración opcional con **MMRAD (`ris.mmrad.cl`) + Visualizador Universitas** usando sesión propia de Chrome (cero contraseñas almacenadas, informes estructurados copiables, PDF oficial y búsqueda tolerante a DV). | `styles/tokens.css`, `lib/mmrad.js`, `lib/clinical/mmrad.js`, `ui/mmrad-modal.js`, `background.js`, `ui/bridge.js`, `manifest.json`. |

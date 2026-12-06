@@ -23,6 +23,11 @@ import {
   requestAiHostPermission,
   callAiCompletion,
   testAiConnection,
+  hasMmradPermission,
+  requestMmradPermission,
+  searchMmradExams,
+  fetchMmradReport,
+  fetchMmradPdf,
   subscribeSessionBroadcast,
   subscribeActivePatientBroadcast,
   getExtensionAssetUrl,
@@ -48,6 +53,7 @@ import { createDataLoader } from "./ui/data-loader.js";
 import { createCommandPalette, buildSidePanelCommands } from "./ui/command-palette.js";
 import { createRxTextModal } from "./ui/rx-text-modal.js";
 import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
+import { createMmradModal } from "./ui/mmrad-modal.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
 import { buildExtensionHealthReport } from "./ui/health-status.js";
@@ -152,6 +158,7 @@ const dom = {
   commandPaletteModal: $("commandPaletteModal"),
   rxTextModal: $("rxTextModal"),
   patientSummaryModal: $("patientSummaryModal"),
+  mmradModal: $("mmradModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -414,6 +421,22 @@ const patientSummaryModal = createPatientSummaryModal({
   },
 });
 
+const mmradModal = createMmradModal({
+  modalEl: dom.mmradModal,
+  LruCache,
+  clinical: C,
+  hasPermission: hasMmradPermission,
+  requestPermission: requestMmradPermission,
+  searchExams: searchMmradExams,
+  fetchReport: fetchMmradReport,
+  fetchPdf: fetchMmradPdf,
+  openPdfBytes: ({ bytes, title, fileName }) =>
+    pdfViewer.openPdfBlob({ bytes, title, fileName }),
+  openExternalUrl: (url) => openUrlInNewTab(url),
+  onCopy: copyWithToast,
+  showToast,
+});
+
 const clinicalModals = [
   labOrderModal,
   imagingOrderModal,
@@ -421,6 +444,7 @@ const clinicalModals = [
   anamnesisEditorModal,
   rxTextModal,
   patientSummaryModal,
+  mmradModal,
 ];
 
 function closeAllModals({ except = null, includePdf = false } = {}) {
@@ -438,6 +462,7 @@ function hasBlockingModalOpen() {
 const CLINICAL_ACTION_MODALS = {
   lab: labOrderModal,
   imaging: imagingOrderModal,
+  mmrad: mmradModal,
   ai: aiAssistantModal,
   "edit-anamnesis": anamnesisEditorModal,
 };
@@ -865,6 +890,7 @@ const sessionController = createSessionController({
   patientExtras,
   followPatientController,
   closeAllModals,
+  onClearExtraCaches: () => mmradModal.clearCache(),
   showToast,
 });
 

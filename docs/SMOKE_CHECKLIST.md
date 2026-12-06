@@ -28,5 +28,7 @@
    - [ ] Al cerrar sesión en Eloísa, el Panel Lateral debe limpiar inmediatamente la pantalla y purgar la caché local.
    - [ ] Recargar la extensión en `chrome://extensions` con Eloísa abierto **no** debe dejar botones duplicados ni errores `Extension context invalidated`.
 
-7. **Red hospitalaria**
+7. **Red hospitalaria, tema y MMRAD**
+   - [ ] Prueba alternar tema (`☀️/🌙/🌓` o `Ctrl/Cmd + K`) y densidad cómoda: contraste legible y PDFs/órdenes siempre en papel blanco.
+   - [ ] Abre **`📋+ ▾` → Imágenes e informes MMRAD**: autoriza `ris.mmrad.cl`, confirma lista de estudios con sesión activa, expande/copia un informe, abre PDF oficial y abre **Universitas ↗**.
    - [ ] Si la pestaña pasa brevemente a *Offline* (DevTools → Network → Offline) y vuelve a *Online*, el panel avisa sin congelarse y reconecta automáticamente al volver la red.

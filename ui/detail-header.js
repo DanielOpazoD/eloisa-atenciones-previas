@@ -59,6 +59,12 @@ export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, r
       action: "imaging",
     }),
     makeActionItem({
+      icon: "scan",
+      label: "Imágenes e informes MMRAD",
+      sub: "Estudios · Informes copiables · Universitas",
+      action: "mmrad",
+    }),
+    makeActionItem({
       icon: "spark",
       label: "Asistente IA (sin ID)",
       sub: "Resumen · Evolución · Fármacos · API",

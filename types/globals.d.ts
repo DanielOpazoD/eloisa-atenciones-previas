@@ -148,6 +148,9 @@ interface EloisaContractsApi {
     AI_PERMISSION_DENIED: "AI_PERMISSION_DENIED";
     AI_INVALID_CONFIG: "AI_INVALID_CONFIG";
     AI_PROVIDER_ERROR: "AI_PROVIDER_ERROR";
+    MMRAD_PERMISSION_DENIED: "MMRAD_PERMISSION_DENIED";
+    MMRAD_NOT_LOGGED_IN: "MMRAD_NOT_LOGGED_IN";
+    MMRAD_ERROR: "MMRAD_ERROR";
   }>;
   readonly RUNTIME_EVENTS: Readonly<{
     BRIDGE_CALL: "ELOISA_BRIDGE_CALL";
@@ -158,6 +161,9 @@ interface EloisaContractsApi {
     ACTIVE_PATIENT_BROADCAST: "ELOISA_ACTIVE_PATIENT_BROADCAST";
     AI_COMPLETE: "ELOISA_AI_COMPLETE";
     AI_TEST_CONNECTION: "ELOISA_AI_TEST_CONNECTION";
+    MMRAD_SEARCH: "ELOISA_MMRAD_SEARCH";
+    MMRAD_REPORT: "ELOISA_MMRAD_REPORT";
+    MMRAD_PDF: "ELOISA_MMRAD_PDF";
   }>;
   readonly VAULT_DB_NAME: string;
   readonly APPOINTMENT_STATUSES: ReadonlyArray<{
@@ -247,9 +253,31 @@ interface EloisaAiProvidersApi {
   testAiProviderConnection(opts: Record<string, any>): Promise<any>;
 }
 
+interface EloisaMmradApi {
+  readonly MMRAD_BASE_URL: string;
+  readonly MMRAD_ORIGIN_PATTERN: string;
+  readonly MMRAD_HOME_URL: string;
+  readonly MMRAD_DASHBOARD_URL: string;
+  normalizeMmradUrl(rawUrl: string | null | undefined): string | null;
+  isLoggedInRisPage(html: string): boolean;
+  extractSearchActionUrl(html: string): string | null;
+  cleanRutForMmrad(rut: string): string;
+  otherRutVerifierVariants(rut: string): string[];
+  isSameRutWithOtherVerifier(rutA: string, rutB: string): boolean;
+  samePersonName(a: string, b: string): boolean;
+  parseExamRowsFromHTML(html: string): Array<{ patientId: string; patientName: string; exam: any }>;
+  examKey(exam: any): string;
+  parseMMRADReportSections(html: string): any;
+  buildMMRADReportClipboardText(opts?: Record<string, any>): string | null;
+  searchMmradExams(opts: Record<string, any>): Promise<any>;
+  fetchMmradReport(opts: Record<string, any>): Promise<any>;
+  fetchMmradPdf(opts: Record<string, any>): Promise<any>;
+}
+
 interface Window {
   EloisaContracts: EloisaContractsApi;
   EloisaAiProviders: EloisaAiProvidersApi;
+  EloisaMmrad: EloisaMmradApi;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
     RequestGate: new () => {
@@ -264,4 +292,5 @@ interface Window {
 
 declare var EloisaContracts: EloisaContractsApi;
 declare var EloisaAiProviders: EloisaAiProvidersApi;
+declare var EloisaMmrad: EloisaMmradApi;
 declare var EloisaReliability: Window["EloisaReliability"];

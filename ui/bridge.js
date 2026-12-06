@@ -239,6 +239,35 @@ export async function testAiConnection(payload) {
   });
 }
 
+export async function hasMmradPermission(originPattern = "https://ris.mmrad.cl/*") {
+  return await hasAiHostPermission(originPattern);
+}
+
+export async function requestMmradPermission(originPattern = "https://ris.mmrad.cl/*") {
+  return await requestAiHostPermission(originPattern);
+}
+
+export async function searchMmradExams(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.MMRAD_SEARCH,
+    payload,
+  });
+}
+
+export async function fetchMmradReport(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.MMRAD_REPORT,
+    payload,
+  });
+}
+
+export async function fetchMmradPdf(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.MMRAD_PDF,
+    payload,
+  });
+}
+
 export function subscribeSessionBroadcast(handler) {
   const listener = (message) => {
     if (!message || message.type !== RUNTIME_EVENTS.SESSION_BROADCAST) return;
