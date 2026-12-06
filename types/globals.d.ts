@@ -296,10 +296,34 @@ interface EloisaSyslabApi {
   extractRutBodyForSyslab(fullRut: string | null | undefined): string;
   normalizeSyslabRutBody(rut: string | null | undefined): string;
   orderKey(order: any): string;
-  evaluateFindingRange(result: string, refValue: string, qualitative?: boolean): "low" | "high" | "normal" | "qualitative" | "unknown";
+  normalizeSyslabUnit(rawUnit: string | null | undefined): string;
+  parseSyslabMeasurement(
+    rawValue: string | null | undefined,
+    ctx?: { unit?: string; refValue?: string }
+  ): { comparator: string; value: number } | null;
+  evaluateFindingRange(
+    result: string,
+    refValue: string,
+    qualitative?: boolean,
+    unit?: string
+  ): "low" | "high" | "normal" | "qualitative" | "unknown";
+  classifySyslabSpecimen(finding: any): "blood" | "urine" | "other-fluid" | "unknown";
+  normalizeSyslabAnalysisName(rawName: string, section?: string): string;
+  isEssentialSyslabFinding(finding: any, status?: string): boolean;
+  prepareOrderFindings(rawFindings: any[]): any[];
+  parseValidationSignature(signature: string | null | undefined): {
+    validatedCount: number;
+    pendingCount: number;
+    pendingExams: string[];
+    validatedExams: string[];
+  };
+  formatSyslabExamChip(rawExamName: string): string;
+  formatSyslabOrigin(rawOrigin: string): string;
+  buildSyslabUltraCompactText(order: any, detail: any): string | null;
+  buildSyslabMultiOrderUltraCompactText(orders: any[], detailsByLink: any): string | null;
   buildSyslabOrderClipboardText(order: any, detail: any): string | null;
   buildSyslabComparisonModel(orders: any[], detailsByLink: any): { columns: any[]; rows: any[] };
-  buildSyslabComparisonClipboardText(model: any): string | null;
+  buildSyslabComparisonClipboardText(model: any, opts?: { onlyEssential?: boolean }): string | null;
   checkSyslabHealth(opts: Record<string, any>): Promise<any>;
   searchSyslabExams(opts: Record<string, any>): Promise<any>;
   fetchSyslabDetails(opts: Record<string, any>): Promise<any>;

@@ -114,6 +114,7 @@
 .app.is-privacy-mode .context-text,
 .app.is-privacy-mode .timeline-title strong,
 .app.is-privacy-mode .order-modal-patient,
+.app.is-privacy-mode .order-count-pill.phi,
 .app.is-privacy-mode .rx-text-sub,
 .app.is-privacy-mode .ps-phone-btn {
   filter: blur(5px);
@@ -129,6 +130,7 @@
 .app.is-privacy-mode .context-text:hover,
 .app.is-privacy-mode .timeline-title strong:hover,
 .app.is-privacy-mode .order-modal-patient:hover,
+.app.is-privacy-mode .order-count-pill.phi:hover,
 .app.is-privacy-mode .rx-text-sub:hover,
 .app.is-privacy-mode .ps-phone-btn:hover {
   filter: none;
