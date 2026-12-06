@@ -1,0 +1,33 @@
+# Architectural Decision Records (ADRs)
+
+Registro breve y vivo del **porqué** detrás de las decisiones estructurales clave de `eloisa-atenciones-previas`, para que cualquier desarrollador o agente IA entienda los fundamentos antes de proponer cambios.
+
+---
+
+## ADR-001: Cero paso de *build* y cero dependencias npm en producción
+- **Decisión:** El código fuente se ejecuta tal cual en Chrome/Opera MV3 (ES Modules nativos en el Side Panel; scripts clásicos IIFE donde MV3 lo exige) y en Node 22 (`node --test`). No se usan Vite, Webpack, TypeScript compilado ni frameworks UI.
+- **Por qué:** En un entorno hospitalario real (Hospital Hanga Roa), cargar la extensión descomprimida desde git debe tomar 5 segundos en cualquier box, sin `npm install`, sin cadenas de suministro frágiles y con trazas de error 1:1 con los archivos fuente. La seguridad de tipos se obtiene igualmente vía `checkJs` + JSDoc (`tsc --noEmit`).
+- **Cuándo revisarlo:** Solo si la extensión llegara a requerir compilación obligatoria de un SDK de terceros sin bundle ESM/UMD nativo.
+
+## ADR-002: Frontera estricta Classic IIFE (`background.js`, `content.js`, `inpage/`, `lib/`) vs. ESM (`sidepanel.js`, `ui/`, `lib/clinical/`)
+- **Decisión:** El Service Worker (`background.js`) y la pestaña Eloísa (`content.js` + `inpage/*.js`) usan IIFE/UMD clásicos; el dominio clínico puro (`lib/clinical/`) y toda la UI del Panel Lateral (`ui/`) usan ES Modules nativos.
+- **Por qué:** Chrome MV3 content scripts no soportan `import` estático directo desde `manifest.json` sin bundler, mientras que el Side Panel soporta `<script type="module">` de forma nativa. Mantener el dominio clínico puro en ESM (`lib/clinical/*.js`) evita contaminar el Service Worker con lógica de presentación o parsers pesados.
+- **Guardrail:** `tests/background.test.mjs` exige paridad exacta entre `manifest.json` y `INPAGE_CSS_FILES` / `INPAGE_SCRIPT_FILES`.
+
+## ADR-003: Separación de privilegios por origen en `background.js` (`sender.tab`)
+- **Decisión:** Los mensajes privilegiados del Panel Lateral (`BRIDGE_CALL`, `OPEN_OR_FOCUS_TAB`, `AI_*`, `MMRAD_*`, `SYSLAB_*`) solo se aceptan desde páginas internas de la extensión (`!sender.tab`). Las notificaciones desde contenido (`SESSION_CHANGED`, `ACTIVE_PATIENT_CHANGED`) solo se aceptan desde pestañas cuyo origen sea `https://clinicohangaroa.eloisa.cl`.
+- **Por qué:** Defensa en profundidad: aunque los content scripts viven en un mundo aislado, separar explícitamente qué puede pedir una pestaña web versus el Side Panel minimiza la superficie de ataque y evita purgas falsas o abuso de gateways externos.
+
+## ADR-004: Desidentificación clínica en doble capa *fail-closed* antes de cualquier IA
+- **Decisión:** Todo caso clínico destinado a IA atraviesa dos capas independientes en `lib/clinical/deidentify.js` (remoción estructural + scrubbing contextual de texto libre) más un verificador independiente en `background.js` (`assertNoObviousPhi`) antes de ejecutar `fetch`. Ante cualquier sospecha de RUT, correo o patrón residual, el envío se bloquea.
+- **Por qué:** Nunca deben salir identificadores de pacientes (PHI) hacia APIs de terceros ni pasar por servidores intermedios.
+
+## ADR-005: Doble bóveda cifrada local y en nube (cero texto plano)
+- **Decisión:**
+  1. **Atenciones cerradas (`ui/encrypted-vault.js`):** caché delta local en IndexedDB cifrada con `AES-GCM 256` (llave no extraíble + AAD ligado al profesional `nodeId:fnpId` + TTL 72 h + purga total al cerrar sesión). Jamás se sincroniza a la nube.
+  2. **Claves API IA (`ui/ai-key-vault.js`):** bóveda opcional sincronizada en `storage.sync` cifrada en el cliente con `PBKDF2-HMAC-SHA256` (210.000 iteraciones) + `AES-GCM 256` + PIN del clínico.
+- **Por qué:** Permite velocidad instantánea en consultas crónicas y portabilidad de claves entre boxes sin almacenar jamás PHI ni secretos en texto plano en `storage.sync`.
+
+## ADR-006: Librerías pesadas vendoreadas offline (`vendor/`) y renderizado XSS-safe sin framework
+- **Decisión:** `pdf-lib` y `PDF.js` viven fijadas localmente en `vendor/` (cero CDNs externos); toda la UI del Panel Lateral se construye mediante `el()` / `textContent` (`ui/dom.js`) y estado reactivo por *slices* (`ui/store.js`).
+- **Por qué:** Cero superficie XSS (`innerHTML` prohibido en CI), cumplimiento estricto de CSP MV3 y funcionamiento garantizado en redes hospitalarias restringidas.

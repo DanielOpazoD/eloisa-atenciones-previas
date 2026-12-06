@@ -342,7 +342,7 @@ test("VAULT_DB_NAME single source of truth matches encrypted-vault and backgroun
     });
     ctrl.onMessage(
       { type: Contracts.RUNTIME_EVENTS.SESSION_CHANGED, session: { loggedIn: false } },
-      {},
+      { tab: { id: 5, url: "https://clinicohangaroa.eloisa.cl/main" } },
       () => {}
     );
     assert.deepEqual(deletedDbs, [Contracts.VAULT_DB_NAME]);
@@ -350,4 +350,89 @@ test("VAULT_DB_NAME single source of truth matches encrypted-vault and backgroun
     if (origIndexedDb === undefined) delete globalThis.indexedDB;
     else globalThis.indexedDB = origIndexedDb;
   }
+});
+
+test("background onMessage enforces sender.tab privilege separation between extension pages and Eloísa tabs", async () => {
+  let cleared = 0;
+  let fetched = 0;
+  const broadcasts = [];
+  const ctrl = createBackgroundController({
+    contracts: Contracts,
+    aiProviders: AiProviders,
+    fetchImpl: async () => {
+      fetched += 1;
+      return { status: 200, text: async () => "{}" };
+    },
+    chromeApi: {
+      runtime: {
+        id: "ext-own-id",
+        sendMessage: async (msg) => {
+          broadcasts.push(msg);
+        },
+      },
+      storage: {
+        session: {
+          clear: async () => {
+            cleared += 1;
+          },
+        },
+      },
+      permissions: { contains: async () => true },
+    },
+  });
+
+  const tabSender = {
+    id: "ext-own-id",
+    tab: { id: 9, url: "https://clinicohangaroa.eloisa.cl/main" },
+  };
+  const foreignTabSender = {
+    id: "ext-own-id",
+    tab: { id: 10, url: "https://evil.example/phish" },
+  };
+
+  // 1. Content scripts in any tab must be rejected from privileged extension gateways
+  for (const type of [
+    Contracts.RUNTIME_EVENTS.BRIDGE_CALL,
+    Contracts.RUNTIME_EVENTS.OPEN_OR_FOCUS_TAB,
+    Contracts.RUNTIME_EVENTS.AI_COMPLETE,
+    Contracts.RUNTIME_EVENTS.MMRAD_SEARCH,
+    Contracts.RUNTIME_EVENTS.SYSLAB_SEARCH,
+  ]) {
+    let reply = null;
+    const isAsync = ctrl.onMessage({ type, payload: {} }, tabSender, (res) => {
+      reply = res;
+    });
+    assert.equal(isAsync, false, `${type} from content tab must reject synchronously`);
+    assert.equal(reply?.ok, false);
+    assert.match(reply?.error || "", /no autorizado/i);
+  }
+  assert.equal(fetched, 0);
+
+  // 2. Non-Eloísa tab cannot trigger session purge or broadcasts
+  ctrl.onMessage(
+    { type: Contracts.RUNTIME_EVENTS.SESSION_CHANGED, session: { loggedIn: false } },
+    foreignTabSender,
+    () => {}
+  );
+  ctrl.onMessage(
+    { type: Contracts.RUNTIME_EVENTS.ACTIVE_PATIENT_CHANGED },
+    foreignTabSender,
+    () => {}
+  );
+  assert.equal(cleared, 0);
+  assert.equal(broadcasts.length, 0);
+
+  // 3. Legitimate Eloísa tab CAN emit SESSION_CHANGED & ACTIVE_PATIENT_CHANGED
+  ctrl.onMessage(
+    { type: Contracts.RUNTIME_EVENTS.SESSION_CHANGED, session: { loggedIn: false } },
+    tabSender,
+    () => {}
+  );
+  ctrl.onMessage(
+    { type: Contracts.RUNTIME_EVENTS.ACTIVE_PATIENT_CHANGED },
+    tabSender,
+    () => {}
+  );
+  assert.equal(cleared, 1);
+  assert.equal(broadcasts.length, 2);
 });

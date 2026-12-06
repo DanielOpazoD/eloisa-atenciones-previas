@@ -4,8 +4,9 @@
  * tests can verify routing and fallback behavior directly without Chrome.
  */
 ((root) => {
-  const ELOISA_ORIGIN_PATTERN = "https://clinicohangaroa.eloisa.cl/*";
-  const ELOISA_MAIN_URL = "https://clinicohangaroa.eloisa.cl/main";
+  const ELOISA_ORIGIN = "https://clinicohangaroa.eloisa.cl";
+  const ELOISA_ORIGIN_PATTERN = `${ELOISA_ORIGIN}/*`;
+  const ELOISA_MAIN_URL = `${ELOISA_ORIGIN}/main`;
 
   function defaultDeleteVaultDb(dbName) {
     if (!dbName) return;
@@ -472,10 +473,43 @@
       });
     }
 
+    function isExtensionPageSender(sender) {
+      if (!sender || typeof sender !== "object") return true;
+      if (sender.tab) return false;
+      if (sender.id && chromeApi.runtime?.id && sender.id !== chromeApi.runtime.id) return false;
+      return true;
+    }
+
+    function isEloisaTabSender(sender) {
+      if (!sender || typeof sender !== "object" || !sender.tab) return false;
+      if (sender.id && chromeApi.runtime?.id && sender.id !== chromeApi.runtime.id) return false;
+      const tabUrl = sender.tab.url || sender.url || "";
+      if (!tabUrl) return true;
+      try {
+        return new URL(tabUrl).origin === ELOISA_ORIGIN;
+      } catch {
+        return false;
+      }
+    }
+
+    function rejectUnauthorizedSender(sendResponse, code = ERROR_CODES.BACKGROUND_ERROR) {
+      try {
+        sendResponse({
+          ok: false,
+          code,
+          error: "Origen no autorizado para esta operación.",
+        });
+      } catch {
+        // Ignore disconnected sender
+      }
+      return false;
+    }
+
     function onMessage(message, sender, sendResponse) {
       if (!message || !message.type) return false;
 
       if (message.type === RUNTIME_EVENTS.BRIDGE_CALL) {
+        if (!isExtensionPageSender(sender)) return rejectUnauthorizedSender(sendResponse);
         handleBridgeCall(message.payload)
           .then((res) => sendResponse(res))
           .catch((err) =>
@@ -489,6 +523,7 @@
       }
 
       if (message.type === RUNTIME_EVENTS.OPEN_OR_FOCUS_TAB) {
+        if (!isExtensionPageSender(sender)) return rejectUnauthorizedSender(sendResponse);
         openOrFocusEloisaTab()
           .then((res) => sendResponse(res))
           .catch((err) =>
@@ -504,6 +539,7 @@
         message.type === RUNTIME_EVENTS.AI_COMPLETE ||
         message.type === RUNTIME_EVENTS.AI_TEST_CONNECTION
       ) {
+        if (!isExtensionPageSender(sender)) return rejectUnauthorizedSender(sendResponse);
         handleAiRequest(message.payload, {
           isTest: message.type === RUNTIME_EVENTS.AI_TEST_CONNECTION,
         })
@@ -528,6 +564,9 @@
         message.type === RUNTIME_EVENTS.MMRAD_REPORT ||
         message.type === RUNTIME_EVENTS.MMRAD_PDF
       ) {
+        if (!isExtensionPageSender(sender)) {
+          return rejectUnauthorizedSender(sendResponse, ERROR_CODES.MMRAD_ERROR);
+        }
         handleMmradRequest(message.type, message.payload)
           .then((res) => sendResponse(res))
           .catch((err) =>
@@ -546,6 +585,9 @@
         message.type === RUNTIME_EVENTS.SYSLAB_DETAILS ||
         message.type === RUNTIME_EVENTS.SYSLAB_PDF
       ) {
+        if (!isExtensionPageSender(sender)) {
+          return rejectUnauthorizedSender(sendResponse, ERROR_CODES.SYSLAB_ERROR);
+        }
         handleSyslabRequest(message.type, message.payload)
           .then((res) => sendResponse(res))
           .catch((err) =>
@@ -564,6 +606,7 @@
       }
 
       if (message.type === RUNTIME_EVENTS.SESSION_CHANGED) {
+        if (!isEloisaTabSender(sender)) return false;
         if (!message.session || !message.session.loggedIn) {
           try {
             const p = chromeApi.storage?.session?.clear?.();
@@ -590,6 +633,7 @@
       }
 
       if (message.type === RUNTIME_EVENTS.ACTIVE_PATIENT_CHANGED) {
+        if (!isEloisaTabSender(sender)) return false;
         chromeApi.runtime
           .sendMessage({
             type: RUNTIME_EVENTS.ACTIVE_PATIENT_BROADCAST,
