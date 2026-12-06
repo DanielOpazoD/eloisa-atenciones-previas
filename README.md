@@ -2,7 +2,9 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v5.2.0`)
+## Funcionalidades principales (`v5.3.1`)
+
+- **Resultados Exalab SSMO (`v5.3.0`–`v5.3.1`).** Abre una atención y elige **Acciones clínicas → Resultados Exalab SSMO**, o busca Exalab en `Ctrl/Cmd + K`. En **Abrir Exalab**, ingresa con ClaveÚnica desde el mismo perfil de Chrome. Vuelve a la atención, elige el período y pulsa **Consultar folios**. Chrome pide acceso opcional al portal en la primera consulta o comprobación. **Ver PDF** abre el informe original tras verificar que corresponde al RUT de esa atención. El comando **Comprobar sesión de Exalab** verifica el acceso sin consultar un paciente.
 
 - **🧪 Integración Laboratorio SYSLAB minimalista + Párrafo clínico ultra-resumido (`v5.1.0`–`v5.2.0`):**
   - **Resultados de laboratorio SYSLAB (`📋+ ▾` → *Resultados Lab SYSLAB* o `Ctrl/Cmd + K`):** usa `optional_host_permissions` bajo demanda para el túnel HTTPS del puente local (`https://elm-rented-cinnamon.ngrok-free.dev/*`) y autenticación `Authorization: Bearer <SYSLAB_EXTENSION_TOKEN>` + cabecera `ngrok-skip-browser-warning: true` (el token nunca se sube al código ni se sincroniza a `chrome.storage.sync`; se guarda en **solo RAM de sesión** por defecto o en este navegador si el clínico lo elige).
@@ -188,5 +190,6 @@ node --test tests/*.test.mjs
 ## Privacidad y seguridad
 
 - `host_permissions` permanentes se limitan exclusivamente a `https://clinicohangaroa.eloisa.cl/*`.
+- **Exalab SSMO.** La extensión envía el RUT de la atención seleccionada directamente por HTTPS al portal `exalab.saludoriente.cl` al pulsar **Consultar folios**. Chrome adjunta su sesión del portal. Los folios y PDF permanecen en memoria hasta cerrar la vista o cambiar de atención. La comprobación de identidad en el PDF usa [PDF.js 6.5.438](https://github.com/mozilla/pdf.js/releases/tag/v6.5.438) incluido en la extensión.
 - Las APIs de IA (`api.anthropic.com`, `api.openai.com`, `api.deepseek.com`) y el portal radiológico MMRAD (`ris.mmrad.cl`) son **100 % opcionales** (`optional_host_permissions`), se activan solo si el clínico lo autoriza, y MMRAD reutiliza únicamente tu sesión activa del navegador (jamás guarda contraseñas). Las APIs de IA reciben únicamente casos verificados sin PHI y nunca pasan por servidores intermedios ni por `content.js`.
 - **Cero nubes externas para datos clínicos:** la extensión nunca envía atenciones ni PHI a bases de datos de terceros. La caché delta local (`ui/encrypted-vault.js`) almacena únicamente atenciones cerradas cifradas en el propio equipo con Web Crypto `AES-GCM 256` (llave no-extraíble + AAD por profesional + TTL 72 h) y se elimina completamente al cerrar sesión en Eloísa o cambiar de profesional; `chrome.storage.sync` solo sincroniza preferencias genéricas sin PHI (macros, actividades favoritas, grupos de laboratorio y diseño del panel) protegidas por guardia anti-RUT/correo/secretos.

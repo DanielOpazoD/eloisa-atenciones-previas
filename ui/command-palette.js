@@ -183,6 +183,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *   actions: {
  *     openSummary: (att: any) => void,
  *     clinicalAction: (att: any, action: string) => void,
+ *     openExalabSession?: () => void,
  *     openRxText: (att: any) => void,
  *     openFullHistory: (att: any) => void,
  *     printOption: (att: any, mode: string) => void,
@@ -253,6 +254,14 @@ export function buildSidePanelCommands({
         subtitle: "Exámenes de laboratorio · Comparar evolución · PDF oficial",
         keywords: "syslab laboratorio resultados examenes sangre hemograma creatinina pcr tsh pdf evolucion",
         run: () => actions.clinicalAction(att, "syslab"),
+      },
+      {
+        id: "exalab",
+        icon: "🧪",
+        title: "Resultados Exalab SSMO",
+        subtitle: "Folios y PDF oficial",
+        keywords: "exalab ssmo laboratorio resultados examenes folios pdf salud oriente",
+        run: () => actions.clinicalAction(att, "exalab"),
       },
       {
         id: "ai",
@@ -342,6 +351,16 @@ export function buildSidePanelCommands({
         run: () => actions.copyRut(rutConDv),
       });
     }
+  }
+
+  if (actions.openExalabSession) {
+    cmds.push({
+      id: "exalab-session",
+      icon: "🧪",
+      title: "Comprobar sesión de Exalab",
+      keywords: "exalab ssmo claveunica sesion conexion laboratorio",
+      run: actions.openExalabSession,
+    });
   }
 
   if (state.mode === "patientHistory") {
