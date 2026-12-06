@@ -344,3 +344,178 @@ test("ui/mmrad-modal handles permission -> login -> exams -> report copy -> PDF 
     env.restore();
   }
 });
+
+test("lib/mmrad parses 2026 RIS HTML (/portlet_action/pdf/ver, a=1 vs a=3, multi-prestacion CT) and suppresses CR reports", async () => {
+  const newSiteHtml = `
+    <html><body>
+      <table>
+        <tr>
+          <td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td>
+          <td></td>
+          <td>11/10/2026 10:25</td>
+          <td>12345678-5</td>
+          <td>JUAN CARLOS PEREZ GOMEZ</td>
+          <td>Examen</td>
+          <td>CR</td>
+          <td></td>
+          <td>Por Informar</td>
+          <td>
+            <a href="javascript:window.open('https://ris.mmrad.cl/group/hhangaroa/examenes?p_p_id=2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89&amp;_2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89__spage=%2Fportlet_action%2Fexamen%2Fabrirestudio&amp;_2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89_idexamen=5001');void(0);">Visualizador Universitas</a>
+            <a href="javascript:window.open('/ingrad-ris-informehtml/UtilServlet?a=2&amp;u=1&amp;idexamen=5001&amp;idprestacion=0');void(0);">Ver Examen(BETA)</a>
+            <a href="javascript:window.open('https://ris.mmrad.cl/group/hhangaroa/examenes?p_p_id=1_WAR_ingradrisinformehtml&amp;_1_WAR_ingradrisinformehtml__spage=%2Fportlet_action%2Fprint%2Fstring&amp;_1_WAR_ingradrisinformehtml_a=3&amp;_1_WAR_ingradrisinformehtml_idexamen=5001&amp;_1_WAR_ingradrisinformehtml_idprestacion=0');void(0);">Visualizador DICOM HTML5</a>
+            <a href="https://ris.mmrad.cl/group/hhangaroa/examenes?p_p_id=2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89&amp;_2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89__spage=%2Fportlet_action%2Fexamen%2FlogExamenPDFdescargados">Quien Descargo Informe</a>
+          </td>
+        </tr>
+        <tr>
+          <td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td>
+          <td>22/07/2026 17:14</td>
+          <td>22/07/2026 14:32</td>
+          <td>12345678-5</td>
+          <td>JUAN CARLOS PEREZ GOMEZ</td>
+          <td>TC COLUMNA CERVICAL<br/>TC COLUMNA LUMBAR</td>
+          <td>CT</td>
+          <td>rad1</td>
+          <td>Validado</td>
+          <td>
+            <a href="https://ris.mmrad.cl/group/hhangaroa/examenes?p_p_id=2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89&amp;p_p_state=exclusive&amp;_2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89__spage=%2Fportlet_action%2Fpdf%2Fver&amp;_2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89_id=7001&amp;idprestacion=161&amp;flagDescarga=1" target="_new">Descargar Informe TC COLUMNA CERVICAL</a>
+            <a href="javascript:window.open('https://ris.mmrad.cl/group/hhangaroa/examenes?p_p_id=1_WAR_ingradrisinformehtml&amp;p_p_state=exclusive&amp;_1_WAR_ingradrisinformehtml__spage=%2Fportlet_action%2Fprint%2Fstring&amp;_1_WAR_ingradrisinformehtml_a=1&amp;_1_WAR_ingradrisinformehtml_idexamen=7001&amp;_1_WAR_ingradrisinformehtml_idprestacion=161');void(0);">Ver Informe HTML5(BETA) TC COLUMNA CERVICAL</a>
+            <a href="https://ris.mmrad.cl/group/hhangaroa/examenes?p_p_id=2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89&amp;p_p_state=exclusive&amp;_2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89__spage=%2Fportlet_action%2Fpdf%2Fver&amp;_2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89_id=7001&amp;idprestacion=162&amp;flagDescarga=1" target="_new">Descargar Informe TC COLUMNA LUMBAR</a>
+            <a href="javascript:window.open('https://ris.mmrad.cl/group/hhangaroa/examenes?p_p_id=1_WAR_ingradrisinformehtml&amp;p_p_state=exclusive&amp;_1_WAR_ingradrisinformehtml__spage=%2Fportlet_action%2Fprint%2Fstring&amp;_1_WAR_ingradrisinformehtml_a=1&amp;_1_WAR_ingradrisinformehtml_idexamen=7001&amp;_1_WAR_ingradrisinformehtml_idprestacion=162');void(0);">Ver Informe HTML5(BETA) TC COLUMNA LUMBAR</a>
+            <a href="javascript:window.open('https://ris.mmrad.cl/group/hhangaroa/examenes?p_p_id=2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89&amp;_2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89__spage=%2Fportlet_action%2Fexamen%2Fabrirestudio&amp;_2_WAR_ingradteleradexamenportlet_INSTANCE_Lm89_idexamen=7001');void(0);">Visualizador Universitas</a>
+            <a href="javascript:window.open('https://ris.mmrad.cl/group/hhangaroa/examenes?p_p_id=1_WAR_ingradrisinformehtml&amp;_1_WAR_ingradrisinformehtml__spage=%2Fportlet_action%2Fprint%2Fstring&amp;_1_WAR_ingradrisinformehtml_a=3&amp;_1_WAR_ingradrisinformehtml_idexamen=7001&amp;_1_WAR_ingradrisinformehtml_idprestacion=0');void(0);">Visualizador DICOM HTML5</a>
+          </td>
+        </tr>
+      </table>
+    </body></html>
+  `;
+
+  const rows = Mmrad.parseExamRowsFromHTML(newSiteHtml);
+  assert.equal(rows.length, 2);
+
+  // CR row NEVER exposes PDF or HTML report (even though a=2 & a=3 contain `informehtml`)
+  const cr = rows[0].exam;
+  assert.equal(cr.mod, "CR");
+  assert.equal(Mmrad.isReportedCtModality(cr.mod, cr.nombre_examen), false);
+  assert.equal(cr.pdf_url, null);
+  assert.equal(cr.informe_html_url, null);
+  assert.deepEqual(cr.informes, []);
+  assert.ok(cr.dicom_url.includes("abrirestudio"));
+
+  // Multi-prestacion CT row captures BOTH reports cleanly
+  const ct = rows[1].exam;
+  assert.equal(ct.mod, "CT");
+  assert.equal(ct.nombre_examen, "TC COLUMNA CERVICAL · TC COLUMNA LUMBAR");
+  assert.equal(ct.informes.length, 2);
+  assert.equal(ct.informes[0].label, "TC COLUMNA CERVICAL");
+  assert.equal(ct.informes[0].idprestacion, "161");
+  assert.ok(ct.informes[0].pdf_url.includes("pdf%2Fver"));
+  assert.ok(ct.informes[0].informe_html_url.includes("_a=1"));
+  assert.equal(ct.informes[1].label, "TC COLUMNA LUMBAR");
+  assert.equal(ct.informes[1].idprestacion, "162");
+  assert.ok(ct.informes[1].pdf_url.includes("idprestacion=162"));
+  assert.ok(ct.informes[1].informe_html_url.includes("idprestacion=162"));
+
+  // fetchMmradReport decodes both UTF-8 (2026 RIS) and legacy Latin-1 reports without mojibake
+  const utf8Html = `<html><body><div>TOMOGRAF&Iacute;A COMPUTADA DE COLUMNA LUMBAR</div><div>TÉCNICA:</div><div>Adquisición multicorte e imágenes óseas.</div><div>HALLAZGOS:</div><div>Canal raquídeo y forámenes dentro de límites normales.</div><div>IMPRESIÓN:</div><div>Rectificación leve.</div></body></html>`;
+  const utf8Bytes = Buffer.from(utf8Html, "utf8");
+  const utf8Rep = await Mmrad.fetchMmradReport({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/html; charset=UTF-8" },
+      arrayBuffer: async () =>
+        utf8Bytes.buffer.slice(utf8Bytes.byteOffset, utf8Bytes.byteOffset + utf8Bytes.byteLength),
+    }),
+    reportUrl: ct.informes[1].informe_html_url,
+  });
+  assert.equal(utf8Rep.ok, true);
+  assert.equal(utf8Rep.report.title, "TOMOGRAFÍA COMPUTADA DE COLUMNA LUMBAR");
+  assert.equal(utf8Rep.report.technique, "Adquisición multicorte e imágenes óseas.");
+  assert.equal(utf8Rep.report.findings, "Canal raquídeo y forámenes dentro de límites normales.");
+  assert.equal(utf8Rep.report.impression, "Rectificación leve.");
+
+  // fetchMmradPdf decodes embedded Base64 PDF from new "Descargando PDF..." HTML wrapper
+  const fakePdfRaw = Buffer.from("%PDF-1.4\n%MMRAD-NEW-WRAPPER\n%%EOF\n");
+  const fakePdfB64 = fakePdfRaw.toString("base64");
+  const wrapperHtml = `<!DOCTYPE html><html><head><title>Descargando PDF...</title></head><body><script type="text/javascript">/*<![CDATA[*/(function(){var c="${fakePdfB64}";var e="test.pdf";var h=atob(c);})();/*]]>*/</script></body></html>`;
+  const wrapperBytes = Buffer.from(wrapperHtml, "utf8");
+  const pdfRes = await Mmrad.fetchMmradPdf({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/html; charset=UTF-8" },
+      arrayBuffer: async () =>
+        wrapperBytes.buffer.slice(wrapperBytes.byteOffset, wrapperBytes.byteOffset + wrapperBytes.byteLength),
+    }),
+    pdfUrl: ct.informes[0].pdf_url,
+    fileName: "tc_columna_cervical.pdf",
+  });
+  assert.equal(pdfRes.ok, true);
+  assert.equal(pdfRes.mimeType, "application/pdf");
+  assert.equal(pdfRes.size, fakePdfRaw.length);
+  assert.equal(Buffer.from(pdfRes.base64, "base64").toString("utf8"), fakePdfRaw.toString("utf8"));
+
+  // ui/mmrad-modal hides reports on CR, renders per-prestacion buttons on multi-CT, and filters Solo TAC
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const fetchedReportUrls = [];
+    const fetchedPdfUrls = [];
+    const modal = createMmradModal({
+      modalEl,
+      LruCache,
+      clinical,
+      hasPermission: async () => true,
+      requestPermission: async () => true,
+      searchExams: async () => ({ ok: true, rut: "12345678-5", examenes: [cr, ct] }),
+      fetchReport: async ({ reportUrl }) => {
+        fetchedReportUrls.push(reportUrl);
+        return {
+          ok: true,
+          report: { title: "TC COLUMNA LUMBAR", findings: "Sin fracturas.", impression: "Normal." },
+        };
+      },
+      fetchPdf: async ({ pdfUrl, fileName }) => {
+        fetchedPdfUrls.push(pdfUrl);
+        return { ok: true, base64: fakePdfB64, fileName };
+      },
+      openPdfBytes: () => {},
+      openExternalUrl: () => {},
+      onCopy: () => {},
+      showToast: () => {},
+    });
+
+    await modal.open({ rutRaw: "12345678-5", patientName: "Juan Pérez Gómez" });
+    await new Promise((r) => setTimeout(r, 10));
+
+    const cards = modalEl.querySelectorAll('[data-mmrad-exam="1"]');
+    assert.equal(cards.length, 2);
+    // Card 0 (CR): ONLY DICOM button, ZERO report/PDF buttons
+    assert.equal(cards[0].querySelectorAll('[data-mmrad-exam-action="report"]').length, 0);
+    assert.equal(cards[0].querySelectorAll('[data-mmrad-exam-action="pdf"]').length, 0);
+    assert.equal(cards[0].querySelectorAll('[data-mmrad-exam-action="dicom"]').length, 1);
+
+    // Card 1 (multi-CT): 2 report buttons + 2 PDF buttons + 1 Universitas button
+    const ctReportBtns = cards[1].querySelectorAll('[data-mmrad-exam-action="report"]');
+    const ctPdfBtns = cards[1].querySelectorAll('[data-mmrad-exam-action="pdf"]');
+    assert.equal(ctReportBtns.length, 2);
+    assert.equal(ctPdfBtns.length, 2);
+
+    // Click 2nd CT report (Lumbar) and 2nd CT PDF
+    ctReportBtns[1].click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(fetchedReportUrls[0].includes("idprestacion=162"));
+    assert.ok(collectText(modalEl).includes("Sin fracturas."));
+
+    ctPdfBtns[1].click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(fetchedPdfUrls[0].includes("idprestacion=162"));
+
+    // Solo TAC filter hides CR card cleanly
+    modalEl.querySelector('[data-mmrad-action="toggle-ct-only"]').click();
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 1);
+  } finally {
+    env.restore();
+  }
+});

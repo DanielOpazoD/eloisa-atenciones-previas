@@ -267,6 +267,8 @@ interface EloisaMmradApi {
   readonly MMRAD_ORIGIN_PATTERN: string;
   readonly MMRAD_HOME_URL: string;
   readonly MMRAD_DASHBOARD_URL: string;
+  isReportedCtModality(mod: string | null | undefined, examName?: string): boolean;
+  extractEmbeddedPdfFromMmradHtml(html: string): { tooLarge: boolean; bytes: Uint8Array | null; base64: string } | null;
   normalizeMmradUrl(rawUrl: string | null | undefined): string | null;
   isLoggedInRisPage(html: string): boolean;
   extractSearchActionUrl(html: string): string | null;
