@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import * as clinical from "../lib/clinical/index.js";
-import { createMmradModal } from "../ui/mmrad-modal.js";
+import {
+  createMmradModal,
+  getMmradModalityGroup,
+  shouldShowMmradEstado,
+} from "../ui/mmrad-modal.js";
 import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-dom.mjs";
 
 const require = createRequire(import.meta.url);
@@ -512,9 +516,119 @@ test("lib/mmrad parses 2026 RIS HTML (/portlet_action/pdf/ver, a=1 vs a=3, multi
     await new Promise((r) => setTimeout(r, 10));
     assert.ok(fetchedPdfUrls[0].includes("idprestacion=162"));
 
-    // Solo TAC filter hides CR card cleanly
-    modalEl.querySelector('[data-mmrad-action="toggle-ct-only"]').click();
+    // CT tab filters cleanly to CT only (and suppresses "Por Informar" on CR)
+    assert.equal(collectText(cards[0]).includes("Por Informar"), false, "CR must not show Por Informar");
+    modalEl.querySelector('[data-mmrad-tab="CT"]').click();
     assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 1);
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]')[0].dataset.mmradGroup, "CT");
+
+    // CR tab shows only CR without Por Informar badge
+    modalEl.querySelector('[data-mmrad-tab="CR"]').click();
+    const crOnlyCards = modalEl.querySelectorAll('[data-mmrad-exam="1"]');
+    assert.equal(crOnlyCards.length, 1);
+    assert.equal(crOnlyCards[0].dataset.mmradGroup, "CR");
+    assert.equal(collectText(crOnlyCards[0]).includes("Por Informar"), false);
+  } finally {
+    env.restore();
+  }
+});
+
+test("ui/mmrad-modal renders US/CR/CT tabs with counts and hides Por informar on CR and US while keeping it on CT", async () => {
+  assert.equal(getMmradModalityGroup({ mod: "CT", nombre_examen: "TAC TORAX" }), "CT");
+  assert.equal(getMmradModalityGroup({ mod: "CR", nombre_examen: "Examen" }), "CR");
+  assert.equal(getMmradModalityGroup({ mod: "DX", nombre_examen: "RX TORAX" }), "CR");
+  assert.equal(getMmradModalityGroup({ mod: "US", nombre_examen: "ECOGRAFIA ABDOMINAL" }), "US");
+  assert.equal(getMmradModalityGroup({ mod: "MG", nombre_examen: "MAMOGRAFIA" }), "OTHER");
+
+  assert.equal(shouldShowMmradEstado({ mod: "CR", estado: "Por Informar" }), false);
+  assert.equal(shouldShowMmradEstado({ mod: "DX", estado: "Por informar" }), false);
+  assert.equal(shouldShowMmradEstado({ mod: "US", estado: "Por Informar" }), false);
+  assert.equal(shouldShowMmradEstado({ mod: "US", estado: "Pendiente" }), false);
+  assert.equal(shouldShowMmradEstado({ mod: "CT", estado: "Por Informar" }), true);
+  assert.equal(shouldShowMmradEstado({ mod: "CT", estado: "Validado" }), true);
+
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const sampleStudies = [
+      {
+        nombre_examen: "TC TORAX SIN CONTRASTE",
+        fecha_examen: "05/12/2026",
+        mod: "CT",
+        estado: "Por Informar",
+        dicom_url: "https://ris.mmrad.cl/group/hhangaroa?abrirestudio=1",
+        informes: [],
+      },
+      {
+        nombre_examen: "RADIOGRAFIA DE TORAX",
+        fecha_examen: "04/12/2026",
+        mod: "CR",
+        estado: "Por Informar",
+        dicom_url: "https://ris.mmrad.cl/group/hhangaroa?abrirestudio=2",
+        informes: [],
+      },
+      {
+        nombre_examen: "ECOGRAFIA ABDOMINAL",
+        fecha_examen: "03/12/2026",
+        mod: "US",
+        estado: "Por Informar",
+        dicom_url: "https://ris.mmrad.cl/group/hhangaroa?abrirestudio=3",
+        informes: [],
+      },
+      {
+        nombre_examen: "MAMOGRAFIA BILATERAL",
+        fecha_examen: "01/12/2026",
+        mod: "MG",
+        estado: "Informado",
+        dicom_url: "https://ris.mmrad.cl/group/hhangaroa?abrirestudio=4",
+        informes: [],
+      },
+    ];
+
+    const modal = createMmradModal({
+      modalEl,
+      LruCache,
+      clinical,
+      hasPermission: async () => true,
+      requestPermission: async () => true,
+      searchExams: async () => ({ ok: true, rut: "12345678-5", examenes: sampleStudies }),
+      fetchReport: async () => ({ ok: true, report: null }),
+      fetchPdf: async () => ({ ok: false }),
+      openPdfBytes: () => {},
+      openExternalUrl: () => {},
+      onCopy: () => {},
+      showToast: () => {},
+    });
+
+    await modal.open({ rutRaw: "12345678-5", patientName: "Juan Pérez Gómez" });
+    await new Promise((r) => setTimeout(r, 10));
+
+    // All 5 tabs appear when OTHER (MG) exists: Todos, CT, CR, US, Otros
+    const tabs = modalEl.querySelectorAll('[role="tab"]').map((t) => t.dataset.mmradTab);
+    assert.deepEqual(tabs, ["ALL", "CT", "CR", "US", "OTHER"]);
+
+    // US tab shows only US and NEVER shows Por Informar
+    modalEl.querySelector('[data-mmrad-tab="US"]').click();
+    const usCards = modalEl.querySelectorAll('[data-mmrad-exam="1"]');
+    assert.equal(usCards.length, 1);
+    assert.ok(collectText(usCards[0]).includes("ECOGRAFIA ABDOMINAL"));
+    assert.equal(collectText(usCards[0]).includes("Por Informar"), false);
+
+    // CR tab shows only CR and NEVER shows Por Informar
+    modalEl.querySelector('[data-mmrad-tab="CR"]').click();
+    const crCards = modalEl.querySelectorAll('[data-mmrad-exam="1"]');
+    assert.equal(crCards.length, 1);
+    assert.ok(collectText(crCards[0]).includes("RADIOGRAFIA DE TORAX"));
+    assert.equal(collectText(crCards[0]).includes("Por Informar"), false);
+
+    // CT tab DOES preserve Por Informar (CT reports really are pending!)
+    modalEl.querySelector('[data-mmrad-tab="CT"]').click();
+    const ctCards = modalEl.querySelectorAll('[data-mmrad-exam="1"]');
+    assert.equal(ctCards.length, 1);
+    assert.ok(collectText(ctCards[0]).includes("Por Informar"));
+
+    modal.close();
   } finally {
     env.restore();
   }
