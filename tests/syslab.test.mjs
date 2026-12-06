@@ -2,12 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import * as clinical from "../lib/clinical/index.js";
+import SyslabClinical from "../lib/clinical/syslab.js";
 import { createSyslabModal, SYSLAB_CONFIG_META_KEY, SYSLAB_TOKEN_KEY } from "../ui/syslab-modal.js";
 import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-dom.mjs";
 
 const require = createRequire(import.meta.url);
 const Contracts = require("../lib/rayen-contracts.js");
-const Syslab = require("../lib/syslab.js");
+const SyslabTransport = require("../lib/syslab.js");
+const Syslab = { ...SyslabTransport, ...SyslabClinical };
 const { createBackgroundController } = require("../background.js");
 const { LruCache } = require("../lib/lru.js");
 

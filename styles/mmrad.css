@@ -1,0 +1,349 @@
+/* MMRAD Radiology Images & Reports Modal */
+.mmrad-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.mmrad-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 10px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--slate-50);
+}
+
+.mmrad-gate-card {
+  margin: 12px 4px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mmrad-gate-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--slate-900);
+}
+
+.mmrad-gate-text {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--slate-600);
+}
+
+.mmrad-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mmrad-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mmrad-count-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--slate-600);
+  font-variant-numeric: tabular-nums;
+}
+
+.mmrad-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--slate-100);
+  border: 1px solid var(--slate-200);
+  overflow-x: auto;
+}
+
+.mmrad-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--slate-600);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.mmrad-tab:hover {
+  color: var(--slate-900);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.mmrad-tab.is-empty:not(.is-active) {
+  opacity: 0.52;
+}
+
+.mmrad-tab.is-active {
+  background: var(--white);
+  color: var(--slate-900);
+  border-color: var(--slate-200);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.mmrad-tab.is-ct.is-active {
+  color: var(--teal-700);
+  border-color: rgba(13, 148, 136, 0.35);
+}
+
+.mmrad-tab.is-us.is-active {
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+.mmrad-tab-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--slate-200);
+  color: var(--slate-700);
+  font-variant-numeric: tabular-nums;
+}
+
+.mmrad-tab.is-ct.is-active .mmrad-tab-count {
+  background: var(--teal-50);
+  color: var(--teal-700);
+}
+
+.mmrad-tab.is-us.is-active .mmrad-tab-count {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.mmrad-filter-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-900);
+  font-size: 11.5px;
+}
+
+.mmrad-exam-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+}
+
+.mmrad-exam-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mmrad-exam-name {
+  flex: 1;
+  min-width: 120px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--slate-900);
+}
+
+.mmrad-exam-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.mmrad-exam-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.mmrad-multi-reports {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--slate-200);
+}
+
+.mmrad-subreport-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mmrad-subreport-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mmrad-subreport-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--slate-700);
+  flex: 1 1 auto;
+  min-width: 110px;
+}
+
+.mmrad-subreport-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.mmrad-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300);
+  background: var(--slate-50);
+  color: var(--slate-700);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mmrad-act-btn:hover:not(:disabled) {
+  border-color: var(--teal-500);
+  color: var(--teal-700);
+  background: var(--teal-50);
+}
+
+.mmrad-act-btn.is-active {
+  border-color: var(--teal-600);
+  background: var(--teal-100);
+  color: var(--teal-700);
+}
+
+.mmrad-act-btn.is-primary {
+  border-color: var(--teal-600);
+  background: var(--teal-600);
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .mmrad-act-btn.is-primary {
+  color: #071918;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] .mmrad-act-btn.is-primary {
+    color: #071918;
+  }
+}
+
+.mmrad-act-btn.is-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.mmrad-act-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mmrad-report-box {
+  margin-top: 2px;
+  padding: 8px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-200);
+  background: var(--surface-card-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mmrad-report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mmrad-report-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--teal-700);
+}
+
+.mmrad-report-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mmrad-report-sec.is-impression {
+  border-left: 2.5px solid var(--accent-dx);
+  padding-left: 7px;
+}
+
+.mmrad-report-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--slate-500);
+}
+
+.mmrad-report-prose {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.46;
+  color: var(--slate-800);
+  white-space: pre-wrap;
+}
+
+.mmrad-inline-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--slate-600);
+}
+
+.mmrad-empty-note {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--slate-500);
+}

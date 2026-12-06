@@ -1,0 +1,515 @@
+/* SYSLAB Laboratory Modal (Minimalist Clinical Presentation) */
+.syslab-config-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+}
+
+.syslab-config-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.syslab-config-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--slate-900);
+}
+
+.syslab-config-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--slate-600);
+}
+
+.syslab-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.syslab-field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--slate-700);
+}
+
+.syslab-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--teal-700);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.syslab-input,
+.syslab-select {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-900);
+  font-size: 11.5px;
+}
+
+.syslab-adv-details {
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--slate-200);
+  background: var(--surface-card-soft);
+}
+
+.syslab-adv-summary {
+  cursor: pointer;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--slate-500);
+  user-select: none;
+}
+
+.syslab-config-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.syslab-health-status {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.syslab-health-status.is-info {
+  background: var(--slate-100);
+  color: var(--slate-700);
+}
+
+.syslab-health-status.is-ok {
+  background: var(--teal-50);
+  border: 1px solid var(--surface-banner-border);
+  color: var(--teal-700);
+}
+
+.syslab-health-status.is-error {
+  background: var(--red-100);
+  border: 1px solid var(--red-700);
+  color: var(--red-700);
+}
+
+.syslab-hint-label {
+  font-size: 10.5px;
+  color: var(--slate-500);
+}
+
+.syslab-order-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.syslab-order-card:hover {
+  border-color: var(--slate-300);
+}
+
+.syslab-order-card.is-selected {
+  border-color: var(--teal-500);
+  background: var(--teal-50);
+}
+
+.syslab-order-card.is-expanded {
+  border-color: var(--surface-banner-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.syslab-order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.syslab-order-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.syslab-order-date {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--slate-900);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.syslab-order-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.syslab-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-200);
+  background: var(--surface-card-soft);
+  color: var(--slate-700);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.syslab-mini-btn:hover:not(:disabled) {
+  border-color: var(--teal-500);
+  color: var(--teal-700);
+  background: var(--teal-50);
+}
+
+.syslab-mini-btn.is-accent {
+  border-color: var(--surface-banner-border);
+  background: var(--teal-50);
+  color: var(--teal-700);
+}
+
+.syslab-mini-btn.is-accent:hover:not(:disabled) {
+  border-color: var(--teal-600);
+  background: var(--teal-100);
+}
+
+.syslab-mini-btn.is-active {
+  border-color: var(--teal-600);
+  background: var(--teal-100);
+  color: var(--teal-700);
+}
+
+.syslab-mini-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.syslab-check {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--teal-600);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.syslab-exam-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 5px;
+  padding-left: 19px;
+  font-size: 11px;
+  line-height: 1.38;
+  color: var(--slate-600);
+}
+
+.syslab-exam-sep {
+  color: var(--slate-300);
+  user-select: none;
+}
+
+.syslab-exam-token {
+  color: var(--slate-700);
+}
+
+.syslab-exam-token.is-pending {
+  color: var(--amber-800);
+  font-weight: 600;
+}
+
+.syslab-detail-box {
+  margin-top: 3px;
+  padding-top: 7px;
+  border-top: 1px solid var(--slate-100);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.syslab-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--surface-banner-border);
+  border-left: 3px solid var(--teal-600);
+  background: var(--teal-50);
+}
+
+.syslab-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.syslab-summary-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--teal-700);
+}
+
+.syslab-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.syslab-copy-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--teal-600);
+  background: var(--teal-600);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+:root[data-theme="dark"] .syslab-copy-primary-btn {
+  color: #071918;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] .syslab-copy-primary-btn {
+    color: #071918;
+  }
+}
+
+.syslab-copy-primary-btn:hover {
+  filter: brightness(1.06);
+}
+
+.syslab-summary-text {
+  margin: 0;
+  font-size: 11.2px;
+  line-height: 1.44;
+  color: var(--slate-900);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.syslab-detail-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.syslab-table-toggle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.syslab-table-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-200);
+  background: var(--surface-card-soft);
+  color: var(--slate-600);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.syslab-table-toggle-btn:hover,
+.syslab-table-toggle-btn.is-open {
+  border-color: var(--surface-banner-border);
+  background: var(--teal-50);
+  color: var(--teal-700);
+}
+
+.syslab-abnormal-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--red-100);
+  background: var(--red-100);
+  color: var(--red-700);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.syslab-abnormal-chip:hover {
+  filter: brightness(0.97);
+}
+
+.syslab-seg-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--slate-100);
+  gap: 2px;
+}
+
+.syslab-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--slate-600);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.syslab-seg-btn:hover {
+  color: var(--slate-900);
+}
+
+.syslab-seg-btn.is-active {
+  background: var(--white);
+  color: var(--teal-700);
+  box-shadow: var(--shadow-sm);
+}
+
+.syslab-pending-note {
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--surface-warning-border);
+  background: var(--surface-warning-bg);
+  color: var(--amber-800);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.syslab-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.syslab-table th,
+.syslab-table td {
+  padding: 3.5px 6px;
+  border-bottom: 1px solid var(--slate-100);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.syslab-table th {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--slate-500);
+  border-bottom-color: var(--slate-200);
+}
+
+.syslab-col-name {
+  color: var(--slate-800);
+  font-weight: 500;
+}
+
+.syslab-col-val {
+  font-weight: 650;
+  color: var(--slate-900);
+  white-space: nowrap;
+}
+
+.syslab-col-val.is-high {
+  color: var(--red-700);
+}
+
+.syslab-col-val.is-low {
+  color: var(--blue-700);
+}
+
+.syslab-col-val.is-empty {
+  color: var(--slate-400);
+  font-weight: 400;
+}
+
+.syslab-table tr.is-high td:first-child {
+  box-shadow: inset 2.5px 0 0 var(--red-700);
+}
+
+.syslab-table tr.is-low td:first-child {
+  box-shadow: inset 2.5px 0 0 var(--blue-700);
+}
+
+.syslab-col-ref {
+  color: var(--slate-500);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.syslab-compare-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--surface-banner-border);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+}
+
+.syslab-compare-scroll {
+  overflow-x: auto;
+}
+
+.syslab-compare-table th:not(:first-child),
+.syslab-compare-table td:not(:first-child) {
+  text-align: right;
+}
