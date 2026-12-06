@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exalabRut, validExalabDate, verifyExalabPdfRut } from "../ui/exalab-client.js";
+import {
+  exalabRut,
+  validExalabDate,
+  verifyExalabPdfRut,
+  exalabErrorMessage,
+  checkExalabSession,
+  searchExalab,
+  fetchExalabPdf,
+} from "../ui/exalab-client.js";
 import { createExalabModal } from "../ui/exalab-modal.js";
 import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-dom.mjs";
 
@@ -169,6 +177,274 @@ test("ui/exalab-modal validates RUT/dates, enforces host permissions, renders fo
     assert.equal(lastSignal.aborted, true);
     assert.equal(parts.modalEl.classList.contains("hidden"), true);
   } finally {
+    dom.restore();
+  }
+});
+
+/**
+ * Minimal detached HTML fragment parser for Exalab's table/object/input responses in Node.
+ */
+function parseMinimalExalabFragment(html) {
+  const root = createFakeElement("div");
+  const textOnly = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  root.textContent = textOnly;
+
+  // Match <input id="rut">
+  if (/<input\b[^>]*\bid=["']rut["']/i.test(html)) {
+    const inp = createFakeElement("input");
+    inp.id = "rut";
+    root.children.push(inp);
+  }
+
+  // Match <object data="..."> / <iframe src="...">
+  for (const m of html.matchAll(/<(object|iframe|embed)\b([^>]*)>/gi)) {
+    const node = createFakeElement(m[1].toLowerCase());
+    const attrs = m[2];
+    const dataM = attrs.match(/\bdata=["']([^"']+)["']/i);
+    const srcM = attrs.match(/\bsrc=["']([^"']+)["']/i);
+    if (dataM) node.setAttribute("data", dataM[1]);
+    if (srcM) node.setAttribute("src", srcM[1]);
+    root.children.push(node);
+  }
+
+  // Match <table>...<tr>...<td>/<th>...
+  for (const tm of html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)) {
+    const table = createFakeElement("table");
+    for (const rm of tm[1].matchAll(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi)) {
+      const tr = createFakeElement("tr");
+      const onclickM = rm[1].match(/\bonclick="([^"]+)"/i) || rm[1].match(/\bonclick='([^']+)'/i);
+      if (onclickM) tr.setAttribute("onclick", onclickM[1]);
+      for (const cm of rm[2].matchAll(/<(td|th)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+        const cell = createFakeElement(cm[1].toLowerCase());
+        cell.textContent = cm[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        tr.appendChild(cell);
+      }
+      table.appendChild(tr);
+    }
+    root.appendChild(table);
+  }
+
+  const origQsa = root.querySelectorAll.bind(root);
+  root.querySelectorAll = (sel) => {
+    if (sel.includes(":scope > td")) {
+      return root.children.filter((c) => c.tagName === "TD" || c.tagName === "TH");
+    }
+    return origQsa(sel);
+  };
+  for (const tr of root.querySelectorAll("tr")) {
+    const trQsa = tr.querySelectorAll.bind(tr);
+    tr.querySelectorAll = (sel) => {
+      if (sel.includes(":scope > td")) {
+        return tr.children.filter((c) => c.tagName === "TD" || c.tagName === "TH");
+      }
+      return trQsa(sel);
+    };
+  }
+  return root;
+}
+
+function makeStreamResponse(bodyBytes, { status = 200, type = "basic", headers = {} } = {}) {
+  const bytes = bodyBytes instanceof Uint8Array ? bodyBytes : new TextEncoder().encode(String(bodyBytes));
+  const hdrs = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), String(v)]));
+  let sent = false;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    type,
+    headers: { get: (k) => hdrs.get(String(k).toLowerCase()) || null },
+    body: {
+      cancel: async () => {},
+      getReader() {
+        return {
+          read: async () => {
+            if (sent) return { done: true, value: undefined };
+            sent = true;
+            return { done: false, value: bytes };
+          },
+          cancel: async () => {},
+          releaseLock() {},
+        };
+      },
+    },
+  };
+}
+
+test("ui/exalab-client validates sessions, parses folios, enforces RUT/source safety, and handles HTTP/PDF errors", async () => {
+  const dom = installFakeDom();
+  const prevFetch = globalThis.fetch;
+  const prevLocks = globalThis.navigator?.locks;
+  const prevNavigator = globalThis.navigator;
+
+  dom.fakeDoc.implementation = {
+    createHTMLDocument: () => ({
+      body: createFakeElement("body"),
+      createRange: () => ({
+        selectNodeContents() {},
+        createContextualFragment: (html) => parseMinimalExalabFragment(html),
+      }),
+    }),
+  };
+
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      ...(prevNavigator || {}),
+      locks: { request: async (_name, _opts, cb) => cb() },
+    },
+  });
+
+  const HOME_OK = '<form><input id="rut" name="rut"></form>';
+  const HEADER_ROW =
+    "<tr><th>Num</th><th>N Examen</th><th>Fecha</th><th>Hora</th><th>Rut</th><th>Nombre</th><th>Laboratorio/Procedencia</th><th>Examenes</th></tr>";
+  const VALID_TABLE = `
+    <table>
+      ${HEADER_ROW}
+      <tr onclick="ver_ficha_param2('https://localhost/web_ssmo/proactive/getexamen.php?id=1001', 1001, 12345678)">
+        <td>1</td><td>1001</td><td>15-03-2026</td><td>08:15:00</td><td>12.345.678-5</td><td>Paciente Sintetico</td><td>H. Salvador</td><td>Hemograma</td>
+      </tr>
+      <tr onclick="ver_ficha_param2('http://10.10.20.30/syslab/detalleexamenes.php?id=1002', 1002, 12345678)">
+        <td>2</td><td>1002</td><td>20-11-2026</td><td>10:00:00</td><td>12.345.678-5</td><td>Paciente Sintetico</td><td>H. Hanga Roa</td><td>TSH, Creatinina</td>
+      </tr>
+    </table>`;
+
+  let nextHandler = async () => makeStreamResponse(HOME_OK);
+  globalThis.fetch = /** @type {any} */ (async (url, init) => nextHandler(String(url), init));
+
+  try {
+    // 1. checkExalabSession succeeds when #rut exists
+    await checkExalabSession();
+
+    // 2. checkExalabSession throws friendly errors on redirect / 403 / 429 / 500 / login HTML
+    nextHandler = async () => makeStreamResponse("", { status: 0, type: "opaqueredirect" });
+    await assert.rejects(() => checkExalabSession(), /ClaveÚnica/i);
+
+    nextHandler = async () => makeStreamResponse("", { status: 403 });
+    await assert.rejects(() => checkExalabSession(), /rechazó/i);
+
+    nextHandler = async () => makeStreamResponse("", { status: 429 });
+    await assert.rejects(() => checkExalabSession(), /demasiadas solicitudes/i);
+
+    nextHandler = async () => makeStreamResponse("", { status: 500 });
+    await assert.rejects(() => checkExalabSession(), /no está disponible/i);
+
+    nextHandler = async () => makeStreamResponse("<div>pantallassmo.php</div>");
+    await assert.rejects(() => checkExalabSession(), /ClaveÚnica/i);
+
+    // 3. exalabErrorMessage masks unexpected internal errors
+    assert.match(exalabErrorMessage(new Error("raw internal stack")), /No se pudo completar/i);
+
+    // 4. searchExalab filters by date range & sorts newest-first
+    nextHandler = async (url) => {
+      if (url.includes("index.php")) return makeStreamResponse(HOME_OK);
+      return makeStreamResponse(VALID_TABLE, { headers: { "Content-Type": "text/html; charset=iso-8859-1" } });
+    };
+    const ac = new AbortController();
+    const folios = await searchExalab({
+      rut: "12.345.678-5",
+      from: "2026-01-01",
+      to: "2026-12-31",
+      signal: ac.signal,
+    });
+    assert.equal(folios.length, 2);
+    assert.equal(folios[0].id, "1002");
+    assert.equal(folios[1].id, "1001");
+
+    // 5. searchExalab handles empty "Folios Asociados" cleanly
+    nextHandler = async (url) => {
+      if (url.includes("index.php")) return makeStreamResponse(HOME_OK);
+      return makeStreamResponse(`<div>Folios Asociados</div><table>${HEADER_ROW}</table>`);
+    };
+    const empty = await searchExalab({
+      rut: "12345678-5",
+      from: "2026-01-01",
+      to: "2026-12-31",
+      signal: ac.signal,
+    });
+    assert.deepEqual(empty, []);
+
+    // 6. searchExalab rejects RUT mismatch in returned HTML table
+    nextHandler = async (url) => {
+      if (url.includes("index.php")) return makeStreamResponse(HOME_OK);
+      return makeStreamResponse(`
+        <table>${HEADER_ROW}
+          <tr onclick="ver_ficha_param2('https://localhost/web_ssmo/proactive/getexamen.php?id=9999', 9999, 11111111)">
+            <td>1</td><td>9999</td><td>20-11-2026</td><td>10:00:00</td><td>11.111.111-1</td><td>Otro</td><td>Lab</td><td>Ex</td>
+          </tr>
+        </table>`);
+    };
+    await assert.rejects(
+      () => searchExalab({ rut: "12345678-5", from: "2026-01-01", to: "2026-12-31", signal: ac.signal }),
+      /RUT.*no coincide/i
+    );
+
+    // 7. searchExalab rejects invalid RUT or reversed dates before hitting fetch
+    await assert.rejects(
+      () => searchExalab({ rut: "12345678-0", from: "2026-01-01", to: "2026-12-31", signal: ac.signal }),
+      /RUT/i
+    );
+    await assert.rejects(
+      () => searchExalab({ rut: "12345678-5", from: "2026-12-31", to: "2026-01-01", signal: ac.signal }),
+      /período válido/i
+    );
+
+    // 8. fetchExalabPdf validates exam/rut/source, rejects oversized & non-PDF payloads
+    await assert.rejects(
+      () => fetchExalabPdf({ exam: { id: "1001", rut: "11111111-1", source: "https://localhost/web_ssmo/proactive/getexamen.php?id=1001" }, rut: "12345678-5", signal: ac.signal }),
+      /RUT/i
+    );
+    await assert.rejects(
+      () => fetchExalabPdf({ exam: { id: "1001", rut: "12345678-5", source: "https://evil.example/steal?id=1001" }, rut: "12345678-5", signal: ac.signal }),
+      /No se pudo verificar/i
+    );
+    nextHandler = async (url) => {
+      if (url.includes("index.php")) return makeStreamResponse(HOME_OK);
+      if (url.includes("ventana.php")) {
+        return makeStreamResponse('<object data="/web_ssmo/pdf/report_1001.pdf"></object>');
+      }
+      return makeStreamResponse("<html>pantallassmo.php</html>");
+    };
+    await assert.rejects(
+      () =>
+        fetchExalabPdf({
+          exam: {
+            id: "1001",
+            rut: "12345678-5",
+            source: "https://localhost/web_ssmo/proactive/getexamen.php?id=1001",
+          },
+          rut: "12345678-5",
+          signal: ac.signal,
+        }),
+      /ClaveÚnica/i
+    );
+
+    // Oversized Content-Length header rejected immediately
+    nextHandler = async (url) => {
+      if (url.includes("index.php")) return makeStreamResponse(HOME_OK);
+      if (url.includes("ventana.php")) {
+        return makeStreamResponse('<object data="/web_ssmo/pdf/report_1001.pdf"></object>');
+      }
+      return makeStreamResponse("", { headers: { "Content-Length": String(40 * 1024 * 1024) } });
+    };
+    await assert.rejects(
+      () =>
+        fetchExalabPdf({
+          exam: {
+            id: "1001",
+            rut: "12345678-5",
+            source: "https://localhost/web_ssmo/proactive/getexamen.php?id=1001",
+          },
+          rut: "12345678-5",
+          signal: ac.signal,
+        }),
+      /excede el tamaño/i
+    );
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevNavigator !== undefined) {
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: prevNavigator });
+    } else if (prevLocks !== undefined) {
+      globalThis.navigator.locks = prevLocks;
+    }
     dom.restore();
   }
 });
