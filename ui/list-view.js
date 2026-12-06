@@ -447,9 +447,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     const menuEl = el(
       "div",
       {
-        className: isMulti
-          ? "print-menu list-rx-popover list-doc-popover"
-          : "print-menu list-rx-popover",
+        className: "print-menu list-rx-popover list-doc-popover",
         role: "menu",
         "aria-label": isMulti ? `Recetas (${group.length})` : "Opciones de receta",
       },
@@ -457,8 +455,8 @@ export function createListView({ dom, store, clinical, callbacks }) {
     );
 
     positionAndMountPopover(menuEl, anchorEl, {
-      minW: isMulti ? 236 : 196,
-      estH: isMulti ? Math.min(280, itemDefs.length * 42 + 12) : 74,
+      minW: 244,
+      estH: Math.min(280, itemDefs.length * 44 + 14),
     });
   }
 

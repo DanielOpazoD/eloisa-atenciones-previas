@@ -1001,3 +1001,66 @@ test("formatCompactPrescription and Copiar activos produce ultra-brief inline cl
     "Acido Folico 5 mg: 1 comp/sem"
   );
 });
+
+test("getEmittedDocuments replaces Próx. despacho with emission date and prescription duration for single and multiple recipes", () => {
+  const att = C.normalizeAttention({
+    Id: 4001,
+    IdCita: 4101,
+    Fecha: "20261204 191530",
+    RutPaciente: "123456785",
+    NombreCompleto: "Paciente Sintetico Recetas",
+    Recetas: [
+      {
+        Id: 9001,
+        IdAtencion: 4001,
+        TipoReceta: "Crónica ",
+        EstadoReceta: "Por Despachar",
+        FechaGeneracion: "20261204 191530",
+        FechaProximoDespacho: "20270103 000000",
+        EsExterna: false,
+      },
+      {
+        Id: 9002,
+        IdAtencion: 4001,
+        TipoReceta: "Morbilidad",
+        EstadoReceta: "Por Despachar",
+        FechaGeneracion: "20261204 191505",
+        FechaProximoDespacho: "20261205 000000",
+        EsExterna: true,
+      },
+      {
+        Id: 9003,
+        IdAtencion: 4001,
+        TipoReceta: "Otras Crónicas",
+        EstadoReceta: "Pendiente",
+        FechaGeneracion: "",
+        FechaProximoDespacho: "20270110 000000",
+        EsExterna: false,
+      },
+    ],
+    Prescripciones: [
+      { Id: 1, IdReceta: 9001, Descripcion: "Losartan 50 mg: 1 comp cada 24 horas por 12 meses" },
+      { Id: 2, IdReceta: 9001, Descripcion: "Metformina 850 mg: 1 comp cada 12 horas por 12 meses" },
+      { Id: 3, IdReceta: 9002, Descripcion: "Paracetamol 500 mg: 1 comp cada 8 horas por 3 Dias" },
+      { Id: 4, IdReceta: 9002, Descripcion: "Amoxicilina 500 mg: 1 cap cada 8 horas por 5 Dias" },
+      { Id: 5, IdReceta: 9003, Descripcion: "Atorvastatina 20 mg: 1 comp/d", Duracion: 6, TipoUnidadDuracion: 6 },
+    ],
+  });
+
+  const rxDocs = C.getEmittedDocuments(att).filter((d) => d.kind === "receta");
+  assert.equal(rxDocs.length, 3);
+
+  // Never show Próx. despacho on emitted recipe sublabel
+  for (const d of rxDocs) {
+    assert.equal(/despacho/i.test(d.sublabel), false, `Unexpected Próx. despacho in: ${d.sublabel}`);
+  }
+
+  assert.equal(rxDocs[0].label, "Crónica");
+  assert.equal(rxDocs[0].sublabel, "Emitida: 04-12-2026 · Duración: 12 meses");
+
+  assert.equal(rxDocs[1].label, "Morbilidad · Externa");
+  assert.equal(rxDocs[1].sublabel, "Emitida: 04-12-2026 · Duración: 3–5 días");
+
+  // Falls back to att.fechaShort when FechaGeneracion is absent and reads structured Duracion/TipoUnidadDuracion
+  assert.equal(rxDocs[2].sublabel, "Emitida: 04-12-2026 · Duración: 6 meses");
+});

@@ -82,16 +82,31 @@ export function buildRxMenuItems(att, group, { onOpenRxText = null, onOpenSingle
   if (list.length <= 1) {
     if (hasQuickText) {
       items.push({
-        className: "print-menu-item doc-rx-menu-item",
+        className: "print-menu-item doc-rx-menu-item doc-rx-menu-top",
         dataset: { rxMenuAction: "text" },
         children: [svgIcon("fileText", 12), el("span", { text: "Ver texto rápido (sin PDF)" })],
         onSelect: () => onOpenRxText(att, list),
       });
     }
+    const singleDoc = list[0];
+    const singleId = String(singleDoc?.id || singleDoc?.label || 1);
+    const singleTitle = singleDoc ? `${cleanDocLabel(singleDoc, "Receta")} · PDF` : "Imprimir / ver PDF";
     items.push({
-      className: "print-menu-item doc-rx-menu-item",
-      dataset: { rxMenuAction: "pdf" },
-      children: [svgIcon("printer", 12), el("span", { text: "Imprimir / ver PDF" })],
+      className: "print-menu-item doc-group-menu-item",
+      dataset: {
+        rxMenuAction: "pdf",
+        docMenuKind: "receta",
+        docMenuItem: singleId,
+        rxMenuItem: singleId,
+      },
+      children: [
+        svgIcon("printer", 12),
+        el("span", { className: "doc-group-menu-copy" }, [
+          el("span", { className: "doc-group-menu-main", text: singleTitle }),
+          singleDoc?.sublabel &&
+            el("span", { className: "doc-group-menu-sub", text: singleDoc.sublabel }),
+        ]),
+      ],
       onSelect: () => onOpenAllDocs(list),
     });
     return items;
