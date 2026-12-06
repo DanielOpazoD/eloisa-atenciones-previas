@@ -42,7 +42,7 @@ import {
   isSyncStorageAvailable,
   loadPdfLib,
   loadHhrLogoDataUrl,
-  loadMoaiLogoDataUrl,
+  loadNeutralLogoDataUrl,
 } from "./ui/bridge.js";
 import { createStore, PREFS_KEY } from "./ui/store.js";
 import { createListView } from "./ui/list-view.js";
@@ -339,7 +339,7 @@ const documentGenerator = createDocumentGenerator({
     screenPatient: state.activePatientOnScreen,
   }),
   signingStore: createDocumentSigningStore(),
-  loadLogo: (variant) => variant === "hhr" ? loadHhrLogoDataUrl() : loadMoaiLogoDataUrl(),
+  loadLogo: (variant) => variant === "hhr" ? loadHhrLogoDataUrl() : loadNeutralLogoDataUrl(),
   printHtml: pdfViewer.printHtmlString,
   showToast,
 });

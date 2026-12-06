@@ -1,16 +1,55 @@
-import { isDocumentImageAllowed } from "../lib/clinical/document-generator.js";
+import {
+  isDocumentImageAllowed,
+  normalizeImagePlacement,
+} from "../lib/clinical/document-generator.js";
 
 const DB_NAME = "eloisa-document-signing";
 const STORE = "professionalProfiles";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_EDGE = 1200;
+const MAX_SUBTITLE_LEN = 160;
 
-/** @typedef {{id: string, kind: "signature" | "stamp", name: string, neutral: boolean, dataUrl: string}} SigningImage */
-/** @typedef {{assets: SigningImage[], defaults: Record<string, string>}} SigningProfile */
+/**
+ * @typedef {{ id: string, kind: "signature" | "stamp", name: string, neutral: boolean, dataUrl: string }} SigningImage
+ * @typedef {{ x: number, y: number, width: number }} SigningPlacementBox
+ * @typedef {{ signature: SigningPlacementBox, stamp: SigningPlacementBox }} SigningPlacement
+ * @typedef {{
+ *   assets: SigningImage[],
+ *   defaults: Record<string, string>,
+ *   placement: SigningPlacement,
+ *   professionalSubtitle: string,
+ *   preferredVariant: "hhr" | "neutral",
+ *   preferredPageSize: "a4" | "letter",
+ * }} SigningProfile
+ */
 
 /** @returns {SigningProfile} */
 export function emptySigningProfile() {
-  return { assets: [], defaults: {} };
+  return {
+    assets: [],
+    defaults: {},
+    placement: normalizeImagePlacement(),
+    professionalSubtitle: "",
+    preferredVariant: "hhr",
+    preferredPageSize: "a4",
+  };
+}
+
+/** @param {any} raw @returns {SigningProfile} */
+export function normalizeSigningProfile(raw) {
+  const base = emptySigningProfile();
+  if (!raw || typeof raw !== "object") return base;
+  return {
+    assets: Array.isArray(raw.assets) ? raw.assets : [],
+    defaults: raw.defaults && typeof raw.defaults === "object" ? { ...raw.defaults } : {},
+    placement: normalizeImagePlacement(raw.placement),
+    professionalSubtitle:
+      typeof raw.professionalSubtitle === "string"
+        ? raw.professionalSubtitle.replace(/\s+/g, " ").trim().slice(0, MAX_SUBTITLE_LEN)
+        : "",
+    preferredVariant: raw.preferredVariant === "neutral" ? "neutral" : "hhr",
+    preferredPageSize: raw.preferredPageSize === "letter" ? "letter" : "a4",
+  };
 }
 
 export function signingAssetSlot(kind, variant) {
@@ -55,8 +94,8 @@ export async function readSigningImage(file, kind, neutral) {
 }
 
 /**
- * Keeps reusable graphics on this device, in the extension origin and under the
- * active clinician's scope. All mutations read and write in one transaction.
+ * Keeps reusable clinician-only graphics & layout preferences (zero PHI) on this
+ * device, in the extension origin and under the active clinician's scope.
  */
 export function createDocumentSigningStore(idb = globalThis.indexedDB) {
   /** @returns {Promise<IDBDatabase>} */
@@ -75,7 +114,7 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
    * @returns {Promise<SigningProfile>}
    */
   async function accessProfile(scope, edit) {
-    if (!scope) throw new Error("Inicia sesión en Eloísa para guardar tus imágenes.");
+    if (!scope) throw new Error("Inicia sesión en Eloísa para guardar tu perfil local.");
     const database = await openDatabase();
     try {
       return await new Promise((resolve, reject) => {
@@ -86,10 +125,11 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
         let mutationError;
 
         request.onsuccess = () => {
-          profile = request.result || profile;
+          profile = normalizeSigningProfile(request.result);
           if (!edit) return;
           try {
             edit(profile);
+            profile = normalizeSigningProfile(profile);
             profiles.put(profile, scope);
           } catch (error) {
             mutationError = error;
@@ -97,7 +137,8 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
           }
         };
         transaction.oncomplete = () => resolve(profile);
-        transaction.onabort = () => reject(mutationError || transaction.error || new Error("No se pudo guardar el perfil."));
+        transaction.onabort = () =>
+          reject(mutationError || transaction.error || new Error("No se pudo guardar el perfil."));
       });
     } finally {
       database.close();
@@ -107,22 +148,54 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
   return {
     load: (scope) => accessProfile(scope),
     /** @param {string} scope @param {SigningImage} asset */
-    add: (scope, asset) => accessProfile(scope, (profile) => {
-      profile.assets.push(asset);
-      const slot = signingAssetSlot(asset.kind, "hhr");
-      profile.defaults[slot] ||= asset.id;
-      if (asset.neutral) profile.defaults.neutralStamp ||= asset.id;
-    }),
-    setDefault: (scope, kind, variant, assetId) => accessProfile(scope, (profile) => {
-      const asset = profile.assets.find((item) => item.id === assetId);
-      if (!isDocumentImageAllowed(asset, kind, variant)) throw new Error("La imagen ya no está disponible para esta versión.");
-      profile.defaults[signingAssetSlot(kind, variant)] = assetId;
-    }),
-    remove: (scope, assetId) => accessProfile(scope, (profile) => {
-      profile.assets = profile.assets.filter((asset) => asset.id !== assetId);
-      for (const [slot, id] of Object.entries(profile.defaults)) {
-        if (id === assetId) delete profile.defaults[slot];
-      }
-    }),
+    add: (scope, asset) =>
+      accessProfile(scope, (profile) => {
+        profile.assets.push(asset);
+        const slot = signingAssetSlot(asset.kind, "hhr");
+        profile.defaults[slot] ||= asset.id;
+        if (asset.neutral) profile.defaults.neutralStamp ||= asset.id;
+      }),
+    setDefault: (scope, kind, variant, assetId) =>
+      accessProfile(scope, (profile) => {
+        const asset = profile.assets.find((item) => item.id === assetId);
+        if (!isDocumentImageAllowed(asset, kind, variant)) {
+          throw new Error("La imagen ya no está disponible para esta versión.");
+        }
+        profile.defaults[signingAssetSlot(kind, variant)] = assetId;
+      }),
+    remove: (scope, assetId) =>
+      accessProfile(scope, (profile) => {
+        profile.assets = profile.assets.filter((asset) => asset.id !== assetId);
+        for (const [slot, id] of Object.entries(profile.defaults)) {
+          if (id === assetId) delete profile.defaults[slot];
+        }
+      }),
+    /**
+     * Persists non-PHI clinician preferences (signature/stamp placement, optional
+     * professional subtitle, preferred header variant, preferred page size).
+     * @param {string} scope
+     * @param {{
+     *   placement?: SigningPlacement,
+     *   professionalSubtitle?: string,
+     *   preferredVariant?: "hhr" | "neutral",
+     *   preferredPageSize?: "a4" | "letter",
+     * }} patch
+     */
+    savePreferences: (scope, patch) =>
+      accessProfile(scope, (profile) => {
+        if (patch.placement) profile.placement = normalizeImagePlacement(patch.placement);
+        if (typeof patch.professionalSubtitle === "string") {
+          profile.professionalSubtitle = patch.professionalSubtitle
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, MAX_SUBTITLE_LEN);
+        }
+        if (patch.preferredVariant === "hhr" || patch.preferredVariant === "neutral") {
+          profile.preferredVariant = patch.preferredVariant;
+        }
+        if (patch.preferredPageSize === "a4" || patch.preferredPageSize === "letter") {
+          profile.preferredPageSize = patch.preferredPageSize;
+        }
+      }),
   };
 }
