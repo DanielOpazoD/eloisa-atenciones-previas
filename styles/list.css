@@ -94,7 +94,7 @@
 
 .att-card.is-pinned {
   border-left-color: var(--teal-600);
-  background: #e1f3f1;
+  background: var(--surface-active);
 }
 
 .att-card.is-amended {
@@ -106,13 +106,13 @@
 }
 
 .att-card.is-scheduled-only {
-  border-left-color: #93c5fd;
-  background: #fafdff;
+  border-left-color: var(--surface-scheduled-border);
+  background: var(--surface-scheduled);
 }
 
 .att-card.is-scheduled-only.is-pinned {
   border-left-color: var(--teal-600);
-  background: #e1f3f1;
+  background: var(--surface-active);
 }
 
 .att-status-slot {
@@ -135,24 +135,24 @@
 }
 
 .att-status-badge.status-agendado {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--tone-blue-hover-bg);
+  color: var(--tone-blue-fg);
 }
 
 .att-status-badge.status-espera,
 .att-status-badge.status-iniciado {
-  background: #fef3c7;
-  color: #b45309;
+  background: var(--tone-amber-bg);
+  color: var(--tone-amber-fg);
 }
 
 .att-status-badge.status-completado {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--tone-ok-hover-bg);
+  color: var(--tone-ok-fg);
 }
 
 .att-status-badge.status-inasistente {
-  background: #fee2e2;
-  color: #b91c1c;
+  background: var(--red-100);
+  color: var(--red-700);
 }
 
 .att-status-badge.status-cancelado,
@@ -177,38 +177,38 @@
 
 .att-status-badge.is-icon.status-completado,
 .badge.badge-icon.status-completado {
-  color: #10b981;
+  color: var(--tone-ok-solid);
   background: transparent;
-  opacity: 0.78;
+  opacity: 0.85;
 }
 
 .att-status-badge.is-icon.status-iniciado,
 .badge.badge-icon.status-iniciado {
-  color: #b45309;
+  color: var(--tone-amber-fg);
   background: var(--amber-100);
-  border: 1px solid #fcd34d;
+  border: 1px solid var(--tone-amber-border);
 }
 
 .att-status-badge.is-icon.status-inasistente,
 .badge.badge-icon.status-inasistente {
-  color: #dc2626;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  opacity: 0.88;
+  color: var(--tone-err-accent);
+  background: var(--tone-err-bg);
+  border: 1px solid var(--tone-err-border);
+  opacity: 0.9;
 }
 
 .att-status-badge.is-icon.status-agendado,
 .badge.badge-icon.status-agendado {
-  color: #2563eb;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
+  color: var(--tone-blue-fg);
+  background: var(--tone-blue-bg);
+  border: 1px solid var(--tone-blue-border);
 }
 
 .att-status-badge.is-icon.status-espera,
 .badge.badge-icon.status-espera {
-  color: #0f766e;
-  background: #f0fdfa;
-  border: 1px solid #99f6e4;
+  color: var(--teal-700);
+  background: var(--tone-info-bg);
+  border: 1px solid var(--tone-info-border);
 }
 
 .att-status-badge.is-icon.status-pendiente,
@@ -265,8 +265,8 @@
   height: 15px;
   border-radius: 4px;
   background: var(--amber-100);
-  color: #b45309;
-  border: 1px solid #fcd34d;
+  color: var(--tone-amber-fg);
+  border: 1px solid var(--tone-amber-border);
   flex-shrink: 0;
 }
 
@@ -340,71 +340,71 @@
 /* Minimalist ghost document chips — crisp outline at rest, soft tint on hover */
 .doc-icon-rx {
   background: transparent;
-  color: #0f766e;
-  border-color: #99f6e4;
+  color: var(--teal-700);
+  border-color: var(--tone-info-border);
 }
 
 .doc-icon-rx:hover,
 .doc-icon-rx.has-menu[aria-expanded="true"] {
-  background: #d1fae5;
-  border-color: #34d399;
-  color: #065f46;
+  background: var(--tone-ok-hover-bg);
+  border-color: var(--tone-ok-hover-border);
+  color: var(--tone-ok-fg);
 }
 
 .doc-icon-oa {
   background: transparent;
-  color: #b45309;
-  border-color: #fde68a;
+  color: var(--tone-amber-fg);
+  border-color: var(--tone-amber-soft-border);
 }
 
 .doc-icon-oa:hover,
 .doc-icon-oa.has-menu[aria-expanded="true"],
 .doc-icon-oa.doc-group-menu-trigger[aria-expanded="true"] {
-  background: #fef3c7;
-  border-color: #fbbf24;
-  color: #92400e;
+  background: var(--tone-amber-bg);
+  border-color: var(--tone-amber-hover-border);
+  color: var(--amber-800);
 }
 
 .doc-icon-ic {
   background: transparent;
-  color: #1d4ed8;
-  border-color: #bfdbfe;
+  color: var(--tone-blue-fg);
+  border-color: var(--tone-blue-border);
 }
 
 .doc-icon-ic:hover,
 .doc-icon-ic.has-menu[aria-expanded="true"],
 .doc-icon-ic.doc-group-menu-trigger[aria-expanded="true"] {
-  background: #dbeafe;
-  border-color: #60a5fa;
-  color: #1e40af;
+  background: var(--tone-blue-hover-bg);
+  border-color: var(--tone-blue-hover-border);
+  color: var(--tone-blue-hover-fg);
 }
 
 .doc-icon-ex {
   background: transparent;
-  color: #6d28d9;
-  border-color: #ddd6fe;
+  color: var(--tone-purple-fg);
+  border-color: var(--tone-purple-border);
 }
 
 .doc-icon-ex:hover,
 .doc-icon-ex.has-menu[aria-expanded="true"],
 .doc-icon-ex.doc-group-menu-trigger[aria-expanded="true"] {
-  background: #ede9fe;
-  border-color: #a78bfa;
-  color: #5b21b6;
+  background: var(--tone-purple-bg);
+  border-color: var(--tone-purple-hover-border);
+  color: var(--tone-purple-hover-fg);
 }
 
 .doc-icon-adj {
   background: transparent;
-  color: #be123c;
-  border-color: #fecdd3;
+  color: var(--tone-rose-fg);
+  border-color: var(--tone-rose-border);
 }
 
 .doc-icon-adj:hover,
 .doc-icon-adj.has-menu[aria-expanded="true"],
 .doc-icon-adj.doc-group-menu-trigger[aria-expanded="true"] {
-  background: #ffe4e6;
-  border-color: #fda4af;
-  color: #9f1239;
+  background: var(--tone-rose-bg);
+  border-color: var(--tone-rose-hover-border);
+  color: var(--tone-rose-hover-fg);
 }
 
 .att-rut {

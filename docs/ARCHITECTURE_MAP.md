@@ -1,4 +1,4 @@
-# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v5.5.1`)
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v6.0.0`)
 
 Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas`** (Panel Lateral + capa `inpage/` dentro de Eloísa) y mantiene documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`). Para las reglas operativas diarias de contribución e IA, consulta [AGENTS.md](../AGENTS.md).
 
@@ -6,13 +6,13 @@ Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas
 
 ---
 
-## 1. Mapa actual de capas (`v5.5.1`)
+## 1. Mapa actual de capas (`v6.0.0`)
 
 ```mermaid
 flowchart TB
   subgraph ELOISA["Pestaña Eloísa (Same-Origin · Classic IIFE)"]
     DOMBASE["inpage/dom.js\nHelpers React-safe · 1 único MutationObserver\nSelectores canónicos Eloísa · Toast compartido"]
-    CS["content.js\nPuente autenticado (token confinado)\nLectura/escritura Rayen · perfil/adjuntos · señal paciente activo sin PHI"]
+    CS["content.js + inpage/rayen-dom-reader.js + inpage/rayen-action-handlers.js\nPuente autenticado (token confinado) · lectura DOM · 15 handlers RPC Rayen"]
     INP["Módulos in-page (1 archivo por flujo)\ninpage/recipe-copier.js · clinical-accelerators.js\ninpage/encounter-ux.js · agenda-ux.js\n+ eloisa-compat.css · eloisa-inpage.css"]
     DOMBASE --> CS
     DOMBASE --> INP
@@ -21,7 +21,7 @@ flowchart TB
 
   subgraph SW["Service Worker MV3 (Classic · importScripts)"]
     BG["background.js\nLista única INPAGE_CSS/SCRIPT_FILES\nSelección de pestaña, auto-inyección, relay sin PHI, gateways IA / MMRAD / SYSLAB (+ keepalive MV3)"]
-    AIP["lib/ai/providers.js + lib/mmrad.js + lib/syslab.js + lib/lru.js + lib/rayen-contracts.js\nAnthropic Claude (5.5/5.2) · OpenAI · DeepSeek · MMRAD RIS · Puente SYSLAB"]
+    AIP["lib/ai/providers.js + lib/mmrad.js + lib/syslab.js (transporte) + lib/lru.js + lib/rayen-contracts.js\nAnthropic Claude (5.5/5.2) · OpenAI · DeepSeek · MMRAD RIS · Puente SYSLAB"]
     BG --> AIP
   end
 
@@ -29,8 +29,8 @@ flowchart TB
     BR["ui/bridge.js\nFrontera única chrome.* (runtime, storage local/sync/session, tabs, permissions)"]
     ST["ui/store.js\nEstado reactivo + slices sucios (privacyMode, theme, density, followActivePatient, openOnlyFilter)"]
     DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + ai-key-vault.js + hydrator.js + patient-extras.js\nSWR RAM (<50 ms) + Bóveda local AES-GCM (72h) + Bóveda nube IA PBKDF2/AES-GCM + extras RAM LRU"]
-    DOM["lib/clinical/* (fachada lib/clinical/index.js)\nformatters · prescriptions · normalizer · scheduled · documents · queries · patient-summary\npatient-profile · orders-{common,lab,imaging} · document-generator · deidentify · ai-context\nai-providers · mmrad · syslab · write-contracts · types · contracts"]
-    UI["Vistas, Menús y Modales XSS-safe\nlist-view · detail-header · detail-view · timeline-view · doc-menus · filter-bar · follow-patient\nsession-controller · health-status · command-palette · shortcuts · pdf-viewer · print-document · print-host\norder-patient-card · lab/imaging-order-modal · document-generator (+ document-signing-assets)\nrx-text-modal · patient-summary-modal · mmrad-modal · syslab-modal · exalab-{client,modal}\nai-assistant-modal · anamnesis-editor-modal"]
+    DOM["lib/clinical/* (fachada lib/clinical/index.js)\nformatters · prescriptions · normalizer · scheduled · documents · queries · patient-summary\npatient-profile · orders-{common,lab,imaging} · document-generator · deidentify · ai-context\nai-providers · mmrad · syslab (+ syslab-clinical, syslab-format) · write-contracts · types · contracts"]
+    UI["Vistas, Menús y Registro de Modales XSS-safe (ui/modal-registry.js)\nlist-view · detail-header · detail-view · timeline-view · doc-menus · binary · filter-bar · follow-patient\nsession-controller · health-status · command-palette · shortcuts · pdf-viewer · print-document · print-host\norder-patient-card · lab/imaging-order-modal · document-generator (+ sheet-view, signing-assets)\nrx-text-modal · patient-summary-modal · mmrad-modal · syslab-modal (+ results-view) · exalab-{client,modal}\nai-assistant-modal (+ ai-config-store, ai-config-panel) · anamnesis-editor-modal"]
     BR <--> ST
     DL <--> ST
     DOM --> ST
@@ -41,20 +41,20 @@ flowchart TB
   BG <--> BR
 ```
 
-### Inventario Completo de Módulos Productivos (`v5.5.1`)
-- **Raíz:** `manifest.json`, `background.js`, `content.js`, `sidepanel.html`, `sidepanel.css`, `sidepanel.js`, `print.html`, `jsconfig.json`, `AGENTS.md`.
-- **In-page (`inpage/`):** `dom.js`, `recipe-copier.js`, `clinical-accelerators.js`, `encounter-ux.js`, `agenda-ux.js`, `eloisa-compat.css`, `eloisa-inpage.css`.
+### Inventario Completo de Módulos Productivos (`v6.0.0`)
+- **Raíz:** `manifest.json`, `background.js`, `content.js`, `sidepanel.html`, `sidepanel.css`, `sidepanel.js`, `print.html`, `jsconfig.json`, `jsconfig.strict.json`, `AGENTS.md`.
+- **In-page (`inpage/`):** `dom.js`, `rayen-dom-reader.js`, `rayen-action-handlers.js`, `recipe-copier.js`, `clinical-accelerators.js`, `encounter-ux.js`, `agenda-ux.js`, `eloisa-compat.css`, `eloisa-inpage.css`.
 - **Librerías compartidas (`lib/`):** `lru.js`, `rayen-contracts.js`, `mmrad.js`, `syslab.js`, `ai/providers.js`.
-- **Dominio clínico ESM (`lib/clinical/`):** `index.js`, `contracts.js`, `formatters.js`, `prescriptions.js`, `normalizer.js`, `scheduled.js`, `documents.js`, `queries.js`, `patient-summary.js`, `patient-profile.js`, `orders-common.js`, `orders-lab.js`, `orders-imaging.js`, `orders.js`, `document-generator.js`, `deidentify.js`, `ai-context.js`, `ai-providers.js`, `mmrad.js`, `syslab.js`, `write-contracts.js`, `types.js`.
-- **Interfaz y controladores (`ui/`):** `bridge.js`, `dom.js`, `store.js`, `session-cache.js`, `encrypted-vault.js`, `ai-key-vault.js`, `data-loader.js`, `hydrator.js`, `patient-extras.js`, `follow-patient.js`, `session-controller.js`, `health-status.js`, `shortcuts.js`, `filter-bar.js`, `list-view.js`, `detail-header.js`, `detail-view.js`, `timeline-view.js`, `doc-menus.js`, `command-palette.js`, `pdf-viewer.js`, `print-document.js`, `print-host.js`, `order-patient-card.js`, `lab-order-modal.js`, `imaging-order-modal.js`, `document-generator.js`, `document-signing-assets.js`, `rx-text-modal.js`, `patient-summary-modal.js`, `mmrad-modal.js`, `syslab-modal.js`, `exalab-client.js`, `exalab-modal.js`, `ai-assistant-modal.js`, `anamnesis-editor-modal.js`.
-- **Estilos (`styles/`) y tipos (`types/`):** `tokens.css`, `layout.css`, `list.css`, `detail.css`, `modal.css`, `orders.css`, `document-generator.css`, `ai.css`, `types/globals.d.ts`.
+- **Dominio clínico ESM (`lib/clinical/`):** `index.js`, `contracts.js`, `formatters.js`, `prescriptions.js`, `normalizer.js`, `scheduled.js`, `documents.js`, `queries.js`, `patient-summary.js`, `patient-profile.js`, `orders-common.js`, `orders-lab.js`, `orders-imaging.js`, `orders.js`, `document-generator.js`, `deidentify.js`, `ai-context.js`, `ai-providers.js`, `mmrad.js`, `syslab.js`, `syslab-clinical.js`, `syslab-format.js`, `write-contracts.js`, `types.js`.
+- **Interfaz y controladores (`ui/`):** `bridge.js`, `dom.js`, `binary.js`, `store.js`, `modal-registry.js`, `session-cache.js`, `encrypted-vault.js`, `ai-key-vault.js`, `ai-config-store.js`, `ai-config-panel.js`, `data-loader.js`, `hydrator.js`, `patient-extras.js`, `follow-patient.js`, `session-controller.js`, `health-status.js`, `shortcuts.js`, `filter-bar.js`, `list-view.js`, `detail-header.js`, `detail-view.js`, `timeline-view.js`, `doc-menus.js`, `command-palette.js`, `pdf-viewer.js`, `print-document.js`, `print-host.js`, `order-patient-card.js`, `lab-order-modal.js`, `imaging-order-modal.js`, `document-generator.js`, `document-sheet-view.js`, `document-signing-assets.js`, `rx-text-modal.js`, `patient-summary-modal.js`, `mmrad-modal.js`, `syslab-modal.js`, `syslab-results-view.js`, `exalab-client.js`, `exalab-modal.js`, `ai-assistant-modal.js`, `anamnesis-editor-modal.js`.
+- **Estilos (`styles/`) y tipos (`types/`):** `tokens.css`, `layout.css`, `list.css`, `detail.css`, `modal.css`, `mmrad.css`, `syslab.css`, `orders.css`, `document-generator.css`, `ai.css`, `types/globals.d.ts`.
 
 ### Gates de integridad exigidos por CI (`.github/workflows/ci.yml`)
 1. **Seguridad XSS/CSP:** cero `.innerHTML =`, `.outerHTML =`, `document.write(`, `eval(`, `new Function(` en raíz, `inpage/*.js`, `lib/**` y `ui/*.js`.
 2. **Frontera única MV3:** cero llamadas o referencias a `chrome.*` en `sidepanel.js`, `ui/*.js` o `lib/clinical/*.js` fuera de `ui/bridge.js` (y verificación de paridad de IDs `sidepanel.html ↔ sidepanel.js`).
 3. **Inmutabilidad de estado:** cero mutaciones directas de `state.*` fuera de `ui/store.js`.
-4. **Paridad de inyección y bóveda:** tests contractuales que verifican coincidencia exacta entre `manifest.json` y `INPAGE_CSS_FILES` / `INPAGE_SCRIPT_FILES` en `background.js`, y fuente única `VAULT_DB_NAME` entre `lib/rayen-contracts.js`, `background.js` y `ui/encrypted-vault.js`.
-5. **Tipado estático real sin build step:** `EloisaContractsApi` y `EloisaAiProvidersApi` tipados explícitamente en `types/globals.d.ts`, `tsc -p jsconfig.json --noEmit` con 0 errores y suite Node (`tests/*.test.mjs`) 100 % verde (+ checklist manual de 2 minutos en `docs/SMOKE_CHECKLIST.md`).
+4. **Paridad de inyección y bóveda:** tests contractuales que verifican coincidencia exacta entre `manifest.json` y `INPAGE_CSS_FILES` / `INPAGE_SCRIPT_FILES` en `background.js`, cobertura de `optional_host_permissions` y fuente única `VAULT_DB_NAME` entre `lib/rayen-contracts.js`, `background.js` y `ui/encrypted-vault.js`.
+5. **Tipado estático real + `strictNullChecks` sin build step:** `types/globals.d.ts`, `tsc -p jsconfig.json --noEmit` (global) + `tsc -p jsconfig.strict.json --noEmit` (`strictNullChecks: true` en núcleo clínico y store) con 0 errores, y suite Node (`tests/*.test.mjs`) 100 % verde (+ checklist manual de 2 minutos en `docs/SMOKE_CHECKLIST.md`).
 
 ---
 
@@ -338,3 +338,5 @@ Antes de implementar cualquier función que escriba datos en Eloísa desde el Pa
 | **`v4.9.0`** | **Entregado** | **Cimientos de estabilidad, eficiencia y accesibilidad:** auto-desmontaje zombi MV3 en `inpage/dom.js`, separación de `scheduled.js` y `detail-header.js`, reintento único seguro en lecturas ante microcortes, memoización en `store.js`/`filter-bar.js`, restauración de foco en los 7 modales + `prefers-reduced-motion`, y comando `🩺 Estado del panel (sin PHI)`. | `inpage/dom.js`, `lib/clinical/scheduled.js`, `ui/detail-header.js`, `ui/health-status.js`, `content.js`, `ui/store.js`, `ui/dom.js`. |
 | **`v4.9.1–v4.9.2`** | **Entregado** | **Cierre fino y deuda técnica cero:** reintento único en `ReportePDF` y `fetchSilentRayenGet` unificado sobre `rayenFetch`, reconexión `offline`/`online`, accesibilidad 8/8 modales (`pdf-viewer.js`) + `:focus-visible`, fuente única `VAULT_DB_NAME` y `stripDxStatusTags`, tipado real `EloisaContractsApi`/`EloisaAiProvidersApi` en `tsc`, extracción y tests de `ui/session-controller.js`, descomposición interna de renderizadores largos y `docs/SMOKE_CHECKLIST.md`. | `ui/session-controller.js`, `types/globals.d.ts`, `lib/rayen-contracts.js`, `background.js`, `content.js`, `ui/pdf-viewer.js`, `docs/SMOKE_CHECKLIST.md`. |
 | **`v5.0.0`** | **Entregado** | **Estética clínica serena + Imágenes e Informes MMRAD:** tema oscuro/automático y densidad cómoda sincronizados sin PHI, `tabular-nums`, filetes semánticos y *skeleton* de carga; e integración opcional con **MMRAD (`ris.mmrad.cl`) + Visualizador Universitas** usando sesión propia de Chrome (cero contraseñas almacenadas, informes estructurados copiables, PDF oficial y búsqueda tolerante a DV). | `styles/tokens.css`, `lib/mmrad.js`, `lib/clinical/mmrad.js`, `ui/mmrad-modal.js`, `background.js`, `ui/bridge.js`, `manifest.json`. |
+| **`v5.1.0–v5.5.1`** | **Entregado** | **SYSLAB, Exalab SSMO, Hoja viva de documentos A4/Carta, Claude 5.5/5.2 + Bóveda cifrada en nube y menús `▾` unificados:** resultados de laboratorio SYSLAB con párrafo ultra-resumido, resultados Exalab SSMO con verificación de RUT en PDF, generador de documentos editables en hoja A4/Carta, prompts guardados por tarea IA, bóveda `Sync + PIN` (PBKDF2/AES-GCM), pestañas de modalidad MMRAD, adjuntos clínicos clasificados y menús `▾` en todas las etiquetas (`Rx`, `OA`, `IC`, `Ex`, `Adj`). | `lib/syslab.js`, `ui/exalab-*.js`, `ui/document-generator.js`, `ui/ai-key-vault.js`, `ui/doc-menus.js`, `lib/clinical/patient-profile.js`. |
+| **`v6.0.0`** | **Entregado** | **Consolidación arquitectónica y excelencia de ingeniería (cero build step):** constitución `AGENTS.md`, partición de los 6 monolitos (IA, SYSLAB, `content.js`, generador de documentos y `modal.css`), `strictNullChecks: true` en núcleo clínico/store (`jsconfig.strict.json` en CI), permiso ngrok flexible (`https://*.ngrok-free.dev/*`), tokens dark/light unificados en `list.css`/`ai.css`/`document-generator.css`, registro central `ui/modal-registry.js` y tests de `exalab-modal` + wiring `sidepanel.js`. | `AGENTS.md`, `jsconfig.strict.json`, `ui/modal-registry.js`, `ui/binary.js`, `ui/ai-config-*.js`, `lib/clinical/syslab-{clinical,format}.js`, `ui/syslab-results-view.js`, `inpage/rayen-*.js`, `ui/document-sheet-view.js`, `styles/{tokens,mmrad,syslab}.css`. |
