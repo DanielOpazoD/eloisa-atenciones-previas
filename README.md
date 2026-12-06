@@ -2,7 +2,21 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v5.3.1`)
+## Funcionalidades principales (`v5.5.1`)
+
+- **Menús desplegables `▾` unificados en `Rx`, `OA`, `IC`, `Ex` y `Adj` + Adjuntos clínicos clasificados (`v5.4.3`–`v5.5.1`):**
+  - **Todas las etiquetas con múltiples archivos** muestran menú desplegable `▾` en lista, visor clínico y cronología (`ui/doc-menus.js`) para abrir/imprimir cada documento individualmente o todos juntos, con alineación automática en los bordes del panel.
+  - **Recetas (`Rx ▾`):** tanto en recetas únicas (ej. una receta *Crónica*) como múltiples, muestra tipo de receta, **fecha de emisión** y **duración** (en lugar de *Próx. despacho*) junto a `Ver texto rápido (sin PDF)`.
+  - **Adjuntos clínicos en el visor (`Archivos adjuntos` + `Adj ▾`):** combina `HistorialAtencion.ArchivosAdjunto` y `General/GestorDocumento`, etiquetando automáticamente 18 tipos frecuentes (*Holter de ritmo*, *Holter de presión/MAPA*, *Ecocardiograma*, *EDA*, *Colonoscopía*, *ECG*, *Espirometría*, *Biopsia*, etc.) con apertura SAS en 1 clic.
+
+- **Asistente IA con Claude 5.5/5.2, Prompts guardados por tarea y Bóveda cifrada en la nube (`v5.4.1`, `v5.5.0`):**
+  - **Modelos actualizados:** Anthropic Claude (`Sonnet 5.5`, `Opus 5.5`, `Fable 5.2`, `Haiku 5.5`), OpenAI y DeepSeek, con migración automática de modelos antiguos y resumen clínico narrativo por defecto.
+  - **Prompts personalizados por tipo de documento:** guarda instrucciones propias (sin PHI) para *Resumen*, *Evolución*, *Fármacos*, *Interconsulta* y *Pregunta libre*, sincronizadas vía `storage.sync`.
+  - **Bóveda cifrada en la nube (`Sync + PIN`, `ui/ai-key-vault.js`):** cifra las claves API localmente con **PBKDF2-HMAC-SHA256 (210.000 iteraciones) + AES-256-GCM** antes de sincronizarlas en tu cuenta del navegador (cero claves en texto plano en la nube; modo opcional *Recordar desbloqueada en este navegador* o solo RAM en boxes compartidos).
+
+- **Generador de documentos clínicos en hoja viva A4 / Carta (`v5.4.0`) + Pestañas por modalidad MMRAD (`v5.4.2`):**
+  - **Generador de documentos (`📋+ ▾` → *Generar documento*):** edición directa sobre la hoja en vista previa (A4 y Carta), secciones dinámicas (reordenar, renombrar, eliminar con Deshacer, agregar), nombre editable del paciente sin alterar la identidad canónica, membrete HHR o neutro (*Tangata Manu*), firma/timbre arrastrables con preferencias guardadas en IndexedDB y chips de prerrelleno clínico en 1 clic.
+  - **MMRAD por modalidad (`Todos`, `CT`, `CR`, `US`):** pestañas de modalidad y limpieza de estados *Por Informar* solo en estudios `CT` (ocultándolos en `CR` y `US`), usando el flujo actualizado `/portlet_action/pdf/ver` para informes PDF.
 
 - **Resultados Exalab SSMO (`v5.3.0`–`v5.3.1`).** Abre una atención y elige **Acciones clínicas → Resultados Exalab SSMO**, o busca Exalab en `Ctrl/Cmd + K`. En **Abrir Exalab**, ingresa con ClaveÚnica desde el mismo perfil de Chrome. Vuelve a la atención, elige el período y pulsa **Consultar folios**. Chrome pide acceso opcional al portal en la primera consulta o comprobación. **Ver PDF** abre el informe original tras verificar que corresponde al RUT de esa atención. El comando **Comprobar sesión de Exalab** verifica el acceso sin consultar un paciente.
 
@@ -104,7 +118,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 ## Arquitectura modular (ES Modules nativos, sin build step)
 
 ```text
-├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (IA, MMRAD, SYSLAB)
+├── AGENTS.md                # Constitución operativa para IA y desarrolladores (invariantes, gates CI, comandos)
+├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (IA, MMRAD, Exalab, SYSLAB)
 ├── background.js            # Service Worker: selección de pestaña Eloísa, inyección in-page y gateways IA / MMRAD / SYSLAB
 ├── content.js               # Puente same-origin inyectable (token Rayen confinado; nunca accede a claves IA)
 ├── inpage/                  # Capa in-page dentro de Eloísa (1 archivo por flujo + 1 MutationObserver compartido):
@@ -132,40 +147,39 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │       ├── patient-summary.js # Agregador determinístico longitudinal sin IA (alergias, Dx, fármacos, OA/IC)
 │       ├── patient-profile.js # Normalizador de previsión (FONASA/PRAIS), teléfonos y adjuntos externos (GestorDocumento)
 │       ├── orders-common.js / orders-lab.js / orders-imaging.js / orders.js
+│       ├── document-generator.js # Modelo de documentos clínicos HHR/neutros, plantillas y prerrelleno
 │       ├── deidentify.js    # Motor de desidentificación clínica (doble capa + verificador fail-closed)
 │       ├── ai-context.js    # Empaquetador ClinicalCaseV1, presupuesto de tokens y 5 presets clínicos
 │       ├── ai-providers.js  # Accessor ESM de proveedores IA
-│       ├── mmrad.js         # Accessor ESM del motor MMRAD RIS / Universitas
+│       ├── mmrad.js / syslab.js # Accessors ESM de motores MMRAD y SYSLAB
 │       ├── write-contracts.js # Elegibilidad de escritura, normalización de borradores IA y contratos v4.0
 │       └── types.js         # Contratos JSDoc canónicos verificados con tsc --noEmit
 ├── ui/
 │   ├── bridge.js            # Frontera ÚNICA para APIs chrome.* (runtime, storage local/sync/session, tabs, permissions)
 │   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, createDropdownMenu, debounce
+│   ├── doc-menus.js         # Constructores unificados de menús desplegables (Rx, OA, IC, Ex, Adj)
 │   ├── store.js             # Estado canónico reactivo con slices sucios
 │   ├── session-cache.js     # Caché RAM de sesión (TTL 4h, aislamiento por profesional, cero disco)
 │   ├── encrypted-vault.js   # Bóveda local cifrada AES-GCM 256 (IndexedDB) solo para atenciones cerradas (TTL 72h, purga en logout)
+│   ├── ai-key-vault.js      # Bóveda nube cifrada PBKDF2/AES-GCM para claves API IA en storage.sync (cero texto plano)
 │   ├── data-loader.js       # Orquestación SWR caché/bóveda/red, búsqueda global por RUN, historial paciente y deduplicación
 │   ├── filter-bar.js        # Filtros clínicos dinámicos (Estado, Telemedicina/tipo, IC, píldoras y progreso)
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
-│   ├── pdf-viewer.js        # Modal PDF/impresión (Chrome + Opera /OpenAction), pestañas y caché LRU
-│   ├── print-document.js    # Constructor XSS-safe + controlador de impresión (atención / médicas / ficha)
+│   ├── pdf-viewer.js / print-document.js / print-host.js
 │   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
-│   ├── ai-assistant-modal.js # Modal Asistente IA sin ID + puente 1-clic hacia editor de Anamnesis
+│   ├── document-generator.js / document-signing-assets.js # Hoja viva editable A4/Carta + firma/timbre en IndexedDB
+│   ├── ai-assistant-modal.js # Modal Asistente IA sin ID + bóveda Sync + prompts guardados + puente a Anamnesis
 │   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
-│   ├── mmrad-modal.js       # Modal de estudios radiológicos, informes copiables, PDF y acceso Universitas MMRAD
+│   ├── mmrad-modal.js / syslab-modal.js / exalab-client.js / exalab-modal.js
 │   ├── patient-extras.js    # Gestor RAM LRU de previsión, teléfonos, FarmacoEnUso y apertura SAS de adjuntos
 │   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
 │   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
 │   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
-│   ├── timeline-view.js     # Cronología longitudinal continua (cortes de año + toggle Solo médicas)
-│   ├── shortcuts.js         # Atajos de teclado y divisor redimensionable
-│   ├── list-view.js         # Lista ultra-compacta con renderizado progresivo
-│   ├── detail-header.js     # Cabecera del paciente y menús de acciones/impresión del visor clínico
-│   └── detail-view.js       # Visor clínico modular (secciones clínicas)
-├── styles/                  # CSS por capas (tokens, layout, list, detail, modal, orders, ai)
+│   ├── timeline-view.js / shortcuts.js / list-view.js / detail-header.js / detail-view.js
+├── styles/                  # CSS por capas (tokens, layout, list, detail, modal, orders, document-generator, ai)
 ├── sidepanel.html / .css / .js
 ├── docs/
 │   ├── ARCHITECTURE_MAP.md  # Mapa completo de capas, contratos de escritura (Anamnesis/Receta/OA/Cierre) y hoja de ruta v4.x
