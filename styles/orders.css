@@ -124,6 +124,136 @@
   gap: 7px;
 }
 
+#exalabModal .order-modal-title-wrap {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#exalabModal .order-modal-patient {
+  max-width: 100%;
+}
+
+#exalabModal .order-modal-patient:empty {
+  display: none;
+}
+
+#exalabModal .order-modal-title {
+  margin: 0;
+}
+
+.exalab-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.exalab-field {
+  display: grid;
+  flex: 1 1 7rem;
+  min-width: 0;
+  gap: 3px;
+  color: var(--slate-700);
+}
+
+.exalab-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding-inline: 6px;
+  border: 1px solid var(--slate-300);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  color: var(--slate-900);
+  font: inherit;
+}
+
+.exalab-field input[aria-invalid="true"] {
+  border-color: var(--red-700);
+}
+
+.exalab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.exalab-actions .pdf-btn:not(.primary),
+.exalab-folio .pdf-btn {
+  background: var(--white);
+  border-color: var(--slate-300);
+  color: var(--slate-900);
+}
+
+.exalab-actions .pdf-btn:not(.primary):hover,
+.exalab-folio .pdf-btn:hover {
+  background: var(--surface-hover);
+}
+
+.exalab-actions .pdf-btn.primary {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #fff;
+}
+
+.exalab-actions .pdf-btn.primary:hover:not(:disabled) {
+  background: #115e59;
+}
+
+.exalab-actions .pdf-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.exalab-status {
+  margin: 0;
+  color: var(--slate-700);
+}
+
+.exalab-status.exalab-error {
+  color: var(--red-700);
+}
+
+.exalab-folios {
+  display: grid;
+  list-style: none;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+
+.exalab-folio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  background: var(--white);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+}
+
+.exalab-folio-info {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.exalab-folio-meta,
+.exalab-folio-exams {
+  color: var(--slate-700);
+}
+
+.exalab-folio .pdf-btn {
+  flex-shrink: 0;
+}
+
+.exalab-folio .pdf-btn[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
 .order-card {
   background: var(--white);
   border: 1px solid var(--slate-200);

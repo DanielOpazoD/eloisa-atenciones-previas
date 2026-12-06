@@ -71,6 +71,12 @@ export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, r
       action: "syslab",
     }),
     makeActionItem({
+      icon: "flask",
+      label: "Resultados Exalab SSMO",
+      sub: "Folios · PDF oficial",
+      action: "exalab",
+    }),
+    makeActionItem({
       icon: "spark",
       label: "Asistente IA (sin ID)",
       sub: "Resumen · Evolución · Fármacos · API",
@@ -93,7 +99,7 @@ export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, r
     wrapClass: "print-menu-wrap actions-menu-wrap",
     triggerClass: "icon-act-btn primary print-menu-trigger actions-menu-trigger",
     menuClass: "print-menu actions-menu",
-    triggerTitle: "Acciones: Laboratorio, Imágenes, MMRAD, SYSLAB, IA o Editar anamnesis",
+    triggerTitle: "Acciones clínicas",
     triggerAriaLabel: "Acciones clínicas",
     menuAriaLabel: "Acciones clínicas",
     triggerChildren: [svgIcon("actions", 13), el("span", { className: "print-caret", text: "▾" })],

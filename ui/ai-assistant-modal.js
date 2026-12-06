@@ -257,6 +257,7 @@ export function createAiAssistantModal({
         }
       }
 
+      /** @type {Record<string, string>} */
       const mergedKeys = {};
       if (localKeys && typeof localKeys === "object") Object.assign(mergedKeys, localKeys);
       if (sessionKeys && typeof sessionKeys === "object") Object.assign(mergedKeys, sessionKeys);
@@ -278,6 +279,7 @@ export function createAiAssistantModal({
       storageMode,
     });
 
+    /** @type {Record<string, string>} */
     const cleanKeys = {};
     for (const [k, v] of Object.entries(apiKeysByProvider)) {
       const trimmed = String(v || "").trim();

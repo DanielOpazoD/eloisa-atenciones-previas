@@ -224,7 +224,7 @@ test("fillImagingPdf and mergeImagingPdfs produce valid PDFs against all 3 real 
   assert.equal(combinedParsed.getPageCount(), 3);
 });
 
-test("detail-view green patient banner renders Actions dropdown with Lab and Imaging options", () => {
+test("detail-view patient banner opens orders and Exalab for the selected attention", () => {
   const env = installFakeDom();
   try {
     const store = createStore({ LruCache, RequestGate, clinical });
@@ -276,12 +276,9 @@ test("detail-view green patient banner renders Actions dropdown with Lab and Ima
     assert.equal(view.isMenuOpen(), true);
 
     const items = menu.querySelectorAll(".actions-menu-item");
-    assert.equal(items.length, 5);
-    assert.equal(items[0].dataset.clinicalAction, "lab");
-    assert.equal(items[1].dataset.clinicalAction, "imaging");
-    assert.equal(items[2].dataset.clinicalAction, "mmrad");
-    assert.equal(items[3].dataset.clinicalAction, "syslab");
-    assert.equal(items[4].dataset.clinicalAction, "ai");
+    assert.deepEqual(Array.from(items, (item) => item.dataset.clinicalAction), [
+      "lab", "imaging", "mmrad", "syslab", "exalab", "ai",
+    ]);
 
     items[0].click();
     assert.deepEqual(triggered, [{ id: att.id, action: "lab" }]);
@@ -296,6 +293,9 @@ test("detail-view green patient banner renders Actions dropdown with Lab and Ima
       { id: att.id, action: "lab" },
       { id: att.id, action: "imaging" },
     ]);
+    dom.detailBody.querySelector(".actions-menu-trigger").click();
+    dom.detailBody.querySelector('[data-clinical-action="exalab"]').click();
+    assert.deepEqual(triggered.at(-1), { id: att.id, action: "exalab" });
 
     view.destroy();
   } finally {

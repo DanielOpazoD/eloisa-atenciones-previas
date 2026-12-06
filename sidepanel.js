@@ -34,6 +34,7 @@ import {
   searchSyslabExams,
   fetchSyslabDetails,
   fetchSyslabPdf,
+  requestExalabPermission,
   subscribeSessionBroadcast,
   subscribeActivePatientBroadcast,
   getExtensionAssetUrl,
@@ -61,6 +62,7 @@ import { createRxTextModal } from "./ui/rx-text-modal.js";
 import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
 import { createMmradModal } from "./ui/mmrad-modal.js";
 import { createSyslabModal } from "./ui/syslab-modal.js";
+import { createExalabModal } from "./ui/exalab-modal.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
 import { buildExtensionHealthReport } from "./ui/health-status.js";
@@ -167,6 +169,7 @@ const dom = {
   patientSummaryModal: $("patientSummaryModal"),
   mmradModal: $("mmradModal"),
   syslabModal: $("syslabModal"),
+  exalabModal: $("exalabModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -471,6 +474,13 @@ const syslabModal = createSyslabModal({
   showToast,
 });
 
+const exalabModal = createExalabModal({
+  modalEl: dom.exalabModal,
+  requestPermission: requestExalabPermission,
+  openExternalUrl: openUrlInNewTab,
+  openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
+});
+
 const clinicalModals = [
   labOrderModal,
   imagingOrderModal,
@@ -480,6 +490,7 @@ const clinicalModals = [
   patientSummaryModal,
   mmradModal,
   syslabModal,
+  exalabModal,
 ];
 
 function closeAllModals({ except = null, includePdf = false } = {}) {
@@ -499,12 +510,14 @@ const CLINICAL_ACTION_MODALS = {
   imaging: imagingOrderModal,
   mmrad: mmradModal,
   syslab: syslabModal,
+  exalab: exalabModal,
   ai: aiAssistantModal,
   "edit-anamnesis": anamnesisEditorModal,
 };
 
 function handleClinicalAction(att, action) {
   if (!att) return;
+  if (action === "exalab" && !state.session?.loggedIn) return;
   const target = CLINICAL_ACTION_MODALS[action];
   if (!target) return;
   closeAllModals({ except: target });
@@ -553,6 +566,10 @@ const commandPalette = createCommandPalette({
           patientExtras.load(att).catch(() => {});
         },
         clinicalAction: (att, action) => handleClinicalAction(att, action),
+        openExalabSession: () => {
+          closeAllModals({ except: exalabModal });
+          exalabModal.open();
+        },
         openRxText: (att) => handleOpenRxText(att),
         openFullHistory: (att) => openPatientFullHistory(att),
         printOption: (att, mode) => printController.handlePrintOption(att, mode),
@@ -902,6 +919,10 @@ function updateHeaderUI() {
 
 // Reactive store subscription: UI slices stay automatically synchronized
 store.subscribe((slices) => {
+  if (exalabModal.isOpen() && (slices.has("selection") || slices.has("detail"))) {
+    const attention = store.findAttentionById(store.getDisplayedAttentionId());
+    if (exalabModal.closeIfAttentionChanged(attention) && pdfViewer.isOpen()) pdfViewer.close();
+  }
   if (slices.has("header")) updateHeaderUI();
   else if (slices.has("split")) applySplitRatio();
 

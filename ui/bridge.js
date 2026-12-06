@@ -3,6 +3,7 @@
  * No other UI module should call chrome.runtime / chrome.storage / chrome.tabs directly.
  */
 import Contracts from "../lib/clinical/contracts.js";
+import { EXALAB_ORIGIN_PATTERN } from "./exalab-client.js";
 
 const { RUNTIME_EVENTS, canSyncPreferenceSafely } = Contracts;
 
@@ -245,6 +246,10 @@ export async function hasMmradPermission(originPattern = "https://ris.mmrad.cl/*
 
 export async function requestMmradPermission(originPattern = "https://ris.mmrad.cl/*") {
   return await requestAiHostPermission(originPattern);
+}
+
+export async function requestExalabPermission() {
+  return await requestAiHostPermission(EXALAB_ORIGIN_PATTERN);
 }
 
 export async function searchMmradExams(payload) {

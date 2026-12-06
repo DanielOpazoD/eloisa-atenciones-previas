@@ -407,6 +407,38 @@
         aria-modal="true"
         aria-label="Resultados de laboratorio SYSLAB"
       ></div>
+      <div id="exalabModal" class="order-modal hidden" role="dialog" aria-modal="true" aria-labelledby="exalabTitle">
+        <div class="order-modal-bar">
+          <button type="button" class="pdf-btn back-nav-btn" data-exalab-close aria-label="Volver">← Volver</button>
+          <div class="order-modal-title-wrap">
+            <h2 class="order-modal-title" id="exalabTitle">Resultados Exalab SSMO</h2>
+            <span class="order-modal-patient" data-exalab-patient></span>
+          </div>
+        </div>
+        <div class="order-modal-body">
+          <search>
+            <form class="exalab-form" method="post" aria-label="Período de resultados de Exalab">
+              <div class="exalab-field">
+                <label for="exalabFrom">Desde</label>
+                <input id="exalabFrom" type="date" name="from" required>
+              </div>
+              <div class="exalab-field">
+                <label for="exalabTo">Hasta</label>
+                <input id="exalabTo" type="date" name="to" aria-describedby="exalabStatus" required>
+              </div>
+              <div class="exalab-actions">
+                <button type="submit" class="pdf-btn primary">Consultar folios</button>
+              </div>
+            </form>
+          </search>
+          <div class="exalab-actions">
+            <button type="button" class="pdf-btn" data-exalab-portal>Abrir Exalab</button>
+            <button type="button" class="pdf-btn" data-exalab-check>Comprobar sesión</button>
+          </div>
+          <p id="exalabStatus" class="exalab-status" role="status"></p>
+          <ul class="exalab-folios" aria-label="Folios de Exalab"></ul>
+        </div>
+      </div>
 
       <!-- PDF Preview & Print Modal -->
       <div id="pdfModal" class="pdf-modal hidden" role="dialog" aria-modal="true" aria-label="Visor e impresión de PDF">
