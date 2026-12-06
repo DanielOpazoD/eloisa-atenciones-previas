@@ -65,6 +65,12 @@ export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, r
       action: "mmrad",
     }),
     makeActionItem({
+      icon: "flask",
+      label: "Resultados Lab SYSLAB",
+      sub: "Exámenes · Evolución · PDF oficial",
+      action: "syslab",
+    }),
+    makeActionItem({
       icon: "spark",
       label: "Asistente IA (sin ID)",
       sub: "Resumen · Evolución · Fármacos · API",
@@ -87,7 +93,7 @@ export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, r
     wrapClass: "print-menu-wrap actions-menu-wrap",
     triggerClass: "icon-act-btn primary print-menu-trigger actions-menu-trigger",
     menuClass: "print-menu actions-menu",
-    triggerTitle: "Acciones: Laboratorio, Imágenes, Asistente IA o Editar anamnesis",
+    triggerTitle: "Acciones: Laboratorio, Imágenes, MMRAD, SYSLAB, IA o Editar anamnesis",
     triggerAriaLabel: "Acciones clínicas",
     menuAriaLabel: "Acciones clínicas",
     triggerChildren: [svgIcon("actions", 13), el("span", { className: "print-caret", text: "▾" })],

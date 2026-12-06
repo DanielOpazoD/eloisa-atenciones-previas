@@ -268,6 +268,46 @@ export async function fetchMmradPdf(payload) {
   });
 }
 
+export async function hasSyslabPermission(
+  originPattern = "https://elm-rented-cinnamon.ngrok-free.dev/*"
+) {
+  return await hasAiHostPermission(originPattern);
+}
+
+export async function requestSyslabPermission(
+  originPattern = "https://elm-rented-cinnamon.ngrok-free.dev/*"
+) {
+  return await requestAiHostPermission(originPattern);
+}
+
+export async function checkSyslabHealth(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.SYSLAB_HEALTH,
+    payload,
+  });
+}
+
+export async function searchSyslabExams(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.SYSLAB_SEARCH,
+    payload,
+  });
+}
+
+export async function fetchSyslabDetails(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.SYSLAB_DETAILS,
+    payload,
+  });
+}
+
+export async function fetchSyslabPdf(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.SYSLAB_PDF,
+    payload,
+  });
+}
+
 export function subscribeSessionBroadcast(handler) {
   const listener = (message) => {
     if (!message || message.type !== RUNTIME_EVENTS.SESSION_BROADCAST) return;

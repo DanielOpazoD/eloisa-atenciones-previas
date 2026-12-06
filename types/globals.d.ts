@@ -9,6 +9,7 @@ declare const chrome: {
     id?: string;
     getURL?(path: string): string;
     getManifest?(): { version?: string };
+    getPlatformInfo?(): Promise<{ os?: string; arch?: string }>;
     sendMessage(message: any): Promise<any>;
     onMessage: {
       addListener(
@@ -151,6 +152,10 @@ interface EloisaContractsApi {
     MMRAD_PERMISSION_DENIED: "MMRAD_PERMISSION_DENIED";
     MMRAD_NOT_LOGGED_IN: "MMRAD_NOT_LOGGED_IN";
     MMRAD_ERROR: "MMRAD_ERROR";
+    SYSLAB_PERMISSION_DENIED: "SYSLAB_PERMISSION_DENIED";
+    SYSLAB_AUTH_ERROR: "SYSLAB_AUTH_ERROR";
+    SYSLAB_INVALID_CONFIG: "SYSLAB_INVALID_CONFIG";
+    SYSLAB_ERROR: "SYSLAB_ERROR";
   }>;
   readonly RUNTIME_EVENTS: Readonly<{
     BRIDGE_CALL: "ELOISA_BRIDGE_CALL";
@@ -164,6 +169,10 @@ interface EloisaContractsApi {
     MMRAD_SEARCH: "ELOISA_MMRAD_SEARCH";
     MMRAD_REPORT: "ELOISA_MMRAD_REPORT";
     MMRAD_PDF: "ELOISA_MMRAD_PDF";
+    SYSLAB_HEALTH: "ELOISA_SYSLAB_HEALTH";
+    SYSLAB_SEARCH: "ELOISA_SYSLAB_SEARCH";
+    SYSLAB_DETAILS: "ELOISA_SYSLAB_DETAILS";
+    SYSLAB_PDF: "ELOISA_SYSLAB_PDF";
   }>;
   readonly VAULT_DB_NAME: string;
   readonly APPOINTMENT_STATUSES: ReadonlyArray<{
@@ -274,10 +283,34 @@ interface EloisaMmradApi {
   fetchMmradPdf(opts: Record<string, any>): Promise<any>;
 }
 
+interface EloisaSyslabApi {
+  readonly DEFAULT_SYSLAB_BASE_URL: string;
+  readonly DEFAULT_SYSLAB_ORIGIN_PATTERN: string;
+  readonly SYSLAB_MIN_TOKEN_LENGTH: number;
+  readonly SYSLAB_DETAILS_MAX_BATCH: number;
+  readonly SYSLAB_MAX_PDF_BYTES: number;
+  normalizeSyslabBaseUrl(rawUrl: string | null | undefined): string | null;
+  getSyslabOriginPattern(baseUrl?: string | null): string | null;
+  validateSyslabToken(rawToken: string | null | undefined): { ok: boolean; token: string; error?: string };
+  sanitizeSyslabError(message: any, token?: string): string;
+  extractRutBodyForSyslab(fullRut: string | null | undefined): string;
+  normalizeSyslabRutBody(rut: string | null | undefined): string;
+  orderKey(order: any): string;
+  evaluateFindingRange(result: string, refValue: string, qualitative?: boolean): "low" | "high" | "normal" | "qualitative" | "unknown";
+  buildSyslabOrderClipboardText(order: any, detail: any): string | null;
+  buildSyslabComparisonModel(orders: any[], detailsByLink: any): { columns: any[]; rows: any[] };
+  buildSyslabComparisonClipboardText(model: any): string | null;
+  checkSyslabHealth(opts: Record<string, any>): Promise<any>;
+  searchSyslabExams(opts: Record<string, any>): Promise<any>;
+  fetchSyslabDetails(opts: Record<string, any>): Promise<any>;
+  fetchSyslabPdf(opts: Record<string, any>): Promise<any>;
+}
+
 interface Window {
   EloisaContracts: EloisaContractsApi;
   EloisaAiProviders: EloisaAiProvidersApi;
   EloisaMmrad: EloisaMmradApi;
+  EloisaSyslab: EloisaSyslabApi;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
     RequestGate: new () => {
@@ -293,4 +326,5 @@ interface Window {
 declare var EloisaContracts: EloisaContractsApi;
 declare var EloisaAiProviders: EloisaAiProvidersApi;
 declare var EloisaMmrad: EloisaMmradApi;
+declare var EloisaSyslab: EloisaSyslabApi;
 declare var EloisaReliability: Window["EloisaReliability"];
