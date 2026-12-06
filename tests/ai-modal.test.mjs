@@ -8,6 +8,7 @@ import {
   AI_CONFIG_META_KEY,
   AI_KEY_STORAGE_KEY,
   AI_PROMPTS_STORAGE_KEY,
+  AI_VAULT_STORAGE_KEY,
 } from "../ui/ai-assistant-modal.js";
 
 function makeSyntheticAttention() {
@@ -359,6 +360,161 @@ test("ai-assistant-modal exposes Claude 5.5/5.2 defaults, upgrades legacy saved 
     });
 
     modal.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("ai-assistant-modal encrypts keys into synced cloud vault on PC 1 and unlocks with PIN on PC 2", async () => {
+  const env = installFakeDom();
+  try {
+    const syncStore = new Map();
+    const pc1Local = new Map();
+    const pc1Session = new Map();
+    const toasts = [];
+    const modalEl1 = createFakeElement("div");
+    modalEl1.classList.add("hidden");
+
+    const pc1Modal = createAiAssistantModal({
+      modalEl: modalEl1,
+      clinical,
+      callAiCompletion: async () => ({ ok: true, text: "OK" }),
+      testAiConnection: async () => ({ ok: true, text: "OK" }),
+      loadStoredValue: async (k) => pc1Local.get(k),
+      saveStoredValue: (k, v) => pc1Local.set(k, v),
+      removeStoredValue: async (k) => pc1Local.delete(k),
+      loadSyncedValue: async (k) => syncStore.get(k),
+      saveSyncedValue: async (k, v) => {
+        syncStore.set(k, structuredClone(v));
+        return { localSaved: true, synced: true, reason: "ok" };
+      },
+      removeSyncedValue: async (k) => {
+        syncStore.delete(k);
+        pc1Local.delete(k);
+        return { localRemoved: true, syncRemoved: true };
+      },
+      loadSessionValue: async (k) => pc1Session.get(k),
+      saveSessionValue: async (k, v) => {
+        pc1Session.set(k, v);
+        return true;
+      },
+      removeSessionValue: async (k) => pc1Session.delete(k),
+      showToast: (msg) => toasts.push(msg),
+    });
+
+    await pc1Modal.open(makeSyntheticAttention(), { loggedIn: true });
+
+    // Switch to encrypted cloud sync mode, enter API key + PIN, and save
+    const storageSel = modalEl1.querySelector('[data-ai-input="storageMode"]');
+    storageSel.value = "sync";
+    storageSel.dispatch("change", { target: storageSel });
+
+    const keyInput = modalEl1.querySelector('[data-ai-input="apiKey"]');
+    keyInput.value = "sk-ant-cloud-sync-demo-55556666";
+    keyInput.dispatch("input", { target: keyInput });
+
+    // Saving without a PIN must block cleanly and NEVER write plaintext to syncStore
+    modalEl1.querySelector('[data-ai-action="save-config"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(syncStore.has(AI_VAULT_STORAGE_KEY), false);
+    assert.ok(collectText(modalEl1).includes("PIN o frase"));
+
+    // Provide PIN and save -> encrypts into syncStore (zero plaintext) & caches unlocked locally on PC 1
+    const pinInput = modalEl1.querySelector('[data-ai-input="vaultPin"]');
+    pinInput.value = "739150";
+    pinInput.dispatch("input", { target: pinInput });
+    modalEl1.querySelector('[data-ai-action="save-config"]').click();
+    await new Promise((r) => setTimeout(r, 120));
+
+    assert.equal(syncStore.has(AI_VAULT_STORAGE_KEY), true);
+    const syncedEnvelopeJson = JSON.stringify(syncStore.get(AI_VAULT_STORAGE_KEY));
+    assert.equal(syncedEnvelopeJson.includes("sk-ant-cloud-sync-demo"), false);
+    assert.equal(syncedEnvelopeJson.includes("739150"), false);
+    assert.equal(pc1Local.get(AI_KEY_STORAGE_KEY).anthropic, "sk-ant-cloud-sync-demo-55556666");
+    assert.equal(pc1Session.has(AI_KEY_STORAGE_KEY), false);
+    pc1Modal.close();
+
+    // Reopening on PC 1 requires ZERO PIN and allows changing model without re-entering PIN
+    await pc1Modal.open(makeSyntheticAttention(), { loggedIn: true });
+    assert.equal(modalEl1.querySelector('[data-ai-vault-state="locked"]'), null);
+    modalEl1.querySelector('[data-ai-action="toggle-config"]').click();
+    const modelSel = modalEl1.querySelector('[data-ai-input="model"]');
+    modelSel.value = "claude-opus-5-5";
+    modelSel.dispatch("change", { target: modelSel });
+    modalEl1.querySelector('[data-ai-action="save-config"]').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(pc1Local.get(AI_CONFIG_META_KEY).model, "claude-opus-5-5");
+    assert.equal(syncStore.has(AI_VAULT_STORAGE_KEY), true);
+    pc1Modal.close();
+
+    // PC 2 (shared hospital computer): empty local/session stores, receives ONLY syncStore
+    const pc2Local = new Map();
+    const pc2Session = new Map();
+    const modalEl2 = createFakeElement("div");
+    modalEl2.classList.add("hidden");
+
+    const pc2Modal = createAiAssistantModal({
+      modalEl: modalEl2,
+      clinical,
+      callAiCompletion: async () => ({ ok: true, text: "OK" }),
+      testAiConnection: async () => ({ ok: true, text: "OK" }),
+      loadStoredValue: async (k) => pc2Local.get(k),
+      saveStoredValue: (k, v) => pc2Local.set(k, v),
+      removeStoredValue: async (k) => pc2Local.delete(k),
+      loadSyncedValue: async (k) => syncStore.get(k),
+      saveSyncedValue: async (k, v) => {
+        syncStore.set(k, structuredClone(v));
+        return { localSaved: true, synced: true, reason: "ok" };
+      },
+      removeSyncedValue: async (k) => {
+        syncStore.delete(k);
+        pc2Local.delete(k);
+        return { localRemoved: true, syncRemoved: true };
+      },
+      loadSessionValue: async (k) => pc2Session.get(k),
+      saveSessionValue: async (k, v) => {
+        pc2Session.set(k, v);
+        return true;
+      },
+      removeSessionValue: async (k) => pc2Session.delete(k),
+      showToast: (msg) => toasts.push(msg),
+    });
+
+    await pc2Modal.open(makeSyntheticAttention(), { loggedIn: true });
+    assert.ok(modalEl2.querySelector('[data-ai-vault-state="locked"]'), "PC 2 must show locked cloud vault card");
+
+    // Wrong PIN fails cleanly without wiping the cloud vault
+    const wrongPinInput = modalEl2.querySelector('[data-ai-input="unlockPin"]');
+    wrongPinInput.value = "000000";
+    wrongPinInput.dispatch("input", { target: wrongPinInput });
+    modalEl2.querySelector('[data-ai-action="unlock-vault"]').click();
+    await new Promise((r) => setTimeout(r, 120));
+    assert.ok(collectText(modalEl2).includes("incorrectos"));
+    assert.equal(syncStore.has(AI_VAULT_STORAGE_KEY), true);
+
+    // Uncheck "Recordar desbloqueada" (shared PC) & enter correct PIN -> unlocks into RAM-only sessionStore!
+    const rememberCb = modalEl2.querySelector('[data-ai-input="rememberUnlocked"]');
+    rememberCb.checked = false;
+    rememberCb.dispatch("change", { target: rememberCb });
+    const rightPinInput = modalEl2.querySelector('[data-ai-input="unlockPin"]');
+    rightPinInput.value = "739150";
+    rightPinInput.dispatch("input", { target: rightPinInput });
+    modalEl2.querySelector('[data-ai-action="unlock-vault"]').click();
+    await new Promise((r) => setTimeout(r, 120));
+
+    assert.equal(pc2Session.get(AI_KEY_STORAGE_KEY).anthropic, "sk-ant-cloud-sync-demo-55556666");
+    assert.equal(pc2Local.has(AI_KEY_STORAGE_KEY), false, "Shared PC must keep unlocked key strictly in RAM");
+    assert.equal(modalEl2.querySelector('[data-ai-vault-state="locked"]'), null);
+
+    // Delete cloud vault requires 2-click inline confirmation
+    modalEl2.querySelector('[data-ai-action="toggle-config"]').click();
+    modalEl2.querySelector('[data-ai-action="delete-vault"]').click();
+    assert.equal(syncStore.has(AI_VAULT_STORAGE_KEY), true, "First click only arms confirmation");
+    modalEl2.querySelector('[data-ai-action="delete-vault"]').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(syncStore.has(AI_VAULT_STORAGE_KEY), false, "Second click deletes cloud vault");
+
+    pc2Modal.close();
   } finally {
     env.restore();
   }

@@ -138,6 +138,32 @@ export async function saveSyncedValue(key, value, { chromeApi = null } = {}) {
 }
 
 /**
+ * Removes a synced key from BOTH `chrome.storage.local` and `chrome.storage.sync`.
+ */
+export async function removeSyncedValue(key, { chromeApi = null } = {}) {
+  const api = resolveChromeApi(chromeApi);
+  let localRemoved = false;
+  let syncRemoved = false;
+  if (typeof api?.storage?.local?.remove === "function") {
+    try {
+      await api.storage.local.remove(key);
+      localRemoved = true;
+    } catch {
+      // Ignore cleanup failures
+    }
+  }
+  if (typeof api?.storage?.sync?.remove === "function") {
+    try {
+      await api.storage.sync.remove(key);
+      syncRemoved = true;
+    } catch {
+      // Ignore cleanup failures
+    }
+  }
+  return { localRemoved, syncRemoved };
+}
+
+/**
  * Subscribes to live `chrome.storage.sync` changes for specific zero-PHI preference keys
  * so changes made on another PC update open Side Panels seamlessly.
  */
