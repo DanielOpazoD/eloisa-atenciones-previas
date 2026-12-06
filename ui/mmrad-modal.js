@@ -10,6 +10,7 @@ import { el, svgIcon, createFocusRestorer } from "./dom.js";
 import {
   MMRAD_HOME_URL,
   MMRAD_DASHBOARD_URL,
+  isReportedCtModality,
   cleanRutForMmrad,
   buildMMRADReportClipboardText,
   examKey,
@@ -56,6 +57,7 @@ function sanitizeFileName(raw) {
  *   fetchPdf: (payload: any) => Promise<any>,
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
  *   openExternalUrl: (url: string) => void,
+ *   onSendToAnamnesisEditor?: (att: any, draftText: string, draftSourceLabel?: string) => void,
  *   onCopy: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
  * }} deps
@@ -71,6 +73,7 @@ export function createMmradModal({
   fetchPdf,
   openPdfBytes,
   openExternalUrl,
+  onSendToAnamnesisEditor = null,
   onCopy,
   showToast,
 }) {
@@ -82,6 +85,8 @@ export function createMmradModal({
   let requestSeq = 0;
   /** @type {any} */
   let currentAtt = null;
+  /** @type {any} */
+  let currentSession = null;
   let currentRut = "";
   let currentPatientName = "";
   let loading = false;
@@ -92,6 +97,7 @@ export function createMmradModal({
   let needsLogin = false;
   let errorMsg = "";
   let filterText = "";
+  let onlyCtFilter = false;
   /** @type {any[]} */
   let exams = [];
   /** @type {Set<string>} */
@@ -102,6 +108,46 @@ export function createMmradModal({
   let loadingPdfKeys = new Set();
   /** @type {Map<string, string>} */
   let reportErrors = new Map();
+
+  function canSendToAnamnesis() {
+    return Boolean(
+      typeof onSendToAnamnesisEditor === "function" &&
+        currentAtt &&
+        typeof clinical?.canEditAttentionAnamnesis === "function" &&
+        clinical.canEditAttentionAnamnesis(currentAtt, currentSession)
+    );
+  }
+
+  /**
+   * Returns normalized report descriptors for CT scans ONLY.
+   * Plain X-rays (`CR`, `DX`), mammograms (`MG`), etc. are never reported in MMRAD
+   * at Hospital Hanga Roa and always return `[]`.
+   */
+  function getCtReportItems(exam) {
+    if (!exam || !isReportedCtModality(exam.mod, exam.nombre_examen)) return [];
+    const baseKey = examKey(exam);
+    if (Array.isArray(exam.informes) && exam.informes.length > 0) {
+      return exam.informes
+        .filter((inf) => inf && (inf.informe_html_url || inf.pdf_url))
+        .map((inf, idx) => ({
+          key: `${baseKey}::${inf.idprestacion || idx}`,
+          label: inf.label || exam.nombre_examen || "TAC",
+          pdf_url: inf.pdf_url || null,
+          informe_html_url: inf.informe_html_url || null,
+          preloadedReport: idx === 0 ? exam.report || null : null,
+        }));
+    }
+    if (!exam.informe_html_url && !exam.pdf_url) return [];
+    return [
+      {
+        key: baseKey,
+        label: exam.nombre_examen || "TAC",
+        pdf_url: exam.pdf_url || null,
+        informe_html_url: exam.informe_html_url || null,
+        preloadedReport: exam.report || null,
+      },
+    ];
+  }
 
   function isOpen() {
     return openFlag;
@@ -225,8 +271,8 @@ export function createMmradModal({
     await runSearch({ forceRefresh: true });
   }
 
-  async function handleToggleReport(exam) {
-    const k = examKey(exam);
+  async function handleToggleReport(exam, reportItem) {
+    const k = reportItem.key;
     if (expandedReportKeys.has(k)) {
       expandedReportKeys.delete(k);
       render();
@@ -234,7 +280,7 @@ export function createMmradModal({
     }
 
     expandedReportKeys.add(k);
-    if (exam.report || reportCache.has(k) || !exam.informe_html_url) {
+    if (reportItem.preloadedReport || reportCache.has(k) || !reportItem.informe_html_url) {
       render();
       return;
     }
@@ -245,7 +291,7 @@ export function createMmradModal({
 
     const token = requestSeq;
     try {
-      const res = await fetchReport({ reportUrl: exam.informe_html_url });
+      const res = await fetchReport({ reportUrl: reportItem.informe_html_url });
       if (token !== requestSeq) return;
       loadingReportKeys.delete(k);
       if (!res || !res.ok) {
@@ -266,17 +312,18 @@ export function createMmradModal({
     }
   }
 
-  async function handleOpenPdf(exam) {
-    if (!exam.pdf_url) return;
-    const k = examKey(exam);
+  async function handleOpenPdf(exam, reportItem) {
+    if (!reportItem?.pdf_url) return;
+    const k = reportItem.key;
     if (loadingPdfKeys.has(k)) return;
     loadingPdfKeys.add(k);
     render();
 
     const token = requestSeq;
-    const fileName = `${sanitizeFileName(exam.nombre_examen || "informe_mmrad")}.pdf`;
+    const titleLabel = reportItem.label || exam.nombre_examen || "informe_mmrad";
+    const fileName = `${sanitizeFileName(titleLabel)}.pdf`;
     try {
-      const res = await fetchPdf({ pdfUrl: exam.pdf_url, fileName });
+      const res = await fetchPdf({ pdfUrl: reportItem.pdf_url, fileName });
       if (token !== requestSeq) return;
       loadingPdfKeys.delete(k);
       render();
@@ -292,7 +339,7 @@ export function createMmradModal({
       const bytes = base64ToUint8Array(res.base64);
       openPdfBytes({
         bytes,
-        title: [exam.nombre_examen, exam.fecha_examen].filter(Boolean).join(" · ") || "Informe MMRAD",
+        title: [titleLabel, exam.fecha_examen].filter(Boolean).join(" · ") || "Informe MMRAD",
         fileName: res.fileName || fileName,
       });
     } catch (err) {
@@ -350,7 +397,8 @@ export function createMmradModal({
     ]);
   }
 
-  function buildReportCard(exam, k) {
+  function buildReportCard(exam, reportItem) {
+    const k = reportItem.key;
     if (!expandedReportKeys.has(k)) return null;
 
     if (loadingReportKeys.has(k)) {
@@ -367,7 +415,7 @@ export function createMmradModal({
       return el("div", { className: "mmrad-report-box inline-error", text: err });
     }
 
-    const report = exam.report || reportCache.get(k);
+    const report = reportItem.preloadedReport || reportCache.get(k);
     if (!report) {
       return el("div", {
         className: "mmrad-report-box mmrad-empty-note",
@@ -375,8 +423,9 @@ export function createMmradModal({
       });
     }
 
+    const reportLabel = reportItem.label || exam.nombre_examen;
     const copyText = buildMMRADReportClipboardText({
-      examName: exam.nombre_examen,
+      examName: reportLabel,
       examDate: exam.fecha_examen,
       title: report.title,
       findings: report.findings,
@@ -415,43 +464,55 @@ export function createMmradModal({
 
     return el("div", { className: "mmrad-report-box", dataset: { mmradReport: "1" } }, [
       el("div", { className: "mmrad-report-head" }, [
-        el("span", { className: "mmrad-report-title phi", text: report.title || exam.nombre_examen }),
-        copyText &&
-          el("button", {
-            className: "rx-row-copy-btn",
-            type: "button",
-            dataset: { mmradAction: "copy-report" },
-            text: "📋 Copiar informe",
-            onClick: () => onCopy(copyText, "Informe radiológico copiado (formato ficha)"),
-          }),
+        el("span", { className: "mmrad-report-title phi", text: report.title || reportLabel }),
+        el("div", { className: "mmrad-bar-actions" }, [
+          copyText &&
+            el("button", {
+              className: "rx-row-copy-btn",
+              type: "button",
+              dataset: { mmradAction: "copy-report" },
+              text: "📋 Copiar informe",
+              onClick: () => onCopy(copyText, "Informe radiológico copiado (formato ficha)"),
+            }),
+          copyText &&
+            canSendToAnamnesis() &&
+            el("button", {
+              className: "syslab-mini-btn is-accent",
+              type: "button",
+              dataset: { mmradAction: "send-anamnesis" },
+              title: "Llevar este informe al editor de Anamnesis abierta en Eloísa",
+              text: "✎ A Anamnesis",
+              onClick: () => onSendToAnamnesisEditor?.(currentAtt, copyText, "Informe MMRAD"),
+            }),
+        ]),
       ]),
       ...blocks,
     ]);
   }
 
   function buildExamCard(exam) {
-    const k = examKey(exam);
-    const expanded = expandedReportKeys.has(k);
-    const pdfBusy = loadingPdfKeys.has(k);
     const isUniversitas = Boolean(exam.dicom_url && exam.dicom_url.includes("abrirestudio"));
+    const ctReports = getCtReportItems(exam);
+    const hasMultipleReports = ctReports.length > 1;
+    const singleReport = ctReports.length === 1 ? ctReports[0] : null;
 
-    const actions = [
-      exam.informe_html_url &&
+    const topActions = [
+      singleReport?.informe_html_url &&
         el("button", {
-          className: `mmrad-act-btn${expanded ? " is-active" : ""}`,
+          className: `mmrad-act-btn${expandedReportKeys.has(singleReport.key) ? " is-active" : ""}`,
           type: "button",
           dataset: { mmradExamAction: "report" },
-          text: expanded ? "Ocultar informe" : "📄 Ver informe",
-          onClick: () => handleToggleReport(exam),
+          text: expandedReportKeys.has(singleReport.key) ? "Ocultar informe" : "📄 Ver informe",
+          onClick: () => handleToggleReport(exam, singleReport),
         }),
-      exam.pdf_url &&
+      singleReport?.pdf_url &&
         el("button", {
           className: "mmrad-act-btn",
           type: "button",
-          disabled: pdfBusy,
+          disabled: loadingPdfKeys.has(singleReport.key),
           dataset: { mmradExamAction: "pdf" },
-          text: pdfBusy ? "Abriendo…" : "⬇ PDF",
-          onClick: () => handleOpenPdf(exam),
+          text: loadingPdfKeys.has(singleReport.key) ? "Abriendo…" : "⬇ PDF",
+          onClick: () => handleOpenPdf(exam, singleReport),
         }),
       exam.dicom_url &&
         el("button", {
@@ -466,6 +527,42 @@ export function createMmradModal({
         }),
     ].filter(Boolean);
 
+    const multiReportNodes = hasMultipleReports
+      ? el(
+          "div",
+          { className: "mmrad-multi-reports", dataset: { mmradMultiReports: "1" } },
+          ctReports.map((rep) => {
+            const expanded = expandedReportKeys.has(rep.key);
+            const pdfBusy = loadingPdfKeys.has(rep.key);
+            return el("div", { className: "mmrad-subreport-group" }, [
+              el("div", { className: "mmrad-subreport-row" }, [
+                el("span", { className: "mmrad-subreport-label phi", text: rep.label }),
+                el("div", { className: "mmrad-subreport-actions" }, [
+                  rep.informe_html_url &&
+                    el("button", {
+                      className: `mmrad-act-btn${expanded ? " is-active" : ""}`,
+                      type: "button",
+                      dataset: { mmradExamAction: "report" },
+                      text: expanded ? "Ocultar" : "📄 Informe",
+                      onClick: () => handleToggleReport(exam, rep),
+                    }),
+                  rep.pdf_url &&
+                    el("button", {
+                      className: "mmrad-act-btn",
+                      type: "button",
+                      disabled: pdfBusy,
+                      dataset: { mmradExamAction: "pdf" },
+                      text: pdfBusy ? "…" : "⬇ PDF",
+                      onClick: () => handleOpenPdf(exam, rep),
+                    }),
+                ]),
+              ]),
+              buildReportCard(exam, rep),
+            ]);
+          })
+        )
+      : null;
+
     return el("article", { className: "mmrad-exam-card", dataset: { mmradExam: "1" } }, [
       el("div", { className: "mmrad-exam-top" }, [
         el("span", {
@@ -477,6 +574,8 @@ export function createMmradModal({
       ]),
       el("div", { className: "mmrad-exam-meta" }, [
         exam.estado && el("span", { className: "badge badge-slate", text: exam.estado }),
+        hasMultipleReports &&
+          el("span", { className: "badge badge-teal", text: `${ctReports.length} informes TAC` }),
         exam.registered_patient_id &&
           el("span", {
             className: "badge badge-amber phi",
@@ -484,8 +583,9 @@ export function createMmradModal({
             text: `DV distinto: ${exam.registered_patient_id}`,
           }),
       ]),
-      actions.length > 0 && el("div", { className: "mmrad-exam-actions" }, actions),
-      buildReportCard(exam, k),
+      topActions.length > 0 && el("div", { className: "mmrad-exam-actions" }, topActions),
+      singleReport && buildReportCard(exam, singleReport),
+      multiReportNodes,
     ]);
   }
 
@@ -566,13 +666,29 @@ export function createMmradModal({
       );
     }
 
-    // Toolbar: count + optional search filter + mistyped check-digit rescue CTA
+    // Toolbar: count + optional Solo TAC toggle + mistyped check-digit rescue CTA
+    const ctCount = exams.filter((ex) => isReportedCtModality(ex.mod, ex.nombre_examen)).length;
     const toolbarItems = [
       el("span", {
         className: "mmrad-count-label",
         text: `${exams.length} estudio${exams.length === 1 ? "" : "s"} en MMRAD`,
       }),
     ];
+    if (ctCount > 0 && ctCount < exams.length) {
+      toolbarItems.push(
+        el("button", {
+          className: `chip-btn${onlyCtFilter ? " is-active" : ""}`,
+          type: "button",
+          dataset: { mmradAction: "toggle-ct-only" },
+          title: "Mostrar solo estudios TAC (únicos con informe radiológico)",
+          text: `Solo TAC (${ctCount})`,
+          onClick: () => {
+            onlyCtFilter = !onlyCtFilter;
+            render();
+          },
+        })
+      );
+    }
     if (currentPatientName && !altDvSearched) {
       toolbarItems.push(
         el("button", {
@@ -614,14 +730,17 @@ export function createMmradModal({
     }
 
     const q = clinical.stripAccents(filterText || "").toLowerCase().trim();
+    const baseExams = onlyCtFilter
+      ? exams.filter((ex) => isReportedCtModality(ex.mod, ex.nombre_examen))
+      : exams;
     const visibleExams = q
-      ? exams.filter((ex) => {
+      ? baseExams.filter((ex) => {
           const hay = clinical
             .stripAccents(`${ex.nombre_examen || ""} ${ex.mod || ""} ${ex.fecha_examen || ""} ${ex.estado || ""}`)
             .toLowerCase();
           return hay.includes(q);
         })
-      : exams;
+      : baseExams;
 
     if (!errorMsg && visibleExams.length === 0) {
       nodes.push(
@@ -644,15 +763,45 @@ export function createMmradModal({
 
   function render() {
     if (!openFlag || !modalEl) return;
-    modalEl.replaceChildren(buildHeader(), buildBody());
+    const prevBody = modalEl.querySelector?.(".mmrad-body");
+    const prevScrollTop =
+      prevBody && typeof prevBody.scrollTop === "number" ? prevBody.scrollTop : 0;
+    const activeEl =
+      typeof document !== "undefined" ? /** @type {any} */ (document.activeElement) : null;
+    const filterWasFocused = Boolean(activeEl?.dataset?.mmradInput === "filter");
+    const filterSelStart = filterWasFocused ? activeEl.selectionStart : null;
+    const filterSelEnd = filterWasFocused ? activeEl.selectionEnd : null;
+
+    const nextBody = buildBody();
+    modalEl.replaceChildren(buildHeader(), nextBody);
+
+    if (prevScrollTop > 0 && nextBody && typeof nextBody.scrollTop === "number") {
+      nextBody.scrollTop = prevScrollTop;
+    }
+    if (filterWasFocused) {
+      const nextFilter = /** @type {any} */ (
+        nextBody?.querySelector?.('[data-mmrad-input="filter"]')
+      );
+      if (nextFilter && typeof nextFilter.focus === "function") {
+        nextFilter.focus();
+        if (
+          typeof filterSelStart === "number" &&
+          typeof filterSelEnd === "number" &&
+          typeof nextFilter.setSelectionRange === "function"
+        ) {
+          nextFilter.setSelectionRange(filterSelStart, filterSelEnd);
+        }
+      }
+    }
   }
 
-  async function open(att) {
+  async function open(att, session = null) {
     if (!modalEl || !att) return;
     if (!openFlag) focusRestorer.capture();
     const nextRut = cleanRutForMmrad(att.rutRaw || att.rutFormatted || "");
     const rutChanged = nextRut !== currentRut;
     currentAtt = att;
+    currentSession = session || currentSession;
     currentRut = nextRut;
     currentPatientName = att.patientName || "";
     if (rutChanged) {
@@ -664,6 +813,7 @@ export function createMmradModal({
       altDvSearched = false;
       altDvPartial = false;
       filterText = "";
+      onlyCtFilter = false;
       errorMsg = "";
     }
     openFlag = true;
