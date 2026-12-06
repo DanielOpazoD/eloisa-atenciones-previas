@@ -454,7 +454,8 @@ function arrayBufferToBase64(buffer) {
  * @param {string} path
  */
 function loadLogoDataUrl(path) {
-  if (packagedLogoUrls.has(path)) return packagedLogoUrls.get(path);
+  const cached = packagedLogoUrls.get(path);
+  if (cached) return cached;
   const assetUrl = getExtensionAssetUrl(path);
   const isPng = /\.png$/i.test(path);
   const promise = fetch(assetUrl)

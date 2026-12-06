@@ -11,6 +11,19 @@ import {
   buildAttachmentMenuItems,
 } from "./doc-menus.js";
 
+/**
+ * @param {string} title
+ * @param {any[]} contentNodes
+ * @param {{
+ *   variant?: string,
+ *   kind?: string,
+ *   collapsible?: boolean,
+ *   open?: boolean,
+ *   onCopyAction?: (() => any) | null,
+ *   copyLabel?: string,
+ *   headerActions?: any[],
+ * }} [opts]
+ */
 function makeSection(
   title,
   contentNodes,
@@ -150,6 +163,18 @@ function renderScheduledAppointmentSection(
   ]);
 }
 
+/**
+ * @param {any} att
+ * @param {{
+ *   clinical: any,
+ *   mergedAttachments?: { encounter?: any[], other?: any[], all?: any[] } | null,
+ *   onOpenDoc: (doc: any, mode?: string) => void,
+ *   onOpenDocGroup?: ((docs: any[]) => void) | null,
+ *   onOpenRxText?: ((att: any, docs?: any[]) => void) | null,
+ *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
+ *   registerOpenMenu?: ((next: any) => void) | null,
+ * }} opts
+ */
 function renderEmittedDocumentsSection(
   att,
   {

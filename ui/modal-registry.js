@@ -298,6 +298,7 @@ export function createModalRegistry({
     exalabModal,
   ];
 
+  /** @param {{ except?: any, includePdf?: boolean }} [opts] */
   function closeAllModals({ except = null, includePdf = false } = {}) {
     for (const modal of clinicalModals) {
       if (modal !== except) modal.close();

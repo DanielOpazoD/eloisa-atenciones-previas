@@ -12,9 +12,9 @@ const INITIAL_DX_LIMIT = 10;
  *   modalEl: HTMLElement | null,
  *   clinical: any,
  *   onCopy: (text: string, toastMsg: string) => void | Promise<void>,
- *   onOpenFullHistory?: (att: any) => void,
- *   onOpenAttachment?: (doc: any) => void,
- *   getLiveContext?: (seedAtt: any) => {
+ *   onOpenFullHistory?: ((att: any) => void) | null,
+ *   onOpenAttachment?: ((doc: any) => void) | null,
+ *   getLiveContext?: ((seedAtt: any) => {
  *     attentions: any[],
  *     patientContext?: any,
  *     isFullHistory?: boolean,
@@ -24,7 +24,7 @@ const INITIAL_DX_LIMIT = 10;
  *     attachments?: any[],
  *     farmacosEnUso?: any[],
  *     extrasLoading?: boolean,
- *   },
+ *   }) | null,
  * }} opts
  */
 export function createPatientSummaryModal({
@@ -46,7 +46,7 @@ export function createPatientSummaryModal({
   let showAllDx = false;
 
   function isOpen() {
-    return openFlag && Boolean(modalEl) && !modalEl.classList.contains("hidden");
+    return openFlag && Boolean(modalEl && !modalEl.classList.contains("hidden"));
   }
 
   function close() {

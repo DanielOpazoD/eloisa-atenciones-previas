@@ -19,7 +19,7 @@ import {
  *   loadLogoDataUrl: () => Promise<string>,
  *   loadStoredGroups: () => Promise<any>,
  *   saveStoredGroups: (groups: any[]) => void,
- *   loadPatientProfile?: (att: any) => Promise<any>,
+ *   loadPatientProfile?: ((att: any) => Promise<any>) | null,
  *   showToast?: (msg: string) => void,
  * }} opts
  */
@@ -36,6 +36,7 @@ export function createLabOrderModal({
   const focusRestorer = createFocusRestorer();
   let openState = false;
   let openSeq = 0;
+  /** @type {any} */
   let draft = null;
   let blankMode = false;
   let editingPatient = false;
@@ -748,15 +749,16 @@ export function createLabOrderModal({
   async function open(att, session = null) {
     if (!openState) focusRestorer.capture();
     const seq = ++openSeq;
-    draft = clinical.buildOrderPatientDraft(att, session);
+    const nextDraft = clinical.buildOrderPatientDraft(att, session);
+    draft = nextDraft;
     blankMode = false;
-    editingPatient = !draft.birthDate || !draft.diagnosis;
-    procedencia = draft.procedencia || "Policlínico";
+    editingPatient = !nextDraft.birthDate || !nextDraft.diagnosis;
+    procedencia = nextDraft.procedencia || "Policlínico";
     fonasaLevel = "";
     prais = false;
     previsionTouched = false;
     otros = "";
-    medico = draft.physician || "";
+    medico = nextDraft.physician || "";
     copies = 1;
     searchQuery = "";
     editingGroup = false;

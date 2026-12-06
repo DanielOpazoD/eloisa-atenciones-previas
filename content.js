@@ -951,7 +951,9 @@
 
   let lastSessionFingerprint = "";
   let lastActivePatientFp = "";
+  /** @type {ReturnType<typeof setInterval> | null} */
   let sessionPollTimer = null;
+  /** @type {(() => void) | null} */
   let disposeActivePatientSync = null;
 
   function teardownZombieRuntime() {

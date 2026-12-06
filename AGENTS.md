@@ -21,7 +21,7 @@ Principio rector: **máxima fidelidad clínica, seguridad fail-closed y simplici
 
 | Capa | Ubicación | Sistema de módulos | Responsabilidad |
 | :--- | :--- | :---: | :--- |
-| **Pestaña Eloísa** | `content.js`, `inpage/*.js` | Classic IIFE | Token Rayen confinado, puente same-origin y aceleradores in-page (1 `MutationObserver` en `inpage/dom.js`). |
+| **Pestaña Eloísa** | `content.js`, `inpage/*.js`, `lib/rayen-catalogs.js` | Classic IIFE | Token Rayen confinado, puente same-origin, catálogos de fármacos/CIE-10 y aceleradores in-page (1 `MutationObserver` en `inpage/dom.js`). |
 | **Service Worker MV3** | `background.js`, `lib/{lru,rayen-contracts,mmrad,syslab}.js`, `lib/ai/providers.js` | Classic (`importScripts`) | Selección de pestaña, auto-inyección, keepalive MV3 y gateways HTTPS opcionales (IA, MMRAD, SYSLAB) con guard PHI independiente. |
 | **Dominio Clínico Puro** | `lib/clinical/*.js` (fachada: `lib/clinical/index.js`) | Native ESM | Normalización, recetas, citas, documentos, filtros, resúmenes, desidentificación, `ClinicalCaseV1`, órdenes y generador de documentos. Cero DOM, cero red. |
 | **Side Panel UI** | `sidepanel.js`, `ui/*.js`, `styles/*.css` | Native ESM | `bridge.js` (MV3), `store.js` (estado), `dom.js` (render), `doc-menus.js`, bóvedas cifradas (`encrypted-vault.js`, `ai-key-vault.js`), vistas y modales clínicos. |
@@ -46,7 +46,7 @@ Ver [docs/ARCHITECTURE_MAP.md](docs/ARCHITECTURE_MAP.md) para el catálogo compl
 Ejecuta esta batería antes de cada commit o PR (`.github/workflows/ci.yml` ejecuta exactamente este mismo script):
 
 ```bash
-./scripts/check.sh            # manifiesto, sintaxis, 4 compuertas de higiene, tsc (global + strict) y tests
+./scripts/check.sh            # manifiesto, sintaxis, 4 compuertas de higiene, tsc (100% strictNullChecks) y tests
 ./scripts/check.sh --coverage # mismo flujo + reporte nativo de cobertura por archivo/rama
 ```
 

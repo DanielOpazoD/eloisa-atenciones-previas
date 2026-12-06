@@ -527,6 +527,7 @@ export function createDocumentSheetView({
     if (!snippet?.text) return;
     const current = getDraft();
     const doc = getCurrentDoc();
+    /** @type {any} */
     let target = null;
     for (const prefKey of snippet.preferredSectionKeys || []) {
       target = doc.sections.find((sec) => sec.key === prefKey) || null;

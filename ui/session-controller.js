@@ -20,7 +20,7 @@ const { ACTIONS, ERROR_CODES } = Contracts;
  *   patientExtras: any,
  *   followPatientController: any,
  *   closeAllModals: (opts?: { except?: any, includePdf?: boolean }) => void,
- *   onClearExtraCaches?: () => void,
+ *   onClearExtraCaches?: (() => void) | null,
  *   showToast: (msg: string) => void,
  *   delay?: (ms: number) => Promise<void>,
  *   now?: () => number,
@@ -231,6 +231,7 @@ export function createSessionController({
     }, intervalMs);
   }
 
+  /** @param {{ onPageHide?: (() => void) | null }} [opts] */
   function bindLifecycleEvents({ onPageHide = null } = {}) {
     if (win && typeof win.addEventListener === "function") {
       win.addEventListener("pagehide", () => {

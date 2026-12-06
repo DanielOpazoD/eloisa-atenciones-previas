@@ -59,11 +59,8 @@ node -e '
   }
 '
 
-echo "[4/5] Running static typecheck (JSDoc + checkJs, zero build step)..."
+echo "[4/5] Running static typecheck (JSDoc + checkJs + 100% strictNullChecks, zero build step)..."
 npx --yes -p typescript tsc -p jsconfig.json --noEmit
-if [ -f "jsconfig.strict.json" ]; then
-  npx --yes -p typescript tsc -p jsconfig.strict.json --noEmit
-fi
 
 echo "[5/5] Running unit tests..."
 if [ "$WITH_COVERAGE" -eq 1 ]; then

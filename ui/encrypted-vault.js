@@ -282,7 +282,8 @@ export function createEncryptedVault({
   }
 
   async function getOrCreateMasterKey() {
-    if (!isCryptoAvailable()) return null;
+    if (!cryptoApi || !isCryptoAvailable()) return null;
+    const cryptoRef = cryptoApi;
     if (cachedMasterKey) return cachedMasterKey;
     if (masterKeyPromise) return masterKeyPromise;
 
@@ -293,7 +294,7 @@ export function createEncryptedVault({
           cachedMasterKey = existing;
           return existing;
         }
-        const generated = await cryptoApi.subtle.generateKey(
+        const generated = await cryptoRef.subtle.generateKey(
           { name: "AES-GCM", length: 256 },
           false,
           ["encrypt", "decrypt"]
@@ -369,7 +370,7 @@ export function createEncryptedVault({
       }
 
       const key = await getOrCreateMasterKey();
-      if (!key) return null;
+      if (!key || !cryptoApi) return null;
 
       const ivBytes = rec.iv instanceof Uint8Array ? rec.iv : new Uint8Array(rec.iv);
       const cipherBytes =
@@ -442,7 +443,7 @@ export function createEncryptedVault({
         if (!scopeOk) return false;
 
         const key = await getOrCreateMasterKey();
-        if (!key) return false;
+        if (!key || !cryptoApi) return false;
 
         // Preserve previously cached slice (detail or fullAttention) for the same immutable encounter
         let mergedDetail = payload.detail ?? null;

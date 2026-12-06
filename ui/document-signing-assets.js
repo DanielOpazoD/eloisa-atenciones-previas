@@ -157,7 +157,7 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
       }),
     setDefault: (scope, kind, variant, assetId) =>
       accessProfile(scope, (profile) => {
-        const asset = profile.assets.find((item) => item.id === assetId);
+        const asset = profile.assets.find((item) => item.id === assetId) ?? null;
         if (!isDocumentImageAllowed(asset, kind, variant)) {
           throw new Error("La imagen ya no está disponible para esta versión.");
         }

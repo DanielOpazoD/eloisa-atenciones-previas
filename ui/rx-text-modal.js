@@ -11,7 +11,7 @@ import { el, svgIcon, createFocusRestorer } from "./dom.js";
  *   clinical: any,
  *   onCopy: (text: string, toastMsg: string) => void | Promise<void>,
  *   onPrintPdf?: (docs: any[]) => void,
- *   getLatestAttention?: (attId: number) => any,
+ *   getLatestAttention?: ((attId: number) => any) | null,
  * }} opts
  */
 export function createRxTextModal({
@@ -31,7 +31,7 @@ export function createRxTextModal({
   let copyMode = "inline";
 
   function isOpen() {
-    return openFlag && Boolean(modalEl) && !modalEl.classList.contains("hidden");
+    return openFlag && Boolean(modalEl && !modalEl.classList.contains("hidden"));
   }
 
   function close() {
@@ -380,6 +380,7 @@ export function createRxTextModal({
     }
   }
 
+  /** @param {any} [updatedAtt] */
   function refreshIfOpen(updatedAtt = null) {
     if (!openFlag || !currentAtt) return;
     if (updatedAtt && updatedAtt.id !== currentAtt.id) return;

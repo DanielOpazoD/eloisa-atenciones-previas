@@ -67,6 +67,7 @@ export function createExalabModal({
     focus.restore();
   }
 
+  /** @param {any} [att] */
   function open(att = null) {
     close();
     focus.capture();

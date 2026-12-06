@@ -531,17 +531,20 @@
       let strip = /** @type {HTMLElement|null} */ (existing);
       if (!strip || strip.parentNode !== host) {
         if (strip) strip.remove();
-        strip = makeEl(doc, "div", {
+        const createdStrip = makeEl(doc, "div", {
           className: "eap-ux-preclose",
           dataset: { eapPreclose: "1" },
           title: "Semáforo pre-cierre (clic para ir a cada sección)",
         });
+        strip = createdStrip;
         if (closeBtn && typeof host.insertBefore === "function") {
-          host.insertBefore(strip, closeBtn);
+          host.insertBefore(createdStrip, closeBtn);
         } else {
-          host.appendChild(strip);
+          host.appendChild(createdStrip);
         }
       }
+
+      if (!strip) return false;
 
       const items = [
         { key: "anamnesis", label: "Anamnesis", ok: readiness.anamnesis.ok, required: true, anchor: readiness.anamnesis.anchor },
@@ -602,6 +605,7 @@
     }
 
     // --- Quick Navigation Command Palette (Ctrl/Cmd + K) ---
+    /** @type {HTMLElement | null} */
     let paletteOverlay = null;
     let paletteOpen = false;
     let paletteQuery = "";
@@ -726,18 +730,19 @@
     function ensurePaletteOverlay() {
       if (!doc || !doc.body) return null;
       if (paletteOverlay && paletteOverlay.parentNode) return paletteOverlay;
-      paletteOverlay = makeEl(doc, "div", {
+      const overlay = makeEl(doc, "div", {
         id: "eapQuickNavOverlay",
         className: "eap-rc-overlay eap-rc-hidden",
         role: "dialog",
         "aria-modal": "true",
         "aria-label": "Navegación rápida en Eloísa",
         onClick: (e) => {
-          if (e.target === paletteOverlay) closeQuickNav();
+          if (e.target === overlay) closeQuickNav();
         },
       });
-      doc.body.appendChild(paletteOverlay);
-      return paletteOverlay;
+      paletteOverlay = overlay;
+      doc.body.appendChild(overlay);
+      return overlay;
     }
 
     function openQuickNav() {
@@ -751,7 +756,9 @@
       renderPalette();
     }
 
+    /** @type {HTMLInputElement | null} */
     let paletteInputEl = null;
+    /** @type {HTMLElement | null} */
     let paletteListEl = null;
 
     function closeQuickNav() {
@@ -806,7 +813,7 @@
       if (!paletteOpen || !paletteOverlay || !doc) return;
 
       if (!paletteInputEl || !paletteListEl) {
-        paletteInputEl = makeEl(doc, "input", {
+        const inputEl = /** @type {HTMLInputElement} */ (makeEl(doc, "input", {
           className: "eap-rc-input eap-ux-palette-input",
           type: "search",
           placeholder: "Ir a sección o acción en Eloísa… (↑↓ Enter · Esc)",
@@ -839,17 +846,19 @@
               closeQuickNav();
             }
           },
-        });
-        paletteInputEl.value = paletteQuery;
+        }));
+        inputEl.value = paletteQuery;
+        paletteInputEl = inputEl;
 
-        paletteListEl = makeEl(doc, "div", { className: "eap-ux-palette-list" });
+        const listEl = makeEl(doc, "div", { className: "eap-ux-palette-list" });
+        paletteListEl = listEl;
         const modal = makeEl(doc, "div", { className: "eap-rc-modal eap-ux-palette-modal" }, [
-          makeEl(doc, "div", { className: "eap-ux-palette-head" }, [paletteInputEl]),
-          paletteListEl,
+          makeEl(doc, "div", { className: "eap-ux-palette-head" }, [inputEl]),
+          listEl,
         ]);
         paletteOverlay.replaceChildren(modal);
-        if (typeof paletteInputEl.focus === "function") {
-          paletteInputEl.focus();
+        if (typeof inputEl.focus === "function") {
+          inputEl.focus();
         }
       }
 
@@ -889,7 +898,9 @@
       syncPreCloseIndicator();
     }
 
+    /** @type {(() => void) | null} */
     let unsubscribeDomSync = null;
+    /** @type {(() => void) | null} */
     let unsubscribePrefsSync = null;
 
     function start() {

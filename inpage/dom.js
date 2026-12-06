@@ -55,6 +55,13 @@
     }
   }
 
+  /**
+   * @param {any} target
+   * @param {string} type
+   * @param {string} [CtorName]
+   * @param {Record<string, any>} [init]
+   * @param {any} [win]
+   */
   function dispatchSafeEvent(target, type, CtorName = "Event", init = {}, win = null) {
     if (!target) return;
     const hostWin = win || (typeof window !== "undefined" ? window : null);
@@ -322,6 +329,7 @@
       })
       .catch(() => {});
 
+    /** @type {((changes: any, areaName: any) => void) | null} */
     let listener = null;
     if (typeof api.storage.onChanged?.addListener === "function") {
       listener = (changes, areaName) => {
@@ -594,17 +602,20 @@
       state = { el: null, timer: null };
       toastRegistry.set(doc, state);
     }
-    if (!state.el || !state.el.parentNode) {
-      state.el = makeEl(doc, "div", {
+    let toastEl = state.el;
+    if (!toastEl || !toastEl.parentNode) {
+      toastEl = makeEl(doc, "div", {
         id: "eapUxToast",
         className: "eap-ux-toast eap-rc-hidden",
         role: "status",
         "aria-live": "polite",
       });
-      doc.body.appendChild(state.el);
+      state.el = toastEl;
+      doc.body.appendChild(toastEl);
     }
-    state.el.textContent = String(message);
-    state.el.classList.remove("eap-rc-hidden");
+    if (!toastEl) return;
+    toastEl.textContent = String(message);
+    toastEl.classList.remove("eap-rc-hidden");
     if (state.timer) clearTimeout(state.timer);
     state.timer = setTimeout(() => {
       if (state.el) state.el.classList.add("eap-rc-hidden");

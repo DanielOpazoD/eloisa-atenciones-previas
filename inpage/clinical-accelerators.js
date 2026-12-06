@@ -495,6 +495,7 @@
 
       // 4. CIE-10 autocomplete (#diagnosis)
       const queries = buildDiagnosisSearchQueries(dx);
+      /** @type {any} */
       let matched = null;
 
       const searchOnce = async (q) => {
@@ -555,6 +556,7 @@
     }
 
     // --- Dx Modal UI State ---
+    /** @type {HTMLElement | null} */
     let dxOverlay = null;
     let dxModalOpen = false;
     let dxLoading = false;
@@ -569,6 +571,7 @@
     let dxStateOverride = ""; // "" = keep previous
     let dxSelectedKeys = new Set();
     let dxExisting = { codes: new Set(), labels: new Set() };
+    /** @type {any[] | null} */
     let dxRunSummary = null;
     let dxFocusedKey = "";
 
@@ -714,18 +717,19 @@
     function ensureDxOverlay() {
       if (!doc || !doc.body) return null;
       if (dxOverlay && dxOverlay.parentNode) return dxOverlay;
-      dxOverlay = makeEl(doc, "div", {
+      const overlay = makeEl(doc, "div", {
         id: "eapDxCopyOverlay",
         className: "eap-rc-overlay eap-rc-hidden",
         role: "dialog",
         "aria-modal": "true",
         "aria-label": "Copiar diagnósticos previos",
         onClick: (e) => {
-          if (e.target === dxOverlay && !dxRunning) closeDxModal();
+          if (e.target === overlay && !dxRunning) closeDxModal();
         },
       });
-      doc.body.appendChild(dxOverlay);
-      return dxOverlay;
+      dxOverlay = overlay;
+      doc.body.appendChild(overlay);
+      return overlay;
     }
 
     function closeDxModal() {
@@ -1074,7 +1078,9 @@
       );
 
       if (dxFocusedKey) {
-        const inp = dxOverlay.querySelector(`[data-eap-dx="${dxFocusedKey}"]`);
+        const inp = /** @type {HTMLInputElement | null} */ (
+          dxOverlay.querySelector(`[data-eap-dx="${dxFocusedKey}"]`)
+        );
         if (inp && typeof inp.focus === "function") {
           inp.focus();
           if (typeof inp.setSelectionRange === "function" && typeof inp.value === "string") {
@@ -1126,7 +1132,9 @@
       syncDiagnosisTriggerButton();
     }
 
+    /** @type {(() => void) | null} */
     let unsubscribeDomSync = null;
+    /** @type {(() => void) | null} */
     let unsubscribePrefsSync = null;
 
     function onDocKeydown(e) {

@@ -274,8 +274,9 @@
       const identity = await resolveActivePatientIdentity(session, message);
       if (identity.errorRes) return identity.errorRes;
       let { idUsuario, rutRaw, patientName } = identity;
+      const numericUserId = Number(idUsuario || 0);
 
-      if (!(idUsuario > 0)) {
+      if (!(numericUserId > 0)) {
         return {
           ok: false,
           code: ERROR_CODES.USER_ID_NOT_FOUND,
@@ -287,10 +288,10 @@
       const [farmacosEnUso, spanRes] = await Promise.all([
         fetchSilentRayenGet(
           session,
-          `FichaClinica/FarmacoEnUso/IdUsuario=${encodeURIComponent(idUsuario)}`,
+          `FichaClinica/FarmacoEnUso/IdUsuario=${encodeURIComponent(numericUserId)}`,
           12000
         ),
-        fetchPatientAttentionsSpan(session, idUsuario, message.rangeDays || 540, "prevRecipesHistory"),
+        fetchPatientAttentionsSpan(session, numericUserId, message.rangeDays || 540, "prevRecipesHistory"),
       ]);
 
       if (spanRes.errorRes) return spanRes.errorRes;
@@ -640,6 +641,7 @@
         }
 
         const nodeCandidates = session.nodeId > 0 ? [session.nodeId, 0] : [0];
+        /** @type {any} */
         let lastApiError = null;
         for (const nodeParam of nodeCandidates) {
           const res = await rayenFetch(
@@ -848,8 +850,9 @@
         const identity = await resolveActivePatientIdentity(session, message);
         if (identity.errorRes) return identity.errorRes;
         let { idUsuario, rutRaw, patientName } = identity;
+        const numericUserId = Number(idUsuario || 0);
 
-        if (!(idUsuario > 0)) {
+        if (!(numericUserId > 0)) {
           return {
             ok: false,
             code: ERROR_CODES.USER_ID_NOT_FOUND,
@@ -860,7 +863,7 @@
 
         const spanRes = await fetchPatientAttentionsSpan(
           session,
-          idUsuario,
+          numericUserId,
           message.rangeDays || 730,
           "prevDiagnosesHistory"
         );

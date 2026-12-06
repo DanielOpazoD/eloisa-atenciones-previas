@@ -44,6 +44,7 @@ export function createImagingOrderModal({
 
   const focusRestorer = createFocusRestorer();
   let openState = false;
+  /** @type {any} */
   let draft = null;
   let blankMode = false;
   let editingPatient = false;
@@ -110,7 +111,11 @@ export function createImagingOrderModal({
         });
       templateBufferCache.set(docId, promise);
     }
-    const buf = await templateBufferCache.get(docId);
+    const cachedPromise = templateBufferCache.get(docId);
+    if (!cachedPromise) {
+      throw new Error(`No se pudo cargar la plantilla oficial (${doc.pdf}).`);
+    }
+    const buf = await cachedPromise;
     return buf.slice(0);
   }
 
@@ -749,13 +754,14 @@ export function createImagingOrderModal({
    */
   function open(att, session = null) {
     if (!openState) focusRestorer.capture();
-    draft = clinical.buildOrderPatientDraft(att, session);
+    const nextDraft = clinical.buildOrderPatientDraft(att, session);
+    draft = nextDraft;
     blankMode = false;
     editingPatient = false;
     selectedDoc = "solicitud";
     toolMode = "cross";
     fitMode = "width";
-    physician = draft.physician || "";
+    physician = nextDraft.physician || "";
     printing = false;
     marksByDoc = { solicitud: [], encuesta: [], consentimiento: [] };
     keyboardPoint = { x: 50, y: 50 };
