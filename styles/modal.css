@@ -1306,6 +1306,56 @@
   gap: 6px;
 }
 
+.syslab-table-toggle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.syslab-table-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-200);
+  background: var(--surface-card-soft);
+  color: var(--slate-600);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.syslab-table-toggle-btn:hover,
+.syslab-table-toggle-btn.is-open {
+  border-color: var(--surface-banner-border);
+  background: var(--teal-50);
+  color: var(--teal-700);
+}
+
+.syslab-abnormal-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--red-100);
+  background: var(--red-100);
+  color: var(--red-700);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.syslab-abnormal-chip:hover {
+  filter: brightness(0.97);
+}
+
 .syslab-seg-group {
   display: inline-flex;
   align-items: center;

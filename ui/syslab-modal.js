@@ -152,6 +152,8 @@ export function createSyslabModal({
   /** @type {Set<string>} */
   let expandedOrderKeys = new Set();
   /** @type {Set<string>} */
+  let expandedTableKeys = new Set();
+  /** @type {Set<string>} */
   let loadingDetailKeys = new Set();
   /** @type {Set<string>} */
   let loadingQuickCopyKeys = new Set();
@@ -195,6 +197,7 @@ export function createSyslabModal({
     detailsCache.clear();
     orders = [];
     expandedOrderKeys = new Set();
+    expandedTableKeys = new Set();
     loadingDetailKeys = new Set();
     loadingQuickCopyKeys = new Set();
     loadingPdfKeys = new Set();
@@ -1001,14 +1004,28 @@ export function createSyslabModal({
 
     const compactText = buildSyslabUltraCompactText(order, detail);
     const detailedListText = buildSyslabOrderClipboardText(order, detail);
-    const essentialList = prepared.filter((f) => f.essential);
-    const abnormalList = prepared.filter((f) => f.status === "high" || f.status === "low");
+    const essentialList = prepared.filter((f) => f.essential && !f.suppressed);
+    const nonSuppressedList = prepared.filter((f) => !f.suppressed);
+    const abnormalList = prepared.filter(
+      (f) => !f.suppressed && (f.status === "high" || f.status === "low")
+    );
+    const hasUrineRatio = prepared.some(
+      (f) => f.canonicalAnalysis === "RAC" || f.canonicalAnalysis === "RPC"
+    );
+    const hasOnlySuppressedUrine =
+      !compactText &&
+      nonSuppressedList.length === 0 &&
+      !hasUrineRatio &&
+      prepared.some((f) => f.suppressed && f.specimen === "urine");
+    const tableExpanded = (!compactText && !hasOnlySuppressedUrine) || expandedTableKeys.has(k);
 
     const visibleRows =
       detailViewFilter === "abnormal"
         ? abnormalList
-        : detailViewFilter === "essential" && essentialList.length > 0
-          ? essentialList
+        : detailViewFilter === "essential"
+          ? essentialList.length > 0
+            ? essentialList
+            : nonSuppressedList
           : prepared;
 
     const summaryCard = compactText
@@ -1048,63 +1065,117 @@ export function createSyslabModal({
         ])
       : null;
 
-    const tableRows = visibleRows.map((f) => {
-      const flagText = f.status === "high" ? " ↑" : f.status === "low" ? " ↓" : "";
-      const unitOut = f.cleanUnit === "%" ? "%" : f.cleanUnit ? ` ${f.cleanUnit}` : "";
-      const valDisplay = `${f.result}${unitOut}${flagText}`.trim();
-      const rowTone = f.status === "high" || f.status === "low" ? `is-${f.status}` : "";
-      const nameExtra =
-        f.specimen === "urine" && !/orina/i.test(f.canonicalAnalysis) ? " (orina)" : "";
+    const urinePdfHint = hasOnlySuppressedUrine
+      ? el("div", {
+          className: "syslab-pending-note",
+          dataset: { syslabUrinePdfHint: "1" },
+          text: "Relación RAC / RPC no viene en el resumen estructurado de SYSLAB — revisa el botón PDF para ver el informe oficial.",
+        })
+      : null;
 
-      return el("tr", { className: rowTone }, [
-        el("td", {
-          className: "syslab-col-name",
-          text: `${f.canonicalAnalysis}${nameExtra}`,
-          title: f.section || undefined,
-        }),
-        el("td", {
-          className: `syslab-col-val${rowTone ? ` ${rowTone}` : ""}`,
-          text: valDisplay || "—",
-        }),
-        el("td", { className: "syslab-col-ref" }, [
-          f.qualitative
-            ? el("span", { className: "badge badge-slate", text: f.refValue || "Cualit." })
-            : f.refValue || "—",
+    const tableToggleBar =
+      compactText || hasOnlySuppressedUrine
+        ? el("div", { className: "syslab-table-toggle-bar" }, [
+            el("button", {
+              className: `syslab-table-toggle-btn${tableExpanded ? " is-open" : ""}`,
+              type: "button",
+              dataset: { syslabAction: "toggle-table" },
+              "aria-expanded": String(tableExpanded),
+              text: tableExpanded
+                ? "▾ Ocultar tabla de resultados"
+                : `▸ Ver tabla de resultados (${essentialList.length || nonSuppressedList.length || prepared.length})`,
+              onClick: () => {
+                if (expandedTableKeys.has(k)) expandedTableKeys.delete(k);
+                else expandedTableKeys.add(k);
+                render();
+              },
+            }),
+            !tableExpanded &&
+              abnormalList.length > 0 &&
+              el("button", {
+                className: "syslab-abnormal-chip",
+                type: "button",
+                dataset: { syslabAction: "open-table-abnormal" },
+                title: "Desplegar únicamente los resultados fuera de rango",
+                text: `↑↓ ${abnormalList.length} alterado${abnormalList.length === 1 ? "" : "s"}`,
+                onClick: () => {
+                  expandedTableKeys.add(k);
+                  detailViewFilter = "abnormal";
+                  render();
+                },
+              }),
+          ])
+        : null;
+
+    const tableSectionNodes = [];
+    if (tableExpanded) {
+      const tableRows = visibleRows.map((f) => {
+        const flagText = f.status === "high" ? " ↑" : f.status === "low" ? " ↓" : "";
+        const unitOut = f.cleanUnit === "%" ? "%" : f.cleanUnit ? ` ${f.cleanUnit}` : "";
+        const valDisplay = `${f.result}${unitOut}${flagText}`.trim();
+        const rowTone = f.status === "high" || f.status === "low" ? `is-${f.status}` : "";
+        const nameExtra =
+          f.specimen === "urine" && !/orina/i.test(f.canonicalAnalysis) ? " (orina)" : "";
+
+        return el("tr", { className: rowTone }, [
+          el("td", {
+            className: "syslab-col-name",
+            text: `${f.canonicalAnalysis}${nameExtra}`,
+            title: f.section || undefined,
+          }),
+          el("td", {
+            className: `syslab-col-val${rowTone ? ` ${rowTone}` : ""}`,
+            text: valDisplay || "—",
+          }),
+          el("td", { className: "syslab-col-ref" }, [
+            f.qualitative
+              ? el("span", { className: "badge badge-slate", text: f.refValue || "Cualit." })
+              : f.refValue || "—",
+          ]),
+        ]);
+      });
+
+      tableSectionNodes.push(
+        el("div", { className: "syslab-detail-toolbar" }, [
+          buildFilterPills(
+            detailViewFilter,
+            {
+              totalCount: prepared.length,
+              essentialCount: essentialList.length || nonSuppressedList.length,
+              abnormalCount: abnormalList.length,
+            },
+            (nextMode) => {
+              detailViewFilter = nextMode;
+              render();
+            }
+          ),
         ]),
-      ]);
-    });
+        visibleRows.length === 0
+          ? el("div", {
+              className: "mmrad-empty-note",
+              text:
+                detailViewFilter === "abnormal"
+                  ? "Todos los resultados de esta orden están dentro de rango."
+                  : "Sin parámetros esenciales visibles (usa 'Todos' para ver filas ocultas).",
+            })
+          : el("table", { className: "syslab-table", dataset: { syslabTable: "1" } }, [
+              el("thead", {}, [
+                el("tr", {}, [
+                  el("th", { text: "Parámetro" }),
+                  el("th", { text: "Resultado" }),
+                  el("th", { text: "Ref." }),
+                ]),
+              ]),
+              el("tbody", {}, tableRows),
+            ])
+      );
+    }
 
     return el("div", { className: "syslab-detail-box", dataset: { syslabDetail: "1" } }, [
       summaryCard,
-      el("div", { className: "syslab-detail-toolbar" }, [
-        buildFilterPills(
-          detailViewFilter,
-          {
-            totalCount: prepared.length,
-            essentialCount: essentialList.length || prepared.length,
-            abnormalCount: abnormalList.length,
-          },
-          (nextMode) => {
-            detailViewFilter = nextMode;
-            render();
-          }
-        ),
-      ]),
-      visibleRows.length === 0
-        ? el("div", {
-            className: "mmrad-empty-note",
-            text: "Todos los resultados de esta orden están dentro de rango.",
-          })
-        : el("table", { className: "syslab-table" }, [
-            el("thead", {}, [
-              el("tr", {}, [
-                el("th", { text: "Parámetro" }),
-                el("th", { text: "Resultado" }),
-                el("th", { text: "Ref." }),
-              ]),
-            ]),
-            el("tbody", {}, tableRows),
-          ]),
+      urinePdfHint,
+      tableToggleBar,
+      ...tableSectionNodes,
     ]);
   }
 
@@ -1545,7 +1616,35 @@ export function createSyslabModal({
 
   function render() {
     if (!openFlag || !modalEl) return;
-    modalEl.replaceChildren(buildHeader(), buildBody());
+    const prevBody = modalEl.querySelector?.(".mmrad-body");
+    const prevScrollTop = prevBody && typeof prevBody.scrollTop === "number" ? prevBody.scrollTop : 0;
+    const activeEl =
+      typeof document !== "undefined" ? /** @type {any} */ (document.activeElement) : null;
+    const filterWasFocused = Boolean(activeEl?.dataset?.syslabInput === "filter");
+    const filterSelStart = filterWasFocused ? activeEl.selectionStart : null;
+    const filterSelEnd = filterWasFocused ? activeEl.selectionEnd : null;
+
+    const nextBody = buildBody();
+    modalEl.replaceChildren(buildHeader(), nextBody);
+
+    if (prevScrollTop > 0 && nextBody && typeof nextBody.scrollTop === "number") {
+      nextBody.scrollTop = prevScrollTop;
+    }
+    if (filterWasFocused) {
+      const nextFilter = /** @type {any} */ (
+        nextBody?.querySelector?.('[data-syslab-input="filter"]')
+      );
+      if (nextFilter && typeof nextFilter.focus === "function") {
+        nextFilter.focus();
+        if (
+          typeof filterSelStart === "number" &&
+          typeof filterSelEnd === "number" &&
+          typeof nextFilter.setSelectionRange === "function"
+        ) {
+          nextFilter.setSelectionRange(filterSelStart, filterSelEnd);
+        }
+      }
+    }
   }
 
   async function open(att, session = null) {
@@ -1564,6 +1663,7 @@ export function createSyslabModal({
     if (rutChanged) {
       orders = [];
       expandedOrderKeys = new Set();
+      expandedTableKeys = new Set();
       loadingDetailKeys = new Set();
       loadingQuickCopyKeys = new Set();
       loadingPdfKeys = new Set();
