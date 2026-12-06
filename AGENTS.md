@@ -27,7 +27,7 @@ Principio rector: **máxima fidelidad clínica, seguridad fail-closed y simplici
 | **Side Panel UI** | `sidepanel.js`, `ui/*.js`, `styles/*.css` | Native ESM | `bridge.js` (MV3), `store.js` (estado), `dom.js` (render), `doc-menus.js`, bóvedas cifradas (`encrypted-vault.js`, `ai-key-vault.js`), vistas y modales clínicos. |
 | **Pruebas** | `tests/*.test.mjs`, `tests/helpers/fake-dom.mjs` | Native ESM (`node:test`) | Suite completa sin frameworks externos (~1,6 s, incluye Web Crypto real en Node 22). |
 
-Ver [docs/ARCHITECTURE_MAP.md](docs/ARCHITECTURE_MAP.md) para el catálogo completo de archivos y contratos JSON de lectura/escritura de Rayen.
+Ver [docs/ARCHITECTURE_MAP.md](docs/ARCHITECTURE_MAP.md) para el catálogo completo de archivos y contratos JSON de Rayen, y [docs/DECISIONS.md](docs/DECISIONS.md) para los ADRs del *porqué* de cada decisión estructural.
 
 ---
 
@@ -41,29 +41,16 @@ Ver [docs/ARCHITECTURE_MAP.md](docs/ARCHITECTURE_MAP.md) para el catálogo compl
 
 ---
 
-## 4. Comandos Exactos de Validación Local (Idénticos a CI)
+## 4. Comando Único de Validación Local (Idéntico a CI)
 
-Ejecuta esta batería antes de cada commit o PR:
+Ejecuta esta batería antes de cada commit o PR (`.github/workflows/ci.yml` ejecuta exactamente este mismo script):
 
 ```bash
-# 1. Manifiesto + sintaxis de todos los scripts
-node -e 'JSON.parse(require("fs").readFileSync("manifest.json", "utf8"))'
-node --check background.js content.js lib/lru.js lib/rayen-contracts.js lib/mmrad.js lib/syslab.js
-for f in inpage/*.js lib/ai/*.js lib/clinical/*.js ui/*.js; do node --check "$f"; done
-node --input-type=module --check < sidepanel.js
-
-# 2. Compuertas de higiene arquitectónica y seguridad
-! git grep -nE '(\.innerHTML[[:space:]]*=|\.outerHTML[[:space:]]*=|document\.write[[:space:]]*\(|(^|[^a-zA-Z0-9_])eval[[:space:]]*\(|new[[:space:]]+Function[[:space:]]*\()' -- '*.js' 'inpage/*.js' 'lib/*.js' 'lib/ai/*.js' 'lib/clinical/*.js' 'ui/*.js'
-! git grep -nE '(^|[^a-zA-Z0-9_])chrome\.' -- sidepanel.js 'ui/*.js' 'lib/clinical/*.js' ':!ui/bridge.js'
-! git grep -nE '(^|[^a-zA-Z0-9_])state\.[a-zA-Z0-9_]+([[:space:]]*=[^=]|\.(set|delete|add|clear|push|splice)[[:space:]]*\()' -- sidepanel.js 'ui/*.js' ':!ui/store.js'
-
-# 3. Tipado estático JSDoc (global + strictNullChecks en núcleo) + Suite completa
-npx --yes -p typescript tsc -p jsconfig.json --noEmit
-npx --yes -p typescript tsc -p jsconfig.strict.json --noEmit
-node --test tests/*.test.mjs
+./scripts/check.sh            # manifiesto, sintaxis, 4 compuertas de higiene, tsc (global + strict) y tests
+./scripts/check.sh --coverage # mismo flujo + reporte nativo de cobertura por archivo/rama
 ```
 
-> Nota: usa `npx --yes -p typescript tsc` (NO `npx tsc`, que intenta bajar otro paquete).
+> Nota: `scripts/check.sh` invoca `npx --yes -p typescript tsc` (nunca `npx tsc`, que intenta descargar otro paquete).
 
 ---
 
