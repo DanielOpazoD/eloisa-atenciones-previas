@@ -864,3 +864,262 @@ test("list-view and detail-view show OA ▾ dropdown menu for multiple OAs (with
     env.restore();
   }
 });
+
+test("All 5 tags (Rx, OA, IC, Ex, Adj) render individual-print dropdowns when >1 file across list, detail, and timeline", () => {
+  const env = installUiEnv();
+  try {
+    const store = createStore({ LruCache, RequestGate, clinical });
+    store.applyMyAttentionsResult({
+      session: { loggedIn: true, fnpId: 100001 },
+      activePatient: null,
+      rawAttentions: [
+        {
+          Id: 601,
+          IdCita: 6010,
+          IdNodo: 5576,
+          IdUsuario: 88001,
+          Fecha: "20261205 112000",
+          Paciente: "PACIENTE SINTETICO MULTI",
+          Rut: "12345678-5",
+          Edad: "54 años",
+          Recetas: [
+            { Id: 8101, Tipo: "Otras Crónicas", Estado: "Emitida", EsExterna: false },
+            { Id: 8102, Tipo: "Otras Crónicas", Estado: "Emitida", EsExterna: false },
+          ],
+          OrdenAtencionInterna: [
+            { Id: 8201, Motivo: "Control Medicina Interna", FechaSugerida: "20270110" },
+            { Id: 8202, Motivo: "Control Nutrición", FechaSugerida: "20270120" },
+          ],
+          EspecialidadesDerivadas: [
+            { Id: 8301, Descripcion: "Cardiología" },
+            { Id: 8302, Descripcion: "Gastroenterología" },
+          ],
+          ExamenesSolicitados: [
+            { Id: 8401, Descripcion: "Perfil bioquímico" },
+            { Id: 8402, Descripcion: "Hemograma completo" },
+          ],
+          ArchivosAdjunto: [
+            { NombreArchivo: "INFORME_EDA_2026.pdf", PathAzure: "att_eda_601.pdf" },
+          ],
+        },
+      ],
+      hitCap: false,
+    });
+    store.pinAttention(601);
+
+    // Patient extras include 1 encounter-matched GestorDocumento attachment (IdAtencion: 601)
+    // AND 1 patient-wide ficha attachment (IdAtencion: 0)
+    const cachedExtras = {
+      attachments: clinical.normalizePatientAttachments([
+        {
+          Id: 951,
+          IdAtencion: 601,
+          IdNodo: 5576,
+          IdUsuario: 88001,
+          NombreArchivo: "HOLTER_DE_PRESION_MAPA.pdf",
+          PathAzure: "att_mapa_601.pdf",
+          Fecha: "20261205 110000",
+          Origen: "Cardiología",
+          TamanoArchivo: 220,
+        },
+        {
+          Id: 952,
+          IdAtencion: 0,
+          IdNodo: 5576,
+          IdUsuario: 88001,
+          NombreArchivo: "INFORME_ECOCARDIOGRAMA_2026.pdf",
+          PathAzure: "att_eco_ficha.pdf",
+          Fecha: "20261110 093000",
+          Origen: "Cardiología",
+          TamanoArchivo: 380,
+        },
+      ]),
+    };
+
+    const listDom = {
+      attentionList: createFakeElement("div"),
+      listLoading: createFakeElement("div"),
+      listLoadingText: createFakeElement("span"),
+      listCapWarning: createFakeElement("div"),
+      listError: createFakeElement("div"),
+      resultCount: createFakeElement("span"),
+    };
+    const listOpenedGroups = [];
+    const listRxTexts = [];
+    const listOpenedAttachments = [];
+
+    const listView = createListView({
+      dom: listDom,
+      store,
+      clinical,
+      callbacks: {
+        onPin: () => {},
+        onExpand: () => {},
+        onOpenDocGroup: (_att, docs) => listOpenedGroups.push(docs),
+        onOpenRxText: (_att, docs) => listRxTexts.push(docs),
+        onOpenAttachment: (_att, doc) => listOpenedAttachments.push(doc),
+        getPatientExtras: () => cachedExtras,
+        onTogglePatientGroup: () => {},
+      },
+    });
+    listView.render();
+
+    // List view: ALL 5 tags show dropdown triggers with ▾
+    const rxListBtn = listDom.attentionList.querySelector('[data-rx-list-trigger="601"]');
+    const oaListBtn = listDom.attentionList.querySelector('[data-doc-list-trigger="orden:601"]');
+    const icListBtn = listDom.attentionList.querySelector('[data-doc-list-trigger="interconsulta:601"]');
+    const exListBtn = listDom.attentionList.querySelector('[data-doc-list-trigger="examen:601"]');
+    const adjListBtn = listDom.attentionList.querySelector('[data-attach-list-trigger="601"]');
+    assert.equal(rxListBtn?.textContent, "Rx ▾");
+    assert.equal(oaListBtn?.textContent, "OA ▾");
+    assert.equal(icListBtn?.textContent, "IC ▾");
+    assert.equal(exListBtn?.textContent, "Ex ▾");
+    assert.equal(adjListBtn?.textContent, "Adj ▾");
+
+    // Multi-Rx popover lists quick text, disambiguated individual recipes (#1 / #2), and Imprimir todas (2)
+    rxListBtn.click();
+    const rxPop = env.fakeDoc.body.querySelector(".list-doc-popover");
+    assert.ok(rxPop, "Multi-Rx list popover must open");
+    const rxPopText = collectText(rxPop);
+    assert.ok(rxPopText.includes("Ver texto rápido (sin PDF)"));
+    assert.ok(rxPopText.includes("#1"));
+    assert.ok(rxPopText.includes("#2"));
+    assert.ok(rxPopText.includes("Imprimir todas (2)"));
+    rxPop.querySelector('[data-rx-menu-item="8102"]').click();
+    assert.equal(listOpenedGroups.length, 1);
+    assert.equal(listOpenedGroups[0].length, 1);
+    assert.equal(listOpenedGroups[0][0].id, 8102);
+
+    // Multi-IC & Multi-Ex popovers open single doc cleanly
+    icListBtn.click();
+    const icPop = env.fakeDoc.body.querySelector(".list-doc-popover");
+    assert.ok(collectText(icPop).includes("Gastroenterología"));
+    icPop.querySelector('[data-doc-menu-item="8302"]').click();
+    assert.equal(listOpenedGroups.length, 2);
+    assert.equal(listOpenedGroups[1][0].id, 8302);
+
+    exListBtn.click();
+    const exPop = env.fakeDoc.body.querySelector(".list-doc-popover");
+    assert.ok(collectText(exPop).includes("Hemograma completo"));
+    exPop.querySelector('[data-doc-menu-item="8402"]').click();
+    assert.equal(listOpenedGroups.length, 3);
+    assert.equal(listOpenedGroups[2][0].id, 8402);
+
+    // List Adj popover includes encounter-matched GestorDocumento attachment (Holter de presión) + EDA, NOT ficha IdAtencion=0
+    adjListBtn.click();
+    const adjPop = env.fakeDoc.body.querySelector(".list-doc-popover");
+    const adjPopText = collectText(adjPop);
+    assert.ok(adjPopText.includes("Endoscopía alta (EDA)"));
+    assert.ok(adjPopText.includes("Holter de presión"));
+    assert.equal(adjPopText.includes("Ecocardiograma"), false, "Encounter row must not claim ficha-only attachment");
+    adjPop.querySelector('[data-attach-menu-item="att_mapa_601.pdf"]').click();
+    assert.equal(listOpenedAttachments.length, 1);
+    assert.equal(listOpenedAttachments[0].pathAzure, "att_mapa_601.pdf");
+
+    // Detail view: ALL 5 tags show uniform (N) ▾ chips including Rx (2) ▾ and Adj (3) ▾ (with ficha attachment!)
+    const detailDom = {
+      detailEmpty: createFakeElement("div"),
+      detailContentWrap: createFakeElement("div"),
+      detailBody: createFakeElement("div"),
+    };
+    const detailSingleDocs = [];
+    const detailDocGroups = [];
+    const detailRxTexts = [];
+    const detailAttachments = [];
+    const detailView = createDetailView({
+      dom: detailDom,
+      store,
+      clinical,
+      callbacks: {
+        onCopy: () => {},
+        onOpenHistory: () => {},
+        onPrintOption: () => {},
+        onClinicalAction: () => {},
+        onOpenDoc: (doc) => detailSingleDocs.push(doc),
+        onOpenDocGroup: (docs) => detailDocGroups.push(docs),
+        onOpenRxText: (_att, docs) => detailRxTexts.push(docs),
+        onOpenAttachment: (_att, doc) => detailAttachments.push(doc),
+        getPatientExtras: () => cachedExtras,
+        onSelectFromTimeline: () => {},
+      },
+    });
+    detailView.render();
+
+    const rxChip = detailDom.detailBody.querySelector(".doc-group-menu-trigger.doc-icon-rx");
+    const oaChip = detailDom.detailBody.querySelector(".doc-group-menu-trigger.doc-icon-oa");
+    const icChip = detailDom.detailBody.querySelector(".doc-group-menu-trigger.doc-icon-ic");
+    const exChip = detailDom.detailBody.querySelector(".doc-group-menu-trigger.doc-icon-ex");
+    const adjChip = detailDom.detailBody.querySelector(".doc-group-menu-trigger.doc-icon-adj");
+    assert.ok(rxChip && collectText(rxChip).includes("Rx") && collectText(rxChip).includes("(2)") && collectText(rxChip).includes("▾"));
+    assert.ok(oaChip && collectText(oaChip).includes("OA") && collectText(oaChip).includes("(2)") && collectText(oaChip).includes("▾"));
+    assert.ok(icChip && collectText(icChip).includes("IC") && collectText(icChip).includes("(2)") && collectText(icChip).includes("▾"));
+    assert.ok(exChip && collectText(exChip).includes("Ex") && collectText(exChip).includes("(2)") && collectText(exChip).includes("▾"));
+    assert.ok(adjChip && collectText(adjChip).includes("Adj") && collectText(adjChip).includes("(3)") && collectText(adjChip).includes("▾"));
+
+    // Pick individual recipe #1 from detail Rx (2) ▾ dropdown
+    rxChip.click();
+    detailDom.detailBody.querySelector('[data-rx-menu-item="8101"]').click();
+    assert.equal(detailSingleDocs.length, 1);
+    assert.equal(detailSingleDocs[0].id, 8101);
+
+    // Pick Imprimir todas (2) from detail Rx (2) ▾ dropdown
+    rxChip.click();
+    rxChip.parentNode.querySelector('[data-doc-menu-action="all"]').click();
+    assert.equal(detailDocGroups.length, 1);
+    assert.equal(detailDocGroups[0].length, 2);
+
+    // Pick ficha attachment from detail top-bar Adj (3) ▾ dropdown (marked "En ficha")
+    adjChip.click();
+    const adjMenuEl = adjChip.parentNode.querySelector('[role="menu"]');
+    assert.ok(collectText(adjMenuEl).includes("En ficha"));
+    assert.ok(collectText(adjMenuEl).includes("Ecocardiograma"));
+    adjMenuEl.querySelector('[data-attach-menu-item="att_eco_ficha.pdf"]').click();
+    assert.equal(detailAttachments.length, 1);
+    assert.equal(detailAttachments[0].pathAzure, "att_eco_ficha.pdf");
+
+    // Timeline view: multi-Rx and multi-Adj dropdowns also list individual files
+    store.enterPatientHistory(store.findAttentionById(601));
+    store.applyPatientHistoryResult({
+      idUsuario: 88001,
+      rawAttentions: [
+        {
+          Id: 601,
+          IdCita: 6010,
+          IdNodo: 5576,
+          IdUsuario: 88001,
+          Fecha: "20261205 112000",
+          Paciente: "PACIENTE SINTETICO MULTI",
+          Rut: "12345678-5",
+          Edad: "54 años",
+          Recetas: [
+            { Id: 8101, Tipo: "Otras Crónicas", Estado: "Emitida", EsExterna: false },
+            { Id: 8102, Tipo: "Retenida", Estado: "Emitida", EsExterna: true },
+          ],
+          ArchivosAdjunto: [
+            { NombreArchivo: "INFORME_EDA_2026.pdf", PathAzure: "att_eda_601.pdf" },
+          ],
+        },
+      ],
+      hitCap: false,
+    });
+    store.togglePatientHistoryView(); // switch to timeline
+    detailView.render();
+
+    const tlRxTrigger = detailDom.detailBody.querySelector(".doc-group-menu-trigger.doc-icon-rx");
+    const tlAdjTrigger = detailDom.detailBody.querySelector(".doc-group-menu-trigger.doc-icon-adj");
+    assert.ok(tlRxTrigger && collectText(tlRxTrigger).includes("Rx (2)") && collectText(tlRxTrigger).includes("▾"));
+    assert.ok(tlAdjTrigger && collectText(tlAdjTrigger).includes("Adj (2)") && collectText(tlAdjTrigger).includes("▾"));
+
+    tlRxTrigger.click();
+    const tlRxItem = detailDom.detailBody.querySelector('[data-rx-menu-item="8102"]');
+    assert.ok(tlRxItem, "Timeline Rx (2) ▾ dropdown must expose individual recipe items");
+    tlRxItem.click();
+    assert.equal(detailSingleDocs.length, 2);
+    assert.equal(detailSingleDocs[1].id, 8102);
+
+    listView.destroy();
+    detailView.destroy();
+  } finally {
+    env.restore();
+  }
+});

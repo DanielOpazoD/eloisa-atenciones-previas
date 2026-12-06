@@ -316,6 +316,7 @@ export function buildHighlightedNodes(text, query) {
  *     text?: string,
  *     children?: any[],
  *     dataset?: Record<string, any>,
+ *     disabled?: boolean,
  *     onSelect: () => void,
  *   }>,
  *   registerOpenMenu?: ((entry: { wrap: HTMLElement, close: () => void } | null) => void) | null,
@@ -351,11 +352,13 @@ export function createDropdownMenu({
         className: item.className || "print-menu-item",
         type: "button",
         role: "menuitem",
+        disabled: item.disabled ? true : undefined,
         text: item.children ? undefined : item.text,
         dataset: item.dataset,
         onClick: (e) => {
           e.preventDefault();
           e.stopPropagation();
+          if (item.disabled) return;
           closeThisMenu();
           if (registerOpenMenu) registerOpenMenu(null);
           item.onSelect();
@@ -405,6 +408,24 @@ export function createDropdownMenu({
         const opening = menuEl.classList.contains("hidden");
         if (opening) {
           menuEl.classList.remove("hidden");
+          if (
+            typeof window !== "undefined" &&
+            typeof menuEl.getBoundingClientRect === "function" &&
+            menuEl.style
+          ) {
+            menuEl.style.left = "";
+            menuEl.style.right = "";
+            const rect = menuEl.getBoundingClientRect();
+            const vw = window.innerWidth || 0;
+            if (vw > 0 && rect.right > vw - 8) {
+              menuEl.style.left = "auto";
+              menuEl.style.right = "0";
+              const flipped = menuEl.getBoundingClientRect();
+              if (flipped.left < 8) {
+                menuEl.style.right = `${Math.round(flipped.left - 8)}px`;
+              }
+            }
+          }
           triggerBtn.setAttribute("aria-expanded", "true");
           if (registerOpenMenu) registerOpenMenu({ wrap: wrapEl, close: closeThisMenu });
         } else {

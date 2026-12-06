@@ -255,6 +255,16 @@
   outline: none;
 }
 
+.print-menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.print-menu-item:disabled:hover {
+  background: transparent;
+  color: var(--slate-800);
+}
+
 .actions-menu {
   min-width: 235px;
   max-width: calc(100vw - 24px);
@@ -469,6 +479,12 @@
   display: flex;
   align-items: center;
   gap: 7px;
+}
+
+.doc-rx-menu-top {
+  border-bottom: 1px solid var(--slate-100);
+  margin-bottom: 2px;
+  padding-bottom: 6px;
 }
 
 .doc-group-menu-item {
