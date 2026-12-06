@@ -363,14 +363,18 @@ test("buildExtensionHealthReport and encryptedVault.getStats produce strictly ze
   assert.equal(report.toast.includes("v4.9.0"), true);
   assert.equal(report.toast.includes("Bóveda: 1"), true);
 
-  // Command palette exposes health-status when callback is provided
+  // Command palette exposes health-status, theme, and density when callbacks are provided
   let healthTriggered = 0;
+  let themeTriggered = 0;
+  let densityTriggered = 0;
   const cmds = buildSidePanelCommands({
     state: {
       mode: "mine",
       session,
       followActivePatient: true,
       privacyMode: false,
+      theme: "dark",
+      density: "comfortable",
       readerExpanded: false,
       openOnlyFilter: false,
     },
@@ -390,6 +394,12 @@ test("buildExtensionHealthReport and encryptedVault.getStats produce strictly ze
       toggleFollowPatient: () => {},
       focusSearch: () => {},
       togglePrivacyMode: () => {},
+      cycleTheme: () => {
+        themeTriggered += 1;
+      },
+      toggleDensity: () => {
+        densityTriggered += 1;
+      },
       toggleExpand: () => {},
       toggleFilters: () => {},
       refresh: () => {},
@@ -402,4 +412,13 @@ test("buildExtensionHealthReport and encryptedVault.getStats produce strictly ze
   assert.ok(healthCmd);
   healthCmd.run();
   assert.equal(healthTriggered, 1);
+
+  const themeCmd = cmds.find((c) => c.id === "cycle-theme");
+  const densityCmd = cmds.find((c) => c.id === "toggle-density");
+  assert.ok(themeCmd && themeCmd.title.includes("Oscuro"));
+  assert.ok(densityCmd && densityCmd.title.includes("Compacta"));
+  themeCmd.run();
+  densityCmd.run();
+  assert.equal(themeTriggered, 1);
+  assert.equal(densityTriggered, 1);
 });

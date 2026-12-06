@@ -89,7 +89,7 @@
 }
 
 .att-card:hover {
-  background: #f5fbfa;
+  background: var(--surface-hover);
 }
 
 .att-card.is-pinned {

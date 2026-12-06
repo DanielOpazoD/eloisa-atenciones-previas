@@ -76,6 +76,8 @@ test("store applyPreferences validates bounds and ignores legacy/invalid values"
     splitRatio: 0.36,
     historySplitRatio: 0.3,
     followActivePatient: false,
+    theme: "light",
+    density: "compact",
   });
 
   store.applyPreferences({ followActivePatient: true });
@@ -364,4 +366,32 @@ test("store memoizes getFilterFacets & getVisibleAttentions across UI toggles an
   } finally {
     env.restore();
   }
+});
+
+test("store theme and density preferences cycle, validate bounds, and serialize cleanly", () => {
+  const store = createStore({ LruCache, RequestGate, clinical });
+  const emitted = [];
+  store.subscribe((slices) => emitted.push([...slices]));
+
+  assert.equal(store.state.theme, "light");
+  assert.equal(store.state.density, "compact");
+
+  assert.equal(store.cycleTheme(), "dark");
+  assert.equal(store.cycleTheme(), "auto");
+  assert.equal(store.cycleTheme(), "light");
+
+  assert.equal(store.toggleDensity(), "comfortable");
+  assert.equal(store.state.density, "comfortable");
+
+  store.applyPreferences({ theme: "dark", density: "comfortable" });
+  assert.deepEqual(
+    { theme: store.serializePreferences().theme, density: store.serializePreferences().density },
+    { theme: "dark", density: "comfortable" }
+  );
+
+  // Invalid values are ignored safely
+  store.applyPreferences({ theme: "neon", density: "huge" });
+  assert.equal(store.state.theme, "dark");
+  assert.equal(store.state.density, "comfortable");
+  assert.ok(emitted.some((s) => s.includes("prefs") && s.includes("header")));
 });

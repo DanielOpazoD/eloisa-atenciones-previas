@@ -77,6 +77,7 @@ const dom = {
   sessionSubtitle: $("sessionSubtitle"),
   btnFollowPatient: $("btnFollowPatient"),
   btnPrivacyMode: $("btnPrivacyMode"),
+  btnThemeToggle: $("btnThemeToggle"),
   btnToggleExpand: $("btnToggleExpand"),
   expandGlyph: $("expandGlyph"),
   btnRefresh: $("btnRefresh"),
@@ -182,6 +183,33 @@ function togglePrivacyMode() {
       ? "Modo privacidad activado (pasa el cursor para revelar)"
       : "Modo privacidad desactivado"
   );
+}
+
+function syncVisualPrefsUI() {
+  const theme = state.theme || "light";
+  const density = state.density || "compact";
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.density = density;
+  }
+  if (!dom.btnThemeToggle) return;
+  const iconName = theme === "dark" ? "moon" : theme === "auto" ? "contrast" : "sun";
+  const label = theme === "dark" ? "Oscuro" : theme === "auto" ? "Automático" : "Claro";
+  dom.btnThemeToggle.setAttribute("aria-pressed", String(theme !== "light"));
+  dom.btnThemeToggle.title = `Tema visual: ${label} (clic para cambiar)`;
+  dom.btnThemeToggle.replaceChildren(svgIcon(iconName, 12));
+}
+
+function cycleThemeMode() {
+  const next = store.cycleTheme();
+  const label =
+    next === "dark" ? "Tema oscuro clínico" : next === "auto" ? "Tema automático (sistema)" : "Tema claro";
+  showToast(label);
+}
+
+function toggleDensityMode() {
+  const next = store.toggleDensity();
+  showToast(next === "comfortable" ? "Densidad cómoda activada" : "Densidad compacta activada");
 }
 
 function showToast(msg) {
@@ -477,6 +505,8 @@ const commandPalette = createCommandPalette({
           dom.searchInput.select();
         },
         togglePrivacyMode: () => togglePrivacyMode(),
+        cycleTheme: () => cycleThemeMode(),
+        toggleDensity: () => toggleDensityMode(),
         toggleExpand: () => store.toggleReaderExpanded(),
         toggleFilters: () => dom.btnToggleOptions.click(),
         refresh: () => dom.btnRefresh.click(),
@@ -715,6 +745,7 @@ function updateHeaderUI() {
 
   syncFollowButtonUI();
   syncPrivacyModeUI();
+  syncVisualPrefsUI();
 
   dom.btnViewChrono.classList.toggle("active", state.viewMode === "chrono");
   dom.btnViewChrono.setAttribute("aria-pressed", String(state.viewMode === "chrono"));
@@ -1070,7 +1101,11 @@ function bindEvents() {
   if (dom.btnPrivacyMode) {
     dom.btnPrivacyMode.addEventListener("click", () => togglePrivacyMode());
   }
+  if (dom.btnThemeToggle) {
+    dom.btnThemeToggle.addEventListener("click", () => cycleThemeMode());
+  }
   syncPrivacyModeUI();
+  syncVisualPrefsUI();
 
   pdfViewer.bindEvents();
   sessionController.bindLifecycleEvents({

@@ -66,8 +66,8 @@
 
 /* Compact 2-Line Patient Banner */
 .patient-banner {
-  background: var(--teal-50);
-  border: 1px solid #cce7e4;
+  background: var(--surface-banner-bg);
+  border: 1px solid var(--surface-banner-border);
   border-radius: var(--radius-md);
   padding: 5px 8px;
   margin-bottom: 6px;
@@ -527,10 +527,78 @@
 }
 
 .section-card.warning {
-  border: 1px solid #fcd34d;
+  border: 1px solid var(--surface-warning-border);
   border-radius: var(--radius-md);
-  background: #fffbeb;
+  background: var(--surface-warning-bg);
   padding: 0;
+}
+
+/* Subtle semantic left accents for rapid clinical scanning */
+.section-card[data-section-kind] {
+  border-left: 2.5px solid transparent;
+  padding-left: 7px;
+}
+
+.section-card[data-section-kind="dx"] {
+  border-left-color: var(--accent-dx);
+}
+
+.section-card[data-section-kind="anamnesis"] {
+  border-left-color: var(--accent-anamnesis);
+}
+
+.section-card[data-section-kind="rx"] {
+  border-left-color: var(--accent-rx);
+}
+
+.section-card[data-section-kind="plan"] {
+  border-left-color: var(--accent-plan);
+}
+
+.section-card[data-section-kind="exams"] {
+  border-left-color: var(--accent-exams);
+}
+
+/* Serene detail loading skeleton (static under prefers-reduced-motion) */
+.detail-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 2px 8px;
+}
+
+.skeleton-line {
+  height: 9px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-base) 25%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: eapSkeletonShimmer 1.3s ease-in-out infinite;
+}
+
+.skeleton-line.is-w60 {
+  width: 60%;
+}
+
+.skeleton-line.is-w95 {
+  width: 95%;
+}
+
+.skeleton-line.is-w78 {
+  width: 78%;
+}
+
+@keyframes eapSkeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 .section-header {
