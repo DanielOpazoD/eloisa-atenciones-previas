@@ -1,0 +1,286 @@
+import { isValidChileanRut, normalizeRut } from "../lib/clinical/formatters.js";
+
+const BASE = new URL("https://exalab.saludoriente.cl/web_ssmo/");
+export const EXALAB_HOME_URL = new URL("index.php", BASE).href;
+export const EXALAB_ORIGIN_PATTERN = `${BASE.origin}/*`;
+
+const HTML_LIMIT = 8 * 1024 * 1024;
+const PDF_LIMIT = 32 * 1024 * 1024;
+const PDF_PATH = /^\/web_ssmo\/pdf\/[A-Za-z0-9_-]+\.pdf$/;
+const LIST_HEADERS = ["Num", "N Examen", "Fecha", "Hora", "Rut", "Nombre", "Laboratorio/Procedencia", "Examenes"];
+const FOLIO_ROW = /^\s*ver_ficha_param2\(\s*(['"])([^'"]+)\1\s*,\s*(\d+)\s*,\s*(\d+)\s*\)\s*;?\s*$/;
+const LOGIN_MARKER = /pantallassmo\.php|iniciar sesi[oó]n con Clave[úu]nica|accounts\.claveunica\.gob\.cl\/accounts\/login/i;
+const EXALAB_SOURCE_PATHS = new Set([
+  "localhost/web_ssmo/proactive/getexamen.php",
+  "localhost/web_ssmo/controlador/detalleexamenesexalab.php",
+  "syslab.calvomackenna.cl/detalleexameneshlcm.php",
+]);
+
+class ExalabError extends Error {}
+
+const sessionRequired = () => new ExalabError("Abre Exalab e ingresa con ClaveÚnica en este perfil de Chrome. Luego vuelve a consultar.");
+const sourceChanged = () => new ExalabError("No se pudo verificar la respuesta de Exalab. Revisa el portal original.");
+const patientMismatch = () => new ExalabError("El RUT del listado o del PDF no coincide con el paciente seleccionado, o no se pudo verificar.");
+
+export function exalabErrorMessage(error) {
+  return error instanceof ExalabError
+    ? error.message
+    : "No se pudo completar la consulta. Revisa tu conexión y vuelve a intentar.";
+}
+
+export function exalabRut(value) {
+  if (!isValidChileanRut(value)) return "";
+  const compact = normalizeRut(value);
+  return `${compact.slice(0, -1)}-${compact.slice(-1)}`;
+}
+
+export function validExalabDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+}
+
+function sourceParameter(value, folio) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw sourceChanged();
+  }
+  const internal = /^10(?:\.\d{1,3}){3}$/.test(url.hostname) &&
+    url.pathname.toLowerCase() === "/syslab/detalleexamenes.php";
+  const recognized = internal || EXALAB_SOURCE_PATHS.has(url.hostname + url.pathname.toLowerCase());
+  if (!recognized || !["http:", "https:"].includes(url.protocol) ||
+      url.username || url.password || url.hash || (!internal && url.port) ||
+      [...url.searchParams].length !== 1 || url.searchParams.get("id") !== folio) {
+    throw sourceChanged();
+  }
+  // This is an opaque parameter returned to Exalab's own report viewer.
+  return url.href;
+}
+
+function parseMarkup(html) {
+  // Parse in a detached document. The fragment and its nodes are never inserted into the panel.
+  const documentWithoutWindow = document.implementation.createHTMLDocument();
+  const range = documentWithoutWindow.createRange();
+  range.selectNodeContents(documentWithoutWindow.body);
+  return range.createContextualFragment(html);
+}
+
+const cellText = (node) => (node.textContent || "").replace(/\s+/g, " ").trim();
+
+function parseExalabList(html, rut) {
+  if (!html.trim()) return [];
+  const fragment = parseMarkup(html);
+  const rows = [...fragment.querySelectorAll("tr")].map((element) => ({
+    element,
+    action: element.getAttribute("onclick"),
+    cells: [...element.querySelectorAll(":scope > td, :scope > th")].map(cellText),
+  }));
+  const isHeader = ({ cells }) => cells.length === LIST_HEADERS.length &&
+    cells.every((cell, index) => cell === LIST_HEADERS[index]);
+  const folios = new Map();
+  const reportTables = new Set();
+  for (const { element, action, cells } of rows) {
+    if (action === null) continue;
+    const match = FOLIO_ROW.exec(action);
+    if (!match || cells.length < LIST_HEADERS.length) throw sourceChanged();
+    const [, , source, id, rutBody] = match;
+    if (exalabRut(cells[4]) !== rut || rutBody !== rut.split("-")[0]) throw patientMismatch();
+    if (cells[1] !== id) throw sourceChanged();
+    const stamp = /^(\d{2})-(\d{2})-(\d{4})$/.exec(cells[2]);
+    const date = stamp && `${stamp[3]}-${stamp[2]}-${stamp[1]}`;
+    const [, , , time, , , laboratory, exams] = cells;
+    if (!validExalabDate(date) || !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time)) throw sourceChanged();
+    reportTables.add(element.closest("table"));
+    folios.set(`${source}:${id}`, {
+      id, rut, date, time, laboratory, exams, source: sourceParameter(source, id),
+    });
+  }
+  if (folios.size > 0) {
+    const incomplete = rows.some((row) => row.action === null && !isHeader(row) &&
+      row.cells.length > 1 && reportTables.has(row.element.closest("table")));
+    if (incomplete) throw sourceChanged();
+    return [...folios.values()];
+  }
+  if (rows.length === 1 && isHeader(rows[0]) && /Folios Asociados/i.test(cellText(fragment))) return [];
+  if (LOGIN_MARKER.test(html)) throw sessionRequired();
+  throw sourceChanged();
+}
+
+function parsePdfUrl(html) {
+  if (LOGIN_MARKER.test(html)) throw sessionRequired();
+  const frames = parseMarkup(html).querySelectorAll("object[data], iframe[src], embed[src]");
+  if (frames.length !== 1) throw sourceChanged();
+  const frame = frames[0];
+  const path = frame.getAttribute(frame.tagName === "OBJECT" ? "data" : "src");
+  let url;
+  try {
+    url = new URL(path, BASE);
+  } catch {
+    throw sourceChanged();
+  }
+  if (url.origin !== BASE.origin || url.username || url.password || url.search || url.hash ||
+      !PDF_PATH.test(url.pathname)) throw sourceChanged();
+  return url;
+}
+
+async function readBody(response, limit) {
+  const tooLarge = () => new ExalabError("La respuesta excede el tamaño admitido. Revisa el informe en el portal Exalab.");
+  if (Number(response.headers.get("Content-Length")) > limit) {
+    await response.body?.cancel();
+    throw tooLarge();
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > limit) {
+        await reader.cancel();
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function exalabRequest(url, { body = null, pdf = false } = {}) {
+  if (url.origin !== BASE.origin || !url.pathname.startsWith(BASE.pathname) ||
+      url.username || url.password || url.search || url.hash) throw sourceChanged();
+  const response = await fetch(url, {
+    method: body ? "POST" : "GET",
+    ...(body && { body: new URLSearchParams(body), headers: { "X-Requested-With": "XMLHttpRequest" } }),
+    credentials: "include",
+    redirect: "manual",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (response.type === "opaqueredirect" || response.status === 401) throw sessionRequired();
+  if (response.status === 403) throw new ExalabError("Exalab rechazó la petición. Comprueba el acceso en su portal y vuelve a intentar.");
+  if (response.status === 429) throw new ExalabError("Exalab recibió demasiadas solicitudes. Espera antes de volver a intentar.");
+  if (!response.ok) throw new ExalabError("Exalab no está disponible en este momento. Vuelve a intentar.");
+  const bytes = await readBody(response, pdf ? PDF_LIMIT : HTML_LIMIT);
+  if (pdf) return bytes;
+  const contentType = response.headers.get("Content-Type") || "";
+  if (/charset\s*=\s*['"]?(?:iso-8859-1|windows-1252|latin-1)/i.test(contentType)) {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
+async function checkExalabSession() {
+  const html = await exalabRequest(new URL(EXALAB_HOME_URL));
+  if (typeof html === "string" && parseMarkup(html).querySelector("#rut")) return;
+  if (typeof html === "string" && LOGIN_MARKER.test(html)) throw sessionRequired();
+  throw sourceChanged();
+}
+
+export async function searchExalab({ rut, from, to, signal }) {
+  const patient = exalabRut(rut);
+  if (!patient) throw patientMismatch();
+  if (!validExalabDate(from) || !validExalabDate(to) || from > to) {
+    throw new ExalabError("Selecciona un período válido.");
+  }
+  return navigator.locks.request("eloisa-exalab", { signal }, async () => {
+    await checkExalabSession();
+    signal.throwIfAborted();
+    const html = await exalabRequest(new URL("controlador/consulta.php", BASE), { body: { rut: patient } });
+    if (typeof html !== "string") throw sourceChanged();
+    if (!html.trim()) await checkExalabSession();
+    return parseExalabList(html, patient)
+      .filter((exam) => exam.date >= from && exam.date <= to)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time) || Number(b.id) - Number(a.id));
+  });
+}
+
+export function verifyExalabPdfRut(text, rut) {
+  const formatted = text.normalize("NFKC").replace(/[\u2010-\u2015\u2212]/g, "-");
+  const identified = [...formatted.matchAll(/(?<![\d.])(\d{1,2}(?:\.?\d{3}){2}|\d{3}\.?\d{3})\s*-\s*([0-9K])\b/gi)];
+  if (!identified.length || identified.some(([, body, dv]) => exalabRut(`${body}-${dv}`) !== rut)) {
+    throw patientMismatch();
+  }
+  const labels = formatted.matchAll(/\b(?:RUT(?:\s*\/\s*FIC)?|RUN|IDENTIFICACI[OÓ]N)\s*[:.]?\s*(\d[\d.]*)/gi);
+  for (const [, body] of labels) {
+    if (body.replace(/\./g, "") !== rut.split("-")[0]) throw patientMismatch();
+  }
+}
+
+async function verifyPdf(bytes, rut, signal) {
+  const decoder = new TextDecoder();
+  if (decoder.decode(bytes.subarray(0, 5)) !== "%PDF-" ||
+      !decoder.decode(bytes.subarray(-2048)).includes("%%EOF")) {
+    if (LOGIN_MARKER.test(decoder.decode(bytes.subarray(0, 64 * 1024)))) throw sessionRequired();
+    throw new ExalabError("Exalab no devolvió un PDF completo. Revisa el informe en el portal original.");
+  }
+
+  // Import the bundled text reader only when opening a report; retain the original bytes for the viewer.
+  const pdfModule = new URL("../vendor/pdfjs/pdf.mjs", import.meta.url).href;
+  const { getDocument, GlobalWorkerOptions } = await import(pdfModule);
+  GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.mjs", import.meta.url).href;
+  signal.throwIfAborted();
+  const task = getDocument({ data: bytes.slice(), useWasm: false, useSystemFonts: true, disableFontFace: true, verbosity: 0 });
+  let destroying;
+  const destroy = () => destroying ||= task.destroy().catch(() => {});
+  const abort = () => { void destroy(); };
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    const report = await task.promise;
+    const pages = [];
+    for (let index = 1; index <= report.numPages; index += 1) {
+      signal.throwIfAborted();
+      const page = await report.getPage(index);
+      const content = await page.getTextContent();
+      pages.push(content.items.map((item) => item.str || "").join(" "));
+      page.cleanup();
+    }
+    verifyExalabPdfRut(pages.join("\n"), rut);
+  } finally {
+    signal.removeEventListener("abort", abort);
+    await destroy();
+  }
+}
+
+export async function fetchExalabPdf({ exam, rut, signal }) {
+  const patient = exalabRut(rut);
+  if (!patient || exam?.rut !== patient) throw patientMismatch();
+  if (!/^\d+$/.test(exam.id)) throw sourceChanged();
+  const source = sourceParameter(exam.source, exam.id);
+  // The portal generates reports in its session. Keep viewer preparation and download together across panels.
+  const bytes = await navigator.locks.request("eloisa-exalab", { signal }, async () => {
+    await checkExalabSession();
+    signal.throwIfAborted();
+    const html = await exalabRequest(new URL("controlador/ventana.php", BASE), {
+      body: { url: source, id: exam.id, rut: patient.split("-")[0] },
+    });
+    if (typeof html !== "string") throw sourceChanged();
+    return exalabRequest(parsePdfUrl(html), { pdf: true });
+  });
+  signal.throwIfAborted();
+  if (typeof bytes === "string") throw sourceChanged();
+  try {
+    await verifyPdf(bytes, patient, signal);
+  } catch (error) {
+    if (error instanceof ExalabError || signal.aborted) throw error;
+    throw new ExalabError("No se pudo comprobar la identidad en este PDF. Revisa el informe en el portal Exalab.");
+  }
+  return bytes;
+}

@@ -255,6 +255,14 @@ export function buildSidePanelCommands({
         run: () => actions.clinicalAction(att, "syslab"),
       },
       {
+        id: "exalab",
+        icon: "🧪",
+        title: "Resultados Exalab SSMO",
+        subtitle: "Folios y PDF oficial",
+        keywords: "exalab ssmo laboratorio resultados examenes folios pdf salud oriente",
+        run: () => actions.clinicalAction(att, "exalab"),
+      },
+      {
         id: "ai",
         icon: "✨",
         title: "Asistente IA (sin ID)",
