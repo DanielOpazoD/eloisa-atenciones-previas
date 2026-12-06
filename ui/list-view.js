@@ -3,6 +3,13 @@
  */
 import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
+import {
+  resolveEncounterAttachments,
+  buildRxMenuItems,
+  buildDocGroupMenuItems,
+  buildAttachmentMenuItems,
+  renderPopoverMenuItems,
+} from "./doc-menus.js";
 
 export const INITIAL_RENDER_LIMIT = 80;
 export const RENDER_INCREMENT = 80;
@@ -26,17 +33,11 @@ function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
   );
 }
 
-function cleanDocMenuLabel(doc) {
-  return String(doc?.label || doc?.code || "Documento")
-    .replace(/^Orden(?:\s+de)?\s+atenci[oó]n:\s*/i, "")
-    .replace(/^Interconsulta:\s*/i, "")
-    .trim();
-}
-
 export function buildDocMiniButtons(
   att,
   {
     clinical,
+    getPatientExtras = null,
     onOpenDocGroup,
     onOpenRxMenu = null,
     onOpenDocMenu = null,
@@ -45,7 +46,7 @@ export function buildDocMiniButtons(
   }
 ) {
   const docs = clinical.getEmittedDocuments(att);
-  const attachments = Array.isArray(att?.archivosAdjuntos) ? att.archivosAdjuntos : [];
+  const attachments = resolveEncounterAttachments(att, clinical, getPatientExtras);
   if (!docs.length && !attachments.length) return [];
 
   const byKind = new Map();
@@ -69,7 +70,9 @@ export function buildDocMiniButtons(
         type: "button",
         text: hasMenu ? `${meta.code} ▾` : meta.code,
         title: useRxMenu
-          ? `Receta (clic para ver texto rápido o imprimir PDF): ${summary}`
+          ? group.length > 1
+            ? `Recetas (${group.length} · clic para ver texto rápido o elegir PDF): ${summary}`
+            : `Receta (clic para ver texto rápido o imprimir PDF): ${summary}`
           : useDocMenu
             ? `${meta.name} (${group.length} · clic para ver detalle e imprimir): ${summary}`
             : `${meta.name} (clic para ver/imprimir PDF): ${summary}`,
@@ -198,6 +201,7 @@ export function updateRowIndicators(
   att,
   {
     clinical,
+    getPatientExtras = null,
     onOpenDocGroup,
     onOpenRxMenu = null,
     onOpenDocMenu = null,
@@ -210,6 +214,7 @@ export function updateRowIndicators(
   for (const slot of docSlots) {
     const buttons = buildDocMiniButtons(att, {
       clinical,
+      getPatientExtras,
       onOpenDocGroup,
       onOpenRxMenu,
       onOpenDocMenu,
@@ -245,6 +250,7 @@ function buildCompactRow(
   {
     state,
     clinical,
+    getPatientExtras = null,
     compactPatient,
     onPin,
     onExpand,
@@ -326,6 +332,7 @@ function buildCompactRow(
 
   const docIcons = buildDocMiniButtons(att, {
     clinical,
+    getPatientExtras,
     onOpenDocGroup,
     onOpenRxMenu,
     onOpenDocMenu,
@@ -417,7 +424,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
   }
 
   function openRxMenu(att, group, anchorEl) {
-    if (typeof callbacks.onOpenRxText !== "function") {
+    if (typeof callbacks.onOpenRxText !== "function" && group.length <= 1) {
       if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, group);
       return;
     }
@@ -427,50 +434,32 @@ export function createListView({ dom, store, clinical, callbacks }) {
     }
     closeMenus();
 
+    const itemDefs = buildRxMenuItems(att, group, {
+      onOpenRxText: callbacks.onOpenRxText || null,
+      onOpenSingleDoc: (doc) => {
+        if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, [doc]);
+      },
+      onOpenAllDocs: (docs) => {
+        if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, docs);
+      },
+    });
+    const isMulti = group.length > 1;
     const menuEl = el(
       "div",
       {
-        className: "print-menu list-rx-popover",
+        className: isMulti
+          ? "print-menu list-rx-popover list-doc-popover"
+          : "print-menu list-rx-popover",
         role: "menu",
-        "aria-label": "Opciones de receta",
+        "aria-label": isMulti ? `Recetas (${group.length})` : "Opciones de receta",
       },
-      [
-        el(
-          "button",
-          {
-            className: "print-menu-item doc-rx-menu-item",
-            type: "button",
-            role: "menuitem",
-            dataset: { rxMenuAction: "text" },
-            onClick: (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              closeMenus();
-              callbacks.onOpenRxText(att, group);
-            },
-          },
-          [svgIcon("fileText", 12), el("span", { text: "Ver texto rápido (sin PDF)" })]
-        ),
-        el(
-          "button",
-          {
-            className: "print-menu-item doc-rx-menu-item",
-            type: "button",
-            role: "menuitem",
-            dataset: { rxMenuAction: "pdf" },
-            onClick: (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              closeMenus();
-              if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, group);
-            },
-          },
-          [svgIcon("printer", 12), el("span", { text: "Imprimir / ver PDF" })]
-        ),
-      ]
+      renderPopoverMenuItems(itemDefs, closeMenus)
     );
 
-    positionAndMountPopover(menuEl, anchorEl, { minW: 196, estH: 74 });
+    positionAndMountPopover(menuEl, anchorEl, {
+      minW: isMulti ? 236 : 196,
+      estH: isMulti ? Math.min(280, itemDefs.length * 42 + 12) : 74,
+    });
   }
 
   function openDocGroupMenu(att, meta, group, anchorEl) {
@@ -480,52 +469,16 @@ export function createListView({ dom, store, clinical, callbacks }) {
     }
     closeMenus();
 
-    const items = group.map((doc) =>
-      el(
-        "button",
-        {
-          className: "print-menu-item doc-group-menu-item",
-          type: "button",
-          role: "menuitem",
-          dataset: { docMenuItem: String(doc.id || doc.label) },
-          onClick: (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            closeMenus();
-            if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, [doc]);
-          },
-        },
-        [
-          svgIcon("printer", 12),
-          el("span", { className: "doc-group-menu-copy" }, [
-            el("span", { className: "doc-group-menu-main phi", text: cleanDocMenuLabel(doc) }),
-            doc.sublabel &&
-              el("span", { className: "doc-group-menu-sub", text: doc.sublabel }),
-          ]),
-        ]
-      )
-    );
-
-    if (group.length > 1) {
-      items.push(
-        el(
-          "button",
-          {
-            className: "print-menu-item doc-group-menu-all",
-            type: "button",
-            role: "menuitem",
-            dataset: { docMenuAction: "all" },
-            onClick: (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              closeMenus();
-              if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, group);
-            },
-          },
-          [svgIcon("printer", 12), el("span", { text: `Imprimir todos (${group.length})` })]
-        )
-      );
-    }
+    const itemDefs = buildDocGroupMenuItems(group, {
+      kind: meta.kind,
+      fallbackName: meta.name,
+      onOpenSingleDoc: (doc) => {
+        if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, [doc]);
+      },
+      onOpenAllDocs: (docs) => {
+        if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, docs);
+      },
+    });
 
     const menuEl = el(
       "div",
@@ -534,11 +487,11 @@ export function createListView({ dom, store, clinical, callbacks }) {
         role: "menu",
         "aria-label": `Detalle de ${meta.name}`,
       },
-      items
+      renderPopoverMenuItems(itemDefs, closeMenus)
     );
     positionAndMountPopover(menuEl, anchorEl, {
       minW: 236,
-      estH: Math.min(260, items.length * 42 + 12),
+      estH: Math.min(260, itemDefs.length * 42 + 12),
     });
   }
 
@@ -549,36 +502,9 @@ export function createListView({ dom, store, clinical, callbacks }) {
     }
     closeMenus();
 
-    const items = attachments.map((doc) =>
-      el(
-        "button",
-        {
-          className: "print-menu-item doc-group-menu-item",
-          type: "button",
-          role: "menuitem",
-          disabled: Boolean(doc.restricted),
-          dataset: { attachMenuItem: doc.pathAzure },
-          onClick: (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            closeMenus();
-            if (typeof callbacks.onOpenAttachment === "function") {
-              callbacks.onOpenAttachment(att, doc);
-            }
-          },
-        },
-        [
-          svgIcon("fileText", 12),
-          el("span", { className: "doc-group-menu-copy" }, [
-            el("span", {
-              className: "doc-group-menu-main",
-              text: doc.studyType?.isSpecific ? doc.studyType.label : "Archivo adjunto",
-            }),
-            el("span", { className: "doc-group-menu-sub phi", text: doc.fileName }),
-          ]),
-        ]
-      )
-    );
+    const itemDefs = buildAttachmentMenuItems(att, attachments, {
+      onOpenAttachment: callbacks.onOpenAttachment || null,
+    });
 
     const menuEl = el(
       "div",
@@ -587,11 +513,11 @@ export function createListView({ dom, store, clinical, callbacks }) {
         role: "menu",
         "aria-label": "Archivos adjuntos de la atención",
       },
-      items
+      renderPopoverMenuItems(itemDefs, closeMenus)
     );
     positionAndMountPopover(menuEl, anchorEl, {
       minW: 244,
-      estH: Math.min(260, items.length * 44 + 12),
+      estH: Math.min(260, itemDefs.length * 44 + 12),
     });
   }
 
@@ -770,6 +696,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     const rowBase = {
       state,
       clinical,
+      getPatientExtras: callbacks.getPatientExtras || null,
       onPin: callbacks.onPin,
       onExpand: callbacks.onExpand,
       onOpenDocGroup: callbacks.onOpenDocGroup,
@@ -868,6 +795,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
   function updateRow(att) {
     updateRowIndicators(dom.attentionList, att, {
       clinical,
+      getPatientExtras: callbacks.getPatientExtras || null,
       onOpenDocGroup: callbacks.onOpenDocGroup,
       onOpenRxMenu: rxMenuHandler,
       onOpenDocMenu: docMenuHandler,

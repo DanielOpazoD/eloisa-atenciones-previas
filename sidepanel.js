@@ -286,7 +286,17 @@ const patientExtras = createPatientExtrasManager({
   onUpdated: () => {
     syncHistorySummaryBadge();
     patientSummaryModal.refreshIfOpen();
-    if (store.getDisplayedAttentionId() != null) {
+    const displayedId = store.getDisplayedAttentionId();
+    if (displayedId != null) {
+      const displayedAtt = store.findAttentionById(displayedId);
+      if (displayedAtt) {
+        const key = patientExtras.getKey(displayedAtt);
+        for (const rowAtt of store.getVisibleAttentions()) {
+          if (rowAtt.id === displayedId || (key && patientExtras.getKey(rowAtt) === key)) {
+            listView.updateRow(rowAtt);
+          }
+        }
+      }
       detailView.render({ deferIfMenuOpen: true });
     }
   },
@@ -562,6 +572,7 @@ const listView = createListView({
     onOpenDocGroup: handleListDocIconClick,
     onOpenRxText: handleOpenRxText,
     onOpenAttachment: (att, doc) => patientExtras.openAttachment(doc, att),
+    getPatientExtras: (att) => patientExtras.getCached(att),
     onTogglePatientGroup: (key) => store.togglePatientGroup(key),
     onLookupRut: (query) => handleLookupPatientByRut(query),
   },
@@ -948,6 +959,13 @@ function updateHeaderUI() {
   applySplitRatio();
 }
 
+const scheduleDisplayedPatientExtras = debounce(() => {
+  if (!state.session?.loggedIn) return;
+  const displayedId = store.getDisplayedAttentionId();
+  const att = displayedId != null ? store.findAttentionById(displayedId) : null;
+  if (att) patientExtras.load(att).catch(() => {});
+}, 140);
+
 // Reactive store subscription: UI slices stay automatically synchronized
 store.subscribe((slices) => {
   if (documentGenerator.isOpen() && (slices.has("selection") || slices.has("detail") || slices.has("header"))) {
@@ -956,6 +974,9 @@ store.subscribe((slices) => {
   if (exalabModal.isOpen() && (slices.has("selection") || slices.has("detail"))) {
     const attention = store.findAttentionById(store.getDisplayedAttentionId());
     if (exalabModal.closeIfAttentionChanged(attention) && pdfViewer.isOpen()) pdfViewer.close();
+  }
+  if (slices.has("selection") || slices.has("detail")) {
+    scheduleDisplayedPatientExtras();
   }
   if (slices.has("header")) updateHeaderUI();
   else if (slices.has("split")) applySplitRatio();

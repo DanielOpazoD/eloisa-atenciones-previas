@@ -2,7 +2,13 @@
  * Longitudinal patient timeline renderer (reverse-chronological continuous view)
  * with subtle year dividers, a "Solo médicas" toggle, and calm visual hierarchy.
  */
-import { el, svgIcon, createDropdownMenu, buildHighlightedNodes } from "./dom.js";
+import { el, createDropdownMenu, buildHighlightedNodes } from "./dom.js";
+import {
+  resolveEncounterAttachments,
+  buildRxMenuItems,
+  buildDocGroupMenuItems,
+  buildAttachmentMenuItems,
+} from "./doc-menus.js";
 
 function extractYearLabel(att) {
   const raw = String(att?.fechaRaw || "");
@@ -29,6 +35,7 @@ function extractYearLabel(att) {
  *     onOpenDocGroup?: (docs: any[]) => void,
  *     onOpenRxText?: (att: any, docs: any[]) => void,
  *     onOpenAttachment?: (att: any, doc: any) => void,
+ *     getPatientExtras?: (att: any) => any,
  *     onToggleTimelineOnlyMedical?: () => void,
  *   },
  * }} opts
@@ -148,57 +155,44 @@ export function buildTimelineNodes({
     const nonRxDocs = docs.filter((d) => d.kind !== "receta");
     const docActionNodes = [];
 
-    if (rxDocs.length > 0 && typeof callbacks.onOpenRxText === "function") {
+    if (rxDocs.length > 0 && (typeof callbacks.onOpenRxText === "function" || rxDocs.length > 1)) {
+      const isMultiRx = rxDocs.length > 1;
       docActionNodes.push(
         createDropdownMenu({
           wrapClass: "print-menu-wrap doc-rx-menu-wrap",
-          triggerClass: "doc-act-btn doc-icon-rx doc-rx-menu-trigger",
-          menuClass: "print-menu doc-rx-menu",
-          triggerTitle: `Receta (texto rápido o PDF): ${rxDocs.map((g) => g.label).join(" | ")}`,
-          triggerAriaLabel: "Opciones de receta",
-          menuAriaLabel: "Opciones de receta",
+          triggerClass: `doc-act-btn doc-icon-rx doc-rx-menu-trigger${isMultiRx ? " doc-group-menu-trigger" : ""}`,
+          menuClass: isMultiRx ? "print-menu doc-group-menu" : "print-menu doc-rx-menu",
+          triggerTitle: isMultiRx
+            ? `Recetas (${rxDocs.length} · texto rápido o elegir PDF): ${rxDocs.map((g) => g.label).join(" | ")}`
+            : `Receta (texto rápido o PDF): ${rxDocs.map((g) => g.label).join(" | ")}`,
+          triggerAriaLabel: isMultiRx ? `Ver ${rxDocs.length} recetas` : "Opciones de receta",
+          menuAriaLabel: isMultiRx ? `Recetas (${rxDocs.length})` : "Opciones de receta",
           triggerChildren: [
-            el("span", { text: rxDocs.length > 1 ? `Rx (${rxDocs.length})` : "Rx" }),
+            el("span", { text: isMultiRx ? `Rx (${rxDocs.length})` : "Rx" }),
             el("span", { className: "print-caret", text: "▾" }),
           ],
-          items: [
-            {
-              className: "print-menu-item doc-rx-menu-item",
-              dataset: { rxMenuAction: "text" },
-              children: [
-                svgIcon("fileText", 12),
-                el("span", { text: "Ver texto rápido (sin PDF)" }),
-              ],
-              onSelect: () => callbacks.onOpenRxText(att, rxDocs),
-            },
-            {
-              className: "print-menu-item doc-rx-menu-item",
-              dataset: { rxMenuAction: "pdf" },
-              children: [
-                svgIcon("printer", 12),
-                el("span", { text: "Imprimir / ver PDF" }),
-              ],
-              onSelect: () =>
-                callbacks.onOpenDocGroup
-                  ? callbacks.onOpenDocGroup(rxDocs)
-                  : callbacks.onOpenDoc(rxDocs[0], "preview"),
-            },
-          ],
+          items: buildRxMenuItems(att, rxDocs, {
+            onOpenRxText: callbacks.onOpenRxText || null,
+            onOpenSingleDoc: (doc) => callbacks.onOpenDoc(doc, "preview"),
+            onOpenAllDocs: (docsList) =>
+              callbacks.onOpenDocGroup
+                ? callbacks.onOpenDocGroup(docsList)
+                : callbacks.onOpenDoc(docsList[0], "preview"),
+          }),
           registerOpenMenu,
         })
       );
-    } else {
-      for (const doc of rxDocs) {
-        docActionNodes.push(
-          el("button", {
-            className: "doc-act-btn",
-            type: "button",
-            text: `${doc.code} PDF`,
-            title: `Ver / imprimir ${doc.label}`,
-            onClick: () => callbacks.onOpenDoc(doc, "preview"),
-          })
-        );
-      }
+    } else if (rxDocs.length === 1) {
+      const doc = rxDocs[0];
+      docActionNodes.push(
+        el("button", {
+          className: "doc-act-btn doc-icon-rx",
+          type: "button",
+          text: `${doc.code} PDF`,
+          title: `Ver / imprimir ${doc.label}`,
+          onClick: () => callbacks.onOpenDoc(doc, "preview"),
+        })
+      );
     }
 
     const nonRxByKind = new Map();
@@ -212,10 +206,16 @@ export function buildTimelineNodes({
       interconsulta: "doc-icon-ic",
       examen: "doc-icon-ex",
     };
+    const kindNames = {
+      orden: "Orden de atención",
+      interconsulta: "Interconsulta",
+      examen: "Exámenes",
+    };
 
     for (const [kind, group] of nonRxByKind.entries()) {
-      const code = group[0]?.code || "Doc";
+      const code = kind === "examen" ? "Ex" : group[0]?.code || "Doc";
       const cls = kindCls[kind] || "doc-icon-ex";
+      const fallbackName = kindNames[kind] || code;
       if (group.length > 1) {
         docActionNodes.push(
           createDropdownMenu({
@@ -229,38 +229,15 @@ export function buildTimelineNodes({
               el("span", { text: `${code} (${group.length})` }),
               el("span", { className: "print-caret", text: "▾" }),
             ],
-            items: [
-              ...group.map((doc) => ({
-                className: "print-menu-item doc-group-menu-item",
-                dataset: { docMenuItem: String(doc.id || doc.label) },
-                children: [
-                  svgIcon("printer", 12),
-                  el("span", { className: "doc-group-menu-copy" }, [
-                    el("span", {
-                      className: "doc-group-menu-main phi",
-                      text: String(doc.label || code)
-                        .replace(/^Orden(?:\s+de)?\s+atenci[oó]n:\s*/i, "")
-                        .replace(/^Interconsulta:\s*/i, ""),
-                    }),
-                    doc.sublabel &&
-                      el("span", { className: "doc-group-menu-sub", text: doc.sublabel }),
-                  ]),
-                ],
-                onSelect: () => callbacks.onOpenDoc(doc, "preview"),
-              })),
-              {
-                className: "print-menu-item doc-group-menu-all",
-                dataset: { docMenuAction: "all" },
-                children: [
-                  svgIcon("printer", 12),
-                  el("span", { text: `Imprimir todos (${group.length})` }),
-                ],
-                onSelect: () =>
-                  callbacks.onOpenDocGroup
-                    ? callbacks.onOpenDocGroup(group)
-                    : callbacks.onOpenDoc(group[0], "preview"),
-              },
-            ],
+            items: buildDocGroupMenuItems(group, {
+              kind,
+              fallbackName,
+              onOpenSingleDoc: (doc) => callbacks.onOpenDoc(doc, "preview"),
+              onOpenAllDocs: (docsList) =>
+                callbacks.onOpenDocGroup
+                  ? callbacks.onOpenDocGroup(docsList)
+                  : callbacks.onOpenDoc(docsList[0], "preview"),
+            }),
             registerOpenMenu,
           })
         );
@@ -278,7 +255,11 @@ export function buildTimelineNodes({
       }
     }
 
-    const attAttachments = Array.isArray(att.archivosAdjuntos) ? att.archivosAdjuntos : [];
+    const attAttachments = resolveEncounterAttachments(
+      att,
+      clinical,
+      callbacks.getPatientExtras || null
+    );
     if (attAttachments.length === 1 && typeof callbacks.onOpenAttachment === "function") {
       const a = attAttachments[0];
       const tag = a.studyType?.isSpecific ? `Adj · ${a.studyType.shortLabel}` : "Adjunto";
@@ -286,6 +267,7 @@ export function buildTimelineNodes({
         el("button", {
           className: "doc-act-btn doc-icon-adj",
           type: "button",
+          disabled: Boolean(a.restricted),
           text: `${tag} ↗`,
           title: `Abrir archivo adjunto (${a.studyType?.label || "Adjunto"}): ${a.fileName}`,
           onClick: () => callbacks.onOpenAttachment(att, a),
@@ -304,21 +286,9 @@ export function buildTimelineNodes({
             el("span", { text: `Adj (${attAttachments.length})` }),
             el("span", { className: "print-caret", text: "▾" }),
           ],
-          items: attAttachments.map((a) => ({
-            className: "print-menu-item doc-group-menu-item",
-            dataset: { attachMenuItem: a.pathAzure },
-            children: [
-              svgIcon("fileText", 12),
-              el("span", { className: "doc-group-menu-copy" }, [
-                el("span", {
-                  className: "doc-group-menu-main",
-                  text: a.studyType?.isSpecific ? a.studyType.label : "Archivo adjunto",
-                }),
-                el("span", { className: "doc-group-menu-sub phi", text: a.fileName }),
-              ]),
-            ],
-            onSelect: () => callbacks.onOpenAttachment(att, a),
-          })),
+          items: buildAttachmentMenuItems(att, attAttachments, {
+            onOpenAttachment: callbacks.onOpenAttachment,
+          }),
           registerOpenMenu,
         })
       );
