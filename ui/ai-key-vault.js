@@ -1,6 +1,6 @@
 /**
  * Zero-plaintext Web Crypto vault for synchronizing clinician BYOK AI API keys
- * across signed-in browser profiles (`chrome.storage.sync`).
+ * across signed-in browser profiles (browser sync storage via `ui/bridge.js`).
  *
  * Security invariants:
  *  - PBKDF2-HMAC-SHA256 (210,000 iterations) with a fresh 128-bit random salt per save.
@@ -136,7 +136,7 @@ async function deriveVaultAesKey(cryptoObj, passphrase, salt, iterations) {
 
 /**
  * Encrypts clinician AI provider keys (and active provider/model preference) into a
- * self-contained, zero-plaintext envelope safe for `chrome.storage.sync`.
+ * self-contained, zero-plaintext envelope safe for browser sync storage.
  *
  * @param {{
  *   keys: Record<string, string>,
