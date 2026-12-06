@@ -22,6 +22,7 @@ jobs:
           node --check content.js
           node --check lib/lru.js
           node --check lib/rayen-contracts.js
+          node --check lib/mmrad.js
           for f in inpage/*.js lib/ai/*.js lib/clinical/*.js ui/*.js; do
             node --check "$f"
           done

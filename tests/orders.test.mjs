@@ -276,10 +276,11 @@ test("detail-view green patient banner renders Actions dropdown with Lab and Ima
     assert.equal(view.isMenuOpen(), true);
 
     const items = menu.querySelectorAll(".actions-menu-item");
-    assert.equal(items.length, 3);
+    assert.equal(items.length, 4);
     assert.equal(items[0].dataset.clinicalAction, "lab");
     assert.equal(items[1].dataset.clinicalAction, "imaging");
-    assert.equal(items[2].dataset.clinicalAction, "ai");
+    assert.equal(items[2].dataset.clinicalAction, "mmrad");
+    assert.equal(items[3].dataset.clinicalAction, "ai");
 
     items[0].click();
     assert.deepEqual(triggered, [{ id: att.id, action: "lab" }]);

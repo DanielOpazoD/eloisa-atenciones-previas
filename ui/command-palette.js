@@ -239,6 +239,14 @@ export function buildSidePanelCommands({
         run: () => actions.clinicalAction(att, "imaging"),
       },
       {
+        id: "mmrad",
+        icon: "🩻",
+        title: "Imágenes e informes MMRAD",
+        subtitle: "Estudios radiológicos · Informes copiables · Universitas",
+        keywords: "mmrad radiologia informes tac rx eco dicom universitas imagenes resultados",
+        run: () => actions.clinicalAction(att, "mmrad"),
+      },
+      {
         id: "ai",
         icon: "✨",
         title: "Asistente IA (sin ID)",

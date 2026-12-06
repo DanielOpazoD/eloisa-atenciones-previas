@@ -440,10 +440,10 @@ test("detail-view and ai-assistant-modal expose Edit Anamnesis & AI-to-Anamnesis
     editBtn.dispatch("click");
     assert.deepEqual(actionsTriggered, [{ id: 500123, act: "edit-anamnesis" }]);
 
-    // 2. Actions dropdown includes 4th item edit-anamnesis
+    // 2. Actions dropdown includes edit-anamnesis as final item (Lab, Imaging, MMRAD, AI, Edit)
     const items = dom.detailBody.querySelectorAll(".actions-menu-item");
-    assert.equal(items.length, 4);
-    assert.equal(items[3].dataset.clinicalAction, "edit-anamnesis");
+    assert.equal(items.length, 5);
+    assert.equal(items[4].dataset.clinicalAction, "edit-anamnesis");
 
     // 3. AI Assistant modal shows "Llevar a Anamnesis" button after response and forwards draft
     const aiModalEl = createFakeElement("div");

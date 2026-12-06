@@ -20,6 +20,7 @@ const { ACTIONS, ERROR_CODES } = Contracts;
  *   patientExtras: any,
  *   followPatientController: any,
  *   closeAllModals: (opts?: { except?: any, includePdf?: boolean }) => void,
+ *   onClearExtraCaches?: () => void,
  *   showToast: (msg: string) => void,
  *   delay?: (ms: number) => Promise<void>,
  *   now?: () => number,
@@ -41,6 +42,7 @@ export function createSessionController({
   patientExtras,
   followPatientController,
   closeAllModals,
+  onClearExtraCaches = null,
   showToast,
   delay = (ms) => new Promise((r) => setTimeout(r, ms)),
   now = () => Date.now(),
@@ -81,6 +83,7 @@ export function createSessionController({
     dataLoader.resetTransientState();
     patientExtras.clear();
     followPatientController.reset();
+    if (typeof onClearExtraCaches === "function") onClearExtraCaches();
     if (purgePersistentCaches) {
       Promise.resolve(sessionCache.purge()).catch(() => {});
       Promise.resolve(encryptedVault.purge()).catch(() => {});

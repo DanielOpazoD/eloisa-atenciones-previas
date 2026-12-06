@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Atenciones Previas",
   "short_name": "Atenciones Previas",
-  "version": "4.10.0",
+  "version": "5.0.0",
   "description": "Panel lateral para revisar rápidamente las atenciones previas y el contenido clínico de los pacientes que has atendido en Eloísa.",
   "permissions": [
     "sidePanel",
@@ -16,7 +16,8 @@
   "optional_host_permissions": [
     "https://api.anthropic.com/*",
     "https://api.openai.com/*",
-    "https://api.deepseek.com/*"
+    "https://api.deepseek.com/*",
+    "https://ris.mmrad.cl/*"
   ],
   "background": {
     "service_worker": "background.js"

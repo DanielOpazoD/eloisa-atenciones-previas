@@ -60,6 +60,7 @@
     chromeApi,
     contracts,
     aiProviders = null,
+    mmradApi = null,
     fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
     delay = (ms) => new Promise((r) => setTimeout(r, ms)),
     deleteVaultDb = () => defaultDeleteVaultDb(contracts?.VAULT_DB_NAME),
@@ -271,6 +272,78 @@
       });
     }
 
+    /**
+     * Executes MMRAD RIS queries/reports/PDFs directly from the service worker using the
+     * clinician's own live Chrome session on `https://ris.mmrad.cl` (zero stored passwords).
+     */
+    async function handleMmradRequest(type, reqPayload) {
+      if (!mmradApi) {
+        return {
+          ok: false,
+          code: ERROR_CODES.BACKGROUND_ERROR,
+          error: "Módulo MMRAD no disponible en el service worker.",
+        };
+      }
+      if (typeof fetchImpl !== "function") {
+        return {
+          ok: false,
+          code: ERROR_CODES.BACKGROUND_ERROR,
+          error: "Fetch no disponible en el entorno de ejecución.",
+        };
+      }
+
+      if (chromeApi.permissions?.contains) {
+        let granted = false;
+        try {
+          granted = Boolean(
+            await chromeApi.permissions.contains({ origins: [mmradApi.MMRAD_ORIGIN_PATTERN] })
+          );
+        } catch {
+          granted = false;
+        }
+        if (!granted) {
+          return {
+            ok: false,
+            code: ERROR_CODES.MMRAD_PERMISSION_DENIED,
+            error: "Autoriza el acceso opcional a ris.mmrad.cl para consultar imágenes e informes.",
+          };
+        }
+      }
+
+      const payload = reqPayload && typeof reqPayload === "object" ? reqPayload : {};
+      if (type === RUNTIME_EVENTS.MMRAD_SEARCH) {
+        return await mmradApi.searchMmradExams({
+          fetchImpl,
+          rut: payload.rut,
+          patientName: payload.patientName,
+          includeAltDv: Boolean(payload.includeAltDv),
+          dateFrom: payload.dateFrom,
+          dateTo: payload.dateTo,
+          timeoutMs: payload.timeoutMs,
+        });
+      }
+      if (type === RUNTIME_EVENTS.MMRAD_REPORT) {
+        return await mmradApi.fetchMmradReport({
+          fetchImpl,
+          reportUrl: payload.reportUrl,
+          timeoutMs: payload.timeoutMs,
+        });
+      }
+      if (type === RUNTIME_EVENTS.MMRAD_PDF) {
+        return await mmradApi.fetchMmradPdf({
+          fetchImpl,
+          pdfUrl: payload.pdfUrl,
+          fileName: payload.fileName,
+          timeoutMs: payload.timeoutMs,
+        });
+      }
+      return {
+        ok: false,
+        code: ERROR_CODES.MMRAD_ERROR,
+        error: "Acción MMRAD desconocida.",
+      };
+    }
+
     function onMessage(message, sender, sendResponse) {
       if (!message || !message.type) return false;
 
@@ -317,6 +390,23 @@
                     message.payload?.apiKey
                   )
                 : String(err && err.message ? err.message : err),
+            })
+          );
+        return true;
+      }
+
+      if (
+        message.type === RUNTIME_EVENTS.MMRAD_SEARCH ||
+        message.type === RUNTIME_EVENTS.MMRAD_REPORT ||
+        message.type === RUNTIME_EVENTS.MMRAD_PDF
+      ) {
+        handleMmradRequest(message.type, message.payload)
+          .then((res) => sendResponse(res))
+          .catch((err) =>
+            sendResponse({
+              ok: false,
+              code: ERROR_CODES.MMRAD_ERROR,
+              error: String(err && err.message ? err.message : err),
             })
           );
         return true;
@@ -370,6 +460,7 @@
       getCandidateEloisaTabs,
       handleBridgeCall,
       handleAiRequest,
+      handleMmradRequest,
       openOrFocusEloisaTab,
       onMessage,
     };
@@ -387,13 +478,14 @@
 
   // Service worker runtime registration
   if (typeof importScripts === "function") {
-    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js");
+    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js", "lib/mmrad.js");
   }
 
   const controller = createBackgroundController({
     chromeApi: chrome,
     contracts: root.EloisaContracts,
     aiProviders: root.EloisaAiProviders,
+    mmradApi: root.EloisaMmrad,
   });
 
   chrome.runtime.onInstalled.addListener(() => {
