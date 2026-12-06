@@ -15,7 +15,7 @@
   justify-content: space-between;
   gap: 6px;
   padding: 6px 9px;
-  background: linear-gradient(135deg, var(--teal-700), #004d40);
+  background: linear-gradient(135deg, var(--teal-700), var(--teal-900));
   color: var(--white);
   flex-shrink: 0;
 }
@@ -88,8 +88,8 @@
 }
 
 .order-count-pill.is-active {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--tone-ok-hover-bg);
+  color: var(--tone-ok-fg);
 }
 
 .order-copies-wrap {
@@ -192,13 +192,13 @@
 }
 
 .exalab-actions .pdf-btn.primary {
-  background: #0f766e;
-  border-color: #0f766e;
-  color: #fff;
+  background: var(--teal-600);
+  border-color: var(--teal-600);
+  color: var(--cta-fg);
 }
 
 .exalab-actions .pdf-btn.primary:hover:not(:disabled) {
-  background: #115e59;
+  background: var(--teal-700);
 }
 
 .exalab-actions .pdf-btn:disabled {
@@ -266,7 +266,7 @@
 
 .order-patient-card {
   background: var(--teal-50);
-  border-color: #cce7e4;
+  border-color: var(--surface-banner-border);
 }
 
 .order-patient-card.compact {
@@ -297,7 +297,7 @@
   grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
   gap: 5px 7px;
   padding-top: 4px;
-  border-top: 1px solid #d5ece9;
+  border-top: 1px solid var(--surface-banner-border);
 }
 
 .order-field {
@@ -359,7 +359,7 @@
 }
 
 .order-mini-btn.danger:hover:not(:disabled) {
-  border-color: #fca5a5;
+  border-color: var(--tone-err-hover-border);
   color: var(--red-700);
   background: var(--red-100);
 }
@@ -469,7 +469,7 @@
   gap: 5px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid #99d5cf;
+  border: 1px solid var(--border-teal-soft);
   background: var(--teal-50);
   color: var(--teal-700);
   font: inherit;
@@ -714,7 +714,7 @@
 }
 
 .order-tool-btn.danger:hover:not(:disabled) {
-  border-color: #fca5a5;
+  border-color: var(--tone-err-hover-border);
   color: var(--red-700);
   background: var(--red-100);
 }

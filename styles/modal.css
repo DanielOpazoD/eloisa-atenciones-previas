@@ -133,7 +133,7 @@
   flex: 1;
   width: 100%;
   border: 0;
-  background: #525659;
+  background: var(--pdf-backdrop);
 }
 
 .pdf-frame.is-html-report {
@@ -216,7 +216,7 @@
 .sp-palette-item:hover,
 .sp-palette-item.is-active {
   background: var(--teal-50);
-  border-color: #99f6e4;
+  border-color: var(--tone-info-border);
 }
 
 .sp-palette-icon {
@@ -335,7 +335,7 @@
   height: 24px;
   padding: 0 8px;
   border-radius: 5px;
-  border: 1px solid #99d5cf;
+  border: 1px solid var(--border-teal-soft);
   background: var(--teal-50);
   color: var(--teal-700);
   font-size: 11px;
@@ -431,8 +431,8 @@
 
 .rx-text-row.is-suspended {
   opacity: 0.72;
-  background: #fff8f8;
-  border-color: #fecaca;
+  background: var(--tone-err-soft-bg);
+  border-color: var(--tone-err-border);
 }
 
 .rx-text-row-main {
@@ -493,8 +493,8 @@
   resize: none;
   padding: 7px 8px;
   border-radius: 6px;
-  border: 1px solid #99d5cf;
-  background: #f6fdfb;
+  border: 1px solid var(--border-teal-soft);
+  background: var(--surface-hover);
   color: var(--slate-900);
   font-family: inherit;
   font-size: 11.5px;
@@ -530,9 +530,9 @@
 .ps-scope-note {
   padding: 6px 8px;
   border-radius: 6px;
-  background: #eff7fa;
-  border: 1px solid #cce5f0;
-  color: #0369a1;
+  background: var(--surface-drilldown-bg);
+  border: 1px solid var(--surface-drilldown-border);
+  color: var(--surface-drilldown-fg);
   font-size: 10.5px;
   line-height: 1.35;
 }
@@ -543,9 +543,9 @@
   gap: 6px;
   padding: 7px 9px;
   border-radius: 6px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #991b1b;
+  background: var(--tone-err-bg);
+  border: 1px solid var(--tone-err-border);
+  color: var(--tone-err-fg);
   font-size: 11.5px;
   line-height: 1.35;
 }
@@ -624,8 +624,8 @@
   gap: 5px;
   padding: 4px 6px;
   border-radius: 5px;
-  background: #fff8f8;
-  border: 1px dashed #fecaca;
+  background: var(--tone-err-soft-bg);
+  border: 1px dashed var(--tone-err-border);
   font-size: 10.5px;
   color: var(--slate-600);
 }
@@ -659,7 +659,7 @@
 
 .ps-phone-btn:hover {
   background: var(--teal-50);
-  border-color: #99d5cf;
+  border-color: var(--border-teal-soft);
 }
 
 .ps-extras-loading {
@@ -699,7 +699,7 @@
 
 .ps-attach-open-btn {
   color: var(--teal-700);
-  border-color: #99d5cf;
+  border-color: var(--border-teal-soft);
   background: var(--teal-50);
 }
 

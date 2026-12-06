@@ -480,3 +480,44 @@ test("manifest optional_host_permissions covers AI, MMRAD, Exalab, and rotated n
     );
   }
 });
+
+test("CSS dark/auto tokens stay in exact parity and Side Panel stylesheets avoid hardcoded hex colors", () => {
+  const tokensCss = fs.readFileSync(new URL("../styles/tokens.css", import.meta.url), "utf8");
+  const extractVars = (block) => {
+    const map = new Map();
+    for (const m of block.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
+      map.set(m[1], m[2].trim());
+    }
+    return map;
+  };
+
+  const darkBlock = tokensCss.match(/:root\[data-theme="dark"\]\s*\{([^}]+)\}/);
+  const autoBlock = tokensCss.match(
+    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\[data-theme="auto"\]\s*\{([^}]+)\}/
+  );
+  assert.ok(darkBlock && autoBlock, "Both dark and auto-dark token blocks must exist");
+
+  const darkVars = extractVars(darkBlock[1]);
+  const autoVars = extractVars(autoBlock[1]);
+  assert.deepEqual([...darkVars.keys()].sort(), [...autoVars.keys()].sort());
+  for (const [k, v] of darkVars.entries()) {
+    assert.equal(autoVars.get(k), v, `Token ${k} must match between data-theme=dark and auto-dark`);
+  }
+
+  // Zero hardcoded hex colors across tokenized Side Panel stylesheets
+  const strictZeroHexSheets = [
+    "../styles/layout.css",
+    "../styles/list.css",
+    "../styles/detail.css",
+    "../styles/timeline.css",
+    "../styles/modal.css",
+    "../styles/mmrad.css",
+    "../styles/syslab.css",
+    "../styles/ai.css",
+  ];
+  for (const rel of strictZeroHexSheets) {
+    const css = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const hexHits = css.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
+    assert.deepEqual(hexHits, [], `${rel} must use semantic CSS tokens instead of hardcoded hexes`);
+  }
+});
