@@ -117,7 +117,7 @@
 }
 
 .mmrad-tab.is-us.is-active {
-  color: #b45309;
+  color: var(--tone-amber-fg);
   border-color: rgba(217, 119, 6, 0.35);
 }
 
@@ -137,8 +137,8 @@
 }
 
 .mmrad-tab.is-us.is-active .mmrad-tab-count {
-  background: #fef3c7;
-  color: #b45309;
+  background: var(--tone-amber-bg);
+  color: var(--tone-amber-fg);
 }
 
 .mmrad-filter-input {
@@ -260,17 +260,7 @@
 .mmrad-act-btn.is-primary {
   border-color: var(--teal-600);
   background: var(--teal-600);
-  color: #ffffff;
-}
-
-:root[data-theme="dark"] .mmrad-act-btn.is-primary {
-  color: #071918;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="auto"] .mmrad-act-btn.is-primary {
-    color: #071918;
-  }
+  color: var(--cta-fg);
 }
 
 .mmrad-act-btn.is-primary:hover:not(:disabled) {

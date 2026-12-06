@@ -304,21 +304,11 @@
   border-radius: var(--radius-sm);
   border: 1px solid var(--teal-600);
   background: var(--teal-600);
-  color: #ffffff;
+  color: var(--cta-fg);
   font-size: 10.5px;
   font-weight: 650;
   cursor: pointer;
   white-space: nowrap;
-}
-
-:root[data-theme="dark"] .syslab-copy-primary-btn {
-  color: #071918;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="auto"] .syslab-copy-primary-btn {
-    color: #071918;
-  }
 }
 
 .syslab-copy-primary-btn:hover {
