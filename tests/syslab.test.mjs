@@ -95,11 +95,20 @@ test("lib/syslab validates base URLs, tokens, RUT body extraction (5-9 digits), 
   assert.equal(Syslab.normalizeSyslabAnalysisName("T. Protrombina %"), "Protrombina");
   assert.equal(Syslab.normalizeSyslabAnalysisName("PCR SARS-CoV-19", "SARS COV-2"), "PCR SARS-CoV-19");
   assert.equal(Syslab.normalizeSyslabAnalysisName("Relacion Albuminuria/Creatininuria", "ALBUMINURIA / CREATININURIA"), "RAC");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("Relacion Albumina/Creatininuri", "QUIMICA/ORINA"), "RAC");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("Relaci\u00a2n Albumina/Creatininuria", "QUIMICA/ORINA"), "RAC");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("RELAC. ALBUMINA/CREATINURIA", "GENERAL"), "RAC");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("Relacion Albumina/Creatininuri : 238,9", "GENERAL"), "RAC");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("", "RELAC. ALBUMINA/CREATINURIA= RAC."), "RAC");
   assert.equal(Syslab.normalizeSyslabAnalysisName("Relacion Proteinuria/Creatininuria", "PROTEINURIA / CREATININURIA"), "RPC");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("Rel. Proteinuria/Creatininuria = RPC", "QUIMICA/ORINA"), "RPC");
+  assert.equal(Syslab.normalizeSyslabAnalysisName("Creatininuria", "RELAC. ALBUMINA/CREATINURIA"), "Creatininuria");
   assert.equal(Syslab.formatSyslabExamChip("HEMOGRAMA #NUEVO."), "Hemograma");
   assert.equal(Syslab.formatSyslabExamChip("PROTEINA C REACTIVA."), "PCR");
+  assert.equal(Syslab.formatSyslabExamChip("UREMIA - BUN."), "BUN");
   assert.equal(Syslab.formatSyslabExamChip("CREA + VFG MDRD MUJER."), "Creat + VFG");
   assert.equal(Syslab.formatSyslabExamChip("Relac. Albumina/creatinuria"), "RAC");
+  assert.equal(Syslab.formatSyslabExamChip("REL. PROTEINURIA/CREATININURIA = RPC"), "RPC");
   assert.equal(Syslab.formatSyslabExamChip("VHS # 2"), "VHS");
   assert.equal(Syslab.formatSyslabExamChip("CK-TOTAL"), "CK Total");
   assert.equal(Syslab.formatSyslabOrigin("HOSPITALIZADO"), "Hosp");
@@ -138,8 +147,11 @@ test("lib/syslab validates base URLs, tokens, RUT body extraction (5-9 digits), 
       { section: "PERFIL LIPIDICO", analysis: "LDL Colesterol", result: "80", unit: "mg/dL", refValue: "< 100" },
       { section: "PERFIL LIPIDICO", analysis: "HDL Colesterol", result: "70", unit: "mg/dL", refValue: "> 40" },
       { section: "HEMOGLOBINA GLICOSILADA #2", analysis: "Hemoglobina Glicosilada", result: "6,4", unit: "o/o", refValue: "4,0 - 6,0" },
-      { section: "ALBUMINURIA / CREATININURIA", analysis: "Relacion Albumina/Creatininuria", result: "300", unit: "mg/g", refValue: "< 30" },
-      { section: "PROTEINURIA / CREATININURIA", analysis: "Relacion Proteinuria/Creatininuria", result: "40", unit: "mg/g", refValue: "< 150" },
+      { section: "ALBUMINURIA / CREATININURIA", analysis: "Relacion Albumina/Creatininuri", result: "300", unit: "mg/g", refValue: "< 30" },
+      { section: "ALBUMINURIA / CREATININURIA", analysis: "Creatininuria", result: "42,5", unit: "mg/dL", refValue: "70,0 - 140,0" },
+      { section: "ALBUMINURIA / CREATININURIA", analysis: "Microalbuminuria", result: "221", unit: "mg/L", refValue: "< 250" },
+      { section: "PROTEINURIA / CREATININURIA", analysis: "Rel. Proteinuria/Creatininuria = RPC", result: "40", unit: "mg/g", refValue: "< 150" },
+      { section: "QUIMICA/ORINA", analysis: "Proteinuria", result: "126", unit: "mg/L", refValue: "10 - 140" },
       { section: "TIROIDES", analysis: "TSH", result: "5,0", unit: "uUI/mL", refValue: "0,27 - 4,20" },
       { section: "TIROIDES", analysis: "T4 Libre", result: "1,2", unit: "ng/dL", refValue: "0,93 - 1,70" },
       { section: "PCR", analysis: "Proteina C Reactiva", result: "50", unit: "mg/lt", refValue: "< 5,0" },
@@ -148,12 +160,39 @@ test("lib/syslab validates base URLs, tokens, RUT body extraction (5-9 digits), 
     ],
   };
 
-  // Deduplication removes duplicate Creatinina, drops CONTROL BUENO legend, and hides Razón A/G & RDW from Esenciales
+  // Deduplication removes duplicate Creatinina, drops CONTROL BUENO legend, suppresses Uremia + standalone Creatininuria/Microalbuminuria/spot Proteinuria
   const prepared = Syslab.prepareOrderFindings(fullDetail.findings);
   assert.equal(prepared.filter((f) => f.canonicalAnalysis === "Creatinina").length, 1);
   assert.equal(prepared.some((f) => f.canonicalAnalysis === "CONTROL BUENO"), false);
   assert.equal(prepared.find((f) => f.canonicalAnalysis === "RDW").essential, false);
   assert.equal(prepared.find((f) => f.canonicalAnalysis === "Razón A/G").essential, false);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "Uremia").suppressed, true);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "Uremia").essential, false);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "Creatininuria").suppressed, true);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "Creatininuria").essential, false);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "Microalbuminuria").suppressed, true);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "Proteinuria").suppressed, true);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "RAC").suppressed, false);
+  assert.equal(prepared.find((f) => f.canonicalAnalysis === "RPC").suppressed, false);
+
+  // Even standalone Creatininuria-only / Uremia-only orders never report Uremia or Creatininuria in summaries
+  const suppressedOnlyText = Syslab.buildSyslabUltraCompactText(fullOrder, {
+    url: "x",
+    findings: [
+      { section: "GENERAL", analysis: "ORINA FISICO-QUIMICO", result: "", unit: "", refValue: "" },
+      { section: "UREMIA-BUN", analysis: "Uremia", result: "90", unit: "mg/dL", refValue: "15 - 45" },
+      { section: "QUIMICA/ORINA", analysis: "Creatininuria", result: "40", unit: "mg/dL", refValue: "70 - 140" },
+    ],
+  });
+  assert.equal(suppressedOnlyText, null);
+
+  // Empty-result header rows are dropped and qualitative dipstick Leucocitos stays non-blood
+  const dipstickPrepared = Syslab.prepareOrderFindings([
+    { section: "GENERAL", analysis: "ORINA FISICO-QUIMICO", result: "", unit: "", refValue: "" },
+    { section: "GENERAL", analysis: "Leucocitos", result: "Negativo", unit: "", refValue: "", qualitative: true },
+  ]);
+  assert.equal(dipstickPrepared.length, 1);
+  assert.equal(dipstickPrepared[0].canonicalAnalysis, "Leucocitos");
 
   const ultra = Syslab.buildSyslabUltraCompactText(fullOrder, fullDetail);
   assert.ok(ultra.startsWith("Lab HHR (04-11-2026): "));
@@ -580,12 +619,15 @@ test("ui/syslab-modal handles onboarding config, search, details copy, 2-order c
     assert.equal(copied.length, 1);
     assert.ok(copied[0].text.includes("Hb 13.2") && copied[0].text.includes("Creat 0.94"));
 
-    // 3. Expand first order -> renders ultra-compact box, detailed list copy, and ✎ A Anamnesis bridge
+    // 3. Expand first order -> renders ultra-compact box with table collapsed by default, then toggles table open
     const detailBtns = modalEl.querySelectorAll('[data-syslab-order-action="details"]');
     detailBtns[0].click();
     await new Promise((r) => setTimeout(r, 20));
-    assert.ok(collectText(modalEl).includes("0.94 mg/dL"));
     assert.ok(modalEl.querySelector('[data-syslab-compact-box="1"]'));
+    assert.equal(modalEl.querySelector('[data-syslab-table="1"]'), null, "Table must be collapsed by default");
+    modalEl.querySelector('[data-syslab-action="toggle-table"]').click();
+    assert.ok(modalEl.querySelector('[data-syslab-table="1"]'), "Toggle button must expand results table");
+    assert.ok(collectText(modalEl).includes("0.94 mg/dL"));
     modalEl.querySelector('[data-syslab-action="copy-compact"]').click();
     assert.equal(copied.length, 2);
     modalEl.querySelector('[data-syslab-action="send-anamnesis"]').click();
