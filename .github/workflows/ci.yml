@@ -54,6 +54,8 @@ jobs:
             }
           '
       - name: Static typecheck (JSDoc + checkJs, zero build step)
-        run: npx --yes -p typescript tsc -p jsconfig.json --noEmit
+        run: |
+          npx --yes -p typescript tsc -p jsconfig.json --noEmit
+          npx --yes -p typescript tsc -p jsconfig.strict.json --noEmit
       - name: Run unit tests
         run: node --test tests/*.test.mjs

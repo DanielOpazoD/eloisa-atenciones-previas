@@ -10,7 +10,19 @@ import {
   validExalabDate,
 } from "./exalab-client.js";
 
-export function createExalabModal({ modalEl, requestPermission, openExternalUrl, openPdfBytes }) {
+export function createExalabModal({
+  modalEl,
+  requestPermission,
+  openExternalUrl,
+  openPdfBytes,
+  client = null,
+}) {
+  const exalabClient = {
+    checkExalabSession,
+    searchExalab,
+    fetchExalabPdf,
+    ...(client || {}),
+  };
   const focus = createFocusRestorer();
   const closeButton = modalEl.querySelector("button[data-exalab-close]");
   const portalButton = modalEl.querySelector("button[data-exalab-portal]");
@@ -87,7 +99,7 @@ export function createExalabModal({ modalEl, requestPermission, openExternalUrl,
     syncControls();
     say("Abriendo el PDF original…");
     try {
-      const bytes = await fetchExalabPdf({ exam, rut: active.rut, signal: active.lifetime.signal });
+      const bytes = await exalabClient.fetchExalabPdf({ exam, rut: active.rut, signal: active.lifetime.signal });
       if (selection !== active) return;
       openPdfBytes({
         bytes,
@@ -142,7 +154,7 @@ export function createExalabModal({ modalEl, requestPermission, openExternalUrl,
       return;
     }
     return runPortalOperation("Consultando folios en Exalab…", async (active) => {
-      const folios = await searchExalab({ rut: active.rut, from, to, signal: active.lifetime.signal });
+      const folios = await exalabClient.searchExalab({ rut: active.rut, from, to, signal: active.lifetime.signal });
       if (selection === active) showFolios(folios);
     });
   }
@@ -181,7 +193,7 @@ export function createExalabModal({ modalEl, requestPermission, openExternalUrl,
   closeButton.addEventListener("click", close);
   portalButton.addEventListener("click", () => openExternalUrl(EXALAB_HOME_URL));
   checkButton.addEventListener("click", () => runPortalOperation("Comprobando sesión en Exalab…", async (active) => {
-    await checkExalabSession();
+    await exalabClient.checkExalabSession();
     if (selection === active) say("Sesión de Exalab activa en este perfil de Chrome.");
   }));
   modalEl.addEventListener("keydown", (event) => {

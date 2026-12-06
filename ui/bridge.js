@@ -3,6 +3,7 @@
  * No other UI module should call chrome.runtime / chrome.storage / chrome.tabs directly.
  */
 import Contracts from "../lib/clinical/contracts.js";
+import { DEFAULT_SYSLAB_ORIGIN_PATTERN } from "../lib/clinical/syslab.js";
 import { EXALAB_ORIGIN_PATTERN } from "./exalab-client.js";
 
 const { RUNTIME_EVENTS, canSyncPreferenceSafely } = Contracts;
@@ -300,13 +301,13 @@ export async function fetchMmradPdf(payload) {
 }
 
 export async function hasSyslabPermission(
-  originPattern = "https://elm-rented-cinnamon.ngrok-free.dev/*"
+  originPattern = DEFAULT_SYSLAB_ORIGIN_PATTERN
 ) {
   return await hasAiHostPermission(originPattern);
 }
 
 export async function requestSyslabPermission(
-  originPattern = "https://elm-rented-cinnamon.ngrok-free.dev/*"
+  originPattern = DEFAULT_SYSLAB_ORIGIN_PATTERN
 ) {
   return await requestAiHostPermission(originPattern);
 }
