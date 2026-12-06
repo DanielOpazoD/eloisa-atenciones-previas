@@ -408,23 +408,32 @@ export function loadPdfLib() {
   return pdfLibLoadPromise;
 }
 
-/** @type {Promise<string>|null} */
-let cachedHhrLogoDataUrl = null;
+/** @type {Map<string, Promise<string>>} */
+const packagedLogoUrls = new Map();
 
 /**
- * Loads icons/hhr-logo.svg once as an inline SVG data URI so printable laboratory HTML
- * renders the Hospital Hanga Roa crest inside blob iframes, new tabs, and saved HTML files.
+ * Embeds a packaged SVG in printable HTML independently of its containing tab.
  */
-export function loadHhrLogoDataUrl() {
-  if (cachedHhrLogoDataUrl) return cachedHhrLogoDataUrl;
-  const assetUrl = getExtensionAssetUrl("icons/hhr-logo.svg");
-  cachedHhrLogoDataUrl = fetch(assetUrl)
+function loadLogoDataUrl(path) {
+  if (packagedLogoUrls.has(path)) return packagedLogoUrls.get(path);
+  const assetUrl = getExtensionAssetUrl(path);
+  const promise = fetch(assetUrl)
     .then((res) => (res.ok ? res.text() : ""))
+    .then((text) => text.trim())
     .then((svgText) =>
       svgText && svgText.includes("<svg")
         ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`
         : assetUrl
     )
     .catch(() => assetUrl);
-  return cachedHhrLogoDataUrl;
+  packagedLogoUrls.set(path, promise);
+  return promise;
+}
+
+export function loadHhrLogoDataUrl() {
+  return loadLogoDataUrl("icons/hhr-logo.svg");
+}
+
+export function loadMoaiLogoDataUrl() {
+  return loadLogoDataUrl("icons/moai.svg");
 }

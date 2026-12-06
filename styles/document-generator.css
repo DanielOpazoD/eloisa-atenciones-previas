@@ -1,0 +1,287 @@
+.document-generator {
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--slate-50);
+  color: var(--slate-900);
+}
+
+.document-generator[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+
+.document-generator:modal,
+.document-generator::backdrop {
+  overscroll-behavior: contain;
+}
+
+.document-generator::backdrop {
+  overflow: hidden;
+}
+
+.document-generator [hidden] {
+  display: none !important;
+}
+
+.document-generator .order-modal-bar {
+  flex-wrap: wrap;
+}
+
+.document-generator .order-modal-title-wrap {
+  flex: 1 1 9rem;
+}
+
+.document-generator .order-modal-title {
+  flex-shrink: 1;
+  margin: 0;
+  white-space: normal;
+}
+
+.document-generator .order-modal-actions {
+  margin-inline-start: auto;
+}
+
+.document-generator-body {
+  gap: 0.55rem;
+}
+
+.document-generator-body > * {
+  flex-shrink: 0;
+}
+
+.document-patient-card {
+  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+}
+
+.document-patient-card > span {
+  color: var(--slate-700);
+}
+
+.document-selection,
+.document-editor,
+.document-clinical-fields,
+.document-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.document-choices,
+.document-image-controls,
+.document-image-position {
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.document-choices,
+.document-image-position {
+  border: 0;
+  padding: 0;
+}
+
+.document-generator legend {
+  padding: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-block-end: 0.28rem;
+}
+
+.document-choice-row,
+.document-image-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.document-choice-row label {
+  position: relative;
+  cursor: pointer;
+}
+
+.document-choice-row input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+  clip-path: inset(50%);
+}
+
+.document-choice-row span {
+  display: block;
+  padding: 0.32rem 0.43rem;
+  border: 1px solid var(--slate-300);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--slate-800);
+  font-size: 0.76rem;
+  line-height: 1.25;
+}
+
+.document-choice-row input:checked + span {
+  border-color: var(--teal-600);
+  background: var(--teal-50);
+  color: var(--slate-900);
+  font-weight: 700;
+}
+
+.document-choice-row input:focus-visible + span,
+.document-generator :is(input, select, textarea, summary, button):focus-visible {
+  outline: 2px solid var(--teal-600);
+  outline-offset: 2px;
+}
+
+.document-generator .order-field {
+  font-size: 0.78rem;
+}
+
+.document-generator .order-field-input,
+.document-generator .order-select {
+  min-block-size: 2rem;
+  font-size: 0.88rem;
+}
+
+.document-generator .document-textarea {
+  block-size: auto;
+  min-block-size: 4rem;
+  padding: 0.45rem 0.5rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.document-signing > summary {
+  padding: 0.24rem 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.document-signing-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.65rem;
+  margin-block-start: 0.5rem;
+}
+
+.document-image-controls {
+  display: grid;
+  align-content: start;
+  gap: 0.45rem;
+  padding: 0.5rem;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+}
+
+.document-image-controls > legend {
+  padding-inline: 0.25rem;
+}
+
+.document-image-controls .document-file-input {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  font: inherit;
+}
+
+.document-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.24rem;
+  font-size: 0.78rem;
+}
+
+.document-image-controls input {
+  accent-color: var(--teal-600);
+}
+
+.document-signing-thumbnail {
+  display: block;
+  inline-size: min(100%, 8rem);
+  block-size: 2.5rem;
+  object-fit: contain;
+  border: 1px solid var(--slate-200);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.document-image-position {
+  display: grid;
+  gap: 0.24rem;
+}
+
+.document-image-position:disabled {
+  display: none;
+}
+
+.document-image-position input {
+  inline-size: 100%;
+  margin: 0;
+}
+
+.document-preview {
+  flex: 1 0 28rem;
+  min-block-size: 28rem;
+  padding: 0.48rem;
+  background: var(--white);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+}
+
+.document-preview h2 {
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.document-preview-figure {
+  display: flex;
+  flex: 1;
+}
+
+.document-preview-frame {
+  display: block;
+  inline-size: 100%;
+  flex: 1;
+  border: 1px solid var(--slate-200);
+  background: #fff;
+}
+
+.document-context-warning,
+.document-feedback:not(:empty) {
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+  border-radius: var(--radius-md);
+  background: var(--teal-50);
+  font-size: 0.78rem;
+}
+
+.document-context-warning,
+.document-feedback.is-error {
+  color: var(--red-700, #a51e22);
+  border: 1px solid var(--red-300, #f4a4a6);
+  background: var(--red-50, #fef2f2);
+}
+
+.document-feedback:empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 440px) {
+  .document-generator .order-modal-title-wrap {
+    flex-basis: 7.25rem;
+  }
+
+  .document-generator .order-modal-icon,
+  .document-generator .document-preview-label {
+    display: none;
+  }
+}

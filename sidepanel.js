@@ -42,6 +42,7 @@ import {
   isSyncStorageAvailable,
   loadPdfLib,
   loadHhrLogoDataUrl,
+  loadMoaiLogoDataUrl,
 } from "./ui/bridge.js";
 import { createStore, PREFS_KEY } from "./ui/store.js";
 import { createListView } from "./ui/list-view.js";
@@ -50,11 +51,13 @@ import { createFilterBar } from "./ui/filter-bar.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
 import { createLabOrderModal } from "./ui/lab-order-modal.js";
 import { createImagingOrderModal } from "./ui/imaging-order-modal.js";
+import { createDocumentGenerator } from "./ui/document-generator.js";
+import { createDocumentSigningStore } from "./ui/document-signing-assets.js";
 import { createAiAssistantModal } from "./ui/ai-assistant-modal.js";
 import { createAnamnesisEditorModal } from "./ui/anamnesis-editor-modal.js";
 import { createPrintController } from "./ui/print-document.js";
 import { createSessionCache } from "./ui/session-cache.js";
-import { createEncryptedVault } from "./ui/encrypted-vault.js";
+import { computeClinicianScope, createEncryptedVault } from "./ui/encrypted-vault.js";
 import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
 import { createCommandPalette, buildSidePanelCommands } from "./ui/command-palette.js";
@@ -162,6 +165,7 @@ const dom = {
 
   labOrderModal: $("labOrderModal"),
   imagingOrderModal: $("imagingOrderModal"),
+  documentGenerator: $("documentGenerator"),
   aiAssistantModal: $("aiAssistantModal"),
   anamnesisEditorModal: $("anamnesisEditorModal"),
   commandPaletteModal: $("commandPaletteModal"),
@@ -327,6 +331,19 @@ const imagingOrderModal = createImagingOrderModal({
   showToast,
 });
 
+const documentGenerator = createDocumentGenerator({
+  dialog: dom.documentGenerator,
+  getContext: () => ({
+    attention: store.findAttentionById(store.getDisplayedAttentionId()),
+    scope: computeClinicianScope(state.session),
+    screenPatient: state.activePatientOnScreen,
+  }),
+  signingStore: createDocumentSigningStore(),
+  loadLogo: (variant) => variant === "hhr" ? loadHhrLogoDataUrl() : loadMoaiLogoDataUrl(),
+  printHtml: pdfViewer.printHtmlString,
+  showToast,
+});
+
 const anamnesisEditorModal = createAnamnesisEditorModal({
   modalEl: dom.anamnesisEditorModal,
   clinical: C,
@@ -488,6 +505,7 @@ const exalabModal = createExalabModal({
 const clinicalModals = [
   labOrderModal,
   imagingOrderModal,
+  documentGenerator,
   aiAssistantModal,
   anamnesisEditorModal,
   rxTextModal,
@@ -512,6 +530,7 @@ function hasBlockingModalOpen() {
 const CLINICAL_ACTION_MODALS = {
   lab: labOrderModal,
   imaging: imagingOrderModal,
+  "generate-document": documentGenerator,
   mmrad: mmradModal,
   syslab: syslabModal,
   exalab: exalabModal,
@@ -923,6 +942,9 @@ function updateHeaderUI() {
 
 // Reactive store subscription: UI slices stay automatically synchronized
 store.subscribe((slices) => {
+  if (documentGenerator.isOpen() && (slices.has("selection") || slices.has("detail") || slices.has("header"))) {
+    documentGenerator.refreshContext();
+  }
   if (exalabModal.isOpen() && (slices.has("selection") || slices.has("detail"))) {
     const attention = store.findAttentionById(store.getDisplayedAttentionId());
     if (exalabModal.closeIfAttentionChanged(attention) && pdfViewer.isOpen()) pdfViewer.close();
