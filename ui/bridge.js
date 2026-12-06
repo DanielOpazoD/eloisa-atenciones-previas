@@ -411,20 +411,41 @@ export function loadPdfLib() {
 /** @type {Map<string, Promise<string>>} */
 const packagedLogoUrls = new Map();
 
+/** @param {ArrayBuffer} buffer */
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
 /**
- * Embeds a packaged SVG in printable HTML independently of its containing tab.
+ * Embeds a packaged SVG or PNG asset in printable HTML independently of its containing tab.
+ * @param {string} path
  */
 function loadLogoDataUrl(path) {
   if (packagedLogoUrls.has(path)) return packagedLogoUrls.get(path);
   const assetUrl = getExtensionAssetUrl(path);
+  const isPng = /\.png$/i.test(path);
   const promise = fetch(assetUrl)
-    .then((res) => (res.ok ? res.text() : ""))
-    .then((text) => text.trim())
-    .then((svgText) =>
-      svgText && svgText.includes("<svg")
+    .then(async (res) => {
+      if (!res.ok) return assetUrl;
+      if (isPng) {
+        const buffer = await res.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        const validPng =
+          bytes.length > 8 &&
+          [137, 80, 78, 71, 13, 10, 26, 10].every((b, idx) => bytes[idx] === b);
+        return validPng ? `data:image/png;base64,${arrayBufferToBase64(buffer)}` : assetUrl;
+      }
+      const svgText = (await res.text()).trim();
+      return svgText && svgText.includes("<svg")
         ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`
-        : assetUrl
-    )
+        : assetUrl;
+    })
     .catch(() => assetUrl);
   packagedLogoUrls.set(path, promise);
   return promise;
@@ -434,6 +455,6 @@ export function loadHhrLogoDataUrl() {
   return loadLogoDataUrl("icons/hhr-logo.svg");
 }
 
-export function loadMoaiLogoDataUrl() {
-  return loadLogoDataUrl("icons/moai.svg");
+export function loadNeutralLogoDataUrl() {
+  return loadLogoDataUrl("icons/tangata-manu.png");
 }

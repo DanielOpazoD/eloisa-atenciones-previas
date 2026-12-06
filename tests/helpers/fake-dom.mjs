@@ -144,6 +144,7 @@ export function createFakeElement(tag) {
     checked: false,
     src: "",
     alt: "",
+    hidden: false,
     disabled: false,
     scrollTop: 0,
     scrollHeight: 0,
@@ -164,6 +165,12 @@ export function createFakeElement(tag) {
       if (k === "value") this.value = String(v);
       if (k === "checked") this.checked = true;
       if (k === "disabled") this.disabled = true;
+      if (k === "hidden") this.hidden = true;
+    },
+    removeAttribute(k) {
+      delete this.attributes[k];
+      if (k === "src") this.src = "";
+      if (k === "hidden") this.hidden = false;
     },
     getAttribute(k) {
       return this.attributes[k] ?? null;
@@ -176,13 +183,14 @@ export function createFakeElement(tag) {
       listeners.get(type)?.delete(fn);
     },
     dispatch(type, evt = {}) {
-      const event = { target: node, stopPropagation() {}, preventDefault() {}, ...evt };
+      const event = { target: node, currentTarget: node, stopPropagation() {}, preventDefault() {}, ...evt };
       for (const fn of listeners.get(type) || []) fn(event);
     },
     click(evt = {}) {
       this.dispatch("click", evt);
     },
     focus() {},
+    select() {},
     getBoundingClientRect() {
       return { left: 0, top: 0, width: 400, height: 600 };
     },
@@ -216,6 +224,12 @@ export function createFakeElement(tag) {
       child.parentNode = this;
       this.children.push(child);
       return child;
+    },
+    append(...items) {
+      for (const it of items) {
+        if (typeof it === "string") this.appendChild({ nodeType: 3, textContent: it });
+        else if (it) this.appendChild(it);
+      }
     },
     replaceChildren(...items) {
       this.children = [];
