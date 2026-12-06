@@ -114,6 +114,7 @@ function parsePdfUrl(html) {
   if (frames.length !== 1) throw sourceChanged();
   const frame = frames[0];
   const path = frame.getAttribute(frame.tagName === "OBJECT" ? "data" : "src");
+  if (!path) throw sourceChanged();
   let url;
   try {
     url = new URL(path, BASE);
@@ -158,12 +159,16 @@ async function readBody(response, limit) {
   return bytes;
 }
 
+/**
+ * @param {URL} url
+ * @param {{ body?: Record<string, string> | null, pdf?: boolean }} [opts]
+ */
 async function exalabRequest(url, { body = null, pdf = false } = {}) {
   if (url.origin !== BASE.origin || !url.pathname.startsWith(BASE.pathname) ||
       url.username || url.password || url.search || url.hash) throw sourceChanged();
   const response = await fetch(url, {
     method: body ? "POST" : "GET",
-    ...(body && { body: new URLSearchParams(body), headers: { "X-Requested-With": "XMLHttpRequest" } }),
+    ...(body ? { body: new URLSearchParams(body), headers: { "X-Requested-With": "XMLHttpRequest" } } : {}),
     credentials: "include",
     redirect: "manual",
     referrerPolicy: "no-referrer",

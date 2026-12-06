@@ -34,8 +34,11 @@ export function createAnamnesisEditorModal({
 
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
+  /** @type {any} */
   let currentAtt = null;
+  /** @type {any} */
   let currentSession = null;
+  /** @type {any} */
   let liveRecord = null;
   let motivoDraft = "";
   let historiaDraft = "";

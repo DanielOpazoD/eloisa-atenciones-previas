@@ -211,6 +211,7 @@ interface EloisaContractsApi {
   formatActiveMedsBriefList(allDrugs: any[]): string;
   classifyAppointmentStatus(opts?: Record<string, any>): { key: string; label: string; id: number; tone: string };
   buildScheduledAppointmentsWindow(fromStr: string, toStr: string, maxFullRangeDays?: number): { fromDate: string; toDateExclusive: string } | null;
+  pad2(n: number): string;
   formatRayenDateParam(date: Date, endOfDay?: boolean): string;
   formatRayenDateTimeNow(date?: Date): string;
   parseRayenDay(str: string): Date | null;
@@ -281,7 +282,6 @@ interface EloisaMmradApi {
   parseExamRowsFromHTML(html: string): Array<{ patientId: string; patientName: string; exam: any }>;
   examKey(exam: any): string;
   parseMMRADReportSections(html: string): any;
-  buildMMRADReportClipboardText(opts?: Record<string, any>): string | null;
   searchMmradExams(opts: Record<string, any>): Promise<any>;
   fetchMmradReport(opts: Record<string, any>): Promise<any>;
   fetchMmradPdf(opts: Record<string, any>): Promise<any>;

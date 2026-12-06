@@ -33,6 +33,18 @@ function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
   );
 }
 
+/**
+ * @param {any} att
+ * @param {{
+ *   clinical: any,
+ *   getPatientExtras?: ((att: any) => any) | null,
+ *   onOpenDocGroup?: ((att: any, docs: any[]) => void) | null,
+ *   onOpenRxMenu?: ((att: any, group: any, anchorEl: any) => void) | null,
+ *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
+ *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
+ *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
+ * }} opts
+ */
 export function buildDocMiniButtons(
   att,
   {
@@ -196,6 +208,19 @@ function shouldShowSeparateLock(att, clinical) {
   return status?.key !== "iniciado";
 }
 
+/**
+ * @param {HTMLElement | null} listEl
+ * @param {any} att
+ * @param {{
+ *   clinical: any,
+ *   getPatientExtras?: ((att: any) => any) | null,
+ *   onOpenDocGroup?: ((att: any, docs: any[]) => void) | null,
+ *   onOpenRxMenu?: ((att: any, group: any, anchorEl: any) => void) | null,
+ *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
+ *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
+ *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
+ * }} opts
+ */
 export function updateRowIndicators(
   listEl,
   att,
@@ -245,6 +270,22 @@ export function syncListSelectionClasses(listEl, state) {
   }
 }
 
+/**
+ * @param {any} att
+ * @param {{
+ *   state: any,
+ *   clinical: any,
+ *   getPatientExtras?: ((att: any) => any) | null,
+ *   compactPatient: boolean,
+ *   onPin: (att: any) => void,
+ *   onExpand: (att: any) => void,
+ *   onOpenDocGroup?: ((att: any, docs: any[]) => void) | null,
+ *   onOpenRxMenu?: ((att: any, group: any, anchorEl: any) => void) | null,
+ *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
+ *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
+ *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
+ * }} opts
+ */
 function buildCompactRow(
   att,
   {

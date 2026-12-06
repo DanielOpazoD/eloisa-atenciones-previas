@@ -92,7 +92,9 @@ export function renderSafeMarkdownNodes(markdown) {
         currentList = el("ul", { className: "ai-md-list" });
         currentListTag = "ul";
       }
-      currentList.appendChild(el("li", {}, renderInlineBoldNodes(bulletMatch[1])));
+      if (currentList) {
+        currentList.appendChild(el("li", {}, renderInlineBoldNodes(bulletMatch[1])));
+      }
       continue;
     }
 
@@ -103,7 +105,9 @@ export function renderSafeMarkdownNodes(markdown) {
         currentList = el("ol", { className: "ai-md-list" });
         currentListTag = "ol";
       }
-      currentList.appendChild(el("li", {}, renderInlineBoldNodes(numMatch[1])));
+      if (currentList) {
+        currentList.appendChild(el("li", {}, renderInlineBoldNodes(numMatch[1])));
+      }
       continue;
     }
 
@@ -135,7 +139,7 @@ function formatCompactModelLabel(provider, activeModel) {
  * @param {{
  *   modalEl: HTMLElement,
  *   clinical: typeof import("../lib/clinical/index.js"),
- *   callBridge?: (payload: any) => Promise<any>,
+ *   callBridge?: ((payload: any) => Promise<any>) | null,
  *   callAiCompletion: (payload: any) => Promise<any>,
  *   testAiConnection: (payload: any) => Promise<any>,
  *   hasAiHostPermission?: (originPattern: string) => Promise<boolean>,
@@ -181,10 +185,13 @@ export function createAiAssistantModal({
 }) {
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
+  /** @type {any} */
   let currentAtt = null;
+  /** @type {any} */
   let currentSession = null;
   /** @type {"single"|"longitudinal"} */
   let scope = "single";
+  /** @type {any[]} */
   let historyAttentions = [];
   let historyLoadedForKey = "";
   let historyLoading = false;
@@ -199,7 +206,9 @@ export function createAiAssistantModal({
   let statusMsg = "";
   /** @type {"info"|"ok"|"error"} */
   let statusTone = "info";
+  /** @type {any} */
   let lastResult = null;
+  /** @type {any} */
   let lastBundle = null;
 
   const cfg = createAiConfigStore({
@@ -263,18 +272,19 @@ export function createAiAssistantModal({
 
     const alreadyLoaded = (getLoadedPatientAttentions(currentAtt) || []).filter(Boolean);
     const canQueryBridge = Boolean(
-      callBridge &&
+      typeof callBridge === "function" &&
         (currentAtt.idUsuario > 0 ||
           currentAtt.id > 0 ||
           currentAtt.idCita > 0 ||
           currentAtt.rutRaw)
     );
-    if (!canQueryBridge) {
+    if (!canQueryBridge || !callBridge) {
       historyAttentions = alreadyLoaded.length ? alreadyLoaded : [currentAtt];
       historyLoadedForKey = pKey;
       return;
     }
 
+    const attSnapshot = currentAtt;
     historyLoading = true;
     render();
     try {
@@ -282,10 +292,10 @@ export function createAiAssistantModal({
       const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 730);
       const res = await callBridge({
         action: clinical.ACTIONS.FETCH_PATIENT_HISTORY,
-        idUsuario: currentAtt.idUsuario || 0,
-        attentionId: currentAtt.id > 0 ? currentAtt.id : 0,
-        idCita: currentAtt.idCita || 0,
-        rutRaw: currentAtt.rutRaw || "",
+        idUsuario: attSnapshot.idUsuario || 0,
+        attentionId: attSnapshot.id > 0 ? attSnapshot.id : 0,
+        idCita: attSnapshot.idCita || 0,
+        rutRaw: attSnapshot.rutRaw || "",
         fromDate: clinical.formatRayenDateParam(from, false),
         toDate: clinical.formatRayenDateParam(now, true),
         abortKey: "aiAssistantHistory",
@@ -300,17 +310,17 @@ export function createAiAssistantModal({
           .map((raw) => clinical.normalizeAttention(raw))
           .filter(Boolean);
         historyAttentions = normalized.map((item) =>
-          item.id === currentAtt.id && currentAtt.detailLoaded ? currentAtt : item
+          item.id === attSnapshot.id && attSnapshot.detailLoaded ? attSnapshot : item
         );
-        if (!currentAtt.isScheduledOnly && !historyAttentions.some((a) => a.id === currentAtt.id)) {
-          historyAttentions.unshift(currentAtt);
+        if (!attSnapshot.isScheduledOnly && !historyAttentions.some((a) => a.id === attSnapshot.id)) {
+          historyAttentions.unshift(attSnapshot);
         }
         historyLoadedForKey = pKey;
       } else {
-        historyAttentions = alreadyLoaded.length ? alreadyLoaded : [currentAtt];
+        historyAttentions = alreadyLoaded.length ? alreadyLoaded : [attSnapshot];
       }
     } catch {
-      historyAttentions = alreadyLoaded.length ? alreadyLoaded : [currentAtt];
+      historyAttentions = alreadyLoaded.length ? alreadyLoaded : [attSnapshot];
     } finally {
       historyLoading = false;
       rebuildBundle();
@@ -756,14 +766,15 @@ export function createAiAssistantModal({
   }
 
   function buildResponseBox(activeTask) {
-    if (!lastResult || !lastResult.ok) return null;
+    const result = lastResult;
+    if (!result || !result.ok) return null;
     const usageParts = [];
-    if (lastResult.model) usageParts.push(lastResult.model);
-    if (lastResult.usage?.inputTokens || lastResult.usage?.outputTokens) {
-      usageParts.push(`${lastResult.usage.inputTokens}→${lastResult.usage.outputTokens} tok`);
+    if (result.model) usageParts.push(result.model);
+    if (result.usage?.inputTokens || result.usage?.outputTokens) {
+      usageParts.push(`${result.usage.inputTokens}→${result.usage.outputTokens} tok`);
     }
-    if (lastResult.latencyMs) {
-      usageParts.push(`${(lastResult.latencyMs / 1000).toFixed(1)} s`);
+    if (result.latencyMs) {
+      usageParts.push(`${(result.latencyMs / 1000).toFixed(1)} s`);
     }
 
     const canSendToAnamnesis =
@@ -781,7 +792,7 @@ export function createAiAssistantModal({
           text: "✎ Llevar a Anamnesis",
           onClick: () => {
             const targetAtt = currentAtt;
-            const draft = lastResult.text;
+            const draft = result.text;
             const label = `Asistente IA (${activeTask.shortLabel})`;
             close();
             onSendToAnamnesisEditor(targetAtt, draft, label);
@@ -793,7 +804,7 @@ export function createAiAssistantModal({
         dataset: { aiAction: "copy-response" },
         text: "📋 Copiar respuesta",
         onClick: async () => {
-          await copyText(lastResult.text);
+          await copyText(result.text);
           showToast("Respuesta clínica copiada");
         },
       }),
@@ -807,7 +818,7 @@ export function createAiAssistantModal({
         }),
         el("div", { className: "ai-response-actions" }, responseActions),
       ]),
-      el("div", { className: "ai-response-content" }, renderSafeMarkdownNodes(lastResult.text)),
+      el("div", { className: "ai-response-content" }, renderSafeMarkdownNodes(result.text)),
       el("div", { className: "ai-response-meta" }, [
         el("span", { text: usageParts.join(" · ") }),
         el("span", { text: "Apoyo clínico · Verifica siempre contra la ficha original" }),

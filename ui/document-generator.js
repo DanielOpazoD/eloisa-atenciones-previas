@@ -496,7 +496,7 @@ export function createDocumentGenerator({
     });
     refs.feedback = el("p", { className: "document-feedback", role: "status" });
 
-    sheet = createDocumentSheetView({
+    const sheetView = createDocumentSheetView({
       getDraft: () => draft,
       getCurrentDoc: currentDoc,
       displayPatientName,
@@ -511,6 +511,7 @@ export function createDocumentGenerator({
       onRestoreDeletedType: (type) => updateChoiceRadio("document-type", type),
       onFeedback: feedback,
     });
+    sheet = sheetView;
 
     const selection = el("section", { className: "order-card document-toolbar" }, [
       choices(
@@ -521,10 +522,10 @@ export function createDocumentGenerator({
         (type) => {
           draft.type = type;
           draft.activeSectionId = currentDoc().sections[0]?.id || "";
-          sheet.renderHeader();
-          sheet.renderSections();
-          sheet.renderFooterDateAndSubtitle();
-          sheet.renderUndoBar();
+          sheetView.renderHeader();
+          sheetView.renderSections();
+          sheetView.renderFooterDateAndSubtitle();
+          sheetView.renderUndoBar();
           refreshContext();
         }
       ),
@@ -532,7 +533,7 @@ export function createDocumentGenerator({
         choices("Encabezado", "document-brand", Object.entries(BRANDS), draft.variant, (variant) => {
           draft.variant = variant;
           draft.userTouched.variant = true;
-          sheet.renderHeader();
+          sheetView.renderHeader();
           updateImages();
           feedback();
           refreshContext();
@@ -546,13 +547,13 @@ export function createDocumentGenerator({
           (pageSize) => {
             draft.pageSize = pageSize;
             draft.userTouched.pageSize = true;
-            sheet.renderHeader();
+            sheetView.renderHeader();
             scheduleSavePreferences();
           }
         ),
       ]),
     ]);
-    selection.append(sheet.elements.prefillBar);
+    selection.append(sheetView.elements.prefillBar);
 
     refs.signingDetails = el("details", { className: "order-card document-signing" }, [
       el("summary", { text: "Firma y timbre" }),

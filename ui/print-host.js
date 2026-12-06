@@ -35,10 +35,10 @@ export function isSameOriginBlobUrl(url, origin) {
 
 /**
  * @param {{
- *   doc?: Document,
- *   win?: Window,
- *   fetchImpl?: typeof fetch,
- *   urlApi?: { createObjectURL: (b: Blob) => string, revokeObjectURL: (u: string) => void },
+ *   doc?: Document | null,
+ *   win?: Window | null,
+ *   fetchImpl?: typeof fetch | null,
+ *   urlApi?: { createObjectURL: (b: Blob) => string, revokeObjectURL: (u: string) => void } | null,
  *   printDelayMs?: number,
  * }} [opts]
  */
@@ -50,6 +50,7 @@ export async function initPrintHost({
   printDelayMs = 120,
 } = {}) {
   if (!doc || !win) return { ok: false, reason: "no_dom" };
+  const hostWin = win;
 
   const titleEl = doc.getElementById("printTitle");
   const statusEl = doc.getElementById("printStatus");
@@ -118,9 +119,9 @@ export async function initPrintHost({
       // Fallback to host window
     }
     try {
-      if (typeof win.print === "function") {
-        if (typeof win.focus === "function") win.focus();
-        win.print();
+      if (typeof hostWin.print === "function") {
+        if (typeof hostWin.focus === "function") hostWin.focus();
+        hostWin.print();
         return true;
       }
     } catch {

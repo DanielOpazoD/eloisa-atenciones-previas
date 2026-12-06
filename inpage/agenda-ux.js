@@ -47,9 +47,13 @@
 
     let agendaFilterQuery = "";
     let agendaFilterState = "all"; // "all" | "pending" | "iniciado" | "completado" | "inasistente"
+    /** @type {HTMLElement | null} */
     let agendaBarEl = null;
+    /** @type {HTMLInputElement | null} */
     let agendaSearchInputEl = null;
+    /** @type {HTMLElement | null} */
     let agendaChipsEl = null;
+    /** @type {HTMLElement | null} */
     let agendaShownBadgeEl = null;
     let lastAgendaSig = "";
 
@@ -81,7 +85,7 @@
         dataset: { eapAgShown: "1" },
       });
 
-      agendaSearchInputEl = makeEl(doc, "input", {
+      const searchInput = /** @type {HTMLInputElement} */ (makeEl(doc, "input", {
         className: "eap-rc-input eap-ag-search",
         type: "search",
         placeholder: "Filtrar citados…",
@@ -96,12 +100,13 @@
           if (e.key === "Escape" && agendaFilterQuery) {
             e.preventDefault();
             agendaFilterQuery = "";
-            agendaSearchInputEl.value = "";
+            searchInput.value = "";
             syncAgendaErgonomics();
           }
         },
-      });
-      agendaSearchInputEl.value = agendaFilterQuery;
+      }));
+      searchInput.value = agendaFilterQuery;
+      agendaSearchInputEl = searchInput;
 
       agendaBarEl = makeEl(
         doc,
@@ -338,6 +343,7 @@
       syncCopyRunButton();
     }
 
+    /** @type {(() => void) | null} */
     let unsubscribeDomSync = null;
 
     function start() {

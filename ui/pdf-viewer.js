@@ -34,6 +34,21 @@ function triggerBlobDownload(blobUrl, fileName) {
   a.remove();
 }
 
+/**
+ * @param {{
+ *   dom: Record<string, any>,
+ *   LruCache: any,
+ *   RequestGate: any,
+ *   callBridge: (payload: any) => Promise<any>,
+ *   onSessionExpired: (msg?: string) => void,
+ *   showToast: (msg: string) => void,
+ *   loadPdfLib?: (() => Promise<any>) | null,
+ *   addAutoPrintActionToPdf?: ((opts: { pdfLib: any, pdfBytes: ArrayBuffer | Uint8Array }) => Promise<Uint8Array>) | null,
+ *   openNewTab?: (url: string) => void,
+ *   getAssetUrl?: (path: string) => string,
+ *   isOpera?: () => boolean,
+ * }} deps
+ */
 export function createPdfViewer({
   dom,
   LruCache,
@@ -58,6 +73,7 @@ export function createPdfViewer({
   let detachedSeq = 0;
   let printInFlight = false;
   let activePdfState = {
+    /** @type {any[]} */
     docs: [],
     index: 0,
     /** @type {Blob|null} */
@@ -89,7 +105,7 @@ export function createPdfViewer({
       const [pdfLib, rawBuf] = await Promise.all([loadPdfLib(), blob.arrayBuffer()]);
       if (!pdfLib?.PDFDocument) return blob;
       const bytes = await addAutoPrintActionToPdf({ pdfLib, pdfBytes: rawBuf });
-      return new Blob([bytes], { type: "application/pdf" });
+      return new Blob([/** @type {BlobPart} */ (bytes)], { type: "application/pdf" });
     } catch {
       return blob;
     }

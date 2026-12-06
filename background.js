@@ -30,6 +30,7 @@
 
   const INPAGE_SCRIPT_FILES = Object.freeze([
     "lib/rayen-contracts.js",
+    "lib/rayen-catalogs.js",
     "inpage/dom.js",
     "inpage/rayen-dom-reader.js",
     "inpage/rayen-action-handlers.js",
@@ -59,6 +60,19 @@
     });
   }
 
+  /**
+   * @param {{
+   *   chromeApi: any,
+   *   contracts: any,
+   *   aiProviders?: EloisaAiProvidersApi | null,
+   *   mmradApi?: EloisaMmradApi | null,
+   *   syslabApi?: EloisaSyslabApi | null,
+   *   fetchImpl?: typeof fetch | null,
+   *   delay?: (ms: number) => Promise<void>,
+   *   keepaliveIntervalMs?: number,
+   *   deleteVaultDb?: () => Promise<any> | void,
+   * }} deps
+   */
   function createBackgroundController({
     chromeApi,
     contracts,
@@ -161,6 +175,7 @@
       }
 
       const isGetSession = payload && payload.action === contracts.ACTIONS.GET_SESSION;
+      /** @type {any} */
       let lastResponse = null;
 
       for (const tab of tabs) {
@@ -355,6 +370,7 @@
      */
     async function withWorkerKeepalive(fn) {
       const intervalMs = Number(keepaliveIntervalMs);
+      /** @type {ReturnType<typeof setInterval> | null} */
       let timer = null;
       if (intervalMs > 0 && typeof setInterval === "function") {
         timer = setInterval(() => {

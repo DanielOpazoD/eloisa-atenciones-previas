@@ -6,7 +6,7 @@ Registro breve y vivo del **porqué** detrás de las decisiones estructurales cl
 
 ## ADR-001: Cero paso de *build* y cero dependencias npm en producción
 - **Decisión:** El código fuente se ejecuta tal cual en Chrome/Opera MV3 (ES Modules nativos en el Side Panel; scripts clásicos IIFE donde MV3 lo exige) y en Node 22 (`node --test`). No se usan Vite, Webpack, TypeScript compilado ni frameworks UI.
-- **Por qué:** En un entorno hospitalario real (Hospital Hanga Roa), cargar la extensión descomprimida desde git debe tomar 5 segundos en cualquier box, sin `npm install`, sin cadenas de suministro frágiles y con trazas de error 1:1 con los archivos fuente. La seguridad de tipos se obtiene igualmente vía `checkJs` + JSDoc (`tsc --noEmit`).
+- **Por qué:** En un entorno hospitalario real (Hospital Hanga Roa), cargar la extensión descomprimida desde git debe tomar 5 segundos en cualquier box, sin `npm install`, sin cadenas de suministro frágiles y con trazas de error 1:1 con los archivos fuente. La seguridad de tipos se obtiene igualmente vía `checkJs` + `strictNullChecks: true` en el 100 % del repositorio (`jsconfig.json`, `tsc --noEmit`).
 - **Cuándo revisarlo:** Solo si la extensión llegara a requerir compilación obligatoria de un SDK de terceros sin bundle ESM/UMD nativo.
 
 ## ADR-002: Frontera estricta Classic IIFE (`background.js`, `content.js`, `inpage/`, `lib/`) vs. ESM (`sidepanel.js`, `ui/`, `lib/clinical/`)

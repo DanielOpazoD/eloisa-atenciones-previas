@@ -3,6 +3,9 @@
  * Loaded before `content.js` in the Eloísa tab and via CommonJS fallback in Node tests.
  */
 ((root) => {
+  /**
+   * @param {{ doc?: Document | null, domHelper?: any }} [opts]
+   */
   function createRayenDomReader({ doc = null, domHelper = null } = {}) {
     /** In-memory cache of DOM-read "Pacientes citados" snapshots keyed by YYYYMMDD (never persisted). */
     const domAppointmentsByDay = new Map();

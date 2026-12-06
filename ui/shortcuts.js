@@ -34,6 +34,21 @@ export function bindSplitResize({ dom, onDragRatio, onCommit, onWindowResize }) 
   window.addEventListener("resize", onWindowResize);
 }
 
+/**
+ * @param {{
+ *   dom: Record<string, any>,
+ *   getState: () => any,
+ *   pdfViewer: any,
+ *   commandPalette?: any,
+ *   orderModals?: any[],
+ *   listView?: any,
+ *   detailView: any,
+ *   onStepSelection: (delta: number) => void,
+ *   onExitTimeline: () => void,
+ *   onCollapseReader: () => void,
+ *   onTogglePrivacyMode?: (() => void) | null,
+ * }} deps
+ */
 export function bindKeyboardShortcuts({
   dom,
   getState,

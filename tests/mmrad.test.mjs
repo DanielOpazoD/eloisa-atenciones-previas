@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import * as clinical from "../lib/clinical/index.js";
+import MmradClinical from "../lib/clinical/mmrad.js";
 import {
   createMmradModal,
   getMmradModalityGroup,
@@ -11,7 +12,8 @@ import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-d
 
 const require = createRequire(import.meta.url);
 const Contracts = require("../lib/rayen-contracts.js");
-const Mmrad = require("../lib/mmrad.js");
+const MmradTransport = require("../lib/mmrad.js");
+const Mmrad = { ...MmradTransport, ...MmradClinical };
 const { createBackgroundController } = require("../background.js");
 const { LruCache } = require("../lib/lru.js");
 

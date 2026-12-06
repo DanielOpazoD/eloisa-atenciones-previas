@@ -250,6 +250,7 @@
 
       // 3. Search drug in #medicine autocomplete and select exact match
       const queries = buildDrugSearchQueries(drug.descripcionArticulo);
+      /** @type {any} */
       let selectedOpt = null;
       let restrictedMatch = false;
 
@@ -300,11 +301,11 @@
       await sleep(cfg.afterOptionClickMs);
 
       // 4. Handle GES / Restricted drug modal if triggered by Eloísa
-      const gesInput = doc.querySelector("#gesIndications");
+      const gesInput = doc?.querySelector?.("#gesIndications");
       if (gesInput && isVisibleElement(gesInput)) {
         const gesModal =
           (typeof gesInput.closest === "function" && gesInput.closest(".modal, [role='dialog']")) ||
-          doc.body;
+          doc?.body;
         const motivo = String(drug.motivoPrescripcion || "").trim();
         if (motivo.length >= 3) {
           setReactValue(gesInput, motivo);
@@ -453,6 +454,7 @@
     }
 
     // --- Modal UI State ---
+    /** @type {HTMLElement | null} */
     let overlayEl = null;
     let isModalOpen = false;
     let loading = false;
@@ -476,6 +478,7 @@
     let selectedKeys = new Set();
     let existingInRecipe = { ids: new Set(), names: new Set() };
     let progress = { done: 0, total: 0, currentName: "" };
+    /** @type {any[] | null} */
     let runResults = null;
 
     function drugKey(drug) {
@@ -668,18 +671,19 @@
     function ensureOverlay() {
       if (!doc || !doc.body) return null;
       if (overlayEl && overlayEl.parentNode) return overlayEl;
-      overlayEl = makeEl(doc, "div", {
+      const createdOverlay = makeEl(doc, "div", {
         id: "eapRecipeCopyOverlay",
         className: "eap-rc-overlay eap-rc-hidden",
         role: "dialog",
         "aria-modal": "true",
         "aria-label": "Copiar fármacos de recetas previas",
         onClick: (e) => {
-          if (e.target === overlayEl && !running) closeModal();
+          if (e.target === createdOverlay && !running) closeModal();
         },
       });
-      doc.body.appendChild(overlayEl);
-      return overlayEl;
+      overlayEl = createdOverlay;
+      doc.body.appendChild(createdOverlay);
+      return createdOverlay;
     }
 
     function closeModal() {
@@ -1153,9 +1157,8 @@
       const needsRecipeType = Boolean(
         recipeCtx && !String(recipeCtx.typeSelect.value || "").trim()
       );
-      const recipeTypeOpts = needsRecipeType
-        ? readRecipeTypeOptions(recipeCtx.typeSelect)
-        : [];
+      const recipeTypeOpts =
+        needsRecipeType && recipeCtx ? readRecipeTypeOptions(recipeCtx.typeSelect) : [];
       if (needsRecipeType && !selectedRecipeTypeValue && recipeTypeOpts.length) {
         selectedRecipeTypeValue = suggestRecipeTypeOption(recipeTypeOpts);
       }
@@ -1174,7 +1177,9 @@
       overlayEl.replaceChildren(modal);
 
       if (focusedControlKey) {
-        const toFocus = overlayEl.querySelector(`[data-eap-rc="${focusedControlKey}"]`);
+        const toFocus = /** @type {HTMLInputElement | null} */ (
+          overlayEl.querySelector(`[data-eap-rc="${focusedControlKey}"]`)
+        );
         if (toFocus && typeof toFocus.focus === "function") {
           toFocus.focus();
           if (typeof toFocus.setSelectionRange === "function" && typeof toFocus.value === "string") {
@@ -1235,6 +1240,7 @@
       return true;
     }
 
+    /** @type {(() => void) | null} */
     let unsubscribeDomSync = null;
 
     function onDocKeydown(e) {

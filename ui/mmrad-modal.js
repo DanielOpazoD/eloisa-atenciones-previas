@@ -98,7 +98,7 @@ function estadoBadgeTone(exam) {
  *   fetchPdf: (payload: any) => Promise<any>,
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
  *   openExternalUrl: (url: string) => void,
- *   onSendToAnamnesisEditor?: (att: any, draftText: string, draftSourceLabel?: string) => void,
+ *   onSendToAnamnesisEditor?: ((att: any, draftText: string, draftSourceLabel?: string) => void) | null,
  *   onCopy: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
  * }} deps

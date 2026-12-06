@@ -102,7 +102,7 @@ export function buildTimelineNodes({
           dataset: { timelineAction: "toggle-medical" },
           title: "Mostrar solo atenciones médicas en la cronología",
           text: `Solo médicas (${medicalCount})`,
-          onClick: () => callbacks.onToggleTimelineOnlyMedical(),
+          onClick: () => callbacks.onToggleTimelineOnlyMedical?.(),
         }),
       actionsMenuNode,
       el("button", {
@@ -270,7 +270,7 @@ export function buildTimelineNodes({
           disabled: Boolean(a.restricted),
           text: `${tag} ↗`,
           title: `Abrir archivo adjunto (${a.studyType?.label || "Adjunto"}): ${a.fileName}`,
-          onClick: () => callbacks.onOpenAttachment(att, a),
+          onClick: () => callbacks.onOpenAttachment?.(att, a),
         })
       );
     } else if (attAttachments.length > 1 && typeof callbacks.onOpenAttachment === "function") {

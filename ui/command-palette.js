@@ -453,7 +453,7 @@ export function buildSidePanelCommands({
             } (cambiar)`,
             subtitle: "Alterna entre Claro, Oscuro clínico y Automático del sistema",
             keywords: "tema oscuro claro dark light automatico noche apariencia visual",
-            run: () => actions.cycleTheme(),
+            run: () => actions.cycleTheme?.(),
           },
         ]
       : []),
@@ -471,7 +471,7 @@ export function buildSidePanelCommands({
                 ? "Actual: Cómoda · más aire visual para monitor de box"
                 : "Actual: Compacta · máxima densidad en pantallas pequeñas",
             keywords: "densidad comoda compacta letra fuente tamano lectura espaciado",
-            run: () => actions.toggleDensity(),
+            run: () => actions.toggleDensity?.(),
           },
         ]
       : []),
@@ -508,7 +508,7 @@ export function buildSidePanelCommands({
       title: "Estado del panel (diagnóstico sin PHI)",
       subtitle: "Copia versión, conexión, bóveda cifrada y sync",
       keywords: "estado salud diagnostico version boveda sync revisar",
-      run: () => actions.showHealthStatus(),
+      run: () => actions.showHealthStatus?.(),
     });
   }
 

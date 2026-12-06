@@ -2,7 +2,7 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.0.0`)
+## Funcionalidades principales (`v6.2.0`)
 
 - **Menús desplegables `▾` unificados en `Rx`, `OA`, `IC`, `Ex` y `Adj` + Adjuntos clínicos clasificados (`v5.4.3`–`v5.5.1`):**
   - **Todas las etiquetas con múltiples archivos** muestran menú desplegable `▾` en lista, visor clínico y cronología (`ui/doc-menus.js`) para abrir/imprimir cada documento individualmente o todos juntos, con alineación automática en los bordes del panel.
@@ -132,8 +132,9 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   └── eloisa-inpage.css    # Estilos aislados (.eap-rc-*, .eap-acc-*, .eap-ux-*, .eap-ag-*) in-page
 ├── lib/
 │   ├── lru.js               # LruCache acotado con onEvict + RequestGate anti-race-condition
-│   ├── rayen-contracts.js   # Fuente única de verdad (chunking >100d, ReportePDF, estado abierto, eventos)
-│   ├── mmrad.js             # Motor MMRAD RIS + Visualizador Universitas (sesión propia Chrome, cero contraseñas)
+│   ├── rayen-contracts.js   # Contratos Rayen núcleo (chunking >100d, ReportePDF, estado abierto, eventos, VAULT_DB_NAME)
+│   ├── rayen-catalogs.js    # Matchers de arsenal farmacéutico, CIE-10 y esquema breve de fármacos (fuera del SW)
+│   ├── mmrad.js             # Motor de transporte/parser MMRAD RIS + Visualizador Universitas (sesión propia Chrome)
 │   ├── syslab.js            # Cliente SYSLAB Mac Mini (Bearer + ngrok-skip-browser-warning, lotes ≤3, PDF ≤4 MiB)
 │   ├── ai/
 │   │   └── providers.js     # Adaptadores directos Anthropic Claude, OpenAI, DeepSeek + guard PHI en salida
@@ -180,10 +181,13 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
 │   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
 │   ├── timeline-view.js / shortcuts.js / list-view.js / detail-header.js / detail-view.js
-├── styles/                  # CSS por capas (tokens, layout, list, detail, modal, mmrad, syslab, orders, document-generator, ai)
+├── styles/                  # CSS por capas 100 % tokenizado dark/light (tokens, layout, list, detail, timeline, modal, mmrad, syslab, orders, document-generator, ai)
 ├── sidepanel.html / .css / .js
+├── scripts/
+│   └── check.sh             # Compuerta única canónica (manifiesto, sintaxis, higiene, tsc 100 % strictNullChecks y tests)
 ├── docs/
 │   ├── ARCHITECTURE_MAP.md  # Mapa completo de capas, contratos de escritura (Anamnesis/Receta/OA/Cierre) y evolución v4–v6
+│   ├── DECISIONS.md         # ADRs (porqué de las 6 decisiones arquitectónicas clave)
 │   └── SMOKE_CHECKLIST.md   # Checklist de humo manual de 2 minutos en Eloísa real antes de etiquetar una versión
 └── tests/                   # Suite unitaria en Node 22 + fake-dom compartido (sin build step ni deps)
 ```
@@ -198,9 +202,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 ## Validación y pruebas
 
 ```bash
-npx --yes -p typescript tsc -p jsconfig.json --noEmit
-npx --yes -p typescript tsc -p jsconfig.strict.json --noEmit
-node --test tests/*.test.mjs
+./scripts/check.sh            # sintaxis, 4 compuertas de higiene, tsc (100 % strictNullChecks) y suite unitaria
+./scripts/check.sh --coverage # mismo flujo + cobertura real por archivo y rama
 ```
 
 ## Privacidad y seguridad
