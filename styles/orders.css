@@ -134,6 +134,10 @@
   max-width: 100%;
 }
 
+#exalabModal .order-modal-patient:empty {
+  display: none;
+}
+
 #exalabModal .order-modal-title {
   margin: 0;
 }

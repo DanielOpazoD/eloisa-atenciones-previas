@@ -2,9 +2,9 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v5.3.0`)
+## Funcionalidades principales (`v5.3.1`)
 
-- **Resultados Exalab SSMO (`v5.3.0`).** Abre una atención y elige **Acciones clínicas → Resultados Exalab SSMO**, o busca Exalab en `Ctrl/Cmd + K`. En **Abrir Exalab**, ingresa con ClaveÚnica desde el mismo perfil de Chrome. Vuelve a la atención, elige el período y pulsa **Consultar folios**. Chrome pide acceso opcional al portal en la primera consulta. **Ver PDF** abre el informe original tras verificar que corresponde al RUT de esa atención.
+- **Resultados Exalab SSMO (`v5.3.0`–`v5.3.1`).** Abre una atención y elige **Acciones clínicas → Resultados Exalab SSMO**, o busca Exalab en `Ctrl/Cmd + K`. En **Abrir Exalab**, ingresa con ClaveÚnica desde el mismo perfil de Chrome. Vuelve a la atención, elige el período y pulsa **Consultar folios**. Chrome pide acceso opcional al portal en la primera consulta o comprobación. **Ver PDF** abre el informe original tras verificar que corresponde al RUT de esa atención. El comando **Comprobar sesión de Exalab** verifica el acceso sin consultar un paciente.
 
 - **🧪 Integración Laboratorio SYSLAB minimalista + Párrafo clínico ultra-resumido (`v5.1.0`–`v5.2.0`):**
   - **Resultados de laboratorio SYSLAB (`📋+ ▾` → *Resultados Lab SYSLAB* o `Ctrl/Cmd + K`):** usa `optional_host_permissions` bajo demanda para el túnel HTTPS del puente local (`https://elm-rented-cinnamon.ngrok-free.dev/*`) y autenticación `Authorization: Bearer <SYSLAB_EXTENSION_TOKEN>` + cabecera `ngrok-skip-browser-warning: true` (el token nunca se sube al código ni se sincroniza a `chrome.storage.sync`; se guarda en **solo RAM de sesión** por defecto o en este navegador si el clínico lo elige).

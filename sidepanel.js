@@ -566,6 +566,10 @@ const commandPalette = createCommandPalette({
           patientExtras.load(att).catch(() => {});
         },
         clinicalAction: (att, action) => handleClinicalAction(att, action),
+        openExalabSession: () => {
+          closeAllModals({ except: exalabModal });
+          exalabModal.open();
+        },
         openRxText: (att) => handleOpenRxText(att),
         openFullHistory: (att) => openPatientFullHistory(att),
         printOption: (att, mode) => printController.handlePrintOption(att, mode),

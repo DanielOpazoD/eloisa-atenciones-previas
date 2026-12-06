@@ -187,7 +187,7 @@ async function exalabRequest(url, { body = null, pdf = false } = {}) {
   }
 }
 
-async function checkExalabSession() {
+export async function checkExalabSession() {
   const html = await exalabRequest(new URL(EXALAB_HOME_URL));
   if (typeof html === "string" && parseMarkup(html).querySelector("#rut")) return;
   if (typeof html === "string" && LOGIN_MARKER.test(html)) throw sessionRequired();

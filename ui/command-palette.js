@@ -183,6 +183,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *   actions: {
  *     openSummary: (att: any) => void,
  *     clinicalAction: (att: any, action: string) => void,
+ *     openExalabSession?: () => void,
  *     openRxText: (att: any) => void,
  *     openFullHistory: (att: any) => void,
  *     printOption: (att: any, mode: string) => void,
@@ -350,6 +351,16 @@ export function buildSidePanelCommands({
         run: () => actions.copyRut(rutConDv),
       });
     }
+  }
+
+  if (actions.openExalabSession) {
+    cmds.push({
+      id: "exalab-session",
+      icon: "🧪",
+      title: "Comprobar sesión de Exalab",
+      keywords: "exalab ssmo claveunica sesion conexion laboratorio",
+      run: actions.openExalabSession,
+    });
   }
 
   if (state.mode === "patientHistory") {

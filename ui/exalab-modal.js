@@ -2,6 +2,7 @@ import { formatInputDate, formatRut } from "../lib/clinical/formatters.js";
 import { createFocusRestorer, el } from "./dom.js";
 import {
   EXALAB_HOME_URL,
+  checkExalabSession,
   exalabErrorMessage,
   exalabRut,
   fetchExalabPdf,
@@ -13,6 +14,7 @@ export function createExalabModal({ modalEl, requestPermission, openExternalUrl,
   const focus = createFocusRestorer();
   const closeButton = modalEl.querySelector("button[data-exalab-close]");
   const portalButton = modalEl.querySelector("button[data-exalab-portal]");
+  const checkButton = modalEl.querySelector("button[data-exalab-check]");
   const patientLabel = modalEl.querySelector("[data-exalab-patient]");
   const form = modalEl.querySelector("form");
   const fromInput = form.querySelector("input[name=from]");
@@ -34,6 +36,7 @@ export function createExalabModal({ modalEl, requestPermission, openExternalUrl,
     fromInput.disabled = busy;
     toInput.disabled = busy;
     submit.disabled = busy || !selection?.rut;
+    checkButton.disabled = busy;
     for (const button of results.querySelectorAll("button")) {
       button.setAttribute("aria-disabled", String(busy));
     }
@@ -52,26 +55,27 @@ export function createExalabModal({ modalEl, requestPermission, openExternalUrl,
     focus.restore();
   }
 
-  function open(att) {
-    if (!att) return;
+  function open(att = null) {
     close();
     focus.capture();
-    selection = { id: att.id, rut: patientRut(att), lifetime: new AbortController() };
+    selection = { id: att?.id, rut: patientRut(att), lifetime: new AbortController() };
+    form.closest("search").classList.toggle("hidden", !att);
     const today = new Date();
     const from = new Date(today);
     from.setFullYear(from.getFullYear() - 1);
     if (from.getMonth() !== today.getMonth()) from.setDate(0);
     fromInput.value = formatInputDate(from);
     toInput.value = formatInputDate(today);
-    patientLabel.textContent = [att.patientName, selection.rut && formatRut(selection.rut)].filter(Boolean).join(" · ");
-    say(selection.rut ? "" : "La atención requiere un RUT válido para consultar Exalab.", !selection.rut);
+    patientLabel.textContent = [att?.patientName, selection.rut && formatRut(selection.rut)].filter(Boolean).join(" · ");
+    const invalidPatient = Boolean(att && !selection.rut);
+    say(invalidPatient ? "La atención requiere un RUT válido para consultar Exalab." : "", invalidPatient);
     syncControls();
     modalEl.classList.remove("hidden");
     closeButton.focus();
   }
 
   function closeIfAttentionChanged(att) {
-    if (!selection || (selection.id === att?.id && selection.rut === patientRut(att))) return false;
+    if (selection?.id == null || (selection.id === att?.id && selection.rut === patientRut(att))) return false;
     close();
     return true;
   }
@@ -125,10 +129,9 @@ export function createExalabModal({ modalEl, requestPermission, openExternalUrl,
       : folios.length === 1 ? "1 folio encontrado." : `${folios.length} folios encontrados.`);
   }
 
-  async function runSearch(event) {
+  function runSearch(event) {
     event.preventDefault();
     if (busy || !selection?.rut) return;
-    const active = selection;
     const from = fromInput.value;
     const to = toInput.value;
     results.replaceChildren();
@@ -138,20 +141,27 @@ export function createExalabModal({ modalEl, requestPermission, openExternalUrl,
       toInput.focus();
       return;
     }
+    return runPortalOperation("Consultando folios en Exalab…", async (active) => {
+      const folios = await searchExalab({ rut: active.rut, from, to, signal: active.lifetime.signal });
+      if (selection === active) showFolios(folios);
+    });
+  }
 
+  async function runPortalOperation(message, action) {
+    const active = selection;
+    if (busy || !active) return;
     busy = true;
     syncControls();
-    say("Consultando folios en Exalab…");
+    say(message);
     try {
       // Request within the submit gesture; Chrome can prompt on the first visit.
       const allowed = await requestPermission();
       if (selection !== active) return;
       if (!allowed) {
-        say("Autoriza el acceso a Exalab en Chrome para consultar los folios.", true);
+        say("Autoriza el acceso a Exalab en Chrome para continuar.", true);
         return;
       }
-      const folios = await searchExalab({ rut: active.rut, from, to, signal: active.lifetime.signal });
-      if (selection === active) showFolios(folios);
+      await action(active);
     } catch (error) {
       if (selection === active) say(exalabErrorMessage(error), true);
     } finally {
@@ -170,9 +180,14 @@ export function createExalabModal({ modalEl, requestPermission, openExternalUrl,
   form.addEventListener("submit", runSearch);
   closeButton.addEventListener("click", close);
   portalButton.addEventListener("click", () => openExternalUrl(EXALAB_HOME_URL));
+  checkButton.addEventListener("click", () => runPortalOperation("Comprobando sesión en Exalab…", async (active) => {
+    await checkExalabSession();
+    if (selection === active) say("Sesión de Exalab activa en este perfil de Chrome.");
+  }));
   modalEl.addEventListener("keydown", (event) => {
     if (event.key !== "Tab") return;
-    const controls = [...modalEl.querySelectorAll("button:not(:disabled), input:not(:disabled)")];
+    const controls = [...modalEl.querySelectorAll("button:not(:disabled), input:not(:disabled)")]
+      .filter((control) => !control.closest(".hidden"));
     const first = controls[0];
     const last = controls.at(-1);
     const active = document.activeElement;
