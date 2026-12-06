@@ -124,6 +124,11 @@
   gap: 7px;
 }
 
+.syslab-content {
+  display: grid;
+  gap: 7px;
+}
+
 .order-card {
   background: var(--white);
   border: 1px solid var(--slate-200);

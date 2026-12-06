@@ -61,11 +61,13 @@
     contracts,
     aiProviders = null,
     mmradApi = null,
+    requestSyslab = null,
     fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
     delay = (ms) => new Promise((r) => setTimeout(r, ms)),
     deleteVaultDb = () => defaultDeleteVaultDb(contracts?.VAULT_DB_NAME),
   }) {
     const { ERROR_CODES, RUNTIME_EVENTS } = contracts;
+    let syslabSessionRevision = 0;
 
     async function configureSidePanelBehavior() {
       try {
@@ -344,6 +346,50 @@
       };
     }
 
+    async function handleSyslabRequest(payload, sender) {
+      if (!chromeApi.runtime?.id || sender?.id !== chromeApi.runtime.id ||
+          sender.url !== chromeApi.runtime.getURL?.("sidepanel.html")) {
+        return { ok: false, error: "Acceso SYSLAB reservado al panel lateral." };
+      }
+      const storage = chromeApi.storage?.session;
+      const key = "eloisa_syslab_token";
+      if (payload?.action === "clearToken") {
+        syslabSessionRevision += 1;
+        await storage?.remove(key);
+        return { ok: true };
+      }
+      const revision = payload?.action === "saveToken" ? ++syslabSessionRevision : syslabSessionRevision;
+      const sessionEnded = { ok: false, error: "La sesión cambió. Vuelve a abrir SYSLAB." };
+      const granted = await chromeApi.permissions?.contains?.({
+        origins: [contracts.SYSLAB_ORIGIN + "/*"],
+      });
+      if (!granted) {
+        return { ok: false, needsPermission: true, error: "Autoriza el acceso opcional a SYSLAB." };
+      }
+      if (!storage || !requestSyslab || !fetchImpl) {
+        return { ok: false, error: "SYSLAB no está disponible en este navegador." };
+      }
+      if (payload?.action === "saveToken") {
+        const token = typeof payload.token === "string" ? payload.token.trim() : "";
+        if (!/^[\x21-\x7e]{32,512}$/.test(token)) {
+          return { ok: false, error: "Ingresa la clave de extensión de SYSLAB." };
+        }
+        if (revision !== syslabSessionRevision) return sessionEnded;
+        const health = await requestSyslab({ action: "health", payload, token, fetchImpl });
+        if (revision !== syslabSessionRevision) return sessionEnded;
+        if (health.ok) await storage.set({ [key]: token });
+        return health;
+      }
+      const token = (await storage.get(key))[key];
+      if (revision !== syslabSessionRevision) return sessionEnded;
+      if (typeof token !== "string" || !token) {
+        return { ok: false, needsToken: true, error: "Configura la clave de extensión de SYSLAB." };
+      }
+      if (payload?.action === "status") return { ok: true };
+      const result = await requestSyslab({ action: payload?.action, payload, token, fetchImpl });
+      return revision === syslabSessionRevision ? result : sessionEnded;
+    }
+
     function onMessage(message, sender, sendResponse) {
       if (!message || !message.type) return false;
 
@@ -412,8 +458,16 @@
         return true;
       }
 
+      if (message.type === RUNTIME_EVENTS.SYSLAB) {
+        handleSyslabRequest(message.payload, sender)
+          .then((res) => sendResponse(res))
+          .catch(() => sendResponse({ ok: false, error: "No se pudo completar la consulta a SYSLAB." }));
+        return true;
+      }
+
       if (message.type === RUNTIME_EVENTS.SESSION_CHANGED) {
         if (!message.session || !message.session.loggedIn) {
+          syslabSessionRevision += 1;
           try {
             const p = chromeApi.storage?.session?.clear?.();
             if (p && typeof p.catch === "function") p.catch(() => {});
@@ -478,7 +532,7 @@
 
   // Service worker runtime registration
   if (typeof importScripts === "function") {
-    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js", "lib/mmrad.js");
+    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js", "lib/mmrad.js", "lib/syslab.js");
   }
 
   const controller = createBackgroundController({
@@ -486,6 +540,7 @@
     contracts: root.EloisaContracts,
     aiProviders: root.EloisaAiProviders,
     mmradApi: root.EloisaMmrad,
+    requestSyslab: root.EloisaSyslab,
   });
 
   chrome.runtime.onInstalled.addListener(() => {

@@ -224,7 +224,7 @@ test("fillImagingPdf and mergeImagingPdfs produce valid PDFs against all 3 real 
   assert.equal(combinedParsed.getPageCount(), 3);
 });
 
-test("detail-view green patient banner renders Actions dropdown with Lab and Imaging options", () => {
+test("detail-view Actions dropdown routes laboratory orders, SYSLAB and imaging independently", () => {
   const env = installFakeDom();
   try {
     const store = createStore({ LruCache, RequestGate, clinical });
@@ -276,23 +276,23 @@ test("detail-view green patient banner renders Actions dropdown with Lab and Ima
     assert.equal(view.isMenuOpen(), true);
 
     const items = menu.querySelectorAll(".actions-menu-item");
-    assert.equal(items.length, 4);
-    assert.equal(items[0].dataset.clinicalAction, "lab");
-    assert.equal(items[1].dataset.clinicalAction, "imaging");
-    assert.equal(items[2].dataset.clinicalAction, "mmrad");
-    assert.equal(items[3].dataset.clinicalAction, "ai");
+    assert.deepEqual(items.map((item) => item.dataset.clinicalAction),
+      ["lab", "syslab", "imaging", "mmrad", "ai"]);
 
     items[0].click();
     assert.deepEqual(triggered, [{ id: att.id, action: "lab" }]);
     assert.equal(view.isMenuOpen(), false);
 
-    // Re-open and trigger imaging
+    // Re-open and trigger SYSLAB, then imaging.
     const trigger2 = dom.detailBody.querySelector(".actions-menu-trigger");
     const menu2 = dom.detailBody.querySelector(".actions-menu");
     trigger2.click();
     menu2.querySelectorAll(".actions-menu-item")[1].click();
+    trigger2.click();
+    menu2.querySelectorAll(".actions-menu-item")[2].click();
     assert.deepEqual(triggered, [
       { id: att.id, action: "lab" },
+      { id: att.id, action: "syslab" },
       { id: att.id, action: "imaging" },
     ]);
 

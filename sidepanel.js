@@ -28,6 +28,8 @@ import {
   searchMmradExams,
   fetchMmradReport,
   fetchMmradPdf,
+  callSyslab,
+  requestSyslabPermission,
   subscribeSessionBroadcast,
   subscribeActivePatientBroadcast,
   getExtensionAssetUrl,
@@ -54,6 +56,7 @@ import { createCommandPalette, buildSidePanelCommands } from "./ui/command-palet
 import { createRxTextModal } from "./ui/rx-text-modal.js";
 import { createPatientSummaryModal } from "./ui/patient-summary-modal.js";
 import { createMmradModal } from "./ui/mmrad-modal.js";
+import { createSyslabModal } from "./ui/syslab-modal.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
 import { buildExtensionHealthReport } from "./ui/health-status.js";
@@ -159,6 +162,7 @@ const dom = {
   rxTextModal: $("rxTextModal"),
   patientSummaryModal: $("patientSummaryModal"),
   mmradModal: $("mmradModal"),
+  syslabModal: $("syslabModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -437,6 +441,14 @@ const mmradModal = createMmradModal({
   showToast,
 });
 
+const syslabModal = createSyslabModal({
+  modalEl: dom.syslabModal,
+  callSyslab,
+  requestPermission: requestSyslabPermission,
+  openPdfBytes: ({ bytes, title, fileName }) =>
+    pdfViewer.openPdfBlob({ bytes, title, fileName }),
+});
+
 const clinicalModals = [
   labOrderModal,
   imagingOrderModal,
@@ -445,6 +457,7 @@ const clinicalModals = [
   rxTextModal,
   patientSummaryModal,
   mmradModal,
+  syslabModal,
 ];
 
 function closeAllModals({ except = null, includePdf = false } = {}) {
@@ -463,6 +476,7 @@ const CLINICAL_ACTION_MODALS = {
   lab: labOrderModal,
   imaging: imagingOrderModal,
   mmrad: mmradModal,
+  syslab: syslabModal,
   ai: aiAssistantModal,
   "edit-anamnesis": anamnesisEditorModal,
 };
@@ -872,7 +886,10 @@ store.subscribe((slices) => {
   if (slices.has("list")) listView.render();
   else if (slices.has("selection")) listView.syncSelection();
 
-  if (slices.has("detail")) detailView.render();
+  if (slices.has("detail")) {
+    if (syslabModal.closeIfPatientChanged(store.getDisplayedAttentionId())) pdfViewer.close();
+    detailView.render();
+  }
   if (slices.has("list") || slices.has("detail")) patientSummaryModal.refreshIfOpen();
   if (slices.has("prefs")) {
     saveSyncedValue(PREFS_KEY, store.serializePreferences()).catch(() => {});
@@ -890,7 +907,11 @@ const sessionController = createSessionController({
   patientExtras,
   followPatientController,
   closeAllModals,
-  onClearExtraCaches: () => mmradModal.clearCache(),
+  onClearExtraCaches: () => {
+    mmradModal.clearCache();
+    if (syslabModal.isOpen()) pdfViewer.close();
+    if (state.session?.loggedIn) callSyslab("clearToken").catch(() => {});
+  },
   showToast,
 });
 

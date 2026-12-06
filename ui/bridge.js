@@ -268,6 +268,18 @@ export async function fetchMmradPdf(payload) {
   });
 }
 
+export async function requestSyslabPermission() {
+  return await requestAiHostPermission(Contracts.SYSLAB_ORIGIN + "/*");
+}
+
+/** @param {string} action @param {Record<string, any>} [payload] */
+export async function callSyslab(action, payload = {}) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.SYSLAB,
+    payload: { ...payload, action },
+  });
+}
+
 export function subscribeSessionBroadcast(handler) {
   const listener = (message) => {
     if (!message || message.type !== RUNTIME_EVENTS.SESSION_BROADCAST) return;
