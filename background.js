@@ -30,6 +30,8 @@
   const INPAGE_SCRIPT_FILES = Object.freeze([
     "lib/rayen-contracts.js",
     "inpage/dom.js",
+    "inpage/rayen-dom-reader.js",
+    "inpage/rayen-action-handlers.js",
     "content.js",
     "inpage/recipe-copier.js",
     "inpage/clinical-accelerators.js",

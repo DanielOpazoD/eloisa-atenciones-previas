@@ -2,9 +2,7 @@ import {
   DOCUMENT_IMAGE_PLACEMENT,
   DOCUMENT_PAGE_SIZES,
   GENERATED_DOCUMENTS,
-  appendSnippetToText,
   buildGeneratedDocumentHtml,
-  computePlacedImageBox,
   createDefaultDocumentSections,
   extractDocumentPrefillSnippets,
   getDocumentPatient,
@@ -13,15 +11,14 @@ import {
   isEmbeddedDocumentLogo,
   matchesDocumentAttention,
   normalizeImagePlacement,
-  resolveDocumentPageSize,
   resolveDocumentPatientName,
-  resolvePrintableSections,
 } from "../lib/clinical/document-generator.js";
 import { cleanText, formatInputDate } from "../lib/clinical/formatters.js";
-import { calculateCurrentAge, formatDateCL } from "../lib/clinical/orders-common.js";
+import { formatDateCL } from "../lib/clinical/orders-common.js";
 import { el } from "./dom.js";
 import { buildOrderModalTopbar } from "./order-patient-card.js";
 import { emptySigningProfile, readSigningImage, signingAssetSlot } from "./document-signing-assets.js";
+import { createDocumentSheetView } from "./document-sheet-view.js";
 
 const BRANDS = { hhr: "HHR", neutral: "Neutra" };
 const IMAGE_LABELS = { signature: "Firma", stamp: "Timbre" };
@@ -58,14 +55,6 @@ function choices(title, name, options, selected, select, className = "document-c
   ]);
 }
 
-/** @param {HTMLTextAreaElement | null | undefined} textarea */
-function autoResizeTextarea(textarea) {
-  if (!textarea) return;
-  textarea.style.height = "auto";
-  const nextHeight = Math.max(textarea.scrollHeight, 34);
-  textarea.style.height = nextHeight + "px";
-}
-
 /**
  * Edits a transient clinical document directly on an interactive A4/Carta paper
  * sheet for one verified encounter, with a private per-clinician graphics &
@@ -92,6 +81,8 @@ export function createDocumentGenerator({
   let draft = null;
   /** @type {any} */
   let refs = null;
+  /** @type {ReturnType<typeof createDocumentSheetView> | null} */
+  let sheet = null;
 
   function isOpen() {
     return dialog.open;
@@ -109,6 +100,7 @@ export function createDocumentGenerator({
     clearPrefsTimer();
     draft = null;
     refs = null;
+    sheet = null;
     dialog.replaceChildren();
   }
 
@@ -225,52 +217,6 @@ export function createDocumentGenerator({
     if (input) input.checked = true;
   }
 
-  function renderPatientAge() {
-    if (!refs?.patientAge) return;
-    const { date } = currentDoc();
-    const age =
-      date && draft.patient.birthDate
-        ? calculateCurrentAge(draft.patient.birthDate, "", new Date(date + "T12:00:00"))
-        : "";
-    refs.patientAge.textContent = age;
-  }
-
-  function renderPatientNameState() {
-    if (!refs) return;
-    const name = displayPatientName();
-    refs.headerPatient.textContent = name;
-    refs.resetNameBtn.hidden = draft.cleanPreview || !isPatientNameEdited();
-    refs.patientNameReadonly.textContent = name;
-  }
-
-  function renderSheetHeader() {
-    if (!refs) return;
-    const institutional = draft.variant === "hhr";
-    const pageSpec = resolveDocumentPageSize(draft.pageSize);
-    refs.paper.dataset.pageSize = pageSpec.key;
-    refs.paperSizeBadge.textContent =
-      pageSpec.key === "letter" ? "Hoja Carta · 216 × 279 mm" : "Hoja A4 · 210 × 297 mm";
-    refs.paperInstitution.hidden = !institutional;
-    refs.paperTitle.textContent = GENERATED_DOCUMENTS[draft.type].title.toLocaleUpperCase("es-CL");
-
-    const logoUrl = draft.logos[draft.variant];
-    if (isEmbeddedDocumentLogo(logoUrl)) {
-      refs.paperLogo.src = logoUrl;
-      refs.paperLogo.alt = institutional ? "Hospital Hanga Roa" : "Tangata Manu";
-      refs.paperLogo.hidden = false;
-    } else {
-      refs.paperLogo.removeAttribute("src");
-      refs.paperLogo.hidden = true;
-    }
-  }
-
-  function applySigningImgStyle(img, kind) {
-    const { width, left, top } = computePlacedImageBox(draft.placement[kind], kind);
-    img.style.inlineSize = width + "%";
-    img.style.insetInlineStart = left + "%";
-    img.style.insetBlockStart = top + "%";
-  }
-
   function syncPlacementSliders(kind) {
     const refsForKind = refs?.images?.[kind];
     if (!refsForKind?.sliders) return;
@@ -280,514 +226,29 @@ export function createDocumentGenerator({
     }
   }
 
-  function startImageDrag(kind, event) {
-    if (draft.cleanPreview || event.button !== 0) return;
-    const box = refs.paperSigningBox;
-    const img = /** @type {HTMLElement} */ (event.currentTarget);
-    const rect = box.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-
-    event.preventDefault();
-    img.setPointerCapture(event.pointerId);
-    img.classList.add("is-dragging");
-
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const initial = { ...draft.placement[kind] };
-
-    const onMove = (moveEvent) => {
-      const boxState = computePlacedImageBox(initial, kind);
-      const availX = (rect.width * (100 - boxState.width)) / 100;
-      const availY = rect.height * 0.35;
-      const nextX =
-        availX > 1
-          ? Math.round(Math.min(100, Math.max(0, initial.x + ((moveEvent.clientX - startX) / availX) * 100)))
-          : initial.x;
-      const nextY =
-        availY > 1
-          ? Math.round(Math.min(100, Math.max(0, initial.y + ((moveEvent.clientY - startY) / availY) * 100)))
-          : initial.y;
-      draft.placement[kind].x = nextX;
-      draft.placement[kind].y = nextY;
-      draft.userTouched.placement = true;
-      applySigningImgStyle(img, kind);
-      syncPlacementSliders(kind);
-    };
-
-    const onFinish = () => {
-      img.classList.remove("is-dragging");
-      img.removeEventListener("pointermove", onMove);
-      img.removeEventListener("pointerup", onFinish);
-      img.removeEventListener("pointercancel", onFinish);
-      if (img.hasPointerCapture?.(event.pointerId)) {
-        try {
-          img.releasePointerCapture(event.pointerId);
-        } catch {
-          // Ignore if capture was already released
-        }
-      }
-      scheduleSavePreferences();
-    };
-
-    img.addEventListener("pointermove", onMove);
-    img.addEventListener("pointerup", onFinish);
-    img.addEventListener("pointercancel", onFinish);
-  }
-
-  function renderSheetSigningImages() {
-    if (!refs?.paperSigningBox) return;
-    const nodes = [];
-    const stamp = currentImage("stamp");
-    const signature = currentImage("signature");
-    const items = [
-      ["stamp", stamp, "Timbre"],
-      ["signature", signature, "Firma"],
-    ];
-
-    for (const [kind, asset, alt] of items) {
-      if (!asset) continue;
-      const img = /** @type {HTMLImageElement} */ (
-        el("img", {
-          className: `paper-signing-img is-${kind}`,
-          alt,
-          src: asset.dataUrl,
-          draggable: "false",
-          title: draft.cleanPreview ? alt : `${alt} (arrastra para mover)`,
-          onPointerDown: (event) => startImageDrag(kind, event),
-        })
-      );
-      applySigningImgStyle(img, /** @type {"signature" | "stamp"} */ (kind));
-      nodes.push(img);
-    }
-
-    const hasImages = nodes.length > 0;
-    refs.paperSigningBox.classList.toggle("has-images", hasImages);
-    refs.paperSigningHint.hidden = draft.cleanPreview || !hasImages;
-    refs.paperSigningBox.replaceChildren(...nodes);
-  }
-
-  function renderFooterDateAndSubtitle() {
-    if (!refs) return;
-    const { date } = currentDoc();
-    refs.date.value = date;
-    refs.dateReadonly.textContent = formatDateCL(date);
-    refs.subtitleInput.value = draft.professionalSubtitle;
-    refs.subtitleReadonly.textContent = draft.professionalSubtitle;
-    refs.subtitleReadonly.hidden = !draft.cleanPreview || !draft.professionalSubtitle;
-    refs.subtitleInput.hidden = draft.cleanPreview;
-    renderPatientAge();
-  }
-
-  function renderUndoBar() {
-    if (!refs?.undoBar) return;
-    const deleted = draft.lastDeleted;
-    if (!deleted || draft.cleanPreview) {
-      refs.undoBar.hidden = true;
-      refs.undoBar.replaceChildren();
-      return;
-    }
-    const label = deleted.section.label || "Sin título";
-    refs.undoBar.hidden = false;
-    refs.undoBar.replaceChildren(
-      el("span", { text: `Sección «${label}» eliminada.` }),
-      el("button", {
-        type: "button",
-        className: "document-undo-btn",
-        text: "Deshacer",
-        onClick: () => undoDeleteSection(),
-      }),
-      el("button", {
-        type: "button",
-        className: "document-undo-dismiss",
-        text: "×",
-        title: "Descartar",
-        "aria-label": "Descartar aviso",
-        onClick: () => {
-          draft.lastDeleted = null;
-          renderUndoBar();
-        },
-      })
-    );
-  }
-
-  function undoDeleteSection() {
-    const deleted = draft.lastDeleted;
-    if (!deleted) return;
-    draft.lastDeleted = null;
-    if (draft.type !== deleted.type) {
-      draft.type = deleted.type;
-      updateChoiceRadio("document-type", draft.type);
-      renderSheetHeader();
-      renderFooterDateAndSubtitle();
-    }
-    const list = currentDoc().sections;
-    const insertAt = Math.min(Math.max(0, deleted.index), list.length);
-    list.splice(insertAt, 0, deleted.section);
-    draft.activeSectionId = deleted.section.id;
-    renderSections();
-    renderUndoBar();
-    focusSectionBody(deleted.section.id);
-  }
-
-  function focusSectionBody(sectionId) {
-    const target = /** @type {HTMLTextAreaElement | null} */ (
-      refs.sectionsContainer.querySelector(
-        `.paper-section[data-section-id="${CSS.escape(sectionId)}"] .paper-section-body`
-      )
-    );
-    target?.focus();
-  }
-
-  function focusSectionTitle(sectionId) {
-    const target = /** @type {HTMLInputElement | null} */ (
-      refs.sectionsContainer.querySelector(
-        `.paper-section[data-section-id="${CSS.escape(sectionId)}"] .paper-section-title`
-      )
-    );
-    if (target) {
-      target.focus();
-      target.select();
-    }
-  }
-
-  function moveSection(fromIndex, toIndex) {
-    const list = currentDoc().sections;
-    if (
-      fromIndex === toIndex ||
-      fromIndex < 0 ||
-      toIndex < 0 ||
-      fromIndex >= list.length ||
-      toIndex >= list.length
-    ) {
-      return;
-    }
-    const [moved] = list.splice(fromIndex, 1);
-    list.splice(toIndex, 0, moved);
-    draft.activeSectionId = moved.id;
-    renderSections();
-  }
-
-  function deleteSection(index) {
-    const list = currentDoc().sections;
-    if (index < 0 || index >= list.length) return;
-    const [removed] = list.splice(index, 1);
-    draft.lastDeleted = { type: draft.type, index, section: removed };
-    if (draft.activeSectionId === removed.id) {
-      draft.activeSectionId = list[Math.min(index, list.length - 1)]?.id || "";
-    }
-    renderSections();
-    renderUndoBar();
-  }
-
-  function addSection(label = "Nueva sección", value = "") {
-    draft.sectionCounter += 1;
-    const section = {
-      id: `${draft.type}:custom-${draft.sectionCounter}`,
-      key: "",
-      label,
-      value,
-      rows: 3,
-    };
-    currentDoc().sections.push(section);
-    draft.activeSectionId = section.id;
-    renderSections();
-    return section;
-  }
-
-  function restoreTemplateSections() {
-    const doc = currentDoc();
-    const existingByKey = new Map();
-    for (const sec of doc.sections) {
-      if (sec.key && !existingByKey.has(sec.key)) existingByKey.set(sec.key, sec.value);
-    }
-    doc.sections = createDefaultDocumentSections(draft.type).map((sec) => ({
-      ...sec,
-      value: existingByKey.get(sec.key) ?? "",
-    }));
-    draft.lastDeleted = null;
-    draft.activeSectionId = doc.sections[0]?.id || "";
-    renderSections();
-    renderUndoBar();
-    feedback("Secciones base de la plantilla restauradas.");
-  }
-
-  function isTemplateModified() {
-    const defaults = createDefaultDocumentSections(draft.type);
-    const current = currentDoc().sections;
-    if (defaults.length !== current.length) return true;
-    return defaults.some(
-      (base, idx) => current[idx].key !== base.key || current[idx].label !== base.label
-    );
-  }
-
-  function applyPrefillSnippet(snippet) {
-    if (!snippet?.text) return;
-    const doc = currentDoc();
-    let target = null;
-    for (const prefKey of snippet.preferredSectionKeys || []) {
-      target = doc.sections.find((sec) => sec.key === prefKey) || null;
-      if (target) break;
-    }
-    if (!target && draft.activeSectionId) {
-      target = doc.sections.find((sec) => sec.id === draft.activeSectionId) || null;
-    }
-    if (!target && doc.sections.length > 0) {
-      target = doc.sections[0];
-    }
-    if (!target) {
-      target = addSection(snippet.fallbackTitle, "");
-    }
-
-    const nextValue = appendSnippetToText(target.value, snippet.text);
-    if (nextValue === target.value) {
-      feedback(`«${snippet.label}» ya estaba incluido en «${target.label || "la sección"}».`);
-      focusSectionBody(target.id);
-      return;
-    }
-
-    target.value = nextValue;
-    draft.activeSectionId = target.id;
-    renderSections();
-    focusSectionBody(target.id);
-    feedback(`${snippet.label} agregado en «${target.label || "la sección"}».`);
-  }
-
-  function renderPrefillBar() {
-    if (!refs?.prefillBar) return;
-    const snippets = draft.prefillSnippets || [];
-    if (draft.cleanPreview || snippets.length === 0) {
-      refs.prefillBar.hidden = true;
-      refs.prefillBar.replaceChildren();
-      return;
-    }
-    refs.prefillBar.hidden = false;
-    refs.prefillBar.replaceChildren(
-      el("span", { className: "document-prefill-label", text: "Desde atención:" }),
-      ...snippets.map((snippet) =>
-        el("button", {
-          type: "button",
-          className: "document-prefill-chip",
-          text: "+ " + snippet.label,
-          title: `Insertar ${snippet.label.toLowerCase()} de la atención actual sin sobrescribir`,
-          onClick: () => applyPrefillSnippet(snippet),
-        })
-      )
-    );
-  }
-
-  function renderSections() {
-    if (!refs?.sectionsContainer) return;
-    const list = currentDoc().sections;
-
-    if (draft.cleanPreview) {
-      const printable = resolvePrintableSections(list);
-      refs.sectionsContainer.replaceChildren(
-        ...printable.map((section) =>
-          el("section", { className: "paper-section is-clean" }, [
-            section.label ? el("h2", { className: "paper-section-heading-clean", text: section.label }) : null,
-            el("p", { className: "paper-section-text-clean", text: section.value.trim() }),
-          ])
-        )
-      );
-      refs.sectionsActions.hidden = true;
-      return;
-    }
-
-    /** @type {number | null} */
-    let draggedIndex = null;
-    /** @type {HTMLTextAreaElement[]} */
-    const textareas = [];
-
-    const nodes = list.map((section, index) => {
-      /** @type {HTMLElement} */
-      let card;
-      const dragHandle = el("button", {
-        type: "button",
-        className: "paper-section-btn paper-drag-handle",
-        text: "⋮⋮",
-        title: "Arrastra para cambiar de lugar",
-        "aria-label": `Arrastrar sección ${section.label || index + 1}`,
-        onPointerDown: () => {
-          if (card) card.draggable = true;
-        },
-        onPointerUp: () => {
-          if (card) card.draggable = false;
-        },
-      });
-
-      const titleInput = /** @type {HTMLInputElement} */ (
-        el("input", {
-          type: "text",
-          className: "paper-section-title",
-          value: section.label,
-          maxlength: 120,
-          placeholder: "Título de sección",
-          "aria-label": `Título de sección ${index + 1}`,
-          onFocus: () => {
-            draft.activeSectionId = section.id;
-          },
-          onInput: (event) => {
-            section.label = event.currentTarget.value;
-            refs.restoreTemplateBtn.hidden = !isTemplateModified();
-          },
-        })
-      );
-
-      const moveUpBtn = el("button", {
-        type: "button",
-        className: "paper-section-btn",
-        text: "↑",
-        title: "Mover arriba",
-        "aria-label": `Mover arriba ${section.label || "sección"}`,
-        disabled: index === 0,
-        onClick: () => moveSection(index, index - 1),
-      });
-
-      const moveDownBtn = el("button", {
-        type: "button",
-        className: "paper-section-btn",
-        text: "↓",
-        title: "Mover abajo",
-        "aria-label": `Mover abajo ${section.label || "sección"}`,
-        disabled: index === list.length - 1,
-        onClick: () => moveSection(index, index + 1),
-      });
-
-      const removeBtn = el("button", {
-        type: "button",
-        className: "paper-section-btn is-danger",
-        text: "×",
-        title: "Eliminar sección",
-        "aria-label": `Eliminar ${section.label || "sección"}`,
-        onClick: () => deleteSection(index),
-      });
-
-      const bodyInput = /** @type {HTMLTextAreaElement} */ (
-        el("textarea", {
-          className: "paper-section-body",
-          rows: Math.max(2, section.rows || 2),
-          maxlength: 8000,
-          placeholder: "Escribir contenido…",
-          "aria-label": section.label || `Contenido de sección ${index + 1}`,
-          onFocus: () => {
-            draft.activeSectionId = section.id;
-          },
-          onInput: (event) => {
-            const ta = /** @type {HTMLTextAreaElement} */ (event.currentTarget);
-            section.value = ta.value;
-            autoResizeTextarea(ta);
-          },
-        })
-      );
-      bodyInput.value = section.value || "";
-      textareas.push(bodyInput);
-
-      card = el(
-        "section",
-        {
-          className: "paper-section",
-          dataset: { sectionId: section.id },
-          onDragStart: (event) => {
-            if (!card.draggable) {
-              event.preventDefault();
-              return;
-            }
-            draggedIndex = index;
-            card.classList.add("is-dragging");
-            if (event.dataTransfer) {
-              event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("text/plain", section.id);
-            }
-          },
-          onDragOver: (event) => {
-            if (draggedIndex === null || draggedIndex === index) return;
-            event.preventDefault();
-            card.classList.add("is-drop-target");
-          },
-          onDragLeave: () => {
-            card.classList.remove("is-drop-target");
-          },
-          onDrop: (event) => {
-            card.classList.remove("is-drop-target");
-            if (draggedIndex === null || draggedIndex === index) return;
-            event.preventDefault();
-            const from = draggedIndex;
-            draggedIndex = null;
-            moveSection(from, index);
-          },
-          onDragEnd: () => {
-            card.draggable = false;
-            draggedIndex = null;
-            card.classList.remove("is-dragging", "is-drop-target");
-          },
-        },
-        [
-          el("div", { className: "paper-section-head" }, [
-            dragHandle,
-            titleInput,
-            el("div", { className: "paper-section-tools" }, [moveUpBtn, moveDownBtn, removeBtn]),
-          ]),
-          bodyInput,
-        ]
-      );
-      return card;
-    });
-
-    if (nodes.length === 0) {
-      nodes.push(
-        el("p", {
-          className: "paper-sections-empty",
-          text: "No hay secciones en la hoja. Agrega una nueva sección o restaura la plantilla.",
-        })
-      );
-    }
-
-    refs.sectionsContainer.replaceChildren(...nodes);
-    refs.sectionsActions.hidden = false;
-    refs.restoreTemplateBtn.hidden = !isTemplateModified();
-    requestAnimationFrame(() => {
-      for (const ta of textareas) autoResizeTextarea(ta);
-    });
-  }
-
   function syncCleanPreviewMode() {
-    if (!refs) return;
+    if (!refs || !sheet) return;
     const clean = Boolean(draft.cleanPreview);
-    refs.paper.classList.toggle("is-clean-preview", clean);
     refs.signingDetails.hidden = clean;
-    refs.patientNameInput.hidden = clean;
-    refs.patientNameReadonly.hidden = !clean;
-    refs.date.hidden = clean;
-    refs.dateReadonly.hidden = !clean;
     refs.previewBtn.setAttribute("aria-pressed", String(clean));
     refs.previewBtn.setAttribute("aria-label", clean ? "Volver a editar en la hoja" : "Vista limpia");
     refs.previewBtn.title = clean ? "Volver a editar en la hoja" : "Ver hoja limpia sin controles";
     refs.previewLabel.textContent = clean ? "Editar" : "Vista limpia";
-    refs.paperEditHint.textContent = clean
-      ? "Vista limpia · Cmd/Ctrl+P imprime"
-      : "Edita directo en la hoja · Cmd/Ctrl+P imprime";
-    renderPatientNameState();
-    renderPrefillBar();
-    renderUndoBar();
-    renderSections();
-    renderSheetSigningImages();
-    renderFooterDateAndSubtitle();
+    sheet.syncCleanPreviewMode();
   }
 
   function toggleCleanPreview() {
-    if (!draft.cleanPreview && !refs.date.reportValidity()) return;
+    if (!sheet) return;
+    if (!draft.cleanPreview && !sheet.elements.date.reportValidity()) return;
     draft.cleanPreview = !draft.cleanPreview;
     syncCleanPreviewMode();
     if (!draft.cleanPreview) {
-      const firstBody = /** @type {HTMLTextAreaElement | null} */ (
-        refs.sectionsContainer.querySelector(".paper-section-body")
-      );
-      firstBody?.focus();
+      sheet.focusFirstSectionBody();
     }
   }
 
   function refreshContext() {
-    if (!draft || !isOpen()) return false;
+    if (!draft || !isOpen() || !sheet) return false;
     const context = getContext();
     const valid = contextMatches(draft);
     const logoAvailable = isEmbeddedDocumentLogo(draft.logos[draft.variant]);
@@ -796,12 +257,12 @@ export function createDocumentGenerator({
     refs.contextWarning.hidden = valid;
     refs.printBtn.disabled = !ready;
     refs.previewBtn.disabled = !draft.cleanPreview && !ready;
-    refs.paperStage.classList.toggle("is-blocked", !valid);
+    sheet.setBlocked(!valid);
     if (valid && context.attention) {
       const freshSnippets = extractDocumentPrefillSnippets(context.attention);
       if (freshSnippets.length !== draft.prefillSnippets.length) {
         draft.prefillSnippets = freshSnippets;
-        renderPrefillBar();
+        sheet.renderPrefillBar();
       }
     }
     if (valid && draft.ready && !logoAvailable) {
@@ -811,10 +272,10 @@ export function createDocumentGenerator({
   }
 
   function print() {
-    if (!refreshContext()) return;
-    if (!refs.date.validity.valid) {
+    if (!refreshContext() || !sheet) return;
+    if (!sheet.elements.date.validity.valid) {
       if (draft.cleanPreview) toggleCleanPreview();
-      refs.date.reportValidity();
+      sheet.elements.date.reportValidity();
       return;
     }
     try {
@@ -827,6 +288,7 @@ export function createDocumentGenerator({
   }
 
   function updateImages() {
+    if (!refs || !sheet) return;
     for (const kind of Object.keys(IMAGE_LABELS)) {
       const refsForKind = refs.images[kind];
       const selected = currentImage(kind);
@@ -856,7 +318,7 @@ export function createDocumentGenerator({
       refsForKind.position.disabled = !selected;
       syncPlacementSliders(kind);
     }
-    renderSheetSigningImages();
+    sheet.renderSigningImages();
   }
 
   async function changeImages(operation, message) {
@@ -954,7 +416,7 @@ export function createDocumentGenerator({
         draft.placement[kind] = { ...DOCUMENT_IMAGE_PLACEMENT[kind] };
         draft.userTouched.placement = true;
         syncPlacementSliders(kind);
-        renderSheetSigningImages();
+        sheet?.renderSigningImages();
         scheduleSavePreferences();
       },
     });
@@ -978,7 +440,7 @@ export function createDocumentGenerator({
             onInput: (event) => {
               draft.placement[kind][key] = Number(event.currentTarget.value);
               draft.userTouched.placement = true;
-              renderSheetSigningImages();
+              sheet?.renderSigningImages();
               scheduleSavePreferences();
             },
           })
@@ -1034,6 +496,22 @@ export function createDocumentGenerator({
     });
     refs.feedback = el("p", { className: "document-feedback", role: "status" });
 
+    sheet = createDocumentSheetView({
+      getDraft: () => draft,
+      getCurrentDoc: currentDoc,
+      displayPatientName,
+      isPatientNameEdited,
+      currentImage,
+      onPatientNameChanged: () => {
+        if (refs?.headerPatient) refs.headerPatient.textContent = displayPatientName();
+      },
+      onSubtitleChanged: scheduleSavePreferences,
+      onPlacementChanged: syncPlacementSliders,
+      onPlacementCommitted: scheduleSavePreferences,
+      onRestoreDeletedType: (type) => updateChoiceRadio("document-type", type),
+      onFeedback: feedback,
+    });
+
     const selection = el("section", { className: "order-card document-toolbar" }, [
       choices(
         "Documento",
@@ -1043,10 +521,10 @@ export function createDocumentGenerator({
         (type) => {
           draft.type = type;
           draft.activeSectionId = currentDoc().sections[0]?.id || "";
-          renderSheetHeader();
-          renderSections();
-          renderFooterDateAndSubtitle();
-          renderUndoBar();
+          sheet.renderHeader();
+          sheet.renderSections();
+          sheet.renderFooterDateAndSubtitle();
+          sheet.renderUndoBar();
           refreshContext();
         }
       ),
@@ -1054,7 +532,7 @@ export function createDocumentGenerator({
         choices("Encabezado", "document-brand", Object.entries(BRANDS), draft.variant, (variant) => {
           draft.variant = variant;
           draft.userTouched.variant = true;
-          renderSheetHeader();
+          sheet.renderHeader();
           updateImages();
           feedback();
           refreshContext();
@@ -1068,15 +546,13 @@ export function createDocumentGenerator({
           (pageSize) => {
             draft.pageSize = pageSize;
             draft.userTouched.pageSize = true;
-            renderSheetHeader();
+            sheet.renderHeader();
             scheduleSavePreferences();
           }
         ),
       ]),
     ]);
-
-    refs.prefillBar = el("div", { className: "document-prefill-bar", hidden: true });
-    selection.append(refs.prefillBar);
+    selection.append(sheet.elements.prefillBar);
 
     refs.signingDetails = el("details", { className: "order-card document-signing" }, [
       el("summary", { text: "Firma y timbre" }),
@@ -1086,181 +562,6 @@ export function createDocumentGenerator({
       ]),
     ]);
 
-    refs.undoBar = el("div", {
-      className: "document-undo-bar",
-      role: "status",
-      hidden: true,
-    });
-
-    // --- Live editable structured paper sheet ---
-    refs.paperInstitution = el("p", { className: "paper-institution" }, [
-      "Servicio de Salud Metropolitano Oriente",
-      el("strong", { text: "Hospital Hanga Roa" }),
-    ]);
-    refs.paperLogo = /** @type {HTMLImageElement} */ (
-      el("img", { className: "paper-logo", alt: "", hidden: true })
-    );
-    refs.paperTitle = el("h1", { className: "paper-title" });
-
-    refs.resetNameBtn = el("button", {
-      type: "button",
-      className: "paper-reset-name-btn",
-      text: "Restaurar",
-      title: "Volver al nombre original registrado en Eloísa",
-      hidden: true,
-      onClick: () => {
-        draft.patientNameOverride = "";
-        refs.patientNameInput.value = draft.patient.name;
-        renderPatientNameState();
-        refs.patientNameInput.focus();
-      },
-    });
-    refs.patientNameInput = /** @type {HTMLInputElement} */ (
-      el("input", {
-        type: "text",
-        className: "paper-inline-input paper-patient-name phi",
-        value: displayPatientName(),
-        maxlength: 160,
-        autocomplete: "off",
-        "aria-label": "Nombre del paciente en el documento",
-        title: "Puedes corregir errores de escritura en el nombre sin alterar la ficha de Eloísa",
-        onInput: (event) => {
-          const val = cleanText(event.currentTarget.value);
-          draft.patientNameOverride = val && val !== draft.patient.name ? val : "";
-          renderPatientNameState();
-        },
-        onBlur: (event) => {
-          if (!cleanText(event.currentTarget.value)) {
-            draft.patientNameOverride = "";
-            event.currentTarget.value = draft.patient.name;
-            renderPatientNameState();
-          }
-        },
-      })
-    );
-    refs.patientNameReadonly = el("span", {
-      className: "paper-patient-name-readonly phi",
-      text: displayPatientName(),
-      hidden: true,
-    });
-    refs.patientAge = el("dd", { text: "" });
-
-    const patientGrid = el(
-      "dl",
-      { className: "paper-patient phi", "aria-label": "Identificación del paciente" },
-      [
-        el("div", { className: "paper-patient-name-cell" }, [
-          el("dt", {}, ["Nombre", refs.resetNameBtn]),
-          el("dd", {}, [refs.patientNameInput, refs.patientNameReadonly]),
-        ]),
-        el("div", {}, [el("dt", { text: "RUN" }), el("dd", { text: draft.patient.run })]),
-        el("div", {}, [
-          el("dt", { text: "Fecha de nacimiento" }),
-          el("dd", { text: formatDateCL(draft.patient.birthDate) }),
-        ]),
-        el("div", {}, [el("dt", { text: "Edad" }), refs.patientAge]),
-      ]
-    );
-
-    refs.sectionsContainer = el("div", { className: "paper-sections" });
-    refs.restoreTemplateBtn = el("button", {
-      type: "button",
-      className: "paper-ghost-btn",
-      text: "Restaurar plantilla",
-      hidden: true,
-      onClick: () => restoreTemplateSections(),
-    });
-    refs.sectionsActions = el("div", { className: "paper-sections-actions" }, [
-      el("button", {
-        type: "button",
-        className: "paper-add-section-btn",
-        text: "+ Agregar sección",
-        onClick: () => {
-          const created = addSection();
-          focusSectionTitle(created.id);
-        },
-      }),
-      refs.restoreTemplateBtn,
-    ]);
-
-    refs.paperSigningBox = el("div", { className: "paper-signing-images" });
-    refs.paperSigningHint = el("p", {
-      className: "paper-signing-hint",
-      text: "Arrastra firma o timbre para ubicarlos",
-      hidden: true,
-    });
-
-    refs.subtitleInput = /** @type {HTMLInputElement} */ (
-      el("input", {
-        type: "text",
-        className: "paper-inline-input paper-subtitle-input",
-        value: draft.professionalSubtitle,
-        maxlength: 160,
-        autocomplete: "off",
-        placeholder: "Especialidad / RUN / Reg. SIS (opcional)",
-        "aria-label": "Subtítulo profesional opcional",
-        onInput: (event) => {
-          draft.professionalSubtitle = event.currentTarget.value;
-          draft.userTouched.subtitle = true;
-          scheduleSavePreferences();
-        },
-      })
-    );
-    refs.subtitleReadonly = el("p", {
-      className: "paper-professional-subtitle",
-      hidden: true,
-    });
-
-    refs.date = /** @type {HTMLInputElement} */ (
-      el("input", {
-        type: "date",
-        name: "issue-date",
-        required: true,
-        className: "paper-date-input",
-        "aria-label": "Fecha de emisión",
-        onInput: (event) => {
-          currentDoc().date = event.currentTarget.value;
-          refs.dateReadonly.textContent = formatDateCL(currentDoc().date);
-          renderPatientAge();
-        },
-      })
-    );
-    refs.dateReadonly = el("span", { className: "paper-date-readonly", hidden: true });
-
-    const signoff = el("footer", { className: "paper-signoff" }, [
-      refs.paperSigningBox,
-      refs.paperSigningHint,
-      el("p", { className: "paper-professional" }, [el("strong", { text: draft.professional })]),
-      refs.subtitleInput,
-      refs.subtitleReadonly,
-      el("p", { className: "paper-issue-date" }, [
-        "Fecha de emisión: ",
-        refs.date,
-        refs.dateReadonly,
-      ]),
-    ]);
-
-    refs.paperSizeBadge = el("span", { className: "paper-size-badge" });
-    refs.paperEditHint = el("span", {
-      className: "paper-edit-hint",
-      text: "Edita directo en la hoja · Cmd/Ctrl+P imprime",
-    });
-    refs.paper = el("article", { className: "document-paper", "aria-label": "Hoja de documento editable" }, [
-      el("header", { className: "paper-header" }, [refs.paperInstitution, refs.paperLogo]),
-      refs.paperTitle,
-      patientGrid,
-      refs.sectionsContainer,
-      refs.sectionsActions,
-      signoff,
-    ]);
-    refs.paperStage = el("section", { className: "document-paper-stage" }, [
-      el("div", { className: "document-paper-meta" }, [
-        refs.paperSizeBadge,
-        refs.paperEditHint,
-      ]),
-      refs.paper,
-    ]);
-
     dialog.replaceChildren(
       topbar,
       el("div", { className: "order-modal-body document-generator-body" }, [
@@ -1268,12 +569,12 @@ export function createDocumentGenerator({
         refs.feedback,
         selection,
         refs.signingDetails,
-        refs.undoBar,
-        refs.paperStage,
+        sheet.elements.undoBar,
+        sheet.elements.paperStage,
       ])
     );
 
-    renderSheetHeader();
+    sheet.renderHeader();
     syncCleanPreviewMode();
     updateImages();
   }
@@ -1312,8 +613,8 @@ export function createDocumentGenerator({
     }
     current.imagesBusy = false;
     current.ready = true;
-    renderSheetHeader();
-    renderFooterDateAndSubtitle();
+    sheet?.renderHeader();
+    sheet?.renderFooterDateAndSubtitle();
     updateImages();
     refreshContext();
   }
