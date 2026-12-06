@@ -26,9 +26,27 @@ function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
   );
 }
 
-export function buildDocMiniButtons(att, { clinical, onOpenDocGroup, onOpenRxMenu = null }) {
+function cleanDocMenuLabel(doc) {
+  return String(doc?.label || doc?.code || "Documento")
+    .replace(/^Orden(?:\s+de)?\s+atenci[oó]n:\s*/i, "")
+    .replace(/^Interconsulta:\s*/i, "")
+    .trim();
+}
+
+export function buildDocMiniButtons(
+  att,
+  {
+    clinical,
+    onOpenDocGroup,
+    onOpenRxMenu = null,
+    onOpenDocMenu = null,
+    onOpenAttachment = null,
+    onOpenAttachmentMenu = null,
+  }
+) {
   const docs = clinical.getEmittedDocuments(att);
-  if (!docs.length) return [];
+  const attachments = Array.isArray(att?.archivosAdjuntos) ? att.archivosAdjuntos : [];
+  if (!docs.length && !attachments.length) return [];
 
   const byKind = new Map();
   for (const d of docs) {
@@ -42,23 +60,71 @@ export function buildDocMiniButtons(att, { clinical, onOpenDocGroup, onOpenRxMen
     if (!group || !group.length) continue;
     const summary = group.map((g) => g.label).join(" | ");
     const useRxMenu = meta.kind === "receta" && typeof onOpenRxMenu === "function";
+    const useDocMenu =
+      !useRxMenu && group.length > 1 && typeof onOpenDocMenu === "function";
+    const hasMenu = useRxMenu || useDocMenu;
     buttons.push(
       el("button", {
-        className: `doc-icon-btn ${meta.cls}${useRxMenu ? " has-menu" : ""}`,
+        className: `doc-icon-btn ${meta.cls}${hasMenu ? " has-menu" : ""}`,
         type: "button",
-        text: useRxMenu ? `${meta.code} ▾` : meta.code,
+        text: hasMenu ? `${meta.code} ▾` : meta.code,
         title: useRxMenu
           ? `Receta (clic para ver texto rápido o imprimir PDF): ${summary}`
-          : `${meta.name} (clic para ver/imprimir PDF): ${summary}`,
-        "aria-label": useRxMenu ? "Opciones de receta" : `Imprimir ${meta.name}`,
-        "aria-haspopup": useRxMenu ? "menu" : undefined,
-        dataset: useRxMenu ? { rxListTrigger: att.id } : undefined,
+          : useDocMenu
+            ? `${meta.name} (${group.length} · clic para ver detalle e imprimir): ${summary}`
+            : `${meta.name} (clic para ver/imprimir PDF): ${summary}`,
+        "aria-label": useRxMenu
+          ? "Opciones de receta"
+          : useDocMenu
+            ? `Ver ${group.length} ${meta.name}`
+            : `Imprimir ${meta.name}`,
+        "aria-haspopup": hasMenu ? "menu" : undefined,
+        dataset: useRxMenu
+          ? { rxListTrigger: att.id }
+          : useDocMenu
+            ? { docListTrigger: `${meta.kind}:${att.id}` }
+            : undefined,
         onClick: (e) => {
           e.stopPropagation();
           if (useRxMenu) {
             onOpenRxMenu(att, group, e.currentTarget);
+          } else if (useDocMenu) {
+            onOpenDocMenu(att, meta, group, e.currentTarget);
           } else if (onOpenDocGroup) {
             onOpenDocGroup(att, group);
+          }
+        },
+      })
+    );
+  }
+
+  if (attachments.length > 0) {
+    const useAttachMenu = attachments.length > 1 && typeof onOpenAttachmentMenu === "function";
+    const first = attachments[0];
+    const summary = attachments
+      .map((a) =>
+        a.studyType?.isSpecific ? `${a.studyType.label}: ${a.fileName}` : a.fileName
+      )
+      .join(" | ");
+    buttons.push(
+      el("button", {
+        className: `doc-icon-btn doc-icon-adj${useAttachMenu ? " has-menu" : ""}`,
+        type: "button",
+        text: useAttachMenu ? "Adj ▾" : "Adj",
+        title: useAttachMenu
+          ? `Archivos adjuntos (${attachments.length} · clic para elegir): ${summary}`
+          : `Archivo adjunto (${first.studyType?.label || "Adjunto"}): ${first.fileName}`,
+        "aria-label": useAttachMenu
+          ? `Ver ${attachments.length} archivos adjuntos`
+          : `Abrir archivo adjunto ${first.studyType?.label || ""}`.trim(),
+        "aria-haspopup": useAttachMenu ? "menu" : undefined,
+        dataset: { attachListTrigger: att.id },
+        onClick: (e) => {
+          e.stopPropagation();
+          if (useAttachMenu) {
+            onOpenAttachmentMenu(att, attachments, e.currentTarget);
+          } else if (typeof onOpenAttachment === "function") {
+            onOpenAttachment(att, first);
           }
         },
       })
@@ -127,11 +193,29 @@ function shouldShowSeparateLock(att, clinical) {
   return status?.key !== "iniciado";
 }
 
-export function updateRowIndicators(listEl, att, { clinical, onOpenDocGroup, onOpenRxMenu = null }) {
+export function updateRowIndicators(
+  listEl,
+  att,
+  {
+    clinical,
+    onOpenDocGroup,
+    onOpenRxMenu = null,
+    onOpenDocMenu = null,
+    onOpenAttachment = null,
+    onOpenAttachmentMenu = null,
+  }
+) {
   if (!listEl || !att) return;
   const docSlots = listEl.querySelectorAll(`[data-doc-slot="${att.id}"]`);
   for (const slot of docSlots) {
-    const buttons = buildDocMiniButtons(att, { clinical, onOpenDocGroup, onOpenRxMenu });
+    const buttons = buildDocMiniButtons(att, {
+      clinical,
+      onOpenDocGroup,
+      onOpenRxMenu,
+      onOpenDocMenu,
+      onOpenAttachment,
+      onOpenAttachmentMenu,
+    });
     slot.replaceChildren(...buttons);
   }
   const lockSlots = listEl.querySelectorAll(`[data-lock-slot="${att.id}"]`);
@@ -158,7 +242,18 @@ export function syncListSelectionClasses(listEl, state) {
 
 function buildCompactRow(
   att,
-  { state, clinical, compactPatient, onPin, onExpand, onOpenDocGroup, onOpenRxMenu = null }
+  {
+    state,
+    clinical,
+    compactPatient,
+    onPin,
+    onExpand,
+    onOpenDocGroup,
+    onOpenRxMenu = null,
+    onOpenDocMenu = null,
+    onOpenAttachment = null,
+    onOpenAttachmentMenu = null,
+  }
 ) {
   const isPinned = state.pinnedId === att.id;
   const query = state.searchQuery;
@@ -229,7 +324,14 @@ function buildCompactRow(
     )
   );
 
-  const docIcons = buildDocMiniButtons(att, { clinical, onOpenDocGroup, onOpenRxMenu });
+  const docIcons = buildDocMiniButtons(att, {
+    clinical,
+    onOpenDocGroup,
+    onOpenRxMenu,
+    onOpenDocMenu,
+    onOpenAttachment,
+    onOpenAttachmentMenu,
+  });
 
   return el(
     "div",
@@ -294,6 +396,26 @@ export function createListView({ dom, store, clinical, callbacks }) {
     return true;
   }
 
+  function positionAndMountPopover(menuEl, anchorEl, { minW = 196, estH = 74 } = {}) {
+    if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
+      const rect = anchorEl.getBoundingClientRect();
+      const vw = (typeof window !== "undefined" && window.innerWidth) || 400;
+      const vh = (typeof window !== "undefined" && window.innerHeight) || 640;
+      const menuW = minW;
+      const menuH = estH;
+      const preferBelow = rect.bottom + 4 + menuH <= vh - 8;
+      const top = preferBelow ? rect.bottom + 4 : Math.max(8, rect.top - menuH - 4);
+      const left = Math.max(8, Math.min(rect.right - menuW, vw - menuW - 8));
+      menuEl.style.top = `${Math.round(top)}px`;
+      menuEl.style.left = `${Math.round(left)}px`;
+    }
+    if (anchorEl) anchorEl.setAttribute("aria-expanded", "true");
+    if (typeof document !== "undefined" && document.body) {
+      document.body.appendChild(menuEl);
+    }
+    openRxPopover = { el: menuEl, anchor: anchorEl || null };
+  }
+
   function openRxMenu(att, group, anchorEl) {
     if (typeof callbacks.onOpenRxText !== "function") {
       if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, group);
@@ -348,23 +470,129 @@ export function createListView({ dom, store, clinical, callbacks }) {
       ]
     );
 
-    if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
-      const rect = anchorEl.getBoundingClientRect();
-      const vw = (typeof window !== "undefined" && window.innerWidth) || 400;
-      const vh = (typeof window !== "undefined" && window.innerHeight) || 640;
-      const menuW = 196;
-      const menuH = 74;
-      const preferBelow = rect.bottom + 4 + menuH <= vh - 8;
-      const top = preferBelow ? rect.bottom + 4 : Math.max(8, rect.top - menuH - 4);
-      const left = Math.max(8, Math.min(rect.right - menuW, vw - menuW - 8));
-      menuEl.style.top = `${Math.round(top)}px`;
-      menuEl.style.left = `${Math.round(left)}px`;
+    positionAndMountPopover(menuEl, anchorEl, { minW: 196, estH: 74 });
+  }
+
+  function openDocGroupMenu(att, meta, group, anchorEl) {
+    if (openRxPopover && openRxPopover.anchor === anchorEl) {
+      closeMenus();
+      return;
     }
-    if (anchorEl) anchorEl.setAttribute("aria-expanded", "true");
-    if (typeof document !== "undefined" && document.body) {
-      document.body.appendChild(menuEl);
+    closeMenus();
+
+    const items = group.map((doc) =>
+      el(
+        "button",
+        {
+          className: "print-menu-item doc-group-menu-item",
+          type: "button",
+          role: "menuitem",
+          dataset: { docMenuItem: String(doc.id || doc.label) },
+          onClick: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            closeMenus();
+            if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, [doc]);
+          },
+        },
+        [
+          svgIcon("printer", 12),
+          el("span", { className: "doc-group-menu-copy" }, [
+            el("span", { className: "doc-group-menu-main phi", text: cleanDocMenuLabel(doc) }),
+            doc.sublabel &&
+              el("span", { className: "doc-group-menu-sub", text: doc.sublabel }),
+          ]),
+        ]
+      )
+    );
+
+    if (group.length > 1) {
+      items.push(
+        el(
+          "button",
+          {
+            className: "print-menu-item doc-group-menu-all",
+            type: "button",
+            role: "menuitem",
+            dataset: { docMenuAction: "all" },
+            onClick: (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              closeMenus();
+              if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, group);
+            },
+          },
+          [svgIcon("printer", 12), el("span", { text: `Imprimir todos (${group.length})` })]
+        )
+      );
     }
-    openRxPopover = { el: menuEl, anchor: anchorEl || null };
+
+    const menuEl = el(
+      "div",
+      {
+        className: "print-menu list-rx-popover list-doc-popover",
+        role: "menu",
+        "aria-label": `Detalle de ${meta.name}`,
+      },
+      items
+    );
+    positionAndMountPopover(menuEl, anchorEl, {
+      minW: 236,
+      estH: Math.min(260, items.length * 42 + 12),
+    });
+  }
+
+  function openAttachmentsMenu(att, attachments, anchorEl) {
+    if (openRxPopover && openRxPopover.anchor === anchorEl) {
+      closeMenus();
+      return;
+    }
+    closeMenus();
+
+    const items = attachments.map((doc) =>
+      el(
+        "button",
+        {
+          className: "print-menu-item doc-group-menu-item",
+          type: "button",
+          role: "menuitem",
+          disabled: Boolean(doc.restricted),
+          dataset: { attachMenuItem: doc.pathAzure },
+          onClick: (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            closeMenus();
+            if (typeof callbacks.onOpenAttachment === "function") {
+              callbacks.onOpenAttachment(att, doc);
+            }
+          },
+        },
+        [
+          svgIcon("fileText", 12),
+          el("span", { className: "doc-group-menu-copy" }, [
+            el("span", {
+              className: "doc-group-menu-main",
+              text: doc.studyType?.isSpecific ? doc.studyType.label : "Archivo adjunto",
+            }),
+            el("span", { className: "doc-group-menu-sub phi", text: doc.fileName }),
+          ]),
+        ]
+      )
+    );
+
+    const menuEl = el(
+      "div",
+      {
+        className: "print-menu list-rx-popover list-doc-popover",
+        role: "menu",
+        "aria-label": "Archivos adjuntos de la atención",
+      },
+      items
+    );
+    positionAndMountPopover(menuEl, anchorEl, {
+      minW: 244,
+      estH: Math.min(260, items.length * 44 + 12),
+    });
   }
 
   function onDocPointerDown(e) {
@@ -398,6 +626,9 @@ export function createListView({ dom, store, clinical, callbacks }) {
   }
 
   const rxMenuHandler = typeof callbacks.onOpenRxText === "function" ? openRxMenu : null;
+  const docMenuHandler = openDocGroupMenu;
+  const attachMenuHandler =
+    typeof callbacks.onOpenAttachment === "function" ? openAttachmentsMenu : null;
 
   function appendNextFlatSlice(count = RENDER_INCREMENT) {
     const { items, renderedCount, rowBase, compactPatient } = progressive;
@@ -543,6 +774,9 @@ export function createListView({ dom, store, clinical, callbacks }) {
       onExpand: callbacks.onExpand,
       onOpenDocGroup: callbacks.onOpenDocGroup,
       onOpenRxMenu: rxMenuHandler,
+      onOpenDocMenu: docMenuHandler,
+      onOpenAttachment: callbacks.onOpenAttachment || null,
+      onOpenAttachmentMenu: attachMenuHandler,
     };
 
     if (!isHistory && state.viewMode === "patients") {
@@ -636,6 +870,9 @@ export function createListView({ dom, store, clinical, callbacks }) {
       clinical,
       onOpenDocGroup: callbacks.onOpenDocGroup,
       onOpenRxMenu: rxMenuHandler,
+      onOpenDocMenu: docMenuHandler,
+      onOpenAttachment: callbacks.onOpenAttachment || null,
+      onOpenAttachmentMenu: attachMenuHandler,
     });
   }
 

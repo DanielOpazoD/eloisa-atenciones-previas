@@ -1980,7 +1980,15 @@
       },
 
       [ACTIONS.RESOLVE_ATTACHMENT_URL]: async (session, message) => {
-        const patientId = Number(message.patientId || message.idUsuario || 0);
+        let patientId = Number(message.patientId || message.idUsuario || 0);
+        if (!(patientId > 0)) {
+          patientId = await resolveUserId(session, {
+            idUsuario: 0,
+            attentionId: Number(message.attentionId || 0),
+            idCita: Number(message.idCita || 0),
+            rutRaw: message.rutRaw || "",
+          });
+        }
         const nodeId = Number(message.nodeId || session.nodeId || 0);
         const pathAzure = String(message.pathAzure || "").trim();
         if (!(patientId > 0) || !(nodeId > 0) || !pathAzure) {

@@ -516,3 +516,83 @@ test("Patient Summary modal renders Previsión badge, 1-click copyable phone, an
     env.restore();
   }
 });
+
+test("classifyClinicalAttachment identifies Holter ritmo/PA, Ecocardiograma, EDA, Colonoscopía and other clinical studies", () => {
+  const cases = [
+    ["HOLTER DE RITMO PACIENTE PRUEBA 12345678-0.pdf", "holter_ritmo", "Holter de ritmo", true],
+    ["Holter_24h_control.pdf", "holter_ritmo", "Holter de ritmo", true],
+    ["HOLTER DE PRESION ARTERIAL 2026.pdf", "holter_presion", "Holter de presión", true],
+    ["MAPA_24H_RESULTADO.pdf", "holter_presion", "Holter de presión", true],
+    ["INFORME_ECOCARDIOGRAMA_TT.pdf", "ecocardiograma", "Ecocardiograma", true],
+    ["EcoTT_control.pdf", "ecocardiograma", "Ecocardiograma", true],
+    ["Informe_EDA_2026.pdf", "eda", "Endoscopía alta (EDA)", true],
+    ["Endoscopia_digestiva_alta.pdf", "eda", "Endoscopía alta (EDA)", true],
+    ["INFORME_COLONOSCOPIA_TOTAL.pdf", "colonoscopia", "Colonoscopía", true],
+    ["Ecografia_Abdominal.pdf", "ecografia", "Ecografía", true],
+    ["Espirometria_basal_post_BD.pdf", "espirometria", "Espirometría", true],
+    ["Test_de_esfuerzo_cardiologia.pdf", "test_esfuerzo", "Test de esfuerzo", true],
+    ["Biopsia_gastrica_AP.pdf", "biopsia", "Anatomía patológica", true],
+    ["Documento_varios_sin_tipo.pdf", "adjunto", "Archivo adjunto", false],
+  ];
+  for (const [fileName, expectedCat, expectedLabel, expectedSpecific] of cases) {
+    const res = clinical.classifyClinicalAttachment({ fileName });
+    assert.equal(res.category, expectedCat, `Failed category for ${fileName}`);
+    assert.equal(res.label, expectedLabel, `Failed label for ${fileName}`);
+    assert.equal(res.isSpecific, expectedSpecific, `Failed isSpecific for ${fileName}`);
+  }
+});
+
+test("normalizeAttention parses HistorialAtencion.ArchivosAdjunto and mergeClinicalAttachments deduplicates cleanly", () => {
+  const att = clinical.normalizeAttention({
+    Id: 4001,
+    IdCita: 4002,
+    IdNodo: 5576,
+    Fecha: "20261204 104700",
+    NombreCompleto: "Paciente Sintetico Prueba",
+    RutPaciente: "123456780",
+    ArchivosAdjunto: [
+      {
+        NombreArchivo: "HOLTER DE RITMO PACIENTE SINTETICO 12345678-0.pdf",
+        PathAzure: "990001.pdf",
+      },
+    ],
+  });
+
+  assert.equal(att.archivosAdjuntos.length, 1);
+  assert.equal(att.archivosAdjuntos[0].studyType.category, "holter_ritmo");
+  assert.equal(att.archivosAdjuntos[0].studyType.label, "Holter de ritmo");
+  assert.ok(att.searchIndex.includes("holter de ritmo"));
+
+  const patientAttachments = clinical.normalizePatientAttachments([
+    {
+      Id: 801,
+      IdAtencion: 4001,
+      IdNodo: 5576,
+      IdUsuario: 99123,
+      NombreArchivo: "HOLTER DE RITMO PACIENTE SINTETICO 12345678-0.pdf",
+      PathAzure: "990001.pdf",
+      Fecha: "20261204 104700",
+      Origen: "Cardiología",
+      TamanoArchivo: 512,
+    },
+    {
+      Id: 802,
+      IdAtencion: 0,
+      IdNodo: 5576,
+      IdUsuario: 99123,
+      NombreArchivo: "Informe_EDA_2026.pdf",
+      PathAzure: "990002.pdf",
+      Fecha: "20261110 090000",
+      Origen: "Gastroenterología",
+      TamanoArchivo: 320,
+    },
+  ]);
+
+  const merged = clinical.mergeClinicalAttachments(att, patientAttachments);
+  assert.equal(merged.all.length, 2, "Duplicate pathAzure must be merged into 1 record");
+  assert.equal(merged.encounter.length, 1);
+  assert.equal(merged.encounter[0].id, 801, "Richer GestorDocumento metadata should enrich encounter attachment");
+  assert.equal(merged.encounter[0].studyType.category, "holter_ritmo");
+  assert.equal(merged.other.length, 1);
+  assert.equal(merged.other[0].studyType.category, "eda");
+});
