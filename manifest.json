@@ -17,7 +17,8 @@
     "https://api.anthropic.com/*",
     "https://api.openai.com/*",
     "https://api.deepseek.com/*",
-    "https://ris.mmrad.cl/*"
+    "https://ris.mmrad.cl/*",
+    "https://elm-rented-cinnamon.ngrok-free.dev/*"
   ],
   "background": {
     "service_worker": "background.js"

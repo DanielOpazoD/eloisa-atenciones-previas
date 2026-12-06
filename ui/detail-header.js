@@ -53,6 +53,12 @@ export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, r
       action: "lab",
     }),
     makeActionItem({
+      icon: "flask",
+      label: "Resultados SYSLAB",
+      sub: "Órdenes, resultados y PDF",
+      action: "syslab",
+    }),
+    makeActionItem({
       icon: "scan",
       label: "Orden de imágenes",
       sub: "Solicitud · Contraste · Consentimiento",

@@ -2,6 +2,12 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
+## Resultados SYSLAB
+
+Abre una atención en el panel lateral y elige **Acciones clínicas → Resultados SYSLAB**. Autoriza el dominio del puente cuando Chrome lo solicite e ingresa la clave de extensión asignada. Pulsa **Consultar órdenes** para ver los resultados del paciente seleccionado y abrir los informes en el visor PDF.
+
+La clave queda en memoria durante la sesión del navegador. Puedes retirarla con **Olvidar clave**. Al cerrar sesión en Eloísa o reiniciar Chrome tendrás que ingresarla de nuevo.
+
 ## Funcionalidades principales (`v5.0.0`)
 
 - **Estética clínica serena + Integración Imágenes e Informes MMRAD (`v5.0.0`):**
@@ -184,4 +190,5 @@ node --test tests/*.test.mjs
 
 - `host_permissions` permanentes se limitan exclusivamente a `https://clinicohangaroa.eloisa.cl/*`.
 - Las APIs de IA (`api.anthropic.com`, `api.openai.com`, `api.deepseek.com`) y el portal radiológico MMRAD (`ris.mmrad.cl`) son **100 % opcionales** (`optional_host_permissions`), se activan solo si el clínico lo autoriza, y MMRAD reutiliza únicamente tu sesión activa del navegador (jamás guarda contraseñas). Las APIs de IA reciben únicamente casos verificados sin PHI y nunca pasan por servidores intermedios ni por `content.js`.
+- SYSLAB es opcional. La consulta explícita envía el cuerpo del RUT por HTTPS al puente hospitalario a través de ngrok. Las solicitudes de resultados y PDF usan las referencias de esa búsqueda. Los resultados se muestran en el panel o el visor PDF de la sesión. La clave de la extensión se guarda únicamente en `chrome.storage.session`.
 - **Cero nubes externas para datos clínicos:** la extensión nunca envía atenciones ni PHI a bases de datos de terceros. La caché delta local (`ui/encrypted-vault.js`) almacena únicamente atenciones cerradas cifradas en el propio equipo con Web Crypto `AES-GCM 256` (llave no-extraíble + AAD por profesional + TTL 72 h) y se elimina completamente al cerrar sesión en Eloísa o cambiar de profesional; `chrome.storage.sync` solo sincroniza preferencias genéricas sin PHI (macros, actividades favoritas, grupos de laboratorio y diseño del panel) protegidas por guardia anti-RUT/correo/secretos.

@@ -14,7 +14,7 @@ declare const chrome: {
       addListener(
         callback: (
           message: any,
-          sender: { tab?: { id?: number; url?: string } },
+          sender: { id?: string; url?: string; tab?: { id?: number; url?: string } },
           sendResponse: (response?: any) => void
         ) => boolean | void
       ): void;
@@ -164,8 +164,10 @@ interface EloisaContractsApi {
     MMRAD_SEARCH: "ELOISA_MMRAD_SEARCH";
     MMRAD_REPORT: "ELOISA_MMRAD_REPORT";
     MMRAD_PDF: "ELOISA_MMRAD_PDF";
+    SYSLAB: "ELOISA_SYSLAB";
   }>;
   readonly VAULT_DB_NAME: string;
+  readonly SYSLAB_ORIGIN: string;
   readonly APPOINTMENT_STATUSES: ReadonlyArray<{
     readonly key: string;
     readonly label: string;
@@ -278,6 +280,7 @@ interface Window {
   EloisaContracts: EloisaContractsApi;
   EloisaAiProviders: EloisaAiProvidersApi;
   EloisaMmrad: EloisaMmradApi;
+  EloisaSyslab: (opts: Record<string, any>) => Promise<any>;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
     RequestGate: new () => {
@@ -293,4 +296,5 @@ interface Window {
 declare var EloisaContracts: EloisaContractsApi;
 declare var EloisaAiProviders: EloisaAiProvidersApi;
 declare var EloisaMmrad: EloisaMmradApi;
+declare var EloisaSyslab: Window["EloisaSyslab"];
 declare var EloisaReliability: Window["EloisaReliability"];
