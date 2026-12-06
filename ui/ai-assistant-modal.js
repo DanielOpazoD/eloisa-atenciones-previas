@@ -14,10 +14,19 @@
  * (all platform IO is injected through `ui/bridge.js`).
  */
 import { el, svgIcon, copyTextToClipboard, createFocusRestorer } from "./dom.js";
+import {
+  AI_VAULT_STORAGE_KEY,
+  AI_VAULT_MIN_PIN_LENGTH,
+  isEncryptedAiVaultEnvelope,
+  encryptAiKeyVault,
+  decryptAiKeyVault,
+  formatVaultTimestamp,
+} from "./ai-key-vault.js";
 
 export const AI_CONFIG_META_KEY = "eloisa_ap_ai_config_v1";
 export const AI_KEY_STORAGE_KEY = "eloisa_ap_ai_keys_v1";
 export const AI_PROMPTS_STORAGE_KEY = "eloisa_ap_ai_prompts_v1";
+export { AI_VAULT_STORAGE_KEY };
 
 /**
  * Renders bold inline spans (`**text**`) strictly as Text + <strong> DOM nodes (XSS-safe).
@@ -139,6 +148,8 @@ function formatCompactModelLabel(provider, activeModel) {
  *   removeStoredValue?: (key: string) => Promise<any>,
  *   loadSyncedValue?: (key: string) => Promise<any>,
  *   saveSyncedValue?: (key: string, val: any) => Promise<any>,
+ *   removeSyncedValue?: (key: string) => Promise<any>,
+ *   isSyncStorageAvailable?: () => boolean,
  *   loadSessionValue?: (key: string) => Promise<any>,
  *   saveSessionValue?: (key: string, val: any) => Promise<any>,
  *   removeSessionValue?: (key: string) => Promise<any>,
@@ -161,6 +172,8 @@ export function createAiAssistantModal({
   removeStoredValue = async () => {},
   loadSyncedValue = null,
   saveSyncedValue = null,
+  removeSyncedValue = null,
+  isSyncStorageAvailable = () => true,
   loadSessionValue = async () => undefined,
   saveSessionValue = async () => true,
   removeSessionValue = async () => {},
@@ -194,15 +207,28 @@ export function createAiAssistantModal({
   let promptEditorDraft = "";
   let promptEditorDirty = false;
 
-  // Provider configuration state (keys live only in RAM or user-opted storage)
+  // Provider configuration state (keys live in RAM, local browser, or AES-256-GCM synced vault)
   let providerId = "anthropic";
   let modelId = clinical.AI_PROVIDERS.anthropic.defaultModel;
   let customModelId = "";
-  /** @type {"session"|"local"} */
+  /** @type {"session"|"local"|"sync"} */
   let storageMode = "session";
+  let rememberUnlocked = true;
   /** @type {Record<string, string>} */
   let apiKeysByProvider = {};
   let hostPermissionGranted = false;
+
+  // Encrypted cloud sync vault state (passphrases NEVER persist to any storage)
+  /** @type {any} */
+  let syncedVault = null;
+  let localVaultUpdatedAt = 0;
+  let vaultPinDraft = "";
+  let unlockPinDraft = "";
+  let sessionVaultPin = "";
+  let showVaultPin = false;
+  let keysModifiedInModal = false;
+  let vaultBusy = false;
+  let confirmDeleteVault = false;
 
   // Execution state
   let busy = false;
@@ -226,6 +252,51 @@ export function createAiAssistantModal({
 
   function getActiveApiKey() {
     return String(apiKeysByProvider[getActiveProvider().id] || "").trim();
+  }
+
+  function hasAnyDecryptedKey() {
+    return Object.values(apiKeysByProvider).some((v) => Boolean(String(v || "").trim()));
+  }
+
+  function needsVaultUnlock() {
+    return Boolean(syncedVault) && !hasAnyDecryptedKey();
+  }
+
+  function hasNewerRemoteVault() {
+    return (
+      Boolean(syncedVault) &&
+      hasAnyDecryptedKey() &&
+      Number(syncedVault?.updatedAt || 0) > Number(localVaultUpdatedAt || 0)
+    );
+  }
+
+  /** @param {any} vault */
+  function formatVaultProvidersLabel(vault) {
+    const ids = Array.isArray(vault?.providers) ? vault.providers : [];
+    const labels = ids
+      .map((id) => clinical.getAiProvider(id)?.shortLabel || String(id))
+      .filter(Boolean);
+    return labels.length ? labels.join(", ") : "IA";
+  }
+
+  function applyResolvedModel(def, rawSavedModel, isCustomFlag) {
+    const resolvedModel =
+      typeof clinical.resolveStoredModelId === "function"
+        ? clinical.resolveStoredModelId(def.id, rawSavedModel, Boolean(isCustomFlag))
+        : rawSavedModel || def.defaultModel;
+    if (resolvedModel) {
+      const isPreset = def.models.some((m) => m.id === resolvedModel);
+      if (isPreset) {
+        modelId = resolvedModel;
+        customModelId = "";
+      } else {
+        modelId = "__custom__";
+        customModelId = resolvedModel;
+      }
+    } else {
+      modelId = def.defaultModel;
+      customModelId = "";
+    }
   }
 
   function getTaskPromptInfo(taskId) {
@@ -310,39 +381,32 @@ export function createAiAssistantModal({
 
   async function loadSavedConfig() {
     try {
-      const [meta, sessionKeys, localKeys] = await Promise.all([
+      const [meta, sessionKeys, localKeys, syncedVaultRaw] = await Promise.all([
         loadStoredValue(AI_CONFIG_META_KEY),
         loadSessionValue(AI_KEY_STORAGE_KEY),
         loadStoredValue(AI_KEY_STORAGE_KEY),
+        loadSyncedValue ? loadSyncedValue(AI_VAULT_STORAGE_KEY) : loadStoredValue(AI_VAULT_STORAGE_KEY),
         loadSavedPrompts(),
       ]);
+
+      syncedVault = isEncryptedAiVaultEnvelope(syncedVaultRaw) ? syncedVaultRaw : null;
+      localVaultUpdatedAt = 0;
+      rememberUnlocked = true;
 
       if (meta && typeof meta === "object") {
         if (clinical.getAiProvider(meta.provider)) {
           providerId = meta.provider;
         }
-        if (meta.storageMode === "local" || meta.storageMode === "session") {
+        if (meta.storageMode === "local" || meta.storageMode === "session" || meta.storageMode === "sync") {
           storageMode = meta.storageMode;
         }
+        if (typeof meta.rememberUnlocked === "boolean") {
+          rememberUnlocked = meta.rememberUnlocked;
+        }
+        localVaultUpdatedAt = Number(meta.vaultUpdatedAt || 0);
         const def = getActiveProvider();
         const rawSavedModel = typeof meta.model === "string" ? meta.model.trim() : "";
-        const resolvedModel =
-          typeof clinical.resolveStoredModelId === "function"
-            ? clinical.resolveStoredModelId(def.id, rawSavedModel, Boolean(meta.isCustomModel))
-            : rawSavedModel || def.defaultModel;
-        if (resolvedModel) {
-          const isPreset = def.models.some((m) => m.id === resolvedModel);
-          if (isPreset) {
-            modelId = resolvedModel;
-            customModelId = "";
-          } else {
-            modelId = "__custom__";
-            customModelId = resolvedModel;
-          }
-        } else {
-          modelId = def.defaultModel;
-          customModelId = "";
-        }
+        applyResolvedModel(def, rawSavedModel, Boolean(meta.isCustomModel));
       }
 
       /** @type {Record<string, string>} */
@@ -350,25 +414,67 @@ export function createAiAssistantModal({
       if (localKeys && typeof localKeys === "object") Object.assign(mergedKeys, localKeys);
       if (sessionKeys && typeof sessionKeys === "object") Object.assign(mergedKeys, sessionKeys);
       apiKeysByProvider = mergedKeys;
+
+      // On a new PC/profile where only the synced encrypted vault arrived, select sync mode cleanly
+      if (syncedVault && !hasAnyDecryptedKey()) {
+        storageMode = "sync";
+      }
     } catch {
       // Fall back cleanly to defaults
     }
 
+    vaultPinDraft = "";
+    unlockPinDraft = "";
+    showVaultPin = false;
+    keysModifiedInModal = false;
+    confirmDeleteVault = false;
+    vaultBusy = false;
+
     selectPromptEditorTask(selectedTaskId);
     hostPermissionGranted = await hasAiHostPermission(getActiveProvider().originPattern);
-    configExpanded = !getActiveApiKey();
+    configExpanded = !getActiveApiKey() || needsVaultUnlock();
     configTab = "api";
   }
 
-  async function persistConfig({ showFeedback = true } = {}) {
+  /** @param {Record<string, string>} cleanKeys @param {boolean} persistLocal */
+  async function writeDeviceKeys(cleanKeys, persistLocal) {
+    if (Object.keys(cleanKeys).length === 0) {
+      await removeSessionValue(AI_KEY_STORAGE_KEY);
+      await removeStoredValue(AI_KEY_STORAGE_KEY);
+    } else if (persistLocal) {
+      saveStoredValue(AI_KEY_STORAGE_KEY, cleanKeys);
+      await removeSessionValue(AI_KEY_STORAGE_KEY);
+    } else {
+      await saveSessionValue(AI_KEY_STORAGE_KEY, cleanKeys);
+      await removeStoredValue(AI_KEY_STORAGE_KEY);
+    }
+  }
+
+  async function removeCloudVaultStorage() {
+    if (removeSyncedValue) {
+      await removeSyncedValue(AI_VAULT_STORAGE_KEY);
+    } else {
+      await removeStoredValue(AI_VAULT_STORAGE_KEY);
+    }
+    syncedVault = null;
+    localVaultUpdatedAt = 0;
+  }
+
+  function saveConfigMeta() {
     const activeProvider = getActiveProvider();
-    const resolvedModel = getActiveModel();
     saveStoredValue(AI_CONFIG_META_KEY, {
       provider: activeProvider.id,
-      model: resolvedModel,
+      model: getActiveModel(),
       isCustomModel: modelId === "__custom__",
       storageMode,
+      rememberUnlocked,
+      vaultUpdatedAt: localVaultUpdatedAt,
     });
+  }
+
+  async function persistConfig({ showFeedback = true, allowSkipVaultEncrypt = false } = {}) {
+    const activeProvider = getActiveProvider();
+    const resolvedModel = getActiveModel();
 
     /** @type {Record<string, string>} */
     const cleanKeys = {};
@@ -377,25 +483,193 @@ export function createAiAssistantModal({
       if (trimmed) cleanKeys[k] = trimmed;
     }
     apiKeysByProvider = cleanKeys;
+    const hasKeys = Object.keys(cleanKeys).length > 0;
 
-    if (Object.keys(cleanKeys).length === 0) {
-      await removeSessionValue(AI_KEY_STORAGE_KEY);
-      await removeStoredValue(AI_KEY_STORAGE_KEY);
-    } else if (storageMode === "local") {
-      saveStoredValue(AI_KEY_STORAGE_KEY, cleanKeys);
-      await removeSessionValue(AI_KEY_STORAGE_KEY);
-    } else {
-      await saveSessionValue(AI_KEY_STORAGE_KEY, cleanKeys);
-      await removeStoredValue(AI_KEY_STORAGE_KEY);
+    if (!hasKeys) {
+      await writeDeviceKeys({}, false);
+      if (syncedVault && keysModifiedInModal) {
+        await removeCloudVaultStorage();
+      }
+      keysModifiedInModal = false;
+      saveConfigMeta();
+      if (showFeedback) {
+        showToast("Configuración IA guardada");
+      }
+      return true;
     }
+
+    if (storageMode === "sync") {
+      const explicitPin = vaultPinDraft.trim();
+      const needsEncrypt = !syncedVault || keysModifiedInModal || Boolean(explicitPin);
+      if (needsEncrypt) {
+        const pinToUse = explicitPin || sessionVaultPin;
+        if (pinToUse.length < AI_VAULT_MIN_PIN_LENGTH) {
+          if (allowSkipVaultEncrypt) {
+            await writeDeviceKeys(cleanKeys, rememberUnlocked);
+            saveConfigMeta();
+            return true;
+          }
+          configExpanded = true;
+          configTab = "api";
+          statusTone = "error";
+          statusMsg = `Ingresa un PIN o frase personal (mín. ${AI_VAULT_MIN_PIN_LENGTH} caracteres) para cifrar tu clave en la nube.`;
+          return false;
+        }
+
+        vaultBusy = true;
+        render();
+        try {
+          const envelope = await encryptAiKeyVault(
+            {
+              keys: cleanKeys,
+              provider: activeProvider.id,
+              model: resolvedModel,
+              isCustomModel: modelId === "__custom__",
+            },
+            pinToUse
+          );
+          const syncRes = saveSyncedValue
+            ? await saveSyncedValue(AI_VAULT_STORAGE_KEY, envelope)
+            : (saveStoredValue(AI_VAULT_STORAGE_KEY, envelope), { synced: false });
+          syncedVault = envelope;
+          localVaultUpdatedAt = envelope.updatedAt;
+          sessionVaultPin = pinToUse;
+          vaultPinDraft = "";
+          keysModifiedInModal = false;
+          confirmDeleteVault = false;
+          statusMsg = "";
+
+          await writeDeviceKeys(cleanKeys, rememberUnlocked);
+          saveConfigMeta();
+
+          if (showFeedback) {
+            if (syncRes && syncRes.synced) {
+              showToast("🔒 Clave cifrada y sincronizada en la nube");
+            } else if (saveSyncedValue) {
+              showToast("🔒 Bóveda cifrada guardada localmente (sincronización del navegador no disponible)");
+            } else {
+              showToast("🔒 Bóveda cifrada guardada");
+            }
+          }
+          return true;
+        } catch (err) {
+          statusTone = "error";
+          statusMsg =
+            (err && /** @type {any} */ (err).message) ||
+            "No se pudo cifrar la bóveda de claves API.";
+          return false;
+        } finally {
+          vaultBusy = false;
+        }
+      }
+
+      // Vault already synced and keys unchanged: update device persistence & model preference cleanly
+      await writeDeviceKeys(cleanKeys, rememberUnlocked);
+      saveConfigMeta();
+      if (showFeedback) {
+        showToast(
+          rememberUnlocked
+            ? "Configuración guardada (bóveda cifrada sincronizada)"
+            : "Configuración guardada (clave solo en RAM en este equipo)"
+        );
+      }
+      return true;
+    }
+
+    const hadCloudVault = Boolean(syncedVault);
+    if (hadCloudVault) {
+      await removeCloudVaultStorage();
+    }
+    keysModifiedInModal = false;
+    await writeDeviceKeys(cleanKeys, storageMode === "local");
+    saveConfigMeta();
 
     if (showFeedback) {
-      showToast(
-        storageMode === "local"
-          ? "Configuración IA guardada en este navegador"
-          : "Configuración IA guardada solo en RAM de sesión"
-      );
+      if (storageMode === "local") {
+        showToast(
+          hadCloudVault
+            ? "Clave guardada solo en este navegador (bóveda en la nube eliminada)"
+            : "Configuración IA guardada en este navegador"
+        );
+      } else {
+        showToast(
+          hadCloudVault
+            ? "Clave movida solo a RAM de sesión (bóveda en la nube eliminada)"
+            : "Configuración IA guardada solo en RAM de sesión"
+        );
+      }
     }
+    return true;
+  }
+
+  async function handleUnlockVault() {
+    if (!syncedVault || vaultBusy) return;
+    const pin = unlockPinDraft.trim();
+    if (!pin) {
+      statusTone = "error";
+      statusMsg = "Ingresa tu PIN o frase personal para desbloquear la bóveda.";
+      render();
+      return;
+    }
+
+    vaultBusy = true;
+    statusMsg = "";
+    render();
+    try {
+      const res = await decryptAiKeyVault(syncedVault, pin);
+      if (!res.ok) {
+        statusTone = "error";
+        statusMsg = res.error || "PIN o frase incorrectos.";
+        return;
+      }
+
+      const unlockedKeys = res.keys || {};
+      apiKeysByProvider = { ...unlockedKeys };
+      if (res.provider && clinical.getAiProvider(res.provider)) {
+        providerId = res.provider;
+      } else {
+        const firstKnown = Object.keys(unlockedKeys).find((k) => clinical.getAiProvider(k));
+        if (firstKnown) providerId = firstKnown;
+      }
+      applyResolvedModel(getActiveProvider(), res.model || "", Boolean(res.isCustomModel));
+
+      storageMode = "sync";
+      localVaultUpdatedAt = res.updatedAt || Number(syncedVault.updatedAt || 0);
+      sessionVaultPin = pin;
+      unlockPinDraft = "";
+      vaultPinDraft = "";
+      keysModifiedInModal = false;
+      confirmDeleteVault = false;
+
+      await writeDeviceKeys(apiKeysByProvider, rememberUnlocked);
+      saveConfigMeta();
+
+      hostPermissionGranted = await hasAiHostPermission(getActiveProvider().originPattern);
+      configExpanded = false;
+      statusMsg = "";
+      showToast(
+        rememberUnlocked
+          ? `🔓 Bóveda desbloqueada (${getActiveProvider().shortLabel} listo)`
+          : `🔓 Bóveda desbloqueada solo en RAM (${getActiveProvider().shortLabel} listo)`
+      );
+    } finally {
+      vaultBusy = false;
+      render();
+    }
+  }
+
+  async function handleDeleteSyncedVault() {
+    if (!syncedVault || vaultBusy) return;
+    await removeCloudVaultStorage();
+    vaultPinDraft = "";
+    unlockPinDraft = "";
+    sessionVaultPin = "";
+    confirmDeleteVault = false;
+    storageMode = hasAnyDecryptedKey() && rememberUnlocked ? "local" : "session";
+    saveConfigMeta();
+    statusMsg = "";
+    showToast("Bóveda cifrada eliminada de la nube");
+    render();
   }
 
   async function handleSaveTaskPrompt() {
@@ -537,7 +811,7 @@ export function createAiAssistantModal({
       return;
     }
 
-    await persistConfig({ showFeedback: false });
+    await persistConfig({ showFeedback: false, allowSkipVaultEncrypt: true });
     testingConn = true;
     statusTone = "info";
     statusMsg = `Probando conexión directa con ${provider.label}…`;
@@ -606,7 +880,7 @@ export function createAiAssistantModal({
       return;
     }
 
-    await persistConfig({ showFeedback: false });
+    await persistConfig({ showFeedback: false, allowSkipVaultEncrypt: true });
     busy = true;
     statusMsg = "";
     lastResult = null;
@@ -718,15 +992,18 @@ export function createAiAssistantModal({
     );
 
     const compactModel = formatCompactModelLabel(provider, getActiveModel());
+    const vaultLocked = needsVaultUnlock();
     const gearBtn = el(
       "button",
       {
-        className: `ai-gear-btn${configExpanded ? " is-open" : ""}${activeKey ? " is-ready" : ""}`,
+        className: `ai-gear-btn${configExpanded ? " is-open" : ""}${activeKey ? " is-ready" : ""}${vaultLocked ? " is-locked" : ""}`,
         type: "button",
         dataset: { aiAction: "toggle-config" },
-        title: activeKey
-          ? `Configuración IA: ${provider.shortLabel} · ${getActiveModel()} (API y prompts)`
-          : "Configurar modelo, clave API y prompts guardados",
+        title: vaultLocked
+          ? "Bóveda cifrada en la nube detectada (clic para ingresar PIN)"
+          : activeKey
+            ? `Configuración IA: ${provider.shortLabel} · ${getActiveModel()} (API y prompts)`
+            : "Configurar modelo, clave API y prompts guardados",
         "aria-expanded": String(configExpanded),
         onClick: () => {
           configExpanded = !configExpanded;
@@ -734,10 +1011,14 @@ export function createAiAssistantModal({
         },
       },
       [
-        el("span", { text: "⚙" }),
+        el("span", { text: vaultLocked ? "🔒" : "⚙" }),
         el("span", {
           className: "ai-gear-label",
-          text: activeKey ? `${provider.shortLabel} · ${compactModel}` : "Configurar",
+          text: vaultLocked
+            ? "Desbloquear IA"
+            : activeKey
+              ? `${provider.shortLabel} · ${compactModel}`
+              : "Configurar",
         }),
         activeKey && el("span", { className: "ai-ready-dot", "aria-hidden": "true" }),
       ]
@@ -1004,6 +1285,7 @@ export function createAiAssistantModal({
       value: activeKey,
       onInput: (e) => {
         apiKeysByProvider[provider.id] = e.target.value;
+        keysModifiedInModal = true;
       },
     });
     /** @type {any} */ (keyInput).value = activeKey;
@@ -1029,13 +1311,16 @@ export function createAiAssistantModal({
         className: "ai-select",
         dataset: { aiInput: "storageMode" },
         onChange: (e) => {
-          storageMode = e.target.value === "local" ? "local" : "session";
+          const val = e.target.value;
+          storageMode = val === "sync" ? "sync" : val === "local" ? "local" : "session";
+          confirmDeleteVault = false;
+          render();
         },
       },
       [
         el("option", {
           value: "session",
-          text: "Solo RAM de sesión (recomendado)",
+          text: "Solo RAM de sesión (se borra al cerrar)",
           selected: storageMode === "session" || undefined,
         }),
         el("option", {
@@ -1043,11 +1328,128 @@ export function createAiAssistantModal({
           text: "Guardar en este navegador",
           selected: storageMode === "local" || undefined,
         }),
+        el("option", {
+          value: "sync",
+          text: "Bóveda cifrada en la nube (Sync + PIN)",
+          selected: storageMode === "sync" || undefined,
+        }),
       ]
     );
     /** @type {any} */ (storageSelect).value = storageMode;
 
-    const configFields = [
+    const buildRememberCheckbox = () => {
+      const cb = el("input", {
+        type: "checkbox",
+        dataset: { aiInput: "rememberUnlocked" },
+        checked: rememberUnlocked ? true : undefined,
+        onChange: (e) => {
+          rememberUnlocked = Boolean(e.target.checked);
+        },
+      });
+      /** @type {any} */ (cb).checked = rememberUnlocked;
+      return el("label", { className: "ai-vault-check" }, [
+        cb,
+        el("span", { text: "Recordar desbloqueada en este navegador" }),
+      ]);
+    };
+
+    const configFields = [];
+
+    if (needsVaultUnlock() || hasNewerRemoteVault()) {
+      const isFreshUnlock = needsVaultUnlock();
+      const providersLabel = formatVaultProvidersLabel(syncedVault);
+      const dateLabel = formatVaultTimestamp(syncedVault?.updatedAt);
+      const unlockInput = el("input", {
+        className: "ai-input ai-key-input",
+        type: showVaultPin ? "text" : "password",
+        autocomplete: "off",
+        spellcheck: "false",
+        placeholder: "Ingresa tu PIN o frase personal…",
+        dataset: { aiInput: "unlockPin" },
+        value: unlockPinDraft,
+        onInput: (e) => {
+          unlockPinDraft = e.target.value;
+        },
+        onKeydown: (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            handleUnlockVault();
+          }
+        },
+      });
+      /** @type {any} */ (unlockInput).value = unlockPinDraft;
+
+      const togglePinBtn = el(
+        "button",
+        {
+          className: "ai-key-reveal-btn",
+          type: "button",
+          title: showVaultPin ? "Ocultar PIN" : "Mostrar PIN",
+          "aria-label": showVaultPin ? "Ocultar PIN" : "Mostrar PIN",
+          onClick: () => {
+            showVaultPin = !showVaultPin;
+            render();
+          },
+        },
+        [svgIcon(showVaultPin ? "eyeOff" : "eye", 13)]
+      );
+
+      configFields.push(
+        el(
+          "div",
+          {
+            className: "ai-vault-card full",
+            dataset: { aiVaultState: isFreshUnlock ? "locked" : "stale" },
+          },
+          [
+            el("div", { className: "ai-vault-head" }, [
+              el("span", {
+                className: "ai-vault-title",
+                text: isFreshUnlock
+                  ? "🔒 Bóveda cifrada detectada en la nube"
+                  : "↻ Bóveda actualizada desde otro equipo",
+              }),
+              el("span", {
+                className: "ai-vault-meta",
+                text: [providersLabel, dateLabel].filter(Boolean).join(" · "),
+              }),
+            ]),
+            el("div", { className: "ai-key-wrap" }, [
+              unlockInput,
+              togglePinBtn,
+              el("button", {
+                className: "ai-mini-btn ai-mini-btn-primary",
+                type: "button",
+                disabled: vaultBusy,
+                dataset: { aiAction: "unlock-vault" },
+                text: vaultBusy ? "Descifrando…" : "Desbloquear",
+                onClick: () => handleUnlockVault(),
+              }),
+            ]),
+            el("div", { className: "ai-vault-foot" }, [
+              buildRememberCheckbox(),
+              el("button", {
+                className: `ai-inline-link-btn${confirmDeleteVault ? " is-danger" : ""}`,
+                type: "button",
+                disabled: vaultBusy,
+                dataset: { aiAction: "delete-vault" },
+                text: confirmDeleteVault ? "¿Seguro? Borrar bóveda" : "Eliminar bóveda",
+                onClick: () => {
+                  if (!confirmDeleteVault) {
+                    confirmDeleteVault = true;
+                    render();
+                    return;
+                  }
+                  handleDeleteSyncedVault();
+                },
+              }),
+            ]),
+          ]
+        )
+      );
+    }
+
+    configFields.push(
       el("div", { className: "ai-field full" }, [
         el("span", { text: "Proveedor API" }),
         providerPills,
@@ -1055,8 +1457,8 @@ export function createAiAssistantModal({
       el("label", { className: "ai-field full" }, [
         el("span", { text: `Modelo (${provider.label})` }),
         modelSelect,
-      ]),
-    ];
+      ])
+    );
 
     if (modelId === "__custom__") {
       const customInput = el("input", {
@@ -1095,13 +1497,104 @@ export function createAiAssistantModal({
       el("label", { className: "ai-field full" }, [
         el("span", { text: "Persistencia de clave" }),
         storageSelect,
-      ]),
+      ])
+    );
+
+    if (storageMode === "sync" && !needsVaultUnlock()) {
+      const syncAvailable =
+        typeof isSyncStorageAvailable === "function" ? isSyncStorageAvailable() : true;
+      const providersLabel = syncedVault ? formatVaultProvidersLabel(syncedVault) : "";
+      const dateLabel = syncedVault ? formatVaultTimestamp(syncedVault.updatedAt) : "";
+      const pinInput = el("input", {
+        className: "ai-input ai-key-input",
+        type: showVaultPin ? "text" : "password",
+        autocomplete: "off",
+        spellcheck: "false",
+        placeholder: syncedVault
+          ? "Opcional: ingresa PIN para re-cifrar o cambiar PIN"
+          : `Ej: 6+ dígitos o frase corta (mín. ${AI_VAULT_MIN_PIN_LENGTH} car.)`,
+        dataset: { aiInput: "vaultPin" },
+        value: vaultPinDraft,
+        onInput: (e) => {
+          vaultPinDraft = e.target.value;
+        },
+      });
+      /** @type {any} */ (pinInput).value = vaultPinDraft;
+
+      const togglePinBtn = el(
+        "button",
+        {
+          className: "ai-key-reveal-btn",
+          type: "button",
+          title: showVaultPin ? "Ocultar PIN" : "Mostrar PIN",
+          "aria-label": showVaultPin ? "Ocultar PIN" : "Mostrar PIN",
+          onClick: () => {
+            showVaultPin = !showVaultPin;
+            render();
+          },
+        },
+        [svgIcon(showVaultPin ? "eyeOff" : "eye", 13)]
+      );
+
+      configFields.push(
+        el("div", { className: "ai-vault-setup full", dataset: { aiVaultPanel: "setup" } }, [
+          el("div", { className: "ai-vault-head" }, [
+            el("span", {
+              className: "ai-vault-title",
+              text: syncedVault
+                ? `🔒 Bóveda cifrada activa (${[providersLabel, dateLabel].filter(Boolean).join(" · ")})`
+                : "🔒 Cifrado local AES-256-GCM antes de sincronizar",
+            }),
+          ]),
+          el("label", { className: "ai-field" }, [
+            el("span", {
+              text: syncedVault
+                ? "PIN o frase de bóveda (solo si actualizas claves o cambias el PIN)"
+                : "PIN o frase personal para cifrar la bóveda",
+            }),
+            el("div", { className: "ai-key-wrap" }, [pinInput, togglePinBtn]),
+          ]),
+          el("div", { className: "ai-vault-foot" }, [
+            buildRememberCheckbox(),
+            syncedVault &&
+              el("button", {
+                className: `ai-inline-link-btn${confirmDeleteVault ? " is-danger" : ""}`,
+                type: "button",
+                disabled: vaultBusy,
+                dataset: { aiAction: "delete-vault" },
+                text: confirmDeleteVault ? "¿Seguro? Borrar de la nube" : "Quitar de la nube",
+                onClick: () => {
+                  if (!confirmDeleteVault) {
+                    confirmDeleteVault = true;
+                    render();
+                    return;
+                  }
+                  handleDeleteSyncedVault();
+                },
+              }),
+          ]),
+          el("div", {
+            className: "ai-vault-hint",
+            text: syncAvailable
+              ? "Sincroniza automáticamente entre tus sesiones del mismo navegador (Opera Sync ↔ Opera o Chrome Sync ↔ Chrome). Tu PIN nunca se guarda."
+              : "Sincronización del navegador no detectada en este perfil: la bóveda se guardará cifrada solo localmente.",
+          }),
+        ])
+      );
+    }
+
+    configFields.push(
       el("div", { className: "ai-config-actions" }, [
         el("button", {
           className: "ai-mini-btn ai-mini-btn-primary",
           type: "button",
+          disabled: vaultBusy,
           dataset: { aiAction: "save-config" },
-          text: "Guardar",
+          text: vaultBusy
+            ? "Cifrando…"
+            : storageMode === "sync"
+              ? "Cifrar y guardar"
+              : "Guardar",
           onClick: async () => {
             await persistConfig({ showFeedback: true });
             render();
@@ -1110,7 +1603,7 @@ export function createAiAssistantModal({
         el("button", {
           className: "ai-mini-btn",
           type: "button",
-          disabled: testingConn || busy,
+          disabled: testingConn || busy || vaultBusy,
           dataset: { aiAction: "test-conn" },
           text: testingConn ? "Probando…" : "Probar conexión",
           onClick: () => handleTestConnection(),
@@ -1119,12 +1612,16 @@ export function createAiAssistantModal({
           el("button", {
             className: "ai-mini-btn danger",
             type: "button",
+            disabled: vaultBusy,
             dataset: { aiAction: "clear-key" },
             text: "Borrar clave",
             onClick: async () => {
               delete apiKeysByProvider[provider.id];
-              await persistConfig({ showFeedback: false });
-              showToast(`Clave API de ${provider.shortLabel} eliminada`);
+              keysModifiedInModal = true;
+              const ok = await persistConfig({ showFeedback: false });
+              if (ok) {
+                showToast(`Clave API de ${provider.shortLabel} eliminada`);
+              }
               render();
             },
           }),
@@ -1239,11 +1736,15 @@ export function createAiAssistantModal({
 
   function buildConfigDrawer(provider, activeKey) {
     const customCount = Object.keys(customPrompts).length;
-    const statusText = activeKey
-      ? hostPermissionGranted
-        ? "Lista"
-        : "Falta permiso"
-      : "Sin clave";
+    const statusText = needsVaultUnlock()
+      ? "🔒 Bloqueada"
+      : activeKey
+        ? !hostPermissionGranted
+          ? "Falta permiso"
+          : storageMode === "sync" && syncedVault
+            ? "🔒 Sync cifrado"
+            : "Lista"
+        : "Sin clave";
 
     return el(
       "section",
@@ -1402,6 +1903,13 @@ export function createAiAssistantModal({
     busy = false;
     testingConn = false;
     showApiKey = false;
+    showVaultPin = false;
+    vaultPinDraft = "";
+    unlockPinDraft = "";
+    sessionVaultPin = "";
+    keysModifiedInModal = false;
+    confirmDeleteVault = false;
+    vaultBusy = false;
     promptEditorDirty = false;
     openFlag = true;
     modalEl.classList.remove("hidden");
@@ -1424,6 +1932,13 @@ export function createAiAssistantModal({
     busy = false;
     testingConn = false;
     showApiKey = false;
+    showVaultPin = false;
+    vaultPinDraft = "";
+    unlockPinDraft = "";
+    sessionVaultPin = "";
+    keysModifiedInModal = false;
+    confirmDeleteVault = false;
+    vaultBusy = false;
     promptEditorDirty = false;
     if (modalEl) {
       modalEl.classList.add("hidden");
