@@ -224,6 +224,14 @@ export function buildSidePanelCommands({
         run: () => actions.openSummary(att),
       },
       {
+        id: "generate-document",
+        icon: "📄",
+        title: "Generar documento",
+        subtitle: "Orden externa · Receta externa · Informe médico",
+        keywords: "documento generar orden externa receta externa informe medico firma timbre moai",
+        run: () => actions.clinicalAction(att, "generate-document"),
+      },
+      {
         id: "lab",
         icon: "🧪",
         title: "Orden de laboratorio",

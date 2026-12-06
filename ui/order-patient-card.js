@@ -56,6 +56,7 @@ export function applyOrderFeedback(feedbackEl, text, isError = false) {
  * @param {{
  *   icon: string,
  *   title: string,
+ *   titleId?: string,
  *   backAriaLabel: string,
  *   headerPatient: HTMLElement,
  *   extraActions?: any[],
@@ -69,6 +70,7 @@ export function applyOrderFeedback(feedbackEl, text, isError = false) {
 export function buildOrderModalTopbar({
   icon,
   title,
+  titleId,
   backAriaLabel,
   headerPatient,
   extraActions = [],
@@ -117,7 +119,7 @@ export function buildOrderModalTopbar({
     closeBtn,
     el("div", { className: "order-modal-title-wrap" }, [
       el("span", { className: "order-modal-icon" }, [svgIcon(icon, 14)]),
-      el("span", { className: "order-modal-title", text: title }),
+      el(titleId ? "h1" : "span", { id: titleId, className: "order-modal-title", text: title }),
       headerPatient,
     ]),
     el("div", { className: "order-modal-actions" }, [

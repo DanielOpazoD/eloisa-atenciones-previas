@@ -47,6 +47,12 @@ export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, r
 
   const items = [
     makeActionItem({
+      icon: "fileText",
+      label: "Generar documento",
+      sub: "Orden externa · Receta externa · Informe médico",
+      action: "generate-document",
+    }),
+    makeActionItem({
       icon: "flask",
       label: "Orden de laboratorio",
       sub: "Autocompletada · exámenes HHR",
