@@ -111,7 +111,7 @@ flowchart TB
 │   ├── account-crypto.js / account-session.js # Cuenta opcional: cifrado PBKDF2/AES-GCM en el equipo y sesión (correo+contraseña o Google)
 │   ├── account-sync.js / account-sync-items.js / account.js / account-modal.js # Sincronización local-first, qué viaja y diálogo «Cuenta y sincronización»
 │   ├── data-loader.js       # Orquestación SWR caché/bóveda/red, búsqueda global por RUN, historial paciente y deduplicación
-│   ├── filter-bar.js        # Filtros clínicos dinámicos (Estado, Telemedicina/tipo, IC, píldoras y progreso)
+│   ├── filter-bar.js        # Filtros clínicos dinámicos (Estado, Telemedicina/tipo, IC, píldoras, progreso) y sus controles (fechas, cajón de opciones)
 │   ├── header-bar.js / search-bar.js # Barra de sesión, banner «En Eloísa», barra de historial; buscador y búsqueda por RUN
 │   ├── topbar-menu.js       # Menú «Más opciones»: visor ampliado, tema, densidad y cuenta
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)

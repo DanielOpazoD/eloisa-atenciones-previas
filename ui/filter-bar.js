@@ -1,6 +1,7 @@
 /**
- * Dynamic clinical filter-bar renderer (attention type / Telemedicina specialties,
- * emitted interconsultas, removable active filter pills, and IC hydration hint).
+ * Clinical filter bar: renders the dynamic selects (attention type / Telemedicina
+ * specialties, emitted interconsultas), removable active filter pills and the IC
+ * hydration hint, and wires its own controls and options drawer (`bind`).
  */
 import { el, svgIcon } from "./dom.js";
 
@@ -268,5 +269,72 @@ export function createFilterBar({ dom, store }) {
     }
   }
 
-  return { sync, updateHydrationHint };
+  /**
+   * Wires the filter controls and the options drawer (dates, view mode,
+   * status / type / IC selects, clear button).
+   * @param {{ hydrator: any, reloadMine: () => void, showToast: (msg: string) => void }} deps
+   */
+  function bind({ hydrator, reloadMine, showToast }) {
+    dom.selectDatePreset.addEventListener("change", () => {
+      const val = Number(dom.selectDatePreset.value);
+      if (val === -1) {
+        dom.optionsDrawer.classList.remove("hidden");
+        dom.btnToggleOptions.setAttribute("aria-expanded", "true");
+        dom.customDateRow.classList.remove("hidden");
+        return;
+      }
+      dom.customDateRow.classList.add("hidden");
+      store.setDatePreset(val);
+      reloadMine();
+    });
+
+    dom.btnToggleOptions.addEventListener("click", () => {
+      const opening = dom.optionsDrawer.classList.contains("hidden");
+      dom.optionsDrawer.classList.toggle("hidden", !opening);
+      dom.btnToggleOptions.setAttribute("aria-expanded", String(opening));
+      updateHydrationHint(hydrator.getHydrationProgress());
+    });
+
+    dom.btnApplyDates.addEventListener("click", () => {
+      const fromVal = dom.inputFromDate.value;
+      const toVal = dom.inputToDate.value;
+      if (!fromVal || !toVal) return showToast("Selecciona fecha de inicio y término");
+      if (fromVal > toVal) return showToast("La fecha inicial no puede ser mayor a la final");
+      dom.optionsDrawer.classList.add("hidden");
+      dom.btnToggleOptions.setAttribute("aria-expanded", "false");
+      store.setCustomDateRange(fromVal, toVal);
+      reloadMine();
+    });
+
+    dom.btnViewChrono.addEventListener("click", () => store.setViewMode("chrono"));
+    dom.btnViewPatients.addEventListener("click", () => store.setViewMode("patients"));
+    dom.selectStatusFilter.addEventListener("change", () => {
+      store.setStatusFilter(dom.selectStatusFilter.value);
+      hydrator.hydrateVisible(20);
+    });
+    dom.selectAttentionType.addEventListener("change", () => {
+      store.setAttentionTypeFilter(dom.selectAttentionType.value);
+      hydrator.hydrateVisible(20);
+    });
+    const triggerLazyIcHydration = () => {
+      if (store.state.mode === "mine" && store.state.session?.loggedIn) {
+        hydrator.hydrateAllRemaining();
+        updateHydrationHint(hydrator.getHydrationProgress());
+      }
+    };
+    dom.selectIcFilter.addEventListener("pointerdown", triggerLazyIcHydration);
+    dom.selectIcFilter.addEventListener("focus", triggerLazyIcHydration);
+    dom.selectIcFilter.addEventListener("change", () => {
+      const val = dom.selectIcFilter.value;
+      store.setIcFilter(val);
+      if (val) triggerLazyIcHydration();
+      else updateHydrationHint(hydrator.getHydrationProgress());
+    });
+    dom.btnClearFilters.addEventListener("click", () => {
+      store.clearClinicalFilters();
+      hydrator.hydrateVisible(20);
+    });
+  }
+
+  return { sync, updateHydrationHint, bind };
 }

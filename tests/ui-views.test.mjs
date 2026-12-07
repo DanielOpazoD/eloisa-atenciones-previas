@@ -437,6 +437,71 @@ test("filter-bar renders dynamic Telemedicina/IC optgroups and removable active 
   }
 });
 
+test("filter-bar bind wires dates, options drawer and lazy IC hydration", () => {
+  const env = installUiEnv();
+  try {
+    const store = createStore({ LruCache, RequestGate, clinical });
+    store.applyMyAttentionsResult({
+      session: { loggedIn: true, fnpId: 100001 },
+      activePatient: null,
+      rawAttentions: [],
+      hitCap: false,
+    });
+    const names = [
+      "selectDatePreset", "btnToggleOptions", "btnApplyDates", "inputFromDate", "inputToDate",
+      "optionsDrawer", "customDateRow", "btnViewChrono", "btnViewPatients", "selectStatusFilter",
+      "selectAttentionType", "selectIcFilter", "btnClearFilters", "activeFiltersStrip",
+      "icHydrationHint",
+    ];
+    const dom = Object.fromEntries(names.map((n) => [n, createFakeElement("div")]));
+    dom.optionsDrawer.classList.add("hidden");
+    dom.customDateRow.classList.add("hidden");
+
+    const calls = { reload: 0, hydrateAll: 0, visible: 0 };
+    const toasts = [];
+    const hydrator = {
+      hydrateVisible: () => calls.visible++,
+      hydrateAllRemaining: () => calls.hydrateAll++,
+      getHydrationProgress: () => ({ pending: 2, hydrated: 1, total: 3, active: true }),
+    };
+    const filterBar = createFilterBar({ dom, store });
+    filterBar.bind({ hydrator, reloadMine: () => calls.reload++, showToast: (m) => toasts.push(m) });
+
+    // "Custom range" preset opens the drawer and the date row without reloading.
+    dom.selectDatePreset.value = "-1";
+    dom.selectDatePreset.dispatch("change");
+    assert.equal(dom.optionsDrawer.classList.contains("hidden"), false);
+    assert.equal(dom.customDateRow.classList.contains("hidden"), false);
+    assert.equal(calls.reload, 0);
+
+    // An inverted range is refused with a toast; a valid one closes the drawer and reloads.
+    dom.inputFromDate.value = "2026-12-05";
+    dom.inputToDate.value = "2026-12-01";
+    dom.btnApplyDates.click();
+    assert.equal(toasts.length, 1);
+    assert.equal(calls.reload, 0);
+    dom.inputToDate.value = "2026-12-06";
+    dom.btnApplyDates.click();
+    assert.equal(calls.reload, 1);
+    assert.equal(store.state.datePresetDays, -1);
+    assert.equal(dom.optionsDrawer.classList.contains("hidden"), true);
+
+    // Touching the IC filter in "mine" mode hydrates the rest of the list and shows the hint.
+    dom.selectIcFilter.dispatch("focus");
+    assert.equal(calls.hydrateAll, 1);
+    dom.selectIcFilter.value = "__ANY__";
+    dom.selectIcFilter.dispatch("change");
+    assert.equal(store.state.icFilter, "__ANY__");
+    assert.equal(calls.hydrateAll, 2);
+    assert.equal(dom.icHydrationHint.classList.contains("hidden"), false);
+
+    dom.btnClearFilters.click();
+    assert.equal(store.state.icFilter, "");
+  } finally {
+    env.restore();
+  }
+});
+
 test("createPrintController dispatches current PDF, medical-only filter, and full record cleanly", async () => {
   const store = createStore({ LruCache, RequestGate, clinical });
   store.setSession({ loggedIn: true, fnpId: 100001, doctorName: "Dr. Test", nodeName: "HHR" });
