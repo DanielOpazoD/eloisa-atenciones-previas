@@ -179,23 +179,27 @@
         const darkBg = getComputedStyle(document.body).backgroundColor;
         const darkThemeMs = Math.round((performance.now() - tDark) * 10) / 10;
 
-        console.log(
-          `PANEL-BENCH-RESULT ${JSON.stringify({
-            benchCount,
-            initialDomRows,
-            groupDomRows,
-            groupCountText,
-            groupByPatientMs,
-            statusFilterMs,
-            openFilteredText,
-            openDomRows,
-            searchFilteredText,
-            clearSearchMs,
-            restoredText,
-            darkThemeMs,
-            darkBg,
-          })}`
-        );
+        const payloadJson = JSON.stringify({
+          benchCount,
+          initialDomRows,
+          groupDomRows,
+          groupCountText,
+          groupByPatientMs,
+          statusFilterMs,
+          openFilteredText,
+          openDomRows,
+          searchFilteredText,
+          clearSearchMs,
+          restoredText,
+          darkThemeMs,
+          darkBg,
+        });
+        const holder = document.createElement("script");
+        holder.id = "panelBenchResult";
+        holder.type = "application/json";
+        holder.textContent = payloadJson;
+        document.body.appendChild(holder);
+        console.log(`PANEL-BENCH-RESULT ${payloadJson}`);
       }, 300);
       return true;
     };
@@ -204,13 +208,35 @@
       if (runBenchIfReady()) return;
       const target = document.getElementById("resultCount") || document.body;
       if (!target) return;
+      let done = false;
+      let ticks = 0;
+      let timerId = null;
+      const finish = () => {
+        done = true;
+        obs.disconnect();
+        if (timerId != null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+      };
       const obs = new MutationObserver(() => {
-        if (runBenchIfReady()) obs.disconnect();
+        if (!done && runBenchIfReady()) finish();
       });
       obs.observe(target, { childList: true, characterData: true, subtree: true });
-      setTimeout(() => {
-        if (runBenchIfReady()) obs.disconnect();
-      }, 2500);
+      // Keep Chrome virtual-time alive across real async boot I/O (IndexedDB/storage),
+      // stopping immediately once runBenchIfReady() succeeds.
+      const keepAlive = () => {
+        if (done) return;
+        if (runBenchIfReady()) {
+          finish();
+          return;
+        }
+        ticks += 1;
+        if (ticks < 45) {
+          timerId = setTimeout(keepAlive, 200);
+        }
+      };
+      timerId = setTimeout(keepAlive, 200);
     };
 
     if (document.readyState === "loading") {

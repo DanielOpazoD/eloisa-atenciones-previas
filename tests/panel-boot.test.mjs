@@ -107,18 +107,23 @@ test("400-row Side Panel benchmark caps initial DOM via progressive rendering an
   const server = await startServer();
   try {
     const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
-    const { log } = await dumpDom(`http://127.0.0.1:${port}/panel.html?bench=400`);
+    const { dom, log } = await dumpDom(`http://127.0.0.1:${port}/panel.html?bench=400`);
 
     const consoleLines = log.split("\n").filter((l) => /CONSOLE/.test(l));
     const errors = consoleLines.filter((l) => /PANEL-BOOT-ERROR|Uncaught/.test(l));
     assert.deepEqual(errors, [], "no page error or unhandled rejection under 400-row load");
 
+    const domMatch = dom.match(/<script id="panelBenchResult" type="application\/json">([\s\S]*?)<\/script>/);
     const benchLine = consoleLines.find((l) => l.includes("PANEL-BENCH-RESULT "));
+    const jsonText = domMatch
+      ? domMatch[1].trim()
+      : benchLine
+        ? benchLine.slice(benchLine.indexOf("PANEL-BENCH-RESULT ") + "PANEL-BENCH-RESULT ".length).replace(/", source:.*$/, "").replace(/\\"/g, '"')
+        : "";
     assert.ok(
-      benchLine,
-      `expected PANEL-BENCH-RESULT telemetry line from 400-row benchmark (console=${consoleLines.slice(0, 5).join(" | ")})`
+      jsonText,
+      `expected PANEL-BENCH-RESULT telemetry from 400-row benchmark (console=${consoleLines.slice(0, 5).join(" | ")})`
     );
-    const jsonText = benchLine.slice(benchLine.indexOf("PANEL-BENCH-RESULT ") + "PANEL-BENCH-RESULT ".length).replace(/", source:.*$/, "").replace(/\\"/g, '"');
     const metrics = JSON.parse(jsonText);
 
     t.diagnostic(
