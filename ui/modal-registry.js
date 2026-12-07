@@ -157,6 +157,19 @@ export function createModalRegistry({
     anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
   };
 
+  const clinicalSources = createClinicalSources({
+    LruCache,
+    getSyslabConfig: () => syslabModal.getExportConfig(),
+    hasSyslabPermission,
+    searchSyslabExams,
+    fetchSyslabDetails,
+    fetchSyslabPdf,
+    hasMmradPermission,
+    searchMmradExams,
+    fetchMmradReport,
+    fetchMmradPdf,
+  });
+
   const aiAssistantModal = createAiAssistantModal({
     modalEl: dom.aiAssistantModal,
     clinical,
@@ -185,6 +198,8 @@ export function createModalRegistry({
           (att.rutRaw && a.rutRaw === att.rutRaw)
       );
     },
+    loadPatientExtras: (att) => patientExtras.load(att),
+    clinicalSources,
     onSendToAnamnesisEditor: sendDraftToAnamnesis,
     showToast,
   });
@@ -195,19 +210,6 @@ export function createModalRegistry({
     onCopy: copyWithToast,
     onPrintPdf: (docs) => pdfViewer.openDocs(docs, 0),
     getLatestAttention: (attId) => store.findAttentionById(attId),
-  });
-
-  const clinicalSources = createClinicalSources({
-    LruCache,
-    getSyslabConfig: () => syslabModal.getExportConfig(),
-    hasSyslabPermission,
-    searchSyslabExams,
-    fetchSyslabDetails,
-    fetchSyslabPdf,
-    hasMmradPermission,
-    searchMmradExams,
-    fetchMmradReport,
-    fetchMmradPdf,
   });
 
   const referralReport = createReferralReportAction({

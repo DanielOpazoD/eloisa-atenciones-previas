@@ -253,3 +253,84 @@
   opacity: 0.5;
   cursor: default;
 }
+
+/* AI assistant: clinical sources with per-source token counter */
+.ai-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ai-sources-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ai-sources-label {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--slate-600);
+  margin-right: 2px;
+}
+
+.ai-source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px 0 5px;
+  border: 1px solid var(--slate-300);
+  border-radius: 5px;
+  background: var(--white);
+  color: var(--slate-700);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ai-source-chip input {
+  margin: 0;
+  accent-color: var(--teal-600);
+}
+
+.ai-source-chip.is-ready,
+.ai-source-chip.is-empty,
+.ai-source-chip.is-loading {
+  border-color: var(--teal-500);
+  background: var(--teal-100);
+  color: var(--teal-700);
+}
+
+.ai-source-chip.is-unavailable {
+  border-color: var(--amber-800);
+  background: var(--amber-100);
+  color: var(--amber-800);
+}
+
+.ai-source-name {
+  font-weight: 600;
+}
+
+.ai-source-meta {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.ai-sources-total {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--slate-600);
+  white-space: nowrap;
+}
+
+.ai-sources-note {
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  color: var(--amber-800);
+}

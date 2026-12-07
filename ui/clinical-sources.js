@@ -251,7 +251,7 @@ export function createClinicalSources({
    * `text` is `""` when the report cannot be read.
    */
   async function fetchImagingReportText(report) {
-    if (!report) return { text: "", impression: "" };
+    if (!report) return { text: "", findings: "", impression: "" };
     if (reportTextCache.has(report.key)) return reportTextCache.get(report.key);
     let parsed = report.preloaded || null;
     if (!parsed && report.htmlUrl) {
@@ -269,6 +269,7 @@ export function createClinicalSources({
             rawText: parsed.rawText,
           }) || ""
         : "",
+      findings: String(parsed?.findings || "").trim(),
       impression: String(parsed?.impression || "").trim(),
     };
     if (entry.text) reportTextCache.set(report.key, entry);
@@ -279,7 +280,7 @@ export function createClinicalSources({
    * Latest reported imaging studies as text.
    * @param {any} att
    * @param {{ maxReports?: number }} [opts]
-   * @returns {Promise<any>} `{ ok, entries: [{ date, label, text, impression }] }`
+   * @returns {Promise<any>} `{ ok, entries: [{ date, label, text, findings, impression }] }`
    */
   async function getImagingReports(att, { maxReports = 3 } = {}) {
     const listed = await listImagingReports(att);
@@ -288,7 +289,13 @@ export function createClinicalSources({
     for (const report of listed.reports.slice(0, maxReports)) {
       const read = await fetchImagingReportText(report).catch(() => null);
       if (read && read.text) {
-        entries.push({ date: report.date, label: report.label, text: read.text, impression: read.impression });
+        entries.push({
+          date: report.date,
+          label: report.label,
+          text: read.text,
+          findings: read.findings,
+          impression: read.impression,
+        });
       }
     }
     return { ok: true, entries };

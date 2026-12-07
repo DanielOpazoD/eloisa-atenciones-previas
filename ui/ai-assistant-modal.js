@@ -21,6 +21,10 @@ import {
   AI_VAULT_STORAGE_KEY,
 } from "./ai-config-store.js";
 import { buildAiConfigDrawer } from "./ai-config-panel.js";
+import { renderSafeMarkdownNodes } from "./safe-markdown.js";
+import { createAiSourcePicker } from "./ai-source-picker.js";
+
+export { renderSafeMarkdownNodes };
 
 export {
   AI_CONFIG_META_KEY,
@@ -28,96 +32,6 @@ export {
   AI_PROMPTS_STORAGE_KEY,
   AI_VAULT_STORAGE_KEY,
 };
-
-/**
- * Renders bold inline spans (`**text**`) strictly as Text + <strong> DOM nodes (XSS-safe).
- * @param {string} line
- * @returns {Array<Node|string>}
- */
-function renderInlineBoldNodes(line) {
-  const nodes = [];
-  const str = String(line || "");
-  const re = /\*\*([^*]+)\*\*/g;
-  let lastIdx = 0;
-  let m;
-  while ((m = re.exec(str)) !== null) {
-    if (m.index > lastIdx) nodes.push(str.slice(lastIdx, m.index));
-    nodes.push(el("strong", { text: m[1] }));
-    lastIdx = m.index + m[0].length;
-  }
-  if (lastIdx < str.length) nodes.push(str.slice(lastIdx));
-  return nodes.length ? nodes : [str];
-}
-
-/**
- * Renders structured LLM clinical prose (headings, bullets, numbered items, paragraphs)
- * into strictly XSS-safe DOM elements (zero HTML string injection).
- * @param {string} markdown
- * @returns {HTMLElement[]}
- */
-export function renderSafeMarkdownNodes(markdown) {
-  const lines = String(markdown || "").replace(/\r\n/g, "\n").split("\n");
-  /** @type {HTMLElement[]} */
-  const blocks = [];
-  /** @type {HTMLElement|null} */
-  let currentList = null;
-  let currentListTag = "";
-
-  const flushList = () => {
-    if (currentList) {
-      blocks.push(currentList);
-      currentList = null;
-      currentListTag = "";
-    }
-  };
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) {
-      flushList();
-      continue;
-    }
-
-    const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
-    if (headingMatch) {
-      flushList();
-      blocks.push(el("h4", { className: "ai-md-h" }, renderInlineBoldNodes(headingMatch[1])));
-      continue;
-    }
-
-    const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
-    if (bulletMatch) {
-      if (!currentList || currentListTag !== "ul") {
-        flushList();
-        currentList = el("ul", { className: "ai-md-list" });
-        currentListTag = "ul";
-      }
-      if (currentList) {
-        currentList.appendChild(el("li", {}, renderInlineBoldNodes(bulletMatch[1])));
-      }
-      continue;
-    }
-
-    const numMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
-    if (numMatch) {
-      if (!currentList || currentListTag !== "ol") {
-        flushList();
-        currentList = el("ol", { className: "ai-md-list" });
-        currentListTag = "ol";
-      }
-      if (currentList) {
-        currentList.appendChild(el("li", {}, renderInlineBoldNodes(numMatch[1])));
-      }
-      continue;
-    }
-
-    flushList();
-    blocks.push(el("p", { className: "ai-md-p" }, renderInlineBoldNodes(trimmed)));
-  }
-
-  flushList();
-  return blocks;
-}
 
 /**
  * Compact display label for the currently selected model (e.g. "Sonnet 5.5").
@@ -155,6 +69,8 @@ function formatCompactModelLabel(provider, activeModel) {
  *   saveSessionValue?: (key: string, val: any) => Promise<any>,
  *   removeSessionValue?: (key: string) => Promise<any>,
  *   getLoadedPatientAttentions?: (att: any) => any[],
+ *   loadPatientExtras?: (att: any) => Promise<any>,
+ *   clinicalSources?: any,
  *   onSendToAnamnesisEditor?: ((att: any, draftText: string, taskLabel?: string) => void)|null,
  *   copyText?: (text: string) => Promise<boolean>,
  *   showToast?: (msg: string) => void,
@@ -179,6 +95,8 @@ export function createAiAssistantModal({
   saveSessionValue = async () => true,
   removeSessionValue = async () => {},
   getLoadedPatientAttentions = () => [],
+  loadPatientExtras = async () => null,
+  clinicalSources = null,
   onSendToAnamnesisEditor = null,
   copyText = copyTextToClipboard,
   showToast = () => {},
@@ -232,6 +150,19 @@ export function createAiAssistantModal({
     onPromptsChanged: () => rebuildBundle(),
   });
 
+  const sourcePicker = createAiSourcePicker({
+    clinical,
+    loadExtras: loadPatientExtras,
+    clinicalSources,
+    loadStoredValue,
+    saveStoredValue,
+    onChange: ({ userToggled }) => {
+      // A response written for another set of sources no longer matches the context.
+      if (userToggled) lastResult = null;
+      render();
+    },
+  });
+
   function getPatientKey(att) {
     if (!att) return "";
     return att.idUsuario > 0
@@ -261,6 +192,7 @@ export function createAiAssistantModal({
       taskId: selectedTaskId,
       customQuestion,
       customPrompts: cfg.data.customPrompts,
+      ...sourcePicker.getBundleOptions(),
     });
     return lastBundle;
   }
@@ -392,6 +324,14 @@ export function createAiAssistantModal({
   }
 
   async function handleRunAi() {
+    if (sourcePicker.isLoading()) {
+      // Never send a context that is missing a source the clinician ticked.
+      statusTone = "info";
+      statusMsg = "Leyendo las fuentes marcadas…";
+      render();
+      await sourcePicker.whenSettled();
+      statusMsg = "";
+    }
     const bundle = rebuildBundle();
     if (!bundle) return;
 
@@ -656,23 +596,19 @@ export function createAiAssistantModal({
     });
     /** @type {any} */ (questionArea).value = customQuestion;
 
-    const copyCaseAction = async () => {
-      if (!bundle || !isSafe) return;
-      await copyText(bundle.contextMarkdown);
-      showToast("Caso clínico desidentificado copiado (listo para pegar en cualquier IA)");
+    // Copies wait for sources still being read, then re-check the fail-closed gate.
+    const copySafely = async (pick, toastMsg) => {
+      await sourcePicker.whenSettled();
+      const fresh = rebuildBundle();
+      if (!fresh || !fresh.verification.safe) return;
+      await copyText(pick(fresh));
+      showToast(toastMsg);
     };
-
-    const copyPromptAction = async () => {
-      if (!bundle || !isSafe) return;
-      await copyText(bundle.userPrompt);
-      showToast("Prompt y caso anonimizado copiados");
-    };
-
-    const copyJsonAction = async () => {
-      if (!bundle || !isSafe) return;
-      await copyText(JSON.stringify(bundle.caseJson, null, 2));
-      showToast("ClinicalCaseV1 JSON desidentificado copiado");
-    };
+    const copyCaseAction = () =>
+      copySafely((b) => b.contextMarkdown, "Caso clínico desidentificado copiado (listo para pegar en cualquier IA)");
+    const copyPromptAction = () => copySafely((b) => b.userPrompt, "Prompt y caso anonimizado copiados");
+    const copyJsonAction = () =>
+      copySafely((b) => JSON.stringify(b.caseJson, null, 2), "ClinicalCaseV1 JSON desidentificado copiado");
 
     const exportMenuItems = [
       activeKey &&
@@ -861,6 +797,7 @@ export function createAiAssistantModal({
 
     const body = el("div", { className: "ai-modal-body" }, [
       topStrip,
+      sourcePicker.buildRow(bundle),
       previewDrawer,
       configDrawer,
       taskCard,
@@ -889,16 +826,19 @@ export function createAiAssistantModal({
     openFlag = true;
     modalEl.classList.remove("hidden");
 
-    await cfg.loadSavedConfig(selectedTaskId);
+    sourcePicker.setPatient(att, getPatientKey(att));
+    await Promise.all([cfg.loadSavedConfig(selectedTaskId), sourcePicker.loadPreferences()]);
     if (att.isScheduledOnly) {
       scope = "longitudinal";
       rebuildBundle();
       render();
+      sourcePicker.ensureLoaded();
       await ensureLongitudinalHistory();
       return;
     }
     rebuildBundle();
     render();
+    sourcePicker.ensureLoaded();
   }
 
   function close() {
