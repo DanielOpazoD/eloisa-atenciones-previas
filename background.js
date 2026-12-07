@@ -40,6 +40,7 @@
     "inpage/recipe-copier.js",
     "inpage/clinical-accelerators.js",
     "inpage/diagnosis-copier.js",
+    "inpage/encounter-quick-nav.js",
     "inpage/encounter-ux.js",
     "inpage/agenda-ux.js",
   ]);
