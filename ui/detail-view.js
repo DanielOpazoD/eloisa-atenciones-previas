@@ -646,6 +646,109 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
   let openPrintMenu = null;
   let pendingRenderAfterMenuClose = false;
 
+  /** Ultra-compact sticky identity strip shown only when detailBody scrolls past the banner. */
+  const stickyBarEl = el("div", {
+    className: "detail-sticky-bar",
+    dataset: { stickyBar: "1" },
+    "aria-hidden": "true",
+  });
+  let stickyBarMounted = false;
+  let stickyBarHasContent = false;
+
+  function ensureStickyBarMounted() {
+    if (stickyBarMounted) return;
+    if (
+      dom.detailContentWrap &&
+      dom.detailBody &&
+      dom.detailContentWrap !== dom.detailBody
+    ) {
+      if (typeof dom.detailContentWrap.insertBefore === "function") {
+        dom.detailContentWrap.insertBefore(stickyBarEl, dom.detailBody);
+        stickyBarMounted = true;
+      } else if (typeof dom.detailContentWrap.appendChild === "function") {
+        dom.detailContentWrap.appendChild(stickyBarEl);
+        stickyBarMounted = true;
+      }
+    }
+  }
+
+  function syncStickyVisibility() {
+    if (!stickyBarMounted) return;
+    const scrolled = stickyBarHasContent && Number(dom.detailBody?.scrollTop || 0) > 56;
+    stickyBarEl.classList.toggle("is-visible", scrolled);
+    stickyBarEl.setAttribute("aria-hidden", String(!scrolled));
+  }
+
+  function updateStickyBar(att) {
+    ensureStickyBarMounted();
+    if (!stickyBarMounted) return;
+    if (!att) {
+      stickyBarHasContent = false;
+      stickyBarEl.replaceChildren();
+      syncStickyVisibility();
+      return;
+    }
+    const cleanName =
+      (typeof clinical?.formatOrderPatientName === "function" &&
+        clinical.formatOrderPatientName(att.patientName)) ||
+      att.patientName ||
+      "Paciente";
+    const rutConDv = att.rutRaw || clinical?.normalizeRut?.(att.rutFormatted) || "";
+    const rutLabel = att.rutFormatted || rutConDv;
+    const compactAge =
+      typeof clinical?.formatCompactAge === "function"
+        ? clinical.formatCompactAge(att.ageText)
+        : att.ageText || "";
+    const alergias = Array.isArray(att.antecedentes?.alergias) ? att.antecedentes.alergias : [];
+    const allergyList = alergias.map((a) => a.text || a.extra).filter(Boolean);
+
+    stickyBarEl.replaceChildren(
+      el("div", { className: "detail-sticky-identity" }, [
+        el("span", { className: "detail-sticky-name phi", text: cleanName, title: att.patientName }),
+        rutLabel &&
+          el("button", {
+            className: "rut-copy-btn detail-sticky-meta phi",
+            type: "button",
+            text: rutLabel,
+            title: `Clic para copiar RUT (${rutConDv})`,
+            onClick: (e) => {
+              e.stopPropagation();
+              callbacks.onCopy?.(rutConDv, `RUT copiado (${rutConDv})`);
+            },
+          }),
+        compactAge &&
+          el("span", { className: "detail-sticky-meta", text: `· ${compactAge}` }),
+        allergyList.length > 0 &&
+          el("span", {
+            className: "detail-sticky-allergy",
+            text: allergyList.length === 1 ? "Alergia" : `Alergias (${allergyList.length})`,
+            title: `Alergias registradas: ${allergyList.join(" · ")}`,
+          }),
+      ]),
+      el("button", {
+        className: "detail-sticky-top-btn",
+        type: "button",
+        title: "Volver arriba",
+        "aria-label": "Volver arriba",
+        icon: ["arrowUp", 11],
+        onClick: () => {
+          if (dom.detailBody) dom.detailBody.scrollTop = 0;
+          syncStickyVisibility();
+        },
+      })
+    );
+    stickyBarHasContent = true;
+    syncStickyVisibility();
+  }
+
+  function onDetailBodyScroll() {
+    syncStickyVisibility();
+  }
+
+  if (dom.detailBody && typeof dom.detailBody.addEventListener === "function") {
+    dom.detailBody.addEventListener("scroll", onDetailBodyScroll, { passive: true });
+  }
+
   function isMenuOpen() {
     return Boolean(openPrintMenu);
   }
@@ -688,6 +791,13 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
       document.removeEventListener("pointerdown", onDocumentPointerDown);
     }
+    if (dom.detailBody && typeof dom.detailBody.removeEventListener === "function") {
+      dom.detailBody.removeEventListener("scroll", onDetailBodyScroll);
+    }
+    if (stickyBarMounted && typeof stickyBarEl.remove === "function") {
+      stickyBarEl.remove();
+      stickyBarMounted = false;
+    }
   }
 
   function renderTimelineView() {
@@ -719,6 +829,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     });
     if (visible.length) lastRenderedDetailId = "TIMELINE";
     dom.detailBody.replaceChildren(...nodes);
+    updateStickyBar(visible[0] || state.patientContext || null);
   }
 
   function render({ deferIfMenuOpen = false } = {}) {
@@ -742,6 +853,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
 
     if (!att) {
       lastRenderedDetailId = null;
+      updateStickyBar(null);
       dom.detailEmpty.classList.remove("hidden");
       dom.detailContentWrap.classList.add("hidden");
       return;
@@ -883,6 +995,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     lastRenderedDetailId = att.id;
     dom.detailBody.replaceChildren(...nodes);
     dom.detailBody.scrollTop = savedScrollTop;
+    updateStickyBar(att);
   }
 
   return { render, closeMenus, isMenuOpen, destroy };

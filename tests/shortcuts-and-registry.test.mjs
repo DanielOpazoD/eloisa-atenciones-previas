@@ -173,6 +173,9 @@ test("ui/shortcuts handles split resize (wide & narrow) and full keyboard Escape
     let exitedTimeline = 0;
     let collapsedReader = 0;
     const steps = [];
+    const jumps = [];
+    const quickActions = [];
+    let expandCalls = 0;
     const currentState = { mode: "patientHistory", patientHistoryView: "timeline", readerExpanded: true };
 
     bindKeyboardShortcuts({
@@ -217,6 +220,11 @@ test("ui/shortcuts handles split resize (wide & narrow) and full keyboard Escape
         },
       },
       onStepSelection: (dir) => steps.push(dir),
+      onJumpSelection: (where) => jumps.push(where),
+      onExpandSelected: () => {
+        expandCalls += 1;
+      },
+      onQuickAction: (act) => quickActions.push(act),
       onExitTimeline: () => {
         exitedTimeline += 1;
         currentState.patientHistoryView = "cards";
@@ -263,6 +271,27 @@ test("ui/shortcuts handles split resize (wide & narrow) and full keyboard Escape
     // 7. Expanded reader
     fireKey({ key: "Escape" });
     assert.equal(collapsedReader, 1);
+
+    // 8. Full keyboard navigation (Home/End, Enter, h/l/m/e) and contenteditable/button safety
+    fireKey({ key: "Home" });
+    fireKey({ key: "End" });
+    assert.deepEqual(jumps, ["start", "end"]);
+
+    fireKey({ key: "Enter", target: { tagName: "DIV" } });
+    fireKey({ key: "Enter", target: { tagName: "BUTTON" } });
+    assert.equal(expandCalls, 1, "Enter expands on list/div but never hijacks focused buttons");
+
+    fireKey({ key: "h" });
+    fireKey({ key: "l" });
+    fireKey({ key: "m" });
+    fireKey({ key: "e" });
+    assert.deepEqual(quickActions, ["history", "syslab", "mmrad", "edit-anamnesis"]);
+
+    // Ignored while typing inside input or contenteditable live sheet
+    fireKey({ key: "h", target: { tagName: "DIV", isContentEditable: true } });
+    fireKey({ key: "l", target: { tagName: "INPUT" } });
+    fireKey({ key: "m", ctrlKey: true });
+    assert.equal(quickActions.length, 4);
 
     // Ctrl/Cmd+K opens command palette and Esc closes it
     fireKey({ key: "k", ctrlKey: true });

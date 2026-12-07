@@ -364,6 +364,84 @@ details.section-card:not([open]) summary.section-header {
   font-weight: 500;
 }
 
+.timeline-entry.is-urgent {
+  border-left: 3px solid var(--tone-err-accent);
+}
+
+.timeline-entry.is-urgent::before {
+  background: var(--tone-err-accent);
+  box-shadow: 0 0 0 1px var(--tone-err-accent);
+}
+
+details.timeline-entry.is-compact {
+  display: block;
+  padding: 4px 8px;
+  background: var(--surface-card-soft);
+  border-color: var(--slate-200);
+}
+
+details.timeline-entry.is-compact::before {
+  top: 9px;
+  width: 6px;
+  height: 6px;
+  left: -15px;
+  background: var(--slate-300);
+  box-shadow: 0 0 0 1px var(--slate-300);
+}
+
+summary.timeline-compact-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+summary.timeline-compact-summary::-webkit-details-marker {
+  display: none;
+}
+
+.timeline-compact-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+}
+
+.timeline-compact-caret {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  color: var(--slate-500);
+  transition: transform 0.14s ease;
+  flex-shrink: 0;
+}
+
+details.timeline-entry.is-compact[open] .timeline-compact-caret {
+  transform: rotate(90deg);
+}
+
+.timeline-compact-summary-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--slate-600);
+}
+
+.timeline-compact-body {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--slate-200);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .timeline-year-sep {
   display: flex;
   align-items: center;

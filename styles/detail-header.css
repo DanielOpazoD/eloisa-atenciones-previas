@@ -1,6 +1,98 @@
 /* Encounter reader header: patient banner, its action buttons and the emitted
    documents strip. Split from detail.css, which keeps menus and clinical sections. */
 
+/* Ultra-compact sticky patient safety bar revealed only while scrolled down (0px flow height) */
+.detail-sticky-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  height: 28px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--white);
+  border-bottom: 1px solid var(--surface-banner-border);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.detail-sticky-bar.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.detail-sticky-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+}
+
+.detail-sticky-name {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--slate-900);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-sticky-meta {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.detail-sticky-allergy {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  background: var(--red-100);
+  color: var(--red-700);
+  white-space: nowrap;
+}
+
+.detail-sticky-top-btn {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--slate-200);
+  background: var(--slate-50);
+  color: var(--slate-700);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.detail-sticky-top-btn:hover {
+  border-color: var(--teal-600);
+  background: var(--teal-50);
+  color: var(--teal-700);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-sticky-bar {
+    transition: none;
+    transform: none;
+  }
+}
+
 /* Compact 2-line patient banner. Same reading order as a list row: the name line carries
    the state (exceptions only) and the second line always starts with the RUN. */
 .patient-banner {
