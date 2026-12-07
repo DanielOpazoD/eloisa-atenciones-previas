@@ -251,21 +251,22 @@
       }
 
       if (chromeApi?.permissions?.contains) {
+        let granted = false;
         try {
-          const granted = await chromeApi.permissions.contains({
-            origins: [providerDef.originPattern],
-          });
-          if (!granted) {
-            return {
-              ok: false,
-              code: ERROR_CODES.AI_PERMISSION_DENIED,
-              originPattern: providerDef.originPattern,
-              provider: providerDef.id,
-              error: `Autoriza primero el acceso a ${providerDef.label} (${providerDef.originPattern}).`,
-            };
-          }
+          granted = Boolean(
+            await chromeApi.permissions.contains({ origins: [providerDef.originPattern] })
+          );
         } catch {
-          // If browser omits optional_host_permissions enforcement, proceed cleanly
+          granted = false;
+        }
+        if (!granted) {
+          return {
+            ok: false,
+            code: ERROR_CODES.AI_PERMISSION_DENIED,
+            originPattern: providerDef.originPattern,
+            provider: providerDef.id,
+            error: `Autoriza primero el acceso a ${providerDef.label} (${providerDef.originPattern}).`,
+          };
         }
       }
 
@@ -490,7 +491,7 @@
     }
 
     function isExtensionPageSender(sender) {
-      if (!sender || typeof sender !== "object") return true;
+      if (!sender || typeof sender !== "object") return false;
       if (sender.tab) return false;
       if (sender.id && chromeApi.runtime?.id && sender.id !== chromeApi.runtime.id) return false;
       return true;
@@ -500,6 +501,9 @@
       if (!sender || typeof sender !== "object" || !sender.tab) return false;
       if (sender.id && chromeApi.runtime?.id && sender.id !== chromeApi.runtime.id) return false;
       const tabUrl = sender.tab.url || sender.url || "";
+      // Deliberately permissive when the URL is unknown: these senders can only
+      // trigger a cache purge or a payload-free refresh hint, and dropping a
+      // genuine logout would leave clinical data cached.
       if (!tabUrl) return true;
       try {
         return new URL(tabUrl).origin === ELOISA_ORIGIN;

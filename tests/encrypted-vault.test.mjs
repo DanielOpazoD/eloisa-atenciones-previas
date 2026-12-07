@@ -7,6 +7,7 @@ import { createDataLoader } from "../ui/data-loader.js";
 import { createHydrator } from "../ui/hydrator.js";
 import {
   createEncryptedVault,
+  createIndexedDbVaultBackend,
   computeEncounterFingerprint,
   isEligibleForVault,
   VAULT_TTL_MS,
@@ -426,4 +427,94 @@ test("background service worker deletes encrypted vault database on Eloísa logo
 
   assert.equal(sessionCleared, 1);
   assert.equal(vaultDeleted, 1);
+});
+
+/** Minimal IDBFactory double whose open request only completes when the test says so. */
+function makeControllableIdb() {
+  const rows = new Map();
+  const requests = [];
+  const fireLater = (req, result) => {
+    req.result = result;
+    queueMicrotask(() => req.onsuccess && req.onsuccess());
+    return req;
+  };
+  const db = {
+    objectStoreNames: { contains: () => true },
+    transaction: () => ({
+      objectStore: () => ({
+        get: (id) => fireLater({}, rows.get(id)),
+        put: (row) => {
+          rows.set(row.id, row);
+          return fireLater({}, row.id);
+        },
+      }),
+    }),
+    close() {},
+  };
+  return {
+    requests,
+    rows,
+    open() {
+      const req = { result: null };
+      requests.push(req);
+      return req;
+    },
+    completeOpen(index = 0) {
+      requests[index].result = db;
+      requests[index].onsuccess();
+    },
+  };
+}
+
+test("IndexedDB vault backend stops waiting for a hung open and revives when it completes late", async () => {
+  const idb = makeControllableIdb();
+  const backend = createIndexedDbVaultBackend(/** @type {any} */ (idb), { openTimeoutMs: 15 });
+
+  const startedAt = Date.now();
+  assert.equal(await backend.getKey("scope"), null, "a hung open resolves as vault-unavailable");
+  assert.ok(Date.now() - startedAt < 1000, "the wait is bounded by openTimeoutMs");
+
+  // While the same request is still pending, callers are not made to wait again
+  const again = Date.now();
+  await backend.putKey("scope", "5576:101");
+  assert.equal(await backend.getKey("scope"), null);
+  assert.ok(Date.now() - again < 10);
+  assert.equal(idb.requests.length, 1, "no second open while the first is pending");
+  assert.equal(idb.rows.size, 0);
+
+  // The browser finally grants the connection: the vault works from then on
+  idb.completeOpen();
+  await backend.putKey("scope", "5576:101");
+  assert.equal(await backend.getKey("scope"), "5576:101");
+});
+
+test("ensureClinicianScope is not trusted until persisted, so the foreign-clinician purge still runs later", async () => {
+  const backend = createMemoryVaultBackend();
+  let available = true;
+  let purges = 0;
+  const flaky = {
+    ...backend,
+    getKey: async (id) => (available ? backend.getKey(id) : null),
+    putKey: async (id, value) => {
+      if (available) await backend.putKey(id, value);
+    },
+    purge: async () => {
+      purges += 1;
+      await backend.purge();
+    },
+  };
+
+  // Clinician B used this browser profile and never logged out explicitly
+  assert.equal(await createEncryptedVault({ backend: flaky }).ensureClinicianScope(SESSION_B), true);
+
+  // Clinician A opens the panel while the database cannot be reached
+  const vaultA = createEncryptedVault({ backend: flaky });
+  available = false;
+  assert.equal(await vaultA.ensureClinicianScope(SESSION_A), false);
+  assert.equal(purges, 0);
+
+  // Once it is reachable, the check must run again instead of being remembered as done
+  available = true;
+  assert.equal(await vaultA.ensureClinicianScope(SESSION_A), true);
+  assert.equal(purges, 1, "the purge deferred by the unavailable database ran on the next call");
 });

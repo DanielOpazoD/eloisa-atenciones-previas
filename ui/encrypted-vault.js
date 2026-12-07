@@ -104,11 +104,15 @@ export function deleteVaultDatabase(
   });
 }
 
+/** Longest the panel waits for the vault database to open before working without it. */
+export const VAULT_OPEN_TIMEOUT_MS = 1500;
+
 /**
  * Creates a browser IndexedDB backend for `VAULT_DB_NAME`.
  * @param {IDBFactory | null | undefined} idb
+ * @param {{ openTimeoutMs?: number }} [options]
  */
-function createIndexedDbVaultBackend(idb) {
+export function createIndexedDbVaultBackend(idb, { openTimeoutMs = VAULT_OPEN_TIMEOUT_MS } = {}) {
   /** @type {Promise<IDBDatabase | null> | null} */
   let dbPromise = null;
   /** @type {IDBDatabase | null} */
@@ -119,6 +123,18 @@ function createIndexedDbVaultBackend(idb) {
     if (dbPromise) return dbPromise;
 
     dbPromise = new Promise((resolve) => {
+      let settled = false;
+      /** @type {ReturnType<typeof setTimeout> | null} */
+      let timer = null;
+      /** @param {IDBDatabase | null} db */
+      const settle = (db) => {
+        if (timer != null) clearTimeout(timer);
+        timer = null;
+        if (settled) return false;
+        settled = true;
+        resolve(db);
+        return true;
+      };
       try {
         const req = idb.open(VAULT_DB_NAME, VAULT_SCHEMA_VERSION);
         req.onupgradeneeded = () => {
@@ -142,15 +158,23 @@ function createIndexedDbVaultBackend(idb) {
             openDb = null;
             dbPromise = null;
           };
-          resolve(openDb);
+          // A handle that arrives after the timeout revives the vault for later calls.
+          if (!settle(openDb)) dbPromise = Promise.resolve(openDb);
         };
         req.onerror = () => {
           dbPromise = null;
-          resolve(null);
+          settle(null);
         };
+        // The vault is only a cache: a blocked or hung open (locked profile, another
+        // panel mid-upgrade) must not stall the first list load. Callers get `null`
+        // right away from here on, until the pending request completes.
+        timer = setTimeout(() => {
+          timer = null;
+          settle(null);
+        }, openTimeoutMs);
       } catch {
         dbPromise = null;
-        resolve(null);
+        settle(null);
       }
     });
     return dbPromise;
@@ -332,6 +356,9 @@ export function createEncryptedVault({
         await purge();
       }
       await storeBackend.putKey(SCOPE_META_ID, scope);
+      // Only trust the scope once it is really on disk. If the database was
+      // unavailable, a later call must repeat the foreign-clinician purge check.
+      if ((await storeBackend.getKey(SCOPE_META_ID)) !== scope) return false;
       lastVerifiedScope = scope;
       return true;
     } catch {

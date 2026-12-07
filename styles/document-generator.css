@@ -37,12 +37,19 @@
 
 .document-generator .order-modal-title-wrap {
   flex: 1 1 9rem;
+  min-width: 0;
 }
 
 .document-generator .order-modal-title {
   flex-shrink: 1;
   margin: 0;
   white-space: normal;
+}
+
+/* This header lets its title wrap, so title and patient pill keep sharing the squeeze as before */
+.document-generator .order-modal-patient {
+  flex: 0 1 auto;
+  width: auto;
 }
 
 .document-generator .order-modal-actions {

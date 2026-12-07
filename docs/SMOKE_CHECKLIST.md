@@ -19,6 +19,7 @@
 4. **Órdenes clínicas (Laboratorio e Imágenes)**
    - [ ] Abre *Orden de laboratorio*: confirma previsión FONASA/PRAIS preseleccionada y **`N° Ficha` vacío**.
    - [ ] Prueba `Imprimir` y la vista previa (icono de ojo) en Laboratorio o Imágenes.
+   - [ ] Con el panel angosto (~400 px), revisa la cabecera de *Orden de laboratorio*, *Orden de imágenes*, MMRAD y SYSLAB: título, píldora de paciente y botones no se superponen (las acciones pueden bajar a una segunda fila).
 
 5. **Escritura y aceleradores dentro de Eloísa**
    - [ ] En una atención abierta propia, confirma que aparece `Editar` en Anamnesis y las píldoras in-page (`Copiar receta previa`, `Copiar diagnósticos previos`, presets OA, `/macros`).

@@ -506,6 +506,7 @@
         let anyHitCap = false;
         let firstError = null;
         let succeededChunks = 0;
+        let failedChunks = 0;
 
         for (let i = 0; i < chunks.length; i += 2) {
           if (groupController.signal.aborted) {
@@ -541,6 +542,7 @@
                 return res;
               }
               if (!firstError) firstError = res;
+              failedChunks += 1;
               continue;
             }
             succeededChunks += 1;
@@ -560,12 +562,16 @@
 
         if (succeededChunks === 0 && firstError) return firstError;
 
+        // Some date windows failed while others answered: the merged list has a
+        // gap, so callers must be able to tell it apart from a complete history.
         return {
           ok: true,
           attentions: [...mergedById.values(), ...extraNoId],
           lightweight: anyLightweight,
           hitCap: anyHitCap,
           chunked: chunks.length > 1,
+          partial: failedChunks > 0,
+          failedChunks,
         };
       } finally {
         if (activeControllers.get(abortKey) === groupController) {

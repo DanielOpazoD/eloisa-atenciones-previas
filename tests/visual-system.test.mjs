@@ -9,6 +9,7 @@ import { buildSidePanelCommands } from "../ui/command-palette.js";
 import { el } from "../ui/dom.js";
 import { ICON_NAMES, hasIcon, hydrateIconSlots, iconLabel, setIconSlot, svgIcon } from "../ui/icons.js";
 import { collectText, createFakeElement, installFakeDom } from "./helpers/fake-dom.mjs";
+import { declaration, parseCssRules } from "./helpers/css-rules.mjs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -28,34 +29,6 @@ const STYLE_SHEETS = listDir("styles/", ".css");
 // Printable paper (document sheet) and the imaging canvas scale with the page, not with the panel.
 const PAPER_SELECTOR = /\.document-paper|\.paper-|\.imaging-(overlay|mark)/;
 const TYPE_SCALE = { "--fs-2xs": 10, "--fs-xs": 11, "--fs-sm": 12, "--fs-md": 13, "--fs-lg": 14 };
-
-/** Flat list of `{ selector, body }` style rules (unwraps @media, skips @keyframes). */
-function parseCssRules(css) {
-  const rules = [];
-  const walk = (text) => {
-    let i = 0;
-    while (i < text.length) {
-      const open = text.indexOf("{", i);
-      if (open === -1) break;
-      const prelude = text.slice(i, open).trim();
-      let depth = 1;
-      let j = open + 1;
-      while (j < text.length && depth > 0) {
-        if (text[j] === "{") depth += 1;
-        else if (text[j] === "}") depth -= 1;
-        j += 1;
-      }
-      const body = text.slice(open + 1, j - 1);
-      if (/^@(media|supports)/.test(prelude)) walk(body);
-      else if (!prelude.startsWith("@")) rules.push({ selector: prelude.replace(/\s+/g, " "), body });
-      i = j;
-    }
-  };
-  walk(css.replace(/\/\*[\s\S]*?\*\//g, ""));
-  return rules;
-}
-
-const declaration = (body, prop) => (body.match(new RegExp(`(?:^|[;\\s])${prop}:\\s*([^;]+);`)) || [])[1]?.trim();
 
 function tokenBlocks() {
   const css = read("styles/tokens.css");

@@ -357,6 +357,13 @@ test("anamnesis-editor-modal safely stages AI drafts, saves to Eloísa, updates 
       draftSourceLabel: "Asistente IA (Evolución)",
     });
     assert.equal(editor.isOpen(), true);
+    // Title and safety bar print the patient's identity: all three opt into privacy mode
+    const titleIdentity = Array.from(modalEl.querySelectorAll(".pii")).find((n) =>
+      n.parentNode?.classList?.contains("order-modal-title")
+    );
+    assert.ok(titleIdentity, "patient label inside the modal title is its own pii node");
+    assert.ok(modalEl.querySelector(".anam-safety-title").classList.contains("pii"));
+    assert.ok(modalEl.querySelector(".anam-safety-sub").classList.contains("pii"));
     const historiaEl = modalEl.querySelector('[data-anam-input="historia"]');
     assert.equal(historiaEl.value, "Paciente estable en tratamiento.");
     assert.ok(modalEl.querySelector('[data-anam-draft-banner="pending"]'));
@@ -480,4 +487,50 @@ test("detail-view and ai-assistant-modal expose Edit Anamnesis & AI-to-Anamnesis
   } finally {
     env.restore();
   }
+});
+
+test("SAVE_ANAMNESIS rejects malformed records instead of assuming an open, own attention", async () => {
+  const requests = [];
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(100001),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url, init) => {
+      requests.push({ url: String(url), method: init.method });
+      return makeJsonResponse(200, {});
+    },
+  });
+
+  const extracted = clinical.extractEditableOpenAttention([makeRawOpenAtencion()], {
+    fnpId: 100001,
+    nodeId: 5576,
+  });
+  assert.equal(extracted.ok, true);
+  const save = (record) =>
+    bridge.handleAction({
+      action: "SAVE_ANAMNESIS",
+      record,
+      motivoConsulta: "Control",
+      historiaEnfermedad: "Paciente sintetico estable.",
+    });
+
+  const { estado: _estado, ...withoutEstado } = extracted.record;
+  const noEstado = await save(withoutEstado);
+  assert.equal(noEstado.ok, false);
+  assert.equal(noEstado.code, Contracts.ERROR_CODES.ATTENTION_NOT_OPEN);
+
+  const { idFuncionarioPrestador: _prestador, ...withoutPrestador } = extracted.record;
+  const noPrestador = await save(withoutPrestador);
+  assert.equal(noPrestador.ok, false);
+  assert.equal(noPrestador.code, Contracts.ERROR_CODES.NOT_OWN_ATTENTION);
+
+  const foreign = await save({ ...extracted.record, idFuncionarioPrestador: 999999 });
+  assert.equal(foreign.code, Contracts.ERROR_CODES.NOT_OWN_ATTENTION);
+
+  assert.equal(
+    requests.filter((r) => r.method === "PUT").length,
+    0,
+    "no PUT may reach Eloísa for a rejected record"
+  );
 });

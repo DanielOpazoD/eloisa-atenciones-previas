@@ -13,6 +13,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* Narrow panel: when title + actions do not fit, the actions drop to a second row (never overlap) */
+  flex-wrap: wrap;
   gap: 6px;
   padding: 6px 9px;
   background: linear-gradient(135deg, var(--teal-700), var(--teal-900));
@@ -24,8 +26,21 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  /* Never narrower than icon + title: the pill below is the only piece that gives way */
+  min-width: min-content;
   flex: 1;
+}
+
+/* Patient / status pill beside the title = the flexible piece of the bar. It starts from zero width,
+   so it adds nothing to the title wrap's minimum, grows up to its own text and truncates with ellipsis. */
+.order-modal-title-wrap > .order-modal-patient,
+.order-modal-title-wrap > .order-count-pill {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .order-modal-icon {
@@ -65,6 +80,8 @@
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
+  /* Stays right-aligned when it wraps to its own row */
+  margin-inline-start: auto;
 }
 
 .order-modal-actions .pdf-btn {
@@ -129,9 +146,13 @@
   align-items: flex-start;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
+/* Stacked under the title here, so it keeps its natural box instead of the in-row flexible pill */
 #exalabModal .order-modal-patient {
+  flex: 0 1 auto;
+  width: auto;
   max-width: 100%;
 }
 
