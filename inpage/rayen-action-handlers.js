@@ -564,6 +564,8 @@
         /** @type {Record<number, number>} */
         const byCitaId = {};
         /** @type {Record<number, number>} */
+        const attIdByCitaId = {};
+        /** @type {Record<number, number>} */
         const estadoByAttentionId = {};
         /** @type {Record<number, number>} */
         const estadoByCitaId = {};
@@ -586,6 +588,7 @@
             const attId = Number(row?.Id ?? row?.id ?? 0);
             const citaId = Number(row?.IdCita ?? row?.idCita ?? 0);
             const uid = extractUserIdFromRecord(row);
+            if (citaId > 0 && attId > 0) attIdByCitaId[citaId] = attId;
             if (uid > 0) {
               if (attId > 0) byAttentionId[attId] = uid;
               if (citaId > 0) byCitaId[citaId] = uid;
@@ -600,17 +603,34 @@
           }
         }
 
-        return { ok: true, byAttentionId, byCitaId, estadoByAttentionId, estadoByCitaId };
+        return {
+          ok: true,
+          byAttentionId,
+          byCitaId,
+          attIdByCitaId,
+          estadoByAttentionId,
+          estadoByCitaId,
+        };
       },
 
       [ACTIONS.HYDRATE_PATIENT_ATTENTIONS]: async (session, message) => {
-        const { idUsuario, attentionId, idCita, fromDate, toDate, fechaRaw } = message;
-        const resolvedUserId = await resolveUserId(session, {
+        const {
           idUsuario,
           attentionId,
           idCita,
+          rutRaw,
+          fromDate,
+          toDate,
+          fechaRaw,
+          includeOpenByCita,
+          scheduledCitaIds,
+        } = message;
+        let resolvedUserId = await resolveUserId(session, {
+          idUsuario,
+          attentionId,
+          idCita,
+          rutRaw,
         });
-        if (!(resolvedUserId > 0)) return { ok: true, idUsuario: 0, attentions: [] };
 
         let rangeFrom = fromDate;
         let rangeTo = toDate;
@@ -620,19 +640,118 @@
           rangeTo = win.toDate;
         }
 
-        const res = await fetchSinglePatientFullHistory(
-          session,
-          resolvedUserId,
-          rangeFrom,
-          rangeTo,
-          15000
-        );
-        if (!res.ok) return res;
+        /** @type {any[]} */
+        let attentions = [];
+        let fetchedHistory = false;
+        if (resolvedUserId > 0) {
+          const res = await fetchSinglePatientFullHistory(
+            session,
+            resolvedUserId,
+            rangeFrom,
+            rangeTo,
+            15000
+          );
+          if (!res.ok) return res;
+          fetchedHistory = true;
+          attentions = Array.isArray(res.data) ? res.data : [];
+        }
+
+        /** @type {Array<{ idCita: number, fullAttention: any, detail: any }>} */
+        const openFallbacks = [];
+        if (includeOpenByCita) {
+          const openCitaIds = Array.from(
+            new Set(
+              (Array.isArray(scheduledCitaIds) && scheduledCitaIds.length
+                ? scheduledCitaIds
+                : [idCita]
+              )
+                .map((/** @type {any} */ n) => Number(n || 0))
+                .filter((/** @type {number} */ n) => n > 0)
+            )
+          );
+
+          for (const targetCitaId of openCitaIds) {
+            if (
+              attentions.some(
+                (/** @type {any} */ a) => Number(a?.IdCita ?? a?.idCita ?? 0) === targetCitaId
+              )
+            ) {
+              continue;
+            }
+            const openRaw = await fetchSilentRayenGet(
+              session,
+              `FichaClinica/Atencion/EsModificado=true;UsarEstado=true;Estado=1;IdCita=${encodeURIComponent(
+                targetCitaId
+              )};EsPacientesCitados=true`,
+              12000
+            );
+            const openRec = Array.isArray(openRaw) ? openRaw[0] : openRaw;
+            const openId = Number(openRec?.Id ?? openRec?.IdAtencion ?? 0);
+            if (!(openId > 0)) continue;
+
+            const openUid = extractUserIdFromRecord(openRec);
+            if (openUid > 0 && !(resolvedUserId > 0)) {
+              resolvedUserId = openUid;
+              if (!fetchedHistory) {
+                const histRes = await fetchSinglePatientFullHistory(
+                  session,
+                  resolvedUserId,
+                  rangeFrom,
+                  rangeTo,
+                  15000
+                );
+                if (histRes && histRes.code === ERROR_CODES.SESSION_EXPIRED) return histRes;
+                fetchedHistory = true;
+                if (histRes && histRes.ok && Array.isArray(histRes.data)) {
+                  attentions = histRes.data;
+                  if (
+                    attentions.some(
+                      (/** @type {any} */ a) =>
+                        Number(a?.IdCita ?? a?.idCita ?? 0) === targetCitaId ||
+                        Number(a?.Id ?? a?.id ?? 0) === openId
+                    )
+                  ) {
+                    continue;
+                  }
+                }
+              }
+            }
+
+            let detailData = null;
+            if (resolvedUserId > 0) {
+              const detailRes = await rayenFetch(session, "FichaClinica/HistorialAtencionDetalle", {
+                method: "POST",
+                body: { Id: openId, IdUsuario: resolvedUserId },
+                timeoutMs: 15000,
+                retrySafe: true,
+              });
+              if (detailRes && detailRes.code === ERROR_CODES.SESSION_EXPIRED) return detailRes;
+              if (detailRes && detailRes.ok) detailData = detailRes.data || null;
+            }
+
+            const synthFull = {
+              Id: openId,
+              IdCita: Number(openRec.IdCita || targetCitaId),
+              IdUsuarioAps: resolvedUserId || openUid || 0,
+              IdNodo: Number(openRec.IdNodo || session.nodeId || 0),
+              Fecha: openRec.FechaYHoraInicio || fechaRaw || "",
+              EstadoAtencion: Number(openRec.Estado || 1),
+              IdEstadoPacienteCita: 4,
+              Anamnesis: openRec.Anamnesis ? [openRec.Anamnesis] : [],
+            };
+            openFallbacks.push({
+              idCita: targetCitaId,
+              fullAttention: synthFull,
+              detail: detailData,
+            });
+          }
+        }
 
         return {
           ok: true,
           idUsuario: resolvedUserId,
-          attentions: Array.isArray(res.data) ? res.data : [],
+          attentions,
+          ...(openFallbacks.length ? { openFallbacks } : {}),
         };
       },
 

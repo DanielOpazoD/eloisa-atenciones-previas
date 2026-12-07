@@ -495,6 +495,12 @@ test("formatShortPatientName keeps 1 surname and handles compound surnames safel
     C.formatShortPatientName("Ana María De La Fuente Rojas"),
     "Ana María De La Fuente"
   );
+  // Empty-surname registry placeholders ("No Refiere", "Sin Apellido", "S/A") must never mask the real paternal surname
+  assert.equal(C.formatShortPatientName("Juan Segundo Morales No Refiere"), "Juan Segundo Morales");
+  assert.equal(C.formatShortPatientName("Juan Morales No Refiere"), "Juan Morales");
+  assert.equal(C.formatShortPatientName("Ana María De La Cruz No Refiere"), "Ana María De La Cruz");
+  assert.equal(C.formatShortPatientName("Pedro Soto S/A"), "Pedro Soto");
+  assert.equal(C.formatShortPatientName("Juan No Refiere Morales"), "Juan Morales");
   assert.equal(C.formatShortPatientName(""), "");
 });
 

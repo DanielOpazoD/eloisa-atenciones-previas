@@ -130,7 +130,7 @@
       const countEl = document.getElementById("resultCount");
       const listEl = document.getElementById("attentionList");
       if (!countEl || !listEl || !String(countEl.textContent || "").includes(`${benchCount} atenciones`)) {
-        setTimeout(waitReady, 20);
+        setTimeout(waitReady, 150);
         return;
       }
       const initialDomRows = listEl.querySelectorAll(".att-card").length;
@@ -197,6 +197,6 @@
         );
       }, 300);
     };
-    setTimeout(waitReady, 20);
+    addEventListener("load", () => setTimeout(waitReady, 250), { once: true });
   }
 })();

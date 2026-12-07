@@ -206,3 +206,166 @@ test("hydrator.hydrateAllRemaining hydrates remaining encounters and reports pro
   assert.ok(progressEvents.length >= 2);
   assert.equal(store.findAttentionById(32).especialidadesDerivadas.length, 1);
 });
+
+test("hydrator promotes scheduled-only Iniciado appointments to full open encounters with Rx, OA, IC and open padlock", async () => {
+  const store = createStore({ LruCache, RequestGate, clinical });
+  store.state.session = { loggedIn: true, fnpId: 100001, nodeId: 5576 };
+  store.state.mode = "mine";
+
+  const initiatedAppt = clinical.normalizeScheduledAppointment(
+    {
+      Id: 8801,
+      FechaHoraInicio: "20261204 113000",
+      NombreUsuarioAps: "PACIENTE ABIERTA PRUEBA",
+      UsuarioAps: { Id: 9901, Rut: "145556667", FechaDeNacimiento: "19660410", IdSexo: 2 },
+      EstadoCita: { Id: 4, EsComenzado: true, Nombre: "Iniciado" },
+      TipoDeAtencion: { Nombre: "Medicina Interna CAE - Control" },
+      Razon: { Nombre: "Control" },
+    },
+    store.state.session
+  );
+  const agendadoAppt = clinical.normalizeScheduledAppointment(
+    {
+      Id: 8802,
+      FechaHoraInicio: "20261204 120000",
+      NombreUsuarioAps: "PACIENTE AGENDADA PRUEBA",
+      UsuarioAps: { Id: 9902, Rut: "156667778" },
+      EstadoCita: { Id: 3, EsAgendado: true, Nombre: "Agendado" },
+    },
+    store.state.session
+  );
+
+  assert.equal(initiatedAppt.id, -8801);
+  assert.equal(initiatedAppt.docsHydrated, false, "Iniciado appointments must queue for open-encounter hydration");
+  assert.equal(agendadoAppt.docsHydrated, true, "Agendado appointments must NOT queue for hydration");
+
+  store.state.myAttentions = [initiatedAppt, agendadoAppt];
+  store.pinAttention(initiatedAppt.id);
+
+  const slicesSeen = [];
+  store.subscribe((slices) => slicesSeen.push([...slices]));
+
+  const bridgeCalls = [];
+  const hydrator = createHydrator({
+    store,
+    clinical,
+    RequestGate,
+    callBridge: async (msg) => {
+      bridgeCalls.push(msg);
+      if (msg.action === "HYDRATE_PATIENT_ATTENTIONS") {
+        assert.equal(msg.includeOpenByCita, true);
+        assert.deepEqual(msg.scheduledCitaIds, [8801]);
+        assert.equal(msg.attentionId, 0, "Negative synthetic ID must not be sent as attentionId");
+        return {
+          ok: true,
+          idUsuario: 9901,
+          attentions: [
+            {
+              Id: 759901,
+              IdCita: 8801,
+              IdUsuarioAps: 9901,
+              Fecha: "20261204 113800",
+              RutPaciente: "145556667",
+              NombreCompleto: "PACIENTE ABIERTA PRUEBA",
+              EstadoAtencion: 1,
+              IdEstadoPacienteCita: 4,
+              Anamnesis: [{ MotivoConsulta: "Control patologías", HistoriaEnfermedadActual: "Evolución sintética guardada." }],
+              Diagnosticos: [{ Id: 11, DescripcionDiagnostico: "Hipotiroidismo (Confirmada)" }],
+              Recetas: [{ Id: 61001, IdAtencion: 759901, TipoReceta: "Morbilidad", EsExterna: true }],
+              Prescripciones: [{ Id: 71001, IdReceta: 61001, Descripcion: "Levotiroxina 50 mcg: 1 comp/día" }],
+              OrdenAtencionInterna: [{ Id: 81001, IdAtencion: 759901, Motivo: "Control en 3 meses", FechaSugerida: "20270304 000000" }],
+              EspecialidadesDerivadas: [{ Id: 91001, Descripcion: "Neurología adulto" }],
+            },
+          ],
+        };
+      }
+      return { ok: true };
+    },
+  });
+
+  await hydrator.hydrateVisible(25);
+
+  assert.equal(bridgeCalls.length, 1, "Only the Iniciado appointment triggers hydration (Agendado skipped)");
+  assert.equal(store.findAttentionById(-8801), null, "Synthetic row replaced by real Eloísa attention");
+  const promoted = store.findAttentionById(759901);
+  assert.ok(promoted);
+  assert.equal(promoted.isScheduledOnly, false);
+  assert.equal(promoted.flags.abierta, true, "Open padlock must remain active");
+  assert.equal(promoted.appointmentStatus, "iniciado");
+  assert.equal(promoted.razonCita, "Control", "Agenda metadata preserved on promotion");
+  assert.equal(promoted.anamnesis[0]?.motivo, "Control patologías");
+  assert.equal(promoted.diagnosticos.length, 1);
+  assert.deepEqual(
+    clinical.getEmittedDocuments(promoted).map((d) => d.code),
+    ["Rx", "OA", "IC"],
+    "Promoted open encounter emits Rx, OA and IC chips"
+  );
+  assert.equal(store.state.pinnedId, 759901, "Pinned selection migrates from synthetic ID to real ID");
+  assert.ok(slicesSeen.some((s) => s.includes("list") && s.includes("detail")));
+});
+
+test("hydrator promotes scheduled-only Iniciado via openFallbacks when HistorialAtencion omits it", async () => {
+  const store = createStore({ LruCache, RequestGate, clinical });
+  store.state.session = { loggedIn: true, fnpId: 100001, nodeId: 5576 };
+  store.state.mode = "mine";
+
+  const initiatedAppt = clinical.normalizeScheduledAppointment(
+    {
+      Id: 8899,
+      FechaHoraInicio: "20261204 113000",
+      NombreUsuarioAps: "PACIENTE FALLBACK PRUEBA",
+      UsuarioAps: { Id: 9999, Rut: "145556667" },
+      EstadoCita: { Id: 4, EsComenzado: true, Nombre: "Iniciado" },
+    },
+    store.state.session
+  );
+  store.state.myAttentions = [initiatedAppt];
+
+  const hydrator = createHydrator({
+    store,
+    clinical,
+    RequestGate,
+    callBridge: async (msg) => {
+      if (msg.action === "HYDRATE_PATIENT_ATTENTIONS") {
+        return {
+          ok: true,
+          idUsuario: 9999,
+          attentions: [],
+          openFallbacks: [
+            {
+              idCita: 8899,
+              fullAttention: {
+                Id: 760100,
+                IdCita: 8899,
+                IdUsuarioAps: 9999,
+                Fecha: "20261204 113500",
+                EstadoAtencion: 1,
+                IdEstadoPacienteCita: 4,
+                Anamnesis: [{ MotivoConsulta: "Control", HistoriaEnfermedad: "Anamnesis desde Atencion." }],
+              },
+              detail: {
+                Diagnosticos: [{ Id: 5, DescripcionDiagnostico: "Cefalea crónica" }],
+                Recetas: [{ Id: 62001, TipoReceta: "Morbilidad", EsExterna: true }],
+                OrdenAtencionInterna: [{ Id: 82001, Motivo: "Control médico", FechaSugerida: "20270304" }],
+                DerivacionesSolicitadas: [{ Id: 92001, Solicitud: "Neurología adulto" }],
+              },
+            },
+          ],
+        };
+      }
+      return { ok: true };
+    },
+  });
+
+  await hydrator.hydrateVisible(10);
+  const promoted = store.findAttentionById(760100);
+  assert.ok(promoted);
+  assert.equal(promoted.isScheduledOnly, false);
+  assert.equal(promoted.flags.abierta, true);
+  assert.equal(promoted.detailLoaded, true);
+  assert.equal(promoted.anamnesis[0]?.historia, "Anamnesis desde Atencion.");
+  assert.deepEqual(
+    clinical.getEmittedDocuments(promoted).map((d) => d.code),
+    ["Rx", "OA", "IC"]
+  );
+});

@@ -38,12 +38,24 @@ export function createHydrator({
   let queue = [];
   let activeWorkers = 0;
 
+  const isHydratableScheduledOpen = (att) =>
+    typeof clinical.isHydratableScheduledOpen === "function" &&
+    clinical.isHydratableScheduledOpen(att);
+
+  const canHydrateRecord = (att) =>
+    Boolean(
+      att &&
+        (att.id > 0 || isHydratableScheduledOpen(att)) &&
+        !att.flags?.esIntegracion &&
+        !att.flags?.esVacuna
+    );
+
   function getHydrationProgress() {
     const source = state.mode === "mine" ? state.myAttentions : state.patientAttentions;
     let total = 0;
     let hydrated = 0;
     for (const att of source) {
-      if (!att || att.isScheduledOnly || !(att.id > 0) || att.flags?.esIntegracion || att.flags?.esVacuna) continue;
+      if (!canHydrateRecord(att)) continue;
       total += 1;
       if (att.docsHydrated) hydrated += 1;
     }
@@ -72,7 +84,20 @@ export function createHydrator({
     const minDate = new Date(Math.min(...validTs));
     minDate.setDate(minDate.getDate() - 1);
     const maxDate = new Date(Math.max(...validTs));
-    maxDate.setDate(maxDate.getDate() + 1);
+    if (attentions.some(isHydratableScheduledOpen)) {
+      const todayEnd = new Date();
+      todayEnd.setDate(todayEnd.getDate() + 1);
+      const lateBound = new Date(maxDate.getTime());
+      lateBound.setDate(lateBound.getDate() + (clinical.LATE_SAVED_ATTENTION_DAYS || 14));
+      const targetMax = todayEnd.getTime() < lateBound.getTime() ? todayEnd : lateBound;
+      if (targetMax.getTime() > maxDate.getTime()) {
+        maxDate.setTime(targetMax.getTime());
+      } else {
+        maxDate.setDate(maxDate.getDate() + 1);
+      }
+    } else {
+      maxDate.setDate(maxDate.getDate() + 1);
+    }
     return {
       fromDate: clinical.formatRayenDateParam(minDate, false),
       toDate: clinical.formatRayenDateParam(maxDate, true),
@@ -97,9 +122,13 @@ export function createHydrator({
             idUsuario: job.idUsuario || 0,
             attentionId: job.repAttId,
             idCita: job.repIdCita,
+            rutRaw: job.repRutRaw || "",
             fromDate: job.fromDate,
             toDate: job.toDate,
             fechaRaw: job.repFechaRaw,
+            ...(job.includeOpenByCita
+              ? { includeOpenByCita: true, scheduledCitaIds: job.scheduledCitaIds }
+              : {}),
           });
 
           if (!hydrateGate.isCurrent(token)) break;
@@ -114,22 +143,63 @@ export function createHydrator({
 
           const resolvedUid = Number(res.idUsuario || job.idUsuario || 0);
           const returned = Array.isArray(res.attentions) ? res.attentions : [];
+          const openFallbacks = Array.isArray(res.openFallbacks) ? res.openFallbacks : [];
           const matchedIds = new Set();
 
           for (const rawItem of returned) {
             const itemId = Number(rawItem?.Id ?? rawItem?.id ?? 0);
             if (!(itemId > 0)) continue;
             const merged = store.applyFullAttention(itemId, rawItem, resolvedUid);
-            if (!merged) continue;
-            matchedIds.add(itemId);
-            onRowUpdated(merged);
-            if (encryptedVault && state.session?.loggedIn) {
-              encryptedVault
-                .putClosedEncounter(state.session, merged, {
-                  fullAttention: rawItem,
-                  idUsuario: resolvedUid || merged.idUsuario || 0,
-                })
-                .catch(() => {});
+            if (merged) {
+              matchedIds.add(itemId);
+              onRowUpdated(merged);
+              if (encryptedVault && state.session?.loggedIn) {
+                encryptedVault
+                  .putClosedEncounter(state.session, merged, {
+                    fullAttention: rawItem,
+                    idUsuario: resolvedUid || merged.idUsuario || 0,
+                  })
+                  .catch(() => {});
+              }
+              continue;
+            }
+
+            // Promote a scheduled-only Iniciado appointment matched by this open record
+            const schedId = job.attIds.find((id) => {
+              if (matchedIds.has(id) || id > 0) return false;
+              const sched = store.findAttentionById(id);
+              return (
+                sched &&
+                clinical.matchesScheduledOpenRecord(sched, rawItem, state.session?.fnpId)
+              );
+            });
+            if (schedId != null) {
+              const promoted = store.promoteScheduledAttention(schedId, rawItem, resolvedUid);
+              if (promoted) {
+                matchedIds.add(schedId);
+                onRowUpdated(promoted);
+              }
+            }
+          }
+
+          for (const fb of openFallbacks) {
+            const fbCita = Number(fb?.idCita || fb?.fullAttention?.IdCita || 0);
+            const schedId = job.attIds.find((id) => {
+              if (matchedIds.has(id) || id > 0) return false;
+              const sched = store.findAttentionById(id);
+              return sched && fbCita > 0 && Number(sched.idCita) === fbCita;
+            });
+            if (schedId != null && fb?.fullAttention) {
+              const promoted = store.promoteScheduledAttention(
+                schedId,
+                fb.fullAttention,
+                resolvedUid,
+                fb.detail || null
+              );
+              if (promoted) {
+                matchedIds.add(schedId);
+                onRowUpdated(promoted);
+              }
             }
           }
 
@@ -160,11 +230,8 @@ export function createHydrator({
 
     const eligible = targets.filter(
       (att) =>
-        att &&
-        att.id > 0 &&
+        canHydrateRecord(att) &&
         !att.docsHydrated &&
-        !att.flags.esIntegracion &&
-        !att.flags.esVacuna &&
         !hydratingAttIds.has(att.id)
     );
     if (!eligible.length) return;
@@ -181,7 +248,7 @@ export function createHydrator({
       try {
         const batchRes = await callBridge({
           action: ACTIONS.BATCH_RESOLVE_USER_IDS,
-          items: needBatch.map((a) => ({ attentionId: a.id, idCita: a.idCita })),
+          items: needBatch.map((a) => ({ attentionId: a.id > 0 ? a.id : 0, idCita: a.idCita })),
         });
         if (!hydrateGate.isCurrent(token)) {
           for (const att of eligible) hydratingAttIds.delete(att.id);
@@ -278,14 +345,21 @@ export function createHydrator({
     for (const group of byPatient.values()) {
       const rep = group[0];
       const win = computePatientWindowRange(group);
+      const scheduledOpenCitaIds = group
+        .filter(isHydratableScheduledOpen)
+        .map((a) => Number(a.idCita || 0))
+        .filter((n) => n > 0);
       queue.push({
         idUsuario: rep.idUsuario || 0,
-        repAttId: rep.id,
+        repAttId: rep.id > 0 ? rep.id : 0,
         repIdCita: rep.idCita || 0,
+        repRutRaw: rep.rutRaw || "",
         repFechaRaw: rep.fechaRaw || "",
         fromDate: win.fromDate,
         toDate: win.toDate,
         attIds: group.map((a) => a.id),
+        includeOpenByCita: group.some(isHydratableScheduledOpen),
+        scheduledCitaIds: scheduledOpenCitaIds,
       });
     }
 
@@ -309,11 +383,9 @@ export function createHydrator({
     const addIfEligible = (att) => {
       if (
         picked.length >= maxItems ||
-        !att ||
+        !canHydrateRecord(att) ||
         seen.has(att.id) ||
         att.docsHydrated ||
-        att.flags.esIntegracion ||
-        att.flags.esVacuna ||
         hydratingAttIds.has(att.id)
       ) {
         return;
@@ -338,11 +410,8 @@ export function createHydrator({
     if (state.mode !== "mine" || !state.session?.loggedIn) return Promise.resolve();
     const remaining = state.myAttentions.filter(
       (att) =>
-        att &&
-        att.id > 0 &&
+        canHydrateRecord(att) &&
         !att.docsHydrated &&
-        !att.flags?.esIntegracion &&
-        !att.flags?.esVacuna &&
         !hydratingAttIds.has(att.id)
     );
     if (!remaining.length) {

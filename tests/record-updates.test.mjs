@@ -132,3 +132,70 @@ test("view preferences: only valid values are adopted and privacy mode is never 
   assert.equal("privacyMode" in serializePreferences({ privacyMode: true }), false);
   assert.deepEqual(["light", "dark", "auto", "other"].map(nextTheme), ["dark", "auto", "light", "light"]);
 });
+
+test("HYDRATE_PATIENT_ATTENTIONS falls back to open Atencion + HistorialAtencionDetalle when HistorialAtencion omits an Iniciado cita", async () => {
+  const { createContentBridge } = require("../content.js");
+  const Contracts = require("../lib/rayen-contracts.js");
+  const calls = [];
+  const sessionJson = JSON.stringify({
+    accessToken: "tok-synthetic",
+    nodo: JSON.stringify({ id: 5576, razonSocial: "Hospital Prueba" }),
+    funcionarioPrestador: JSON.stringify({ id: 439550 }),
+    nombre: "Dr.",
+    apellidoPaterno: "Prueba",
+  });
+  const storage = { getItem: (k) => (k === "userSession" ? sessionJson : null) };
+  const jsonResp = (obj) => ({ ok: true, status: 200, text: async () => JSON.stringify(obj) });
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage,
+    origin: "https://example.invalid",
+    fetchImpl: async (url) => {
+      calls.push(url);
+      if (url.includes("FichaClinica/HistorialAtencionDetalle")) {
+        return jsonResp({
+          Diagnosticos: [{ Id: 1, DescripcionDiagnostico: "Cefalea" }],
+          Recetas: [{ Id: 5001, TipoReceta: "Morbilidad", EsExterna: true }],
+          OrdenAtencionInterna: [{ Id: 6001, Motivo: "Control 3 meses" }],
+          DerivacionesSolicitadas: [{ Id: 7001, Solicitud: "Neurología adulto" }],
+        });
+      }
+      if (url.includes("FichaClinica/HistorialAtencion")) {
+        return jsonResp([]);
+      }
+      if (url.includes("FichaClinica/Atencion/EsModificado=true;UsarEstado=true;Estado=1;IdCita=8801")) {
+        return jsonResp([
+          {
+            Id: 759999,
+            IdCita: 8801,
+            IdUsuarioAps: 9901,
+            IdNodo: 5576,
+            Estado: 1,
+            FechaYHoraInicio: "20261204 113500",
+            Anamnesis: { MotivoConsulta: "Control patologías", HistoriaEnfermedad: "Anamnesis abierta." },
+          },
+        ]);
+      }
+      return jsonResp([]);
+    },
+  });
+
+  const res = await bridge.handleAction({
+    action: Contracts.ACTIONS.HYDRATE_PATIENT_ATTENTIONS,
+    idUsuario: 9901,
+    idCita: 8801,
+    fechaRaw: "20261204 113000",
+    includeOpenByCita: true,
+    scheduledCitaIds: [8801],
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.attentions.length, 0);
+  assert.equal(res.openFallbacks.length, 1);
+  assert.equal(res.openFallbacks[0].fullAttention.Id, 759999);
+  assert.equal(res.openFallbacks[0].fullAttention.Anamnesis[0].MotivoConsulta, "Control patologías");
+  assert.equal(res.openFallbacks[0].detail.Recetas[0].Id, 5001);
+  assert.equal(res.openFallbacks[0].detail.OrdenAtencionInterna[0].Id, 6001);
+  assert.ok(calls.some((u) => u.includes("IdCita=8801;EsPacientesCitados=true")));
+  assert.ok(calls.some((u) => u.includes("HistorialAtencionDetalle")));
+});

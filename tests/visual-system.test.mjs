@@ -298,3 +298,31 @@ test("svgIcon, iconLabel, el({ icon, iconText }) and icon slots build decorative
     env.restore();
   }
 });
+
+test("attachment buttons, chips, and section chrome use calm light neutral tokens (never rose/red)", () => {
+  const detailRules = parseCssRules(read("styles/detail.css"));
+  const listRules = parseCssRules(read("styles/list.css"));
+  const findRule = (rules, selector) =>
+    rules.find((r) => r.selector.split(",").some((s) => s.trim() === selector));
+
+  for (const [rules, selector] of [
+    [detailRules, ".section-attachments .section-header"],
+    [detailRules, ".attach-open-btn"],
+    [detailRules, ".attach-open-btn:hover"],
+    [detailRules, '.section-card[data-section-kind="attachments"]'],
+    [listRules, ".doc-icon-adj"],
+    [listRules, ".doc-icon-adj:hover"],
+  ]) {
+    const rule = findRule(rules, selector);
+    assert.ok(rule, `${selector} must be defined`);
+    assert.equal(/--tone-rose|--red-|--tone-err/i.test(rule.body), false, `${selector} must not use red/rose tones`);
+  }
+
+  const themes = tokenBlocks();
+  for (const [theme, vars] of Object.entries(themes)) {
+    const btnContrast = contrastRatio(vars.get("--slate-700"), vars.get("--white"));
+    assert.ok(btnContrast >= 4.5, `.attach-open-btn contrast (${theme}) is ${btnContrast.toFixed(2)}:1, needs >= 4.5:1`);
+    const hoverContrast = contrastRatio(vars.get("--slate-900"), vars.get("--slate-100"));
+    assert.ok(hoverContrast >= 4.5, `.attach-open-btn:hover contrast (${theme}) is ${hoverContrast.toFixed(2)}:1, needs >= 4.5:1`);
+  }
+});
