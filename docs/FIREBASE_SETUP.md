@@ -8,7 +8,7 @@ todo se cifra en tu equipo antes de subir, con una frase que solo tú conoces.
 
 | Se sincroniza (cifrado) | No se sincroniza |
 | :--- | :--- |
-| Preferencias de vista (tema, densidad, rango, modo de lista, proporción del visor, seguir paciente) | Atenciones, pacientes o cualquier dato clínico |
+| Preferencias de vista (tema, densidad, rango, modo de lista, proporción del visor, seguir paciente) | Atenciones, fichas o listas de pacientes |
 | Grupos de exámenes de la orden de laboratorio | El token de SYSLAB y la URL del puente |
 | Indicaciones (prompts) y fuentes del Asistente IA | Las claves API en claro (solo viaja la bóveda ya cifrada con su PIN) |
 | Bóveda de claves API IA (ya cifrada con tu PIN) | La caché local de atenciones cerradas |
@@ -77,9 +77,17 @@ Repite el paso 6 con el mismo `firebaseConfig`, el mismo correo/contraseña y **
 - **Firmas y timbres** se guardan por profesional de Eloísa: se sincronizan cuando hay una sesión de Eloísa abierta.
 - **Cerrar sesión** (en el mismo diálogo) borra de ese equipo la sesión y la llave de cifrado; tu configuración local queda intacta.
 
+## Moldes de preconsulta: dato clínico cifrado
+
+Desde `v6.9.0` la cuenta también guarda los **moldes de preconsulta** (antecedentes y pendientes que preparas antes de una cita), en la colección `users/<tu uid>/drafts`. Es lo único clínico que se sincroniza y solo viaja cifrado con tu frase: Firebase ve un identificador opaco, la hora del último cambio y texto ilegible.
+
+Cada molde se borra solo cuando la atención de esa cita queda completada y, como resguardo, 7 días después de la fecha de la cita.
+
+> ⚠️ **Antes de usarlo con pacientes reales**, confirma con tu institución si guardar texto clínico cifrado fuera del equipo y de la red del hospital requiere autorización. Si no usas moldes, nada clínico sale del equipo.
+
 ## Si olvidas la frase de cifrado
 
-No hay recuperación. En la consola de Firebase abre **Firestore → Datos**, borra la colección `users/<tu uid>/sync` completa y vuelve a desbloquear desde el equipo que tenga tu configuración al día: te pedirá elegir una frase nueva y volverá a subir todo. Para **cambiar** la frase se sigue el mismo procedimiento.
+No hay recuperación. En la consola de Firebase abre **Firestore → Datos**, borra las colecciones `users/<tu uid>/sync` y `users/<tu uid>/drafts` completas y vuelve a desbloquear desde el equipo que tenga tu configuración al día: te pedirá elegir una frase nueva y volverá a subir todo. Para **cambiar** la frase se sigue el mismo procedimiento.
 
 ## Qué ve Firebase
 

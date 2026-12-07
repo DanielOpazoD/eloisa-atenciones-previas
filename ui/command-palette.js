@@ -203,6 +203,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *     toggleFilters: () => void,
  *     refresh: () => void,
  *     loadUpcoming?: () => void,
+ *     preparePreconsult?: (att: any) => void,
  *     showHealthStatus?: () => void,
  *   },
  * }} ctx
@@ -512,6 +513,17 @@ export function buildSidePanelCommands({
       run: () => actions.refresh(),
     }
   );
+
+  if (att && typeof actions.preparePreconsult === "function" && clinical.isPreconsultCandidate(att)) {
+    cmds.push({
+      id: "preconsult",
+      icon: "edit",
+      title: "Preparar preconsulta",
+      subtitle: "Antecedentes y pendientes para tener a mano el día de la cita",
+      keywords: "preconsulta molde preparar antecedentes pendientes agenda",
+      run: () => actions.preparePreconsult?.(att),
+    });
+  }
 
   if (
     typeof actions.loadUpcoming === "function" &&

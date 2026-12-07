@@ -410,6 +410,7 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
       exalabModal: buildExalabModalShell(),
       recordExportModal: createFakeElement("div"),
       accountModal: createFakeElement("div"),
+      preconsultModal: createFakeElement("div"),
     };
     for (const key of Object.keys(dom)) {
       if (key !== "documentGenerator") dom[key].classList.add("hidden");
@@ -454,7 +455,7 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
       }),
     });
 
-    assert.equal(registry.clinicalModals.length, 12);
+    assert.equal(registry.clinicalModals.length, 13);
     assert.equal(registry.hasBlockingModalOpen(), false);
 
     const att = {

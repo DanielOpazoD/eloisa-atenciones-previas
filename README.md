@@ -2,7 +2,17 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.8.0`)
+## Funcionalidades principales (`v6.9.0`)
+
+- **Moldes de preconsulta cifrados (`v6.9.0`):**
+  - **Preparar antes de que llegue el paciente:** al abrir una cita futura (o la atención abierta de hoy) el visor ofrece **Preparar**. El diálogo reúne lo que el panel ya sabe leer —atenciones previas con sus diagnósticos e interconsultas, fármacos en uso, laboratorio SYSLAB e informes MMRAD— y la IA redacta los antecedentes por la **misma ruta desidentificada** del Asistente (sin nombre, RUN ni fechas exactas, con verificación que bloquea el envío). El texto se edita a mano y lleva un campo libre de **Pendientes**.
+  - **Guardar y siguiente** recorre el resto de la agenda de ese día, cita por cita, sin volver a la lista.
+  - **El día de la cita** el molde aparece arriba del visor con **Copiar**, **Insertar** (abre el editor de anamnesis con el molde como borrador; nada se escribe en Eloísa sin tu confirmación) y editar.
+  - **Marca en la fila** de las citas: sin preparar, preparado o desactualizado. *Desactualizado* aparece cuando, después de generar el molde, hay una atención nueva, un examen de laboratorio nuevo, un informe de imágenes nuevo o cambió la lista de fármacos en uso.
+  - **Ciclo de vida:** no caduca antes de la cita; se borra al quedar *Completada* la atención de esa cita y, como resguardo, 7 días después de la fecha de la cita (también en un equipo con la cuenta bloqueada).
+  - **Cifrado y sincronizado:** el molde solo existe cifrado (AES-256-GCM con la llave de tu frase, ligado a tu usuario y al documento), en este equipo y en la colección `drafts` de tu cuenta; el identificador del documento es un hash. Requiere la cuenta de **Cuenta y sincronización** desbloqueada: sin ella no se guarda nada.
+  - **⚠️ Dato clínico fuera del equipo:** a diferencia de la configuración, un molde es texto clínico de un paciente. Viaja cifrado y Firebase no puede leerlo, pero **sale del equipo y de la red del hospital**. Confirma con tu institución si necesita autorización antes de usarlo con pacientes reales.
+  - *Fuera de esta versión:* Exalab no forma parte de las fuentes del molde (el camino desidentificado existente no lo lee).
 
 - **Cuenta y sincronización opcional (`v6.7.0`, solo configuración — sin datos de pacientes):**
   - **Tu configuración te sigue a cualquier equipo:** preferencias de vista, grupos de exámenes, indicaciones y fuentes del Asistente IA, bóveda de claves API (ya cifrada) y firmas, timbres y datos del generador de documentos.
@@ -227,6 +237,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
 │   ├── upcoming-agenda.js   # Agenda futura sobre la lista: gesto de scroll hacia arriba, tramos de 14 días y barra de estado
+│   ├── preconsult-drafts.js / preconsult-generator.js / preconsult-modal.js / preconsult-card.js  # Moldes de preconsulta: almacén cifrado y sincronizado, fuentes + IA desidentificada, diálogo y tarjeta del visor
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
 │   ├── mmrad-modal.js / syslab-modal.js / syslab-results-view.js / exalab-client.js / exalab-modal.js

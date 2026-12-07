@@ -18,6 +18,7 @@ import { createAccountSync, ACCOUNT_SYNC_STATE_KEY } from "./account-sync.js";
 
 export const ACCOUNT_META_DOC_ID = "account-meta";
 const COLLECTION = "sync";
+const DRAFTS_COLLECTION = "drafts";
 const FULL_SYNC_EVERY_TICKS = 5;
 
 /**
@@ -119,6 +120,27 @@ export function createAccount({
         remove: (id) => session.request("delete", { collection: COLLECTION, docId: id }),
       },
     });
+  }
+
+  /**
+   * Sealed access to the `drafts` collection (pre-consultation drafts), or null
+   * unless the account is signed in and unlocked. Same key and envelope as settings.
+   */
+  function getDraftVault() {
+    const user = session.getUser();
+    const accountKey = key;
+    if (!user || !accountKey) return null;
+    const uid = user.uid;
+    return {
+      uid,
+      seal: (/** @type {string} */ id, /** @type {any} */ value) => sealJson(accountKey, uid, id, value),
+      open: (/** @type {string} */ id, /** @type {string} */ payload) => openJson(accountKey, uid, id, payload),
+      list: () => session.request("list", { collection: DRAFTS_COLLECTION }),
+      get: (/** @type {string} */ id) => session.request("get", { collection: DRAFTS_COLLECTION, docId: id }),
+      put: (/** @type {string} */ id, /** @type {string} */ payload, /** @type {number} */ updatedAt) =>
+        session.request("put", { collection: DRAFTS_COLLECTION, docId: id, payload, updatedAt }),
+      remove: (/** @type {string} */ id) => session.request("delete", { collection: DRAFTS_COLLECTION, docId: id }),
+    };
   }
 
   /** @returns {Promise<{ ok: boolean, error: string, meta: any }>} */
@@ -283,5 +305,6 @@ export function createAccount({
     refreshVaultState,
     syncNow,
     tick,
+    getDraftVault,
   };
 }
