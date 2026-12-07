@@ -401,7 +401,7 @@ export function createPatientSummaryModal({
     if (!formattedText) return null;
     const previewArea = /** @type {HTMLTextAreaElement} */ (
       el("textarea", {
-        className: "rx-simplified-preview phi",
+        className: "rx-simplified-preview phi pii",
         readonly: true,
         rows: copyFormat === "brief" ? 3 : Math.min(8, Math.max(4, formattedText.split("\n").length)),
         "aria-label": "Texto listo para copiar del resumen clínico",
