@@ -120,9 +120,10 @@ test("400-row Side Panel benchmark caps initial DOM via progressive rendering an
       : benchLine
         ? benchLine.slice(benchLine.indexOf("PANEL-BENCH-RESULT ") + "PANEL-BENCH-RESULT ".length).replace(/", source:.*$/, "").replace(/\\"/g, '"')
         : "";
+    const countMatch = dom.match(/id="resultCount"[^>]*>([^<]*)</);
     assert.ok(
       jsonText,
-      `expected PANEL-BENCH-RESULT telemetry from 400-row benchmark (console=${consoleLines.slice(0, 5).join(" | ")})`
+      `expected PANEL-BENCH-RESULT telemetry from 400-row benchmark (resultCount=${countMatch ? countMatch[1] : "missing"}, console=${consoleLines.slice(0, 5).join(" | ")})`
     );
     const metrics = JSON.parse(jsonText);
 

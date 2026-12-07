@@ -13,7 +13,7 @@ flowchart TB
   subgraph ELOISA["Pestaña Eloísa (Same-Origin · Classic IIFE)"]
     DOMBASE["inpage/dom.js\nHelpers React-safe · 1 único MutationObserver\nSelectores canónicos Eloísa · Toast compartido"]
     CS["content.js + inpage/rayen-dom-reader.js + inpage/rayen-{action,write}-handlers.js\nPuente autenticado (token confinado) · lectura DOM · 15 handlers RPC Rayen"]
-    INP["Módulos in-page (1 archivo por flujo)\ninpage/recipe-copier.js (+ recipe-form-driver) · diagnosis-copier.js · clinical-accelerators.js\ninpage/encounter-ux.js (+ encounter-quick-nav) · agenda-ux.js\n+ eloisa-compat.css · eloisa-inpage.css"]
+    INP["Módulos in-page (1 archivo por flujo)\ninpage/recipe-copier.js (+ recipe-form-driver, recipe-copier-view) · diagnosis-copier.js · clinical-accelerators.js\ninpage/encounter-ux.js (+ encounter-quick-nav) · agenda-ux.js\n+ eloisa-compat.css · eloisa-inpage.css"]
     DOMBASE --> CS
     DOMBASE --> INP
     CS <--> INP
@@ -29,8 +29,8 @@ flowchart TB
     BR["ui/bridge.js\nFrontera única chrome.* (runtime, storage local/sync/session, tabs, permissions)"]
     ST["ui/store.js\nEstado reactivo + slices sucios (privacyMode, theme, density, followActivePatient, openOnlyFilter)"]
     DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + ai-key-vault.js + hydrator.js + patient-extras.js\nSWR RAM (<50 ms) + Bóveda local AES-GCM (72h) + Bóveda nube IA PBKDF2/AES-GCM + extras RAM LRU"]
-    DOM["lib/clinical/* (fachada lib/clinical/index.js)\nformatters · prescriptions · normalizer (+ record-updates) · scheduled · documents · queries · patient-summary\npatient-profile · orders-{common,lab,imaging} · document-generator · deidentify · ai-context\nai-providers · mmrad · syslab (+ syslab-clinical, syslab-format) · write-contracts · types · contracts"]
-    UI["Vistas, Menús y Registro de Modales XSS-safe (ui/modal-registry.js)\nlist-view · detail-header · detail-view · timeline-view · doc-menus · binary · filter-bar · header-bar · search-bar · follow-patient\nsession-controller · health-status · command-palette · shortcuts · pdf-viewer · print-document · print-host\norder-patient-card · lab/imaging-order-modal · document-generator (+ sheet-view, signing-assets)\nrx-text-modal · patient-summary-modal · mmrad-modal (+ results-view) · syslab-modal (+ config-store, results-view) · exalab-{client,modal}\nai-assistant-modal (+ ai-config-store, ai-config-panel, ai-source-picker, safe-markdown) · anamnesis-editor-modal\npdf-bundle · export-actions · section-print · syslab-pdf-menu · record-export-modal · clinical-sources · referral-report\naccount (+ account-session, account-crypto, account-sync, account-sync-items, account-modal)"]
+    DOM["lib/clinical/* (fachada lib/clinical/index.js)\nformatters · prescriptions · normalizer (+ record-updates) · scheduled · documents · queries · patient-summary\npatient-profile · orders-{common,lab,imaging} · document-generator · deidentify · ai-context\nai-providers · mmrad · syslab (+ syslab-clinical, syslab-format, lab-trends) · snippets · write-contracts · types · contracts"]
+    UI["Vistas, Menús y Registro de Modales XSS-safe (ui/modal-registry.js)\nlist-view · detail-header · detail-view · timeline-view · doc-menus · binary · filter-bar · header-bar · search-bar · follow-patient\nsession-controller · health-status · command-palette · shortcuts · pdf-viewer · print-document · print-host · snippet-picker\norder-patient-card · lab/imaging-order-modal · document-generator (+ sheet-view, signing-assets)\nrx-text-modal · patient-summary-modal · mmrad-modal (+ results-view) · syslab-modal (+ config-store, data-controller, results-view, panels-view, lab-trends-view) · exalab-{client,modal}\nai-assistant-modal (+ ai-assistant-view, ai-config-store, ai-config-panel, ai-source-picker, safe-markdown) · anamnesis-editor-modal\npdf-bundle · export-actions · section-print · syslab-pdf-menu · record-export-modal · clinical-sources · referral-report\naccount (+ account-session, account-crypto, account-sync, account-sync-items, account-modal)"]
     BR <--> ST
     DL <--> ST
     DOM --> ST
@@ -56,7 +56,8 @@ flowchart TB
 │   ├── rayen-write-handlers.js # Las únicas acciones que escriben en Eloísa: lectura fresca y PUT de anamnesis (single-flight, 409)
 │   ├── rayen-action-handlers.js # Acciones RPC de lectura del puente (historial, citas, catálogos previos, adjuntos) + las de escritura
 │   ├── recipe-form-driver.js # Escribe un fármaco en los cajones oficiales de receta de Eloísa (nunca guarda)
-│   ├── recipe-copier.js     # Selector de recetas previas («Copiar receta previa») sobre el driver
+│   ├── recipe-copier-view.js # Constructor DOM puro sin estado del modal «Copiar receta previa»
+│   ├── recipe-copier.js     # Controlador y orquestación del selector «Copiar receta previa» sobre el driver
 │   ├── diagnosis-copier.js  # Copiar diagnósticos previos (CIE-10) en el formulario oficial de Eloísa
 │   ├── clinical-accelerators.js # Presets de OA y actividades favoritas
 │   ├── encounter-ux.js      # Flujo Atención: snippets/macros + fármacos activos y semáforo pre-cierre
@@ -95,6 +96,8 @@ flowchart TB
 │       ├── record-export.js / referral-report.js # Modelo de la ficha completa en PDF y del informe de derivación de una página
 │       ├── mmrad.js / syslab.js # Accessors ESM de motores MMRAD y SYSLAB
 │       ├── syslab-clinical.js / syslab-format.js # SYSLAB: muestras, rangos y prioridad; párrafo HHR, chips y comparación
+│       ├── lab-trends.js    # Curvas longitudinales de laboratorio + VFG CKD-EPI 2021 sin raza + estadios KDIGO
+│       ├── snippets.js      # Plantillas rápidas (/) sin PHI, disparador seguro y expansión de variables clínicas
 │       ├── preconsult.js    # Reglas puras de moldes de preconsulta (llave por cita, huella de fuentes, ciclo de vida)
 │       ├── write-contracts.js # Elegibilidad de escritura, normalización de borradores IA y contratos v4.0
 │       └── types.js         # Contratos JSDoc canónicos verificados con tsc --noEmit
@@ -124,25 +127,25 @@ flowchart TB
 │   ├── ai-source-picker.js / safe-markdown.js # Fila «Fuentes» del Asistente IA y render seguro de Markdown
 │   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
 │   ├── document-generator.js / document-sheet-view.js / document-signing-assets.js # Hoja viva editable A4/Carta + firma/timbre en IndexedDB
-│   ├── ai-assistant-modal.js / ai-config-store.js / ai-config-panel.js # Asistente IA sin ID + bóveda Sync + prompts guardados
-│   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
+│   ├── ai-assistant-modal.js / ai-assistant-view.js / ai-config-store.js / ai-config-panel.js # Asistente IA sin ID + vista + bóveda Sync + prompts guardados
+│   ├── anamnesis-editor-modal.js / snippet-picker.js # Editor directo de Anamnesis + selector/gestor de plantillas rápidas (/) sin PHI
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
 │   ├── upcoming-agenda.js   # Agenda futura sobre la lista: gesto de scroll hacia arriba, tramos de 14 días y barra de estado
 │   ├── preconsult-drafts.js / preconsult-generator.js / preconsult-modal.js / preconsult-card.js  # Moldes de preconsulta: almacén cifrado y sincronizado, fuentes + IA desidentificada, diálogo y tarjeta del visor
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
-│   ├── mmrad-modal.js / mmrad-results-view.js / syslab-modal.js / syslab-config-store.js / syslab-results-view.js / exalab-client.js / exalab-modal.js
+│   ├── mmrad-modal.js / mmrad-results-view.js / syslab-modal.js / syslab-data-controller.js / syslab-config-store.js / syslab-results-view.js / syslab-panels-view.js / lab-trends-view.js / exalab-client.js / exalab-modal.js
 │   ├── patient-extras.js    # Gestor RAM LRU de previsión, teléfonos, FarmacoEnUso y apertura SAS de adjuntos
 │   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
 │   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
-│   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
+│   ├── health-status.js     # Diagnóstico estructural + telemetría local de red en RAM (p50/p95 y errores por servicio, 0 PHI) para Ctrl/Cmd+K -> Estado del panel
 │   ├── list-view.js / list-row.js / list-warnings.js # Lista maestra, fila (nombre, RUN, chips) y avisos de lista incompleta
 │   ├── timeline-view.js / shortcuts.js / detail-header.js / detail-docs-bar.js / detail-view.js
-├── styles/                  # CSS por capas 100 % tokenizado dark/light + escala tipográfica --fs-* (tokens, layout, topbar, list, detail, detail-header, timeline, modal, mmrad, syslab, orders, document-generator, ai, export, account, preconsult)
+├── styles/                  # CSS por capas 100 % tokenizado dark/light + escala tipográfica --fs-* (tokens, layout, topbar, list, detail, detail-header, timeline, modal, mmrad, syslab, orders, document-generator, ai, export, account, preconsult, snippets)
 ├── sidepanel.html / .css / .js
 ├── print.html               # Pestaña de impresión unificada (Chrome y Opera)
 ├── firestore.rules          # Reglas de la cuenta opcional: cada usuario solo lee y escribe users/<uid>/{sync,drafts}
-├── jsconfig.json / jsconfig.strict.json / types/globals.d.ts # Tipado JSDoc verificado con tsc (100 % strictNullChecks + noImplicitAny en lib/, background.js y content.js, sin build) y globales compartidos
+├── jsconfig.json / jsconfig.strict.json / types/globals.d.ts # Tipado JSDoc verificado con tsc (100 % strictNullChecks + noImplicitAny en lib/, background.js, content.js y núcleo ui/, sin build) y globales compartidos
 ├── vendor/                  # pdf-lib y PDF.js incluidos tal cual (sin npm en producción)
 ├── forms/ / icons/          # Formularios PDF de imagenología y consentimiento; iconos y logos
 ├── scripts/
@@ -468,3 +471,4 @@ Una línea por versión; el detalle de cada cambio vive en su PR y en `git log`.
 | `v6.12.0` | Aislamiento estricto por clínico (`nodeId:fnpId`) en cuenta Firebase y moldes en boxes compartidos, cierre de los 3 últimos lectores `onSessionLost` (12/12), contraste WCAG AAA en pills activos de topbar oscuro (`7,73:1`), opt-in explícito para subir moldes cifrados a Firebase (apagado por defecto), banner de Preconsulta oculto sin Firebase, elipsis limpia en chips, cobertura sin `vendor/` en `check.sh` y `noImplicitAny: true` en el 100 % de `lib/clinical/`. |
 | `v6.13.0` | Cobertura >76 % de ramas en los 4 módulos clínicos/red críticos (`lib/syslab.js` 81,9 %, `ui/data-loader.js` 85,9 %, `ui/anamnesis-editor-modal.js` 79,0 %, `inpage/rayen-action-handlers.js` 76,9 %, global 90,50 % líneas / 71,13 % ramas); contratos de dominio reales (`Attention`, `SanitizedSession`, `EmittedDocument`) en `lib/clinical/` y `noImplicitAny: true` ampliado a 100 % de `lib/`, `background.js` y `content.js` (`jsconfig.strict.json`, 0 errores, 0 `@ts-ignore`); separación limpia de `lib/mmrad-parser.js`, `ui/mmrad-results-view.js` y `ui/syslab-config-store.js`; y benchmark real de 400 filas en Chrome *headless* (`tests/panel-boot.test.mjs`, todas las interacciones < 8 ms). |
 | `v6.13.1` | Correcciones clínicas de QA en vivo: tema claro neutro (sin rojo/rosa) en sección `Archivos adjuntos`, botones `Ver`/`Abrir` y chips `Adj` (contraste AA/AAA en claro y oscuro); hidratación y promoción automática de citas `Iniciado` con datos ya guardados en Eloísa (conservando el candado abierto y mostrando `Anamnesis`, `Diagnósticos`, `Rx`, `OA` e `IC`, con respaldo `FichaClinica/Atencion` + `HistorialAtencionDetalle`); y saneamiento de marcadores vacíos de apellido (`No Refiere`, `No Registra`, `Sin Apellido`, `S/A`) en `splitPatientName`/`formatShortPatientName` para preservar siempre el apellido paterno real. |
+| `v6.14.0` | 9 mejoras integrales (PRs #121–#124): auto-invalidación de `session-cache` por versión de extensión; telemetría local en RAM (0 PHI) de latencias `p50`/`p95` y errores HTTP por servicio en *Estado del panel*; `noImplicitAny: true` ampliado al núcleo `ui/` (`store`, `data-loader`, `hydrator`, `session-cache`, `health-status`, 0 errores); cabecera pegajosa ultracompacta de seguridad del paciente (identidad, RUN y alergias al hacer scroll); jerarquía visual de 3 niveles en la Cronología longitudinal (urgencias destacadas, médicas expandidas y administrativas/no médicas colapsables en 1 línea); navegación completa por teclado (`Home`/`End`/`Enter`/`h`/`l`/`m`/`e`); curvas longitudinales automáticas de laboratorio + **VFG CKD-EPI 2021 sin raza** con sparklines SVG puros en 1 clic en SYSLAB; plantillas rápidas (`/` snippets sin PHI sincronizables) en editor de anamnesis y generador de documentos; y modularización limpia de `inpage/recipe-copier.js`, `ui/syslab-modal.js`, `ui/syslab-results-view.js` y `ui/ai-assistant-modal.js` (todos bajo 800 líneas). |
