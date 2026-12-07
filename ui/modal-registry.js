@@ -58,6 +58,7 @@ import { createExalabModal } from "./exalab-modal.js";
  *   clinical: any,
  *   LruCache: any,
  *   pdfViewer: any,
+ *   pdfBundler?: { openMerged: (opts: any) => any } | null,
  *   patientExtras: any,
  *   computeClinicianScope: (session: any) => string,
  *   callEloisaBridge: (payload: any) => Promise<any>,
@@ -76,6 +77,7 @@ export function createModalRegistry({
   clinical,
   LruCache,
   pdfViewer,
+  pdfBundler = null,
   patientExtras,
   computeClinicianScope,
   callEloisaBridge,
@@ -273,6 +275,7 @@ export function createModalRegistry({
     removeSessionValue,
     openPdfBytes: ({ bytes, title, fileName }) =>
       pdfViewer.openPdfBlob({ bytes, title, fileName }),
+    openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
     onSendToAnamnesisEditor: sendDraftToAnamnesis,
     onCopy: copyWithToast,
     showToast,
@@ -283,6 +286,7 @@ export function createModalRegistry({
     requestPermission: requestExalabPermission,
     openExternalUrl: openUrlInNewTab,
     openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
+    openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
   });
 
   const clinicalModals = [

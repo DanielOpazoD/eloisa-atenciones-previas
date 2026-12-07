@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import * as clinical from "../lib/clinical/index.js";
@@ -17,34 +16,12 @@ import { createDetailView } from "../ui/detail-view.js";
 import { createLabOrderModal } from "../ui/lab-order-modal.js";
 import { createImagingOrderModal } from "../ui/imaging-order-modal.js";
 import { collectText, createFakeElement, installFakeDom } from "./helpers/fake-dom.mjs";
+import { loadBundledPdfLib } from "./helpers/pdf-lib.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 const require = createRequire(import.meta.url);
 const { LruCache, RequestGate } = require("../lib/lru.js");
-
-function loadBundledPdfLib() {
-  const code = fs.readFileSync(path.join(ROOT_DIR, "vendor/pdf-lib.min.js"), "utf8");
-  const sandbox = {
-    self: {},
-    window: {},
-    console,
-    setTimeout,
-    clearTimeout,
-    Uint8Array,
-    ArrayBuffer,
-    DataView,
-    TextEncoder,
-    TextDecoder,
-    atob: (s) => Buffer.from(s, "base64").toString("binary"),
-    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
-  };
-  sandbox.globalThis = sandbox;
-  sandbox.self = sandbox;
-  sandbox.window = sandbox;
-  vm.runInNewContext(code, sandbox);
-  return sandbox.PDFLib;
-}
 
 function makeSampleAttention(overrides = {}) {
   return clinical.normalizeAttention({

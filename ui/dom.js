@@ -301,6 +301,49 @@ export function createDropdownMenu({
 }
 
 /**
+ * `createDropdownMenu` for surfaces without a menu registry (modals that re-render
+ * wholesale): closes itself on an outside pointer press or Escape and removes its
+ * document listeners as soon as it closes. Escape is consumed so it does not also
+ * close the modal underneath.
+ * @param {Parameters<typeof createDropdownMenu>[0]} opts
+ */
+export function createStandaloneDropdownMenu(opts) {
+  /** @type {{ wrap: HTMLElement, close: () => void } | null} */
+  let openEntry = null;
+
+  const onPointerDown = (e) => {
+    if (openEntry && !openEntry.wrap.contains(e.target)) release(true);
+  };
+  const onKeydown = (e) => {
+    if (e.key !== "Escape" || !openEntry) return;
+    e.stopPropagation();
+    e.preventDefault();
+    release(true);
+  };
+
+  function release(closeMenu) {
+    const entry = openEntry;
+    openEntry = null;
+    document.removeEventListener("pointerdown", onPointerDown, true);
+    document.removeEventListener("keydown", onKeydown, true);
+    if (closeMenu && entry) entry.close();
+  }
+
+  return createDropdownMenu({
+    ...opts,
+    registerOpenMenu: (entry) => {
+      if (!entry) {
+        release(false);
+        return;
+      }
+      openEntry = entry;
+      document.addEventListener("pointerdown", onPointerDown, true);
+      document.addEventListener("keydown", onKeydown, true);
+    },
+  });
+}
+
+/**
  * Captures the focused element before opening a modal and restores focus gently on close
  * (only if still connected and focusable; safe in both browser DOM and Node fake-DOM).
  */

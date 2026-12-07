@@ -6,6 +6,7 @@
  * `ui/syslab-modal.js`.
  */
 import { el, svgIcon } from "./dom.js";
+import { buildSyslabPdfMenu } from "./syslab-pdf-menu.js";
 import {
   DEFAULT_SYSLAB_BASE_URL,
   SYSLAB_MIN_TOKEN_LENGTH,
@@ -704,6 +705,22 @@ function buildOrderCard(order, view, actions) {
   );
 }
 
+/**
+ * Orders matching the free-text filter (exam, clean chip label, date or origin).
+ * Shared by the list and by the "PDF unido" menu so both act on the same set.
+ */
+export function getVisibleSyslabOrders(view) {
+  const q = view.clinical.stripAccents(view.filterText || "").toLowerCase().trim();
+  if (!q) return view.orders;
+  return view.orders.filter((o) => {
+    const cleanLabels = (o.exams || []).map(formatSyslabExamChip).join(" ");
+    const hay = view.clinical
+      .stripAccents(`${o.date || ""} ${o.origin || ""} ${(o.exams || []).join(" ")} ${cleanLabels}`)
+      .toLowerCase();
+    return hay.includes(q);
+  });
+}
+
 export function buildSyslabBody(view, actions) {
   const nodes = [];
   const configNode = buildConfigDrawer(view, actions);
@@ -765,11 +782,19 @@ export function buildSyslabBody(view, actions) {
     );
   }
 
+  const visibleOrders = getVisibleSyslabOrders(view);
+  const pdfMenu =
+    typeof actions.onOpenPdfBundle === "function"
+      ? buildSyslabPdfMenu(view, visibleOrders, actions)
+      : null;
   const toolbarItems = [
-    el("span", {
-      className: "mmrad-count-label",
-      text: `${view.orders.length} ${view.orders.length === 1 ? "orden" : "órdenes"} en SYSLAB`,
-    }),
+    el("div", { className: "syslab-toolbar-lead" }, [
+      el("span", {
+        className: "mmrad-count-label",
+        text: `${view.orders.length} ${view.orders.length === 1 ? "orden" : "órdenes"} en SYSLAB`,
+      }),
+      pdfMenu,
+    ]),
   ];
   if (view.selectedKeys.size >= 2) {
     toolbarItems.push(
@@ -830,17 +855,6 @@ export function buildSyslabBody(view, actions) {
     searchInput.value = view.filterText;
     nodes.push(searchInput);
   }
-
-  const q = view.clinical.stripAccents(view.filterText || "").toLowerCase().trim();
-  const visibleOrders = q
-    ? view.orders.filter((o) => {
-        const cleanLabels = (o.exams || []).map(formatSyslabExamChip).join(" ");
-        const hay = view.clinical
-          .stripAccents(`${o.date || ""} ${o.origin || ""} ${(o.exams || []).join(" ")} ${cleanLabels}`)
-          .toLowerCase();
-        return hay.includes(q);
-      })
-    : view.orders;
 
   if (!view.errorMsg && !view.healthMsg && visibleOrders.length === 0) {
     nodes.push(

@@ -30,3 +30,16 @@ export function sanitizeDownloadFileName(raw, fallback = "documento") {
     .replace(/^_+|_+$/g, "")
     .slice(0, 80);
 }
+
+/**
+ * How a clinical attachment can be shown inside the panel, judged by its file name
+ * (the viewer refines this with magic bytes whenever the bytes are readable).
+ * @param {unknown} fileName
+ * @returns {"pdf" | "image" | "other"}
+ */
+export function classifyPreviewMedia(fileName) {
+  const name = String(fileName || "").trim().toLowerCase();
+  if (/\.pdf$/.test(name)) return "pdf";
+  if (/\.(?:jpe?g|png|gif|webp|bmp)$/.test(name)) return "image";
+  return "other";
+}

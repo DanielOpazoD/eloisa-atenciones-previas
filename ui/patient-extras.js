@@ -6,6 +6,9 @@
  * Strictly zero disk persistence; epoch-guarded against logout / clinician-switch races.
  */
 
+/** Largest attachment read into RAM for preview or joining (bigger ones open by link). */
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
 /**
  * @param {{
  *   LruCache: any,
@@ -17,6 +20,7 @@
  *   onUpdated?: () => void,
  *   showToast?: (msg: string) => void,
  *   maxEntries?: number,
+ *   fetchImpl?: typeof fetch | null,
  * }} opts
  */
 export function createPatientExtrasManager({
@@ -29,6 +33,7 @@ export function createPatientExtrasManager({
   onUpdated = () => {},
   showToast = () => {},
   maxEntries = 40,
+  fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
 }) {
   const { ACTIONS, ERROR_CODES } = clinical;
   const cache = new LruCache(maxEntries);
@@ -124,11 +129,15 @@ export function createPatientExtrasManager({
   }
 
   /**
+   * Resolves the short-lived signed HTTPS link of an attachment (never cached:
+   * the SAS token expires).
    * @param {any} doc
    * @param {number | Record<string, any> | null} [fallback]
+   * @returns {Promise<{ ok: boolean, url?: string, error?: string, sessionExpired?: boolean }>}
    */
-  async function openAttachment(doc, fallback = 0) {
-    if (!doc || !doc.pathAzure || doc.restricted) return false;
+  async function resolveAttachmentUrl(doc, fallback = 0) {
+    const failure = "No se pudo abrir el documento adjunto.";
+    if (!doc || !doc.pathAzure || doc.restricted) return { ok: false, error: failure };
     const session = typeof getSession === "function" ? getSession() : null;
     /** @type {any} */
     const fallbackObj = fallback && typeof fallback === "object" ? fallback : null;
@@ -139,7 +148,6 @@ export function createPatientExtrasManager({
     const resolvedPatientId = Number(
       doc.idUsuario || fallbackPatientId || cachedExtras?.idUsuario || 0
     );
-    showToast(`Abriendo ${doc.fileName || "adjunto"}…`);
     try {
       const res = await callBridge({
         action: ACTIONS.RESOLVE_ATTACHMENT_URL,
@@ -153,17 +161,57 @@ export function createPatientExtrasManager({
       if (!res || !res.ok || !res.url) {
         if (res?.code === ERROR_CODES.SESSION_EXPIRED) {
           onSessionExpired(res.error);
-          return false;
+          return { ok: false, error: res.error || failure, sessionExpired: true };
         }
-        showToast((res && res.error) || "No se pudo abrir el documento adjunto.");
-        return false;
+        return { ok: false, error: (res && res.error) || failure };
       }
-      openUrl(res.url);
-      return true;
+      return { ok: true, url: res.url };
     } catch {
-      showToast("No se pudo abrir el documento adjunto.");
+      return { ok: false, error: failure };
+    }
+  }
+
+  /**
+   * @param {any} doc
+   * @param {number | Record<string, any> | null} [fallback]
+   */
+  async function openAttachment(doc, fallback = 0) {
+    if (!doc || !doc.pathAzure || doc.restricted) return false;
+    showToast(`Abriendo ${doc.fileName || "adjunto"}…`);
+    const res = await resolveAttachmentUrl(doc, fallback);
+    if (!res.ok || !res.url) {
+      if (!res.sessionExpired) showToast(res.error || "No se pudo abrir el documento adjunto.");
       return false;
     }
+    openUrl(res.url);
+    return true;
+  }
+
+  /**
+   * Resolves an attachment for in-panel preview or PDF joining. Its bytes are read
+   * straight from the signed link when the storage service allows it; otherwise
+   * `blob` is `null` and the caller embeds or opens `url` instead.
+   * @param {any} doc
+   * @param {number | Record<string, any> | null} [fallback]
+   * @returns {Promise<{ ok: boolean, url?: string, blob?: Blob | null, error?: string }>}
+   */
+  async function loadAttachment(doc, fallback = 0) {
+    const res = await resolveAttachmentUrl(doc, fallback);
+    if (!res.ok || !res.url) return { ok: false, error: res.error };
+    /** @type {Blob | null} */
+    let blob = null;
+    if (typeof fetchImpl === "function") {
+      try {
+        const response = await fetchImpl(res.url, { credentials: "omit", cache: "no-store" });
+        if (response.ok) {
+          const candidate = await response.blob();
+          if (candidate.size > 0 && candidate.size <= MAX_ATTACHMENT_BYTES) blob = candidate;
+        }
+      } catch {
+        // Cross-origin read not allowed for this storage account: fall back to the link.
+      }
+    }
+    return { ok: true, url: res.url, blob };
   }
 
   return {
@@ -172,6 +220,8 @@ export function createPatientExtrasManager({
     isLoading,
     load,
     openAttachment,
+    resolveAttachmentUrl,
+    loadAttachment,
     clear,
   };
 }

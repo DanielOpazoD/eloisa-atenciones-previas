@@ -1,0 +1,123 @@
+/* Print & export suite: per-section printer menus, joined-PDF menus, in-panel
+   attachment preview with previous/next, full-record export dialog. */
+
+/* Section printer menu (Recetas, Indicaciones, Exámenes, Adjuntos) */
+.section-print-wrap {
+  flex-shrink: 0;
+}
+
+.section-print-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+.section-print-trigger[aria-expanded="true"] {
+  opacity: 1;
+  border-color: var(--teal-600);
+  background: var(--teal-600);
+  color: var(--white);
+}
+
+/* The section header is uppercase + tracked; the menu reads as normal text. */
+.section-print-menu,
+.syslab-pdf-menu {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.attach-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* SYSLAB "PDF unido" menu next to the order count */
+.syslab-toolbar-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chip-btn.syslab-pdf-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+}
+
+.syslab-pdf-menu {
+  left: 0;
+  right: auto;
+}
+
+/* Viewer: previous / next across a multi-document set */
+.pdf-doc-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-700);
+  cursor: pointer;
+}
+
+.pdf-doc-nav:hover:not(:disabled) {
+  border-color: var(--teal-600);
+  color: var(--teal-700);
+}
+
+.pdf-doc-nav:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pdf-doc-count {
+  align-self: center;
+  min-width: 34px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--slate-600);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Viewer: image attachments */
+.pdf-image-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+  background: var(--pdf-backdrop);
+  text-align: center;
+}
+
+.pdf-image {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+}
+
+/* Neutral notice (file type without in-panel preview), not an error */
+.inline-error.is-notice {
+  background: var(--slate-100);
+  color: var(--slate-700);
+}
+
+.inline-error.is-notice .pdf-retry-btn {
+  border-color: var(--teal-600);
+  color: var(--teal-700);
+}
+
+.inline-error.is-notice .pdf-retry-btn:hover {
+  background: var(--teal-600);
+  color: var(--white);
+}

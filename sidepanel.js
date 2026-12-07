@@ -28,6 +28,8 @@ import { createListView } from "./ui/list-view.js";
 import { createDetailView } from "./ui/detail-view.js";
 import { createFilterBar } from "./ui/filter-bar.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
+import { createPdfBundler } from "./ui/pdf-bundle.js";
+import { createExportActions } from "./ui/export-actions.js";
 import { createModalRegistry } from "./ui/modal-registry.js";
 import { createPrintController } from "./ui/print-document.js";
 import { createSessionCache } from "./ui/session-cache.js";
@@ -150,6 +152,8 @@ const dom = {
   pdfLoading: $("pdfLoading"),
   pdfError: $("pdfError"),
   pdfFrame: $("pdfFrame"),
+  pdfImageWrap: $("pdfImageWrap"),
+  pdfImage: $("pdfImage"),
   btnPdfPrint: $("btnPdfPrint"),
   btnPdfDownload: $("btnPdfDownload"),
   btnPdfNewTab: $("btnPdfNewTab"),
@@ -246,7 +250,11 @@ const pdfViewer = createPdfViewer({
   loadPdfLib,
   addAutoPrintActionToPdf: C.addAutoPrintActionToPdf,
   getAssetUrl: getExtensionAssetUrl,
+  loadAttachment: (doc, context) => patientExtras.loadAttachment(doc, context),
+  detectBinaryKind: C.detectBinaryKind,
 });
+
+const pdfBundler = createPdfBundler({ pdfViewer, loadPdfLib, clinical: C });
 
 const patientExtras = createPatientExtrasManager({
   LruCache,
@@ -305,6 +313,7 @@ const modalRegistry = createModalRegistry({
   clinical: C,
   LruCache,
   pdfViewer,
+  pdfBundler,
   patientExtras,
   computeClinicianScope,
   callEloisaBridge,
@@ -345,6 +354,8 @@ const printController = createPrintController({
   clinical: C,
   onSessionExpired: (msg) => handleSessionLost(msg),
 });
+
+const exportActions = createExportActions({ pdfViewer, pdfBundler, printController, clinical: C });
 
 const commandPalette = createCommandPalette({
   modalEl: dom.commandPaletteModal,
@@ -402,6 +413,7 @@ const detailView = createDetailView({
     onCopy: copyWithToast,
     onOpenHistory: openPatientFullHistory,
     onPrintOption: printController.handlePrintOption,
+    exportActions,
     onClinicalAction: handleClinicalAction,
     onOpenDoc: (doc, actionMode) => {
       if (actionMode === "download") pdfViewer.downloadDoc(doc);

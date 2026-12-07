@@ -253,13 +253,31 @@ function collectConsolidatedAntecedentes(attentions, clinical) {
 }
 
 function buildSectionBlock(doc, label, contentNodes) {
-  return node(doc, "div", "sec", null, [
+  const block = node(doc, "div", "sec", null, [
     node(doc, "div", "sec-label", label),
     ...contentNodes,
   ]);
+  block.setAttribute("data-sec", label);
+  return block;
 }
 
-function buildEncounterCard(doc, att, clinical) {
+/**
+ * Printable section labels per reader section (`data-section-kind`), used by the
+ * per-section printer menu to print only that part of an encounter.
+ */
+export const PRINT_SECTION_LABELS = Object.freeze({
+  rx: ["Recetas"],
+  plan: ["Indicaciones y controles", "Interconsultas emitidas"],
+  exams: ["Exámenes y pruebas diagnósticas"],
+});
+
+/**
+ * @param {Document} doc
+ * @param {any} att
+ * @param {any} clinical
+ * @param {string[] | null} [onlySections] printable labels to keep; `null` keeps all
+ */
+function buildEncounterCard(doc, att, clinical, onlySections = null) {
   const providerText = (att.funcionarios || [])
     .map((f) => (f.instrumento ? `${f.nombre} (${f.instrumento})` : f.nombre))
     .join(", ");
@@ -407,13 +425,16 @@ function buildEncounterCard(doc, att, clinical) {
     );
   }
 
-  if (!sections.length) {
-    sections.push(node(doc, "div", "enc-provider", "Sin texto clínico adicional registrado."));
+  const shown = onlySections
+    ? sections.filter((block) => onlySections.includes(block.getAttribute("data-sec")))
+    : sections;
+  if (!shown.length) {
+    shown.push(node(doc, "div", "enc-provider", "Sin texto clínico adicional registrado."));
   }
 
   return node(doc, "article", "enc-card", null, [
     head,
-    node(doc, "div", "enc-body", null, sections),
+    node(doc, "div", "enc-body", null, shown),
   ]);
 }
 
@@ -430,6 +451,7 @@ function buildEncounterCard(doc, att, clinical) {
  *   nodeName?: string,
  *   doctorName?: string,
  *   generatedAt?: string,
+ *   onlySections?: string[] | null,
  * }} opts
  */
 export function populatePrintableClinicalDocument({
@@ -442,6 +464,7 @@ export function populatePrintableClinicalDocument({
   nodeName = "Hospital Hanga Roa",
   doctorName = "",
   generatedAt = "",
+  onlySections = null,
 }) {
   const list = Array.isArray(attentions) ? attentions : [];
 
@@ -541,7 +564,7 @@ export function populatePrintableClinicalDocument({
   }
 
   const summaryBox =
-    antRows.length > 0
+    antRows.length > 0 && !onlySections
       ? node(doc, "section", "summary-box", null, [
           node(doc, "h2", "summary-title", "Antecedentes consolidados"),
           ...antRows,
@@ -550,7 +573,7 @@ export function populatePrintableClinicalDocument({
 
   const encounterNodes =
     list.length > 0
-      ? list.map((att) => buildEncounterCard(doc, att, clinical))
+      ? list.map((att) => buildEncounterCard(doc, att, clinical, onlySections))
       : [node(doc, "div", "empty-msg", "No se encontraron atenciones para imprimir.")];
 
   const sheet = node(doc, "main", "sheet", null, [
@@ -708,5 +731,40 @@ export function createPrintController({
     });
   }
 
-  return { handlePrintOption };
+  /**
+   * Prints one reader section (Recetas, Indicaciones, Exámenes) of a single encounter
+   * as a formatted A4 sheet, without the rest of the clinical text.
+   * @param {any} att
+   * @param {keyof typeof PRINT_SECTION_LABELS} kind
+   */
+  function printSection(att, kind) {
+    const labels = PRINT_SECTION_LABELS[kind];
+    if (!att || !labels) return false;
+    const { state } = store;
+    const title = labels[0];
+    const html = buildHtml({
+      title,
+      subtitle: [att.fechaDisplay, att.tipoDeAtencion].filter(Boolean).join(" · "),
+      patient: {
+        patientName: att.patientName,
+        rutFormatted: att.rutFormatted,
+        ageText: att.ageText,
+        sexLabel: att.sexLabel,
+      },
+      attentions: [att],
+      clinical,
+      nodeName: state.session?.nodeName || "Hospital Hanga Roa",
+      doctorName: state.session?.doctorName || "",
+      generatedAt: clinical.formatDisplayDateTime(new Date()),
+      onlySections: [...labels],
+    });
+    pdfViewer.openHtmlString({
+      html,
+      title: `${title} · ${att.patientName}`,
+      fileName: `${clinical.sanitizeFilePart(title)}_${clinical.sanitizeFilePart(att.patientName || "paciente")}.html`,
+    });
+    return true;
+  }
+
+  return { handlePrintOption, printSection };
 }
