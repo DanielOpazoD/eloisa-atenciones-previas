@@ -19,6 +19,16 @@
   const activePatient = { name: "Paciente Sintetico Activo", rutRaw: "111111111" };
   const benchCount = Math.max(0, Number(query.get("bench") || 0));
 
+  // Avoid real cold-profile LevelDB/IndexedDB disk I/O racing Chrome's --virtual-time-budget
+  // on busy CI VMs: the real Side Panel handles unavailable IndexedDB gracefully in RAM.
+  if (benchCount > 0) {
+    try {
+      Object.defineProperty(window, "indexedDB", { value: undefined, configurable: true });
+    } catch {
+      // ignore if non-configurable
+    }
+  }
+
   function buildBenchAttentions(count) {
     const diagnoses = [
       { DescripcionClasificacion: "I10 Hipertensión esencial", DescripcionDiagnostico: "HTA controlada" },
@@ -223,20 +233,9 @@
         if (!done && runBenchIfReady()) finish();
       });
       obs.observe(target, { childList: true, characterData: true, subtree: true });
-      // Keep Chrome virtual-time alive across real async boot I/O (IndexedDB/storage),
-      // stopping immediately once runBenchIfReady() succeeds.
-      const keepAlive = () => {
-        if (done) return;
-        if (runBenchIfReady()) {
-          finish();
-          return;
-        }
-        ticks += 1;
-        if (ticks < 45) {
-          timerId = setTimeout(keepAlive, 200);
-        }
-      };
-      timerId = setTimeout(keepAlive, 200);
+      timerId = setTimeout(() => {
+        if (!done && runBenchIfReady()) finish();
+      }, 4000);
     };
 
     if (document.readyState === "loading") {
