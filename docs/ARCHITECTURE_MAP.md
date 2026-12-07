@@ -12,7 +12,7 @@ Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas
 flowchart TB
   subgraph ELOISA["Pestaña Eloísa (Same-Origin · Classic IIFE)"]
     DOMBASE["inpage/dom.js\nHelpers React-safe · 1 único MutationObserver\nSelectores canónicos Eloísa · Toast compartido"]
-    CS["content.js + inpage/rayen-dom-reader.js + inpage/rayen-action-handlers.js\nPuente autenticado (token confinado) · lectura DOM · 15 handlers RPC Rayen"]
+    CS["content.js + inpage/rayen-dom-reader.js + inpage/rayen-{action,write}-handlers.js\nPuente autenticado (token confinado) · lectura DOM · 15 handlers RPC Rayen"]
     INP["Módulos in-page (1 archivo por flujo)\ninpage/recipe-copier.js (+ recipe-form-driver) · diagnosis-copier.js · clinical-accelerators.js\ninpage/encounter-ux.js · agenda-ux.js\n+ eloisa-compat.css · eloisa-inpage.css"]
     DOMBASE --> CS
     DOMBASE --> INP
@@ -53,7 +53,8 @@ flowchart TB
 ├── inpage/                  # Capa in-page dentro de Eloísa (1 archivo por flujo + 1 MutationObserver compartido):
 │   ├── dom.js               # Helpers XSS-safe, setters React, observador DOM único, selectores Eloísa y toast compartido
 │   ├── rayen-dom-reader.js  # Lector no invasivo del DOM de Eloísa (Pacientes citados, paciente activo)
-│   ├── rayen-action-handlers.js # Acciones RPC autenticadas del puente (historial, citas, catálogos previos, adjuntos, anamnesis)
+│   ├── rayen-write-handlers.js # Las únicas acciones que escriben en Eloísa: lectura fresca y PUT de anamnesis (single-flight, 409)
+│   ├── rayen-action-handlers.js # Acciones RPC de lectura del puente (historial, citas, catálogos previos, adjuntos) + las de escritura
 │   ├── recipe-form-driver.js # Escribe un fármaco en los cajones oficiales de receta de Eloísa (nunca guarda)
 │   ├── recipe-copier.js     # Selector de recetas previas («Copiar receta previa») sobre el driver
 │   ├── diagnosis-copier.js  # Copiar diagnósticos previos (CIE-10) en el formulario oficial de Eloísa
