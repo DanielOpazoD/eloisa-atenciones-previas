@@ -120,9 +120,49 @@ function makeSources(overrides = {}) {
     },
     fetchMmradReport: async () => ({ ok: false }),
     fetchMmradPdf: async () => ({ ok: true, base64: Buffer.from("%PDF-mmrad").toString("base64") }),
+    hasExalabPermission: async () => true,
+    exalabClient: makeExalabClient(calls),
+    now: () => new Date(2026, 11, 6),
     ...overrides,
   });
   return { sources, calls };
+}
+
+class FakeExalabError extends Error {}
+const exalabFolio = (id, date, exams) => ({
+  id,
+  rut: "12345678-5",
+  date,
+  time: "08:30:00",
+  laboratory: "Laboratorio Sintetico",
+  exams,
+  source: `https://localhost/web_ssmo/proactive/getexamen.php?id=${id}`,
+});
+
+/** Synthetic Exalab portal: two folios, the older one fails the PDF identity check. */
+function makeExalabClient(calls, { session = true } = {}) {
+  const folios = [exalabFolio("1002", "2026-12-01", "HEMOGRAMA, CREATININA"), exalabFolio("1001", "2024-03-10", "PERFIL LIPIDICO")];
+  const needSession = () => {
+    if (!session) throw new FakeExalabError("Abre Exalab e ingresa con ClaveÚnica en este perfil de Chrome.");
+  };
+  return {
+    exalabRut: (value) => (String(value || "").replace(/[^0-9kK]/g, "") === "123456785" ? "12345678-5" : ""),
+    exalabErrorMessage: (error) => (error instanceof FakeExalabError ? error.message : "No se pudo completar la consulta."),
+    checkExalabSession: async () => {
+      calls.push(["exalab-session"]);
+      needSession();
+    },
+    searchExalab: async ({ rut, from, to }) => {
+      calls.push(["exalab-search", rut, from, to]);
+      needSession();
+      return folios.filter((folio) => folio.date >= from && folio.date <= to);
+    },
+    fetchExalabReport: async ({ exam, rut }) => {
+      calls.push(["exalab-pdf", exam.id, rut]);
+      if (exam.id === "1001") throw new FakeExalabError("El RUT del listado o del PDF no coincide con el paciente seleccionado.");
+      return { bytes: new TextEncoder().encode("%PDF-exalab"), text: "Hemoglobina 10.2 g/dL" };
+    },
+  };
 }
 
 test("record export period, selection and encounter filter are deterministic", () => {
@@ -356,6 +396,7 @@ test("collectRecordExport gathers every selected source and reports what was lef
     "Interconsultas",
     "Órdenes de examen",
     "Laboratorio",
+    "Laboratorio Exalab",
     "Informes de imágenes",
     "Archivos adjuntos",
   ]);
@@ -363,7 +404,7 @@ test("collectRecordExport gathers every selected source and reports what was lef
   assert.equal(collected.items.filter((item) => item.group === "Laboratorio").length, 2);
   const facts = Object.fromEntries(collected.cover.facts);
   assert.equal(facts["Atenciones en el período"], "3");
-  assert.match(facts.Incluye, /Laboratorio, Informes de imágenes, Archivos adjuntos$/);
+  assert.match(facts.Incluye, /Laboratorio, Laboratorio Exalab, Informes de imágenes, Archivos adjuntos$/);
   assert.equal(facts["Emitido por"], "Dr. Sintetico");
   assert.ok(progress.some((text) => /SYSLAB/.test(text)));
 
@@ -404,6 +445,96 @@ test("collectRecordExport gathers every selected source and reports what was lef
       }),
     /Sesión expirada/
   );
+});
+
+test("full record includes Exalab folios with their identity check, by period, and explains when Exalab is not ready", async () => {
+  const history = makeHistory();
+  const att = history[0];
+  const base = {
+    att,
+    selection: ["exalab"],
+    clinical,
+    loadHistory: async () => ({ ok: true, attentions: history }),
+    fetchDocBytes: async () => new Uint8Array([1]),
+    loadExtras: async () => null,
+  };
+  const now = new Date(2026, 11, 6).getTime();
+
+  // Whole record: both folios, newest first, described for the index.
+  const all = makeSources();
+  const progress = [];
+  const whole = await collectRecordExport({
+    ...base,
+    period: clinical.resolveRecordExportPeriod("all", now),
+    clinicalSources: all.sources,
+    setProgress: (text) => progress.push(text),
+  });
+  assert.ok(progress.some((text) => /Exalab/.test(text)));
+  assert.deepEqual(
+    whole.items.map((item) => [item.group, item.label, item.detail]),
+    [
+      ["Laboratorio Exalab", "Folio 1002 · HEMOGRAMA, CREATININA", "01-12-2026 · Laboratorio Sintetico"],
+      ["Laboratorio Exalab", "Folio 1001 · PERFIL LIPIDICO", "10-03-2024 · Laboratorio Sintetico"],
+    ]
+  );
+  assert.equal(Object.fromEntries(whole.cover.facts).Incluye, "Laboratorio Exalab");
+  assert.deepEqual(all.calls.at(-1), ["exalab-search", "12345678-5", "2000-01-01", "2026-12-06"]);
+
+  // Nothing is downloaded while planning; each PDF is verified against the attention's RUN when loaded.
+  assert.equal(all.calls.some(([kind]) => kind === "exalab-pdf"), false);
+  const bytes = await whole.items[0].load();
+  assert.equal(new TextDecoder().decode(bytes), "%PDF-exalab");
+  assert.deepEqual(all.calls.at(-1), ["exalab-pdf", "1002", "12345678-5"]);
+  // A folio that fails the identity check is refused: the bundler lists it as omitted.
+  await assert.rejects(() => whole.items[1].load(), /no coincide con el paciente/);
+
+  // Last year: only the folio inside the period is asked for.
+  const year = makeSources();
+  const recent = await collectRecordExport({
+    ...base,
+    period: clinical.resolveRecordExportPeriod("1y", now),
+    clinicalSources: year.sources,
+  });
+  assert.deepEqual(recent.items.map((item) => item.label), ["Folio 1002 · HEMOGRAMA, CREATININA"]);
+  assert.deepEqual(year.calls.at(-1), ["exalab-search", "12345678-5", "2025-12-06", "2026-12-06"]);
+
+  // More folios than the cap: the newest are kept and the cover says so.
+  const many = Array.from({ length: 12 }, (_, i) => exalabFolio(String(2000 + i), "2026-11-01", "ORINA COMPLETA"));
+  const crowded = makeSources({ exalabClient: { ...makeExalabClient([]), searchExalab: async () => many } });
+  const capped = await collectRecordExport({
+    ...base,
+    period: clinical.resolveRecordExportPeriod("all", now),
+    clinicalSources: crowded.sources,
+  });
+  assert.equal(capped.items.length, clinical.RECORD_EXPORT_LIMITS.exalab);
+  assert.ok(capped.cover.notes.some((note) => /^Laboratorio Exalab: se incluyeron los 10 más recientes de 12/.test(note)));
+
+  // Not ready: no permission never touches the portal; no session is explained on the cover.
+  const denied = makeSources({ hasExalabPermission: async () => false });
+  assert.match((await denied.sources.checkExalabAccess()).reason, /sin permiso/);
+  const without = await collectRecordExport({
+    ...base,
+    period: clinical.resolveRecordExportPeriod("all", now),
+    clinicalSources: denied.sources,
+  });
+  assert.deepEqual(without.items, []);
+  assert.ok(without.cover.notes.some((note) => /^Laboratorio Exalab no incluido: Exalab sin permiso/.test(note)));
+  assert.equal(denied.calls.some(([kind]) => String(kind).startsWith("exalab")), false);
+
+  const loggedOutCalls = [];
+  const loggedOut = makeSources({ exalabClient: makeExalabClient(loggedOutCalls, { session: false }) });
+  assert.match((await loggedOut.sources.checkExalabAccess()).reason, /ClaveÚnica/);
+  assert.deepEqual(loggedOutCalls, [["exalab-session"]], "the readiness probe names no patient");
+  const noSession = await collectRecordExport({
+    ...base,
+    period: clinical.resolveRecordExportPeriod("all", now),
+    clinicalSources: loggedOut.sources,
+  });
+  assert.ok(noSession.cover.notes.some((note) => /^Laboratorio Exalab no incluido: Abre Exalab e ingresa con ClaveÚnica/.test(note)));
+  assert.equal((await makeSources().sources.checkExalabAccess()).ok, true);
+
+  assert.deepEqual(clinical.describeExalabFolio({ id: "7", date: "", exams: "", laboratory: "" }), { label: "Folio 7", detail: "" });
+  assert.equal(clinical.describeExalabFolio({ id: "8", exams: "A".repeat(80) }).label.length, "Folio 8 · ".length + 60);
 });
 
 test("fetchFullPatientHistory normalizes history rows as document-hydrated encounters", async () => {
@@ -478,13 +609,17 @@ test("record export dialog toggles sources, disables unavailable ones and genera
   assert.equal(modalEl.querySelector('[data-record-source="laboratorio"]').disabled, false);
   assert.equal(modalEl.querySelector('[data-record-source="imagenes"]').disabled, true);
   assert.match(collectText(modalEl), /MMRAD sin permiso de acceso/);
+  const exalabBox = modalEl.querySelector('[data-record-source="exalab"]');
+  assert.deepEqual([exalabBox.disabled, exalabBox.checked], [false, true], "Exalab is offered and ticked once its session answers");
+  assert.match(collectText(modalEl), /Laboratorio Exalab/);
+  assert.match(collectText(modalEl), /10 folios de Exalab/);
 
   const periodChip = modalEl.querySelector('[data-record-period="all"]');
   assert.equal(periodChip.getAttribute("aria-pressed"), "false");
   periodChip.click();
   assert.equal(modalEl.querySelector('[data-record-period="all"]').getAttribute("aria-pressed"), "true");
 
-  for (const id of ["evoluciones", "ordenes", "interconsultas", "examenes", "laboratorio", "adjuntos"]) {
+  for (const id of ["evoluciones", "ordenes", "interconsultas", "examenes", "laboratorio", "exalab", "adjuntos"]) {
     const box = modalEl.querySelector(`[data-record-source="${id}"]`);
     box.checked = false;
     box.dispatch("change");

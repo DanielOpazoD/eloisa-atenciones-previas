@@ -41,7 +41,7 @@
    - [ ] Si la pestaña pasa brevemente a *Offline* (DevTools → Network → Offline) y vuelve a *Online*, el panel avisa sin congelarse y reconecta automáticamente al volver la red.
 
 8. **Impresión, exportación y fuentes de IA (`v6.4.0`)**
-   - [ ] **Impresora `▾` → Ficha completa en un PDF…**: genera con *Último año* y confirma portada, índice, páginas numeradas y que los documentos oficiales de Eloísa se leen completos. Si SYSLAB o MMRAD no están autorizados, sus casillas deben aparecer desactivadas con el motivo.
+   - [ ] **Impresora `▾` → Ficha completa en un PDF…**: genera con *Último año* y confirma portada, índice, páginas numeradas y que los documentos oficiales de Eloísa se leen completos. Si SYSLAB o MMRAD no están autorizados, sus casillas deben aparecer desactivadas con el motivo. Con Exalab autorizado y la sesión de ClaveÚnica abierta, la casilla **Laboratorio Exalab** queda marcada y el PDF incluye sus folios; sin sesión aparece desactivada con el motivo.
    - [ ] En el visor, usa la impresora pequeña de *Recetas* o *Exámenes* (texto de la sección y documentos unidos) y la de *Adjuntos*: la **vista previa en el panel** debe mostrar el PDF o la imagen con anterior/siguiente; anota si algún adjunto solo abre por enlace (sin imprimir ni descargar).
    - [ ] En *Resultados Lab SYSLAB* prueba **PDF unido `▾`** (visibles y solo alteradas) y, en *Exalab SSMO*, **PDF unido (N)**.
    - [ ] En **Resumen clínico**, pulsa **Informe de derivación** y confirma que cabe en una página y que los datos coinciden con el resumen.
