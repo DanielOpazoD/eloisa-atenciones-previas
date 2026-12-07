@@ -1,89 +1,26 @@
 /**
- * MMRAD Radiology Images & Reports Modal (`ris.mmrad.cl` + Visualizador Universitas).
- * - Uses the clinician's own live Chrome session via optional_host_permissions (zero stored passwords).
- * - Displays patient radiology studies, expands structured reports (`Hallazgos`/`Impresión`) with
- *   1-click HHR clinical note copy, opens official PDFs in `pdfViewer`, opens Universitas Visor in
- *   a full browser tab, and supports sequential mistyped check-digit rescue verified by patient name.
- * - Bounded in-memory RAM cache purged on logout/clinician switch.
+ * MMRAD Radiology Images & Reports Modal controller (`ris.mmrad.cl` + Visualizador Universitas).
+ * - Uses the clinician's own live browser session via optional host permissions (zero stored passwords).
+ * - Owns search/report/PDF orchestration, sequential check-digit rescue, and bounded RAM caches.
+ * - Pure DOM view rendering lives in `ui/mmrad-results-view.js`.
  */
-import { el, svgIcon, createFocusRestorer } from "./dom.js";
+import { createFocusRestorer } from "./dom.js";
 import { base64ToUint8Array, sanitizeDownloadFileName } from "./binary.js";
-import {
-  MMRAD_HOME_URL,
-  MMRAD_DASHBOARD_URL,
-  isReportedCtModality,
-  cleanRutForMmrad,
-  buildMMRADReportClipboardText,
-  getMmradCtReportItems,
-} from "../lib/clinical/mmrad.js";
+import { cleanRutForMmrad } from "../lib/clinical/mmrad.js";
 import Contracts from "../lib/clinical/contracts.js";
+import {
+  buildMmradHeader,
+  buildMmradBody,
+  getMmradModalityGroup,
+  shouldShowMmradEstado,
+} from "./mmrad-results-view.js";
+
+export { getMmradModalityGroup, shouldShowMmradEstado };
 
 const { ERROR_CODES } = Contracts;
 
 function sanitizeFileName(raw) {
   return sanitizeDownloadFileName(raw, "informe_mmrad");
-}
-
-function modalityTone(mod) {
-  const m = String(mod || "").trim().toUpperCase();
-  if (m === "CT" || m === "TC" || m === "TAC") return "badge-teal";
-  if (m === "MR" || m === "RM") return "badge-blue";
-  if (m === "US" || m === "ECO") return "badge-amber";
-  return "badge-slate";
-}
-
-/**
- * Classifies an MMRAD study into its canonical tab (`CT`, `CR`, `US`, or `OTHER`).
- * Digital/conventional radiography (`CR`, `DX`, `RX`, `RG`) groups under `CR`,
- * and ultrasound (`US`, `ECO`) groups under `US`.
- * @param {any} exam
- * @returns {"CT" | "CR" | "US" | "OTHER"}
- */
-export function getMmradModalityGroup(exam) {
-  if (!exam) return "OTHER";
-  if (isReportedCtModality(exam.mod, exam.nombre_examen)) return "CT";
-  const m = String(exam.mod || "").trim().toUpperCase();
-  if (m === "CR" || m === "DX" || m === "RX" || m === "RG") return "CR";
-  if (m === "US" || m === "ECO") return "US";
-  const name = String(exam.nombre_examen || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toUpperCase();
-  if (/\b(?:ECO(?:GRAFIA|TOMOGRAFIA)?|ULTRASONIDO|DOPPLER)\b/.test(name)) return "US";
-  if (/\b(?:RADIOGRAFIA|RX)\b/.test(name)) return "CR";
-  return "OTHER";
-}
-
-/**
- * Plain X-rays (`CR`/`DX`) and ultrasounds (`US`) are never reported in MMRAD at HHR,
- * so "Por Informar" / "Pendiente" status badges are suppressed on those modalities.
- * @param {any} exam
- * @returns {boolean}
- */
-export function shouldShowMmradEstado(exam) {
-  const raw = String(exam?.estado || "").trim();
-  if (!raw) return false;
-  const group = getMmradModalityGroup(exam);
-  if (group === "CR" || group === "US") {
-    const norm = raw
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
-    if (/(?:por\s*informar|sin\s*informar|pendiente(?:\s+de\s+informe)?|no\s*informado)/.test(norm)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function estadoBadgeTone(exam) {
-  const norm = String(exam?.estado || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-  if (/\b(?:validado|informado|firmado)\b/.test(norm)) return "badge-teal";
-  if (/(?:por\s*informar|pendiente)/.test(norm)) return "badge-amber";
-  return "badge-slate";
 }
 
 /**
@@ -362,472 +299,51 @@ export function createMmradModal({
     }
   }
 
-  function buildHeader() {
-    const subParts = [
-      currentPatientName ? clinical.formatShortPatientName(currentPatientName) : "",
-      currentRut ? clinical.formatRut(currentRut) : "",
-    ].filter(Boolean);
-
-    return el("div", { className: "order-modal-bar" }, [
-      el("button", {
-        className: "pdf-btn back-nav-btn",
-        type: "button",
-        dataset: { mmradAction: "close" },
-        title: "Volver a la vista anterior (Esc)",
-        iconText: ["arrowLeft", "Volver"],
-        onClick: close,
-      }),
-      el("div", { className: "order-modal-title-wrap" }, [
-        el("span", { className: "order-modal-icon" }, [svgIcon("xray", 13)]),
-        el("span", { className: "order-modal-title", text: "Imágenes MMRAD" }),
-        subParts.length > 0 &&
-          el("span", {
-            className: "order-count-pill phi",
-            title: subParts.join(" · "),
-            text: subParts.join(" · "),
-          }),
-      ]),
-      el("div", { className: "mmrad-bar-actions" }, [
-        el("button", {
-          className: "pdf-btn",
-          type: "button",
-          disabled: loading || altDvLoading,
-          dataset: { mmradAction: "refresh" },
-          title: "Actualizar estudios desde MMRAD",
-          "aria-label": "Actualizar estudios desde MMRAD",
-          icon: "refresh",
-          onClick: () => runSearch({ forceRefresh: true, includeAltDv: altDvSearched }),
-        }),
-        el("button", {
-          className: "pdf-btn",
-          type: "button",
-          dataset: { mmradAction: "open-portal" },
-          title: "Abrir portal RIS MMRAD en pestaña nueva",
-          iconText: ["external", "RIS", 10, true],
-          onClick: () => openExternalUrl(MMRAD_DASHBOARD_URL),
-        }),
-      ]),
-    ]);
+  function buildViewSnapshot() {
+    return {
+      clinical,
+      currentPatientName,
+      currentRut,
+      loading,
+      altDvLoading,
+      altDvSearched,
+      altDvPartial,
+      needsPermission,
+      needsLogin,
+      errorMsg,
+      filterText,
+      activeModalityTab,
+      exams,
+      expandedReportKeys,
+      loadingReportKeys,
+      loadingPdfKeys,
+      reportErrors,
+      reportCache,
+      canSendToAnamnesis: canSendToAnamnesis(),
+    };
   }
 
-  function buildReportCard(exam, reportItem) {
-    const k = reportItem.key;
-    if (!expandedReportKeys.has(k)) return null;
-
-    if (loadingReportKeys.has(k)) {
-      return el("div", { className: "mmrad-report-box" }, [
-        el("div", { className: "mmrad-inline-loading" }, [
-          el("span", { className: "spinner spinner-xs" }),
-          el("span", { text: "Leyendo informe estructurado desde MMRAD…" }),
-        ]),
-      ]);
-    }
-
-    const err = reportErrors.get(k);
-    if (err) {
-      return el("div", { className: "mmrad-report-box inline-error", text: err });
-    }
-
-    const report = reportItem.preloadedReport || reportCache.get(k);
-    if (!report) {
-      return el("div", {
-        className: "mmrad-report-box mmrad-empty-note",
-        text: "Informe HTML no disponible aún para este estudio.",
-      });
-    }
-
-    const reportLabel = reportItem.label || exam.nombre_examen;
-    const copyText = buildMMRADReportClipboardText({
-      examName: reportLabel,
-      examDate: exam.fecha_examen,
-      title: report.title,
-      findings: report.findings,
-      impression: report.impression,
-      rawText: report.rawText,
-    });
-
-    const blocks = [];
-    if (report.technique) {
-      blocks.push(
-        el("div", { className: "mmrad-report-sec" }, [
-          el("span", { className: "mmrad-report-label", text: "Técnica" }),
-          el("p", { className: "mmrad-report-prose phi", text: report.technique }),
-        ])
-      );
-    }
-    if (report.findings) {
-      blocks.push(
-        el("div", { className: "mmrad-report-sec" }, [
-          el("span", { className: "mmrad-report-label", text: "Hallazgos" }),
-          el("p", { className: "mmrad-report-prose phi", text: report.findings }),
-        ])
-      );
-    }
-    if (report.impression) {
-      blocks.push(
-        el("div", { className: "mmrad-report-sec is-impression" }, [
-          el("span", { className: "mmrad-report-label", text: "Impresión" }),
-          el("p", { className: "mmrad-report-prose phi", text: report.impression }),
-        ])
-      );
-    }
-    if (!blocks.length && report.rawText) {
-      blocks.push(el("p", { className: "mmrad-report-prose phi", text: report.rawText }));
-    }
-
-    return el("div", { className: "mmrad-report-box", dataset: { mmradReport: "1" } }, [
-      el("div", { className: "mmrad-report-head" }, [
-        el("span", { className: "mmrad-report-title phi", text: report.title || reportLabel }),
-        el("div", { className: "mmrad-bar-actions" }, [
-          copyText &&
-            el("button", {
-              className: "rx-row-copy-btn",
-              type: "button",
-              dataset: { mmradAction: "copy-report" },
-              iconText: ["copy", "Copiar informe", 10],
-              onClick: () => onCopy(copyText, "Informe radiológico copiado (formato ficha)"),
-            }),
-          copyText &&
-            canSendToAnamnesis() &&
-            el("button", {
-              className: "syslab-mini-btn is-accent",
-              type: "button",
-              dataset: { mmradAction: "send-anamnesis" },
-              title: "Llevar este informe al editor de Anamnesis abierta en Eloísa",
-              iconText: ["edit", "A Anamnesis", 10],
-              onClick: () => onSendToAnamnesisEditor?.(currentAtt, copyText, "Informe MMRAD"),
-            }),
-        ]),
-      ]),
-      ...blocks,
-    ]);
-  }
-
-  function buildExamCard(exam) {
-    const isUniversitas = Boolean(exam.dicom_url && exam.dicom_url.includes("abrirestudio"));
-    const ctReports = getMmradCtReportItems(exam);
-    const hasMultipleReports = ctReports.length > 1;
-    const singleReport = ctReports.length === 1 ? ctReports[0] : null;
-
-    const topActions = [
-      singleReport?.informe_html_url &&
-        el("button", {
-          className: `mmrad-act-btn${expandedReportKeys.has(singleReport.key) ? " is-active" : ""}`,
-          type: "button",
-          dataset: { mmradExamAction: "report" },
-          iconText: ["fileText", expandedReportKeys.has(singleReport.key) ? "Ocultar informe" : "Ver informe", 11],
-          onClick: () => handleToggleReport(exam, singleReport),
-        }),
-      singleReport?.pdf_url &&
-        el("button", {
-          className: "mmrad-act-btn",
-          type: "button",
-          disabled: loadingPdfKeys.has(singleReport.key),
-          dataset: { mmradExamAction: "pdf" },
-          iconText: ["download", loadingPdfKeys.has(singleReport.key) ? "Abriendo…" : "PDF", 11],
-          onClick: () => handleOpenPdf(exam, singleReport),
-        }),
-      exam.dicom_url &&
-        el("button", {
-          className: "mmrad-act-btn is-primary",
-          type: "button",
-          dataset: { mmradExamAction: "dicom" },
-          title: isUniversitas
-            ? "Abrir estudio en Visualizador Universitas (pestaña nueva)"
-            : "Abrir visor de imágenes MMRAD (pestaña nueva)",
-          iconText: ["xray", isUniversitas ? "Universitas" : "Imágenes", 11],
-          onClick: () => openExternalUrl(exam.dicom_url),
-        }, [svgIcon("external", 10)]),
-    ].filter(Boolean);
-
-    const multiReportNodes = hasMultipleReports
-      ? el(
-          "div",
-          { className: "mmrad-multi-reports", dataset: { mmradMultiReports: "1" } },
-          ctReports.map((rep) => {
-            const expanded = expandedReportKeys.has(rep.key);
-            const pdfBusy = loadingPdfKeys.has(rep.key);
-            return el("div", { className: "mmrad-subreport-group" }, [
-              el("div", { className: "mmrad-subreport-row" }, [
-                el("span", { className: "mmrad-subreport-label phi", text: rep.label }),
-                el("div", { className: "mmrad-subreport-actions" }, [
-                  rep.informe_html_url &&
-                    el("button", {
-                      className: `mmrad-act-btn${expanded ? " is-active" : ""}`,
-                      type: "button",
-                      dataset: { mmradExamAction: "report" },
-                      iconText: ["fileText", expanded ? "Ocultar" : "Informe", 11],
-                      onClick: () => handleToggleReport(exam, rep),
-                    }),
-                  rep.pdf_url &&
-                    el("button", {
-                      className: "mmrad-act-btn",
-                      type: "button",
-                      disabled: pdfBusy,
-                      dataset: { mmradExamAction: "pdf" },
-                      iconText: ["download", pdfBusy ? "…" : "PDF", 11],
-                      onClick: () => handleOpenPdf(exam, rep),
-                    }),
-                ]),
-              ]),
-              buildReportCard(exam, rep),
-            ]);
-          })
-        )
-      : null;
-
-    const metaBadges = [
-      shouldShowMmradEstado(exam) &&
-        el("span", {
-          className: `badge ${estadoBadgeTone(exam)}`,
-          dataset: { mmradEstado: "1" },
-          text: exam.estado,
-        }),
-      hasMultipleReports &&
-        el("span", { className: "badge badge-teal", text: `${ctReports.length} informes TAC` }),
-      exam.registered_patient_id &&
-        el("span", {
-          className: "badge badge-amber phi",
-          title: `Registrado en MMRAD como ${exam.registered_patient_id} (${exam.registered_patient_name || ""}). Confirma identidad antes de usar.`,
-          text: `DV distinto: ${exam.registered_patient_id}`,
-        }),
-    ].filter(Boolean);
-
-    return el("article", { className: "mmrad-exam-card", dataset: { mmradExam: "1", mmradGroup: getMmradModalityGroup(exam) } }, [
-      el("div", { className: "mmrad-exam-top" }, [
-        el("span", {
-          className: `badge ${modalityTone(exam.mod)}`,
-          text: exam.mod || "IMG",
-        }),
-        el("span", { className: "mmrad-exam-name phi", text: exam.nombre_examen || "Estudio radiológico" }),
-        exam.fecha_examen && el("span", { className: "ps-date-tag", text: exam.fecha_examen }),
-      ]),
-      metaBadges.length > 0 && el("div", { className: "mmrad-exam-meta" }, metaBadges),
-      topActions.length > 0 && el("div", { className: "mmrad-exam-actions" }, topActions),
-      singleReport && buildReportCard(exam, singleReport),
-      multiReportNodes,
-    ]);
-  }
-
-  function buildBody() {
-    if (needsPermission) {
-      return el("div", { className: "mmrad-gate-card", dataset: { mmradState: "permission" } }, [
-        el("div", { className: "mmrad-gate-title", text: "Autorizar acceso opcional a MMRAD" }),
-        el("p", {
-          className: "mmrad-gate-text",
-          text: "La extensión reutilizará tu propia sesión activa en ris.mmrad.cl para listar estudios, leer informes y abrir Universitas — sin guardar jamás tu contraseña.",
-        }),
-        el("button", {
-          className: "primary-btn",
-          type: "button",
-          dataset: { mmradAction: "grant-permission" },
-          text: "Autorizar ris.mmrad.cl",
-          onClick: () => handleGrantPermission(),
-        }),
-      ]);
-    }
-
-    if (needsLogin) {
-      return el("div", { className: "mmrad-gate-card", dataset: { mmradState: "login" } }, [
-        el("div", { className: "mmrad-gate-title", text: "Sesión de MMRAD no activa" }),
-        el("p", {
-          className: "mmrad-gate-text",
-          text: "Inicia sesión una vez en ris.mmrad.cl con tu cuenta personal y luego pulsa «Reintentar». Nunca guardamos credenciales en la extensión.",
-        }),
-        el("div", { className: "mmrad-gate-actions" }, [
-          el("button", {
-            className: "primary-btn",
-            type: "button",
-            dataset: { mmradAction: "open-login" },
-            iconText: ["external", "Iniciar sesión en MMRAD", 11, true],
-            onClick: () => openExternalUrl(MMRAD_HOME_URL),
-          }),
-          el("button", {
-            className: "chip-btn",
-            type: "button",
-            dataset: { mmradAction: "retry" },
-            iconText: ["refresh", "Ya inicié sesión", 11],
-            onClick: () => runSearch({ forceRefresh: true }),
-          }),
-        ]),
-      ]);
-    }
-
-    const nodes = [];
-
-    if (loading) {
-      nodes.push(
-        el("div", { className: "detail-skeleton", "aria-busy": "true" }, [
-          el("div", { className: "detail-loading-pill" }, [
-            el("span", { className: "spinner" }),
-            el("span", { text: "Consultando estudios radiológicos en MMRAD…" }),
-          ]),
-          el("div", { className: "skeleton-line is-w60", "aria-hidden": "true" }),
-          el("div", { className: "skeleton-line is-w95", "aria-hidden": "true" }),
-          el("div", { className: "skeleton-line is-w78", "aria-hidden": "true" }),
-        ])
-      );
-      return el("div", { className: "mmrad-body" }, nodes);
-    }
-
-    if (errorMsg) {
-      nodes.push(
-        el("div", { className: "inline-error", dataset: { mmradState: "error" } }, [
-          el("div", { text: errorMsg }),
-          el("button", {
-            className: "chip-btn",
-            type: "button",
-            style: "margin-top:6px",
-            dataset: { mmradAction: "retry" },
-            text: "Reintentar",
-            onClick: () => runSearch({ forceRefresh: true }),
-          }),
-        ])
-      );
-    }
-
-    // Toolbar: count + mistyped check-digit rescue CTA
-    const counts = { ALL: exams.length, CT: 0, CR: 0, US: 0, OTHER: 0 };
-    for (const ex of exams) {
-      counts[getMmradModalityGroup(ex)] += 1;
-    }
-    if (activeModalityTab === "OTHER" && counts.OTHER === 0) {
-      activeModalityTab = "ALL";
-    }
-
-    const toolbarItems = [
-      el("span", {
-        className: "mmrad-count-label",
-        text: `${exams.length} estudio${exams.length === 1 ? "" : "s"} en MMRAD`,
-      }),
-    ];
-    if (currentPatientName && !altDvSearched) {
-      toolbarItems.push(
-        el("button", {
-          className: "chip-btn",
-          type: "button",
-          disabled: altDvLoading,
-          dataset: { mmradAction: "search-alt-dv" },
-          title: "Busca estudios registrados en MMRAD con otro dígito verificador verificando coincidencia de nombre",
-          text: altDvLoading ? "Buscando otros DV…" : "Buscar con otro DV",
-          onClick: () => runSearch({ forceRefresh: true, includeAltDv: true }),
-        })
-      );
-    } else if (altDvSearched) {
-      toolbarItems.push(
-        el("span", {
-          className: "badge badge-slate",
-          text: altDvPartial ? "Otros DV: parcial" : "Otros DV revisados",
-        })
-      );
-    }
-    nodes.push(el("div", { className: "mmrad-toolbar" }, toolbarItems));
-
-    // Modality tabs: Todos | CT | CR | US (+ Otros only when present)
-    if (exams.length > 0) {
-      /** @type {Array<{ id: "ALL" | "CT" | "CR" | "US" | "OTHER", label: string, title: string, tone: string }>} */
-      const tabDefs = [
-        { id: "ALL", label: "Todos", title: "Todos los estudios", tone: "all" },
-        { id: "CT", label: "CT", title: "Tomografías computadas (TAC)", tone: "ct" },
-        { id: "CR", label: "CR", title: "Radiografías (CR / DX)", tone: "cr" },
-        { id: "US", label: "US", title: "Ecografías (US)", tone: "us" },
-      ];
-      if (counts.OTHER > 0) {
-        tabDefs.push({ id: "OTHER", label: "Otros", title: "Otras modalidades", tone: "other" });
-      }
-      nodes.push(
-        el(
-          "div",
-          {
-            className: "mmrad-tabs",
-            role: "tablist",
-            "aria-label": "Filtrar estudios por tipo",
-          },
-          tabDefs.map((tab) => {
-            const count = counts[tab.id];
-            const isActive = activeModalityTab === tab.id;
-            return el(
-              "button",
-              {
-                className: `mmrad-tab is-${tab.tone}${isActive ? " is-active" : ""}${count === 0 ? " is-empty" : ""}`,
-                type: "button",
-                role: "tab",
-                "aria-selected": String(isActive),
-                dataset: { mmradTab: tab.id },
-                title: tab.title,
-                onClick: () => {
-                  if (activeModalityTab === tab.id) return;
-                  activeModalityTab = tab.id;
-                  render();
-                },
-              },
-              [
-                el("span", { className: "mmrad-tab-label", text: tab.label }),
-                el("span", { className: "mmrad-tab-count", text: String(count) }),
-              ]
-            );
-          })
-        )
-      );
-    }
-
-    if (exams.length > 4) {
-      const searchInput = /** @type {HTMLInputElement} */ (
-        el("input", {
-          className: "mmrad-filter-input",
-          type: "search",
-          placeholder: "Buscar por nombre o fecha (ej: tórax, abdomen, 2026)…",
-          dataset: { mmradInput: "filter" },
-          value: filterText,
-          onInput: (e) => {
-            filterText = e.target.value;
-            render();
-          },
-        })
-      );
-      searchInput.value = filterText;
-      nodes.push(searchInput);
-    }
-
-    const q = clinical.stripAccents(filterText || "").toLowerCase().trim();
-    const baseExams =
-      activeModalityTab === "ALL"
-        ? exams
-        : exams.filter((ex) => getMmradModalityGroup(ex) === activeModalityTab);
-    const visibleExams = q
-      ? baseExams.filter((ex) => {
-          const visibleEstado = shouldShowMmradEstado(ex) ? ex.estado || "" : "";
-          const hay = clinical
-            .stripAccents(`${ex.nombre_examen || ""} ${ex.mod || ""} ${ex.fecha_examen || ""} ${visibleEstado}`)
-            .toLowerCase();
-          return hay.includes(q);
-        })
-      : baseExams;
-
-    if (!errorMsg && visibleExams.length === 0) {
-      const tabEmptyMsg =
-        activeModalityTab === "ALL"
-          ? "Ningún estudio coincide con el filtro actual."
-          : q
-            ? `Ningún estudio ${activeModalityTab === "OTHER" ? "de otras modalidades" : activeModalityTab} coincide con «${filterText.trim()}».`
-            : `No hay estudios ${activeModalityTab === "OTHER" ? "de otras modalidades" : activeModalityTab} registrados para este paciente.`;
-      nodes.push(
-        el("div", {
-          className: "mmrad-empty-note",
-          text:
-            exams.length === 0
-              ? "No se encontraron estudios radiológicos en MMRAD para este RUT. Si sospechas un dígito verificador mal digitado, prueba «Buscar con otro DV»."
-              : tabEmptyMsg,
-        })
-      );
-    } else {
-      for (const exam of visibleExams) {
-        nodes.push(buildExamCard(exam));
-      }
-    }
-
-    return el("div", { className: "mmrad-body" }, nodes);
-  }
+  const viewActions = {
+    onClose: close,
+    onRefresh: () => runSearch({ forceRefresh: true, includeAltDv: altDvSearched }),
+    onRetry: () => runSearch({ forceRefresh: true }),
+    onSearchAltDv: () => runSearch({ forceRefresh: true, includeAltDv: true }),
+    onGrantPermission: () => handleGrantPermission(),
+    onOpenExternalUrl: (url) => openExternalUrl(url),
+    onToggleReport: (exam, rep) => handleToggleReport(exam, rep),
+    onOpenPdf: (exam, rep) => handleOpenPdf(exam, rep),
+    onCopy: (text, msg) => onCopy(text, msg),
+    onSendToAnamnesis: (text) => onSendToAnamnesisEditor?.(currentAtt, text, "Informe MMRAD"),
+    onTabChange: (tabId) => {
+      if (activeModalityTab === tabId) return;
+      activeModalityTab = tabId;
+      render();
+    },
+    onFilterChange: (val) => {
+      filterText = val;
+      render();
+    },
+  };
 
   function render() {
     if (!openFlag || !modalEl) return;
@@ -840,8 +356,9 @@ export function createMmradModal({
     const filterSelStart = filterWasFocused ? activeEl.selectionStart : null;
     const filterSelEnd = filterWasFocused ? activeEl.selectionEnd : null;
 
-    const nextBody = buildBody();
-    modalEl.replaceChildren(buildHeader(), nextBody);
+    const view = buildViewSnapshot();
+    const nextBody = buildMmradBody(view, viewActions);
+    modalEl.replaceChildren(buildMmradHeader(view, viewActions), nextBody);
 
     if (prevScrollTop > 0 && nextBody && typeof nextBody.scrollTop === "number") {
       nextBody.scrollTop = prevScrollTop;

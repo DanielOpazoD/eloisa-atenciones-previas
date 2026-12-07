@@ -342,6 +342,7 @@ interface EloisaFirebaseApi {
 interface Window {
   EloisaContracts: EloisaContractsApi;
   EloisaAiProviders: EloisaAiProvidersApi;
+  EloisaMmradParser?: any;
   EloisaMmrad: EloisaMmradApi;
   EloisaSyslab: EloisaSyslabApi;
   EloisaFirebase: EloisaFirebaseApi;
@@ -367,6 +368,7 @@ interface Window {
 
 declare var EloisaContracts: EloisaContractsApi;
 declare var EloisaAiProviders: EloisaAiProvidersApi;
+declare var EloisaMmradParser: any;
 declare var EloisaMmrad: EloisaMmradApi;
 declare var EloisaSyslab: EloisaSyslabApi;
 declare var EloisaFirebase: EloisaFirebaseApi;

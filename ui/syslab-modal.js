@@ -8,8 +8,12 @@
  * - Bounded in-memory RAM cache purged on logout/clinician switch.
  */
 import { createFocusRestorer } from "./dom.js";
-import { sanitizeDownloadFileName } from "./binary.js";
 import { buildSyslabHeader, buildSyslabBody, getVisibleSyslabOrders } from "./syslab-results-view.js";
+import {
+  createSyslabConfigStore,
+  SYSLAB_CONFIG_META_KEY,
+  SYSLAB_TOKEN_KEY,
+} from "./syslab-config-store.js";
 import {
   buildSyslabPdfBundleRequest,
   describeSyslabOrder,
@@ -17,27 +21,19 @@ import {
   isSyslabAuthError,
 } from "./syslab-pdf-menu.js";
 import {
-  DEFAULT_SYSLAB_BASE_URL,
   SYSLAB_DETAILS_MAX_BATCH,
   normalizeSyslabBaseUrl,
-  getSyslabOriginPattern,
   validateSyslabToken,
   extractRutBodyForSyslab,
   orderKey,
   buildSyslabUltraCompactText,
   buildSyslabMultiOrderUltraCompactText,
-  buildSyslabOrderClipboardText,
 } from "../lib/clinical/syslab.js";
 import Contracts from "../lib/clinical/contracts.js";
 
 const { ERROR_CODES } = Contracts;
 
-export const SYSLAB_CONFIG_META_KEY = "eloisa_ap_syslab_config_v1";
-export const SYSLAB_TOKEN_KEY = "eloisa_ap_syslab_token_v1";
-
-function sanitizeFileName(raw) {
-  return sanitizeDownloadFileName(raw, "laboratorio_syslab");
-}
+export { SYSLAB_CONFIG_META_KEY, SYSLAB_TOKEN_KEY };
 
 /**
  * @param {{
@@ -88,6 +84,17 @@ export function createSyslabModal({
   const focusRestorer = createFocusRestorer();
   const ordersCache = new LruCache(30);
   const detailsCache = new LruCache(60);
+  const configStore = createSyslabConfigStore({
+    hasPermission,
+    requestPermission,
+    loadStoredValue,
+    saveStoredValue,
+    removeStoredValue,
+    loadSessionValue,
+    saveSessionValue,
+    removeSessionValue,
+    showToast,
+  });
 
   let openFlag = false;
   let requestSeq = 0;
@@ -101,12 +108,7 @@ export function createSyslabModal({
   let currentRutDisplay = "";
   let currentPatientName = "";
 
-  // Bridge config (token NEVER goes to browser sync storage)
-  let baseUrl = DEFAULT_SYSLAB_BASE_URL;
-  let tokenValue = "";
-  /** @type {"session"|"local"} */
-  let storageMode = "session";
-  let configLoaded = false;
+  // Config drawer & health banner UI state
   let configExpanded = false;
   let healthBusy = false;
   let healthMsg = "";
@@ -161,10 +163,6 @@ export function createSyslabModal({
     );
   }
 
-  function getActiveOriginPattern() {
-    return getSyslabOriginPattern(baseUrl) || getSyslabOriginPattern(DEFAULT_SYSLAB_BASE_URL);
-  }
-
   function clearCache() {
     requestSeq += 1;
     ordersCache.clear();
@@ -184,10 +182,7 @@ export function createSyslabModal({
     filterText = "";
     errorMsg = "";
     healthMsg = "";
-    if (storageMode === "session") {
-      tokenValue = "";
-      configLoaded = false;
-    }
+    configStore.clearSessionTokenIfVolatile();
   }
 
   function close() {
@@ -204,75 +199,8 @@ export function createSyslabModal({
     focusRestorer.restore();
   }
 
-  async function loadSavedConfig() {
-    try {
-      const [meta, sessionTok, localTok] = await Promise.all([
-        loadStoredValue(SYSLAB_CONFIG_META_KEY),
-        loadSessionValue(SYSLAB_TOKEN_KEY),
-        loadStoredValue(SYSLAB_TOKEN_KEY),
-      ]);
-      if (meta && typeof meta === "object") {
-        const clean = normalizeSyslabBaseUrl(meta.baseUrl);
-        if (clean) baseUrl = clean;
-        if (meta.storageMode === "local" || meta.storageMode === "session") {
-          storageMode = meta.storageMode;
-        }
-      }
-      const resolvedTok = String(sessionTok || localTok || "").trim();
-      tokenValue = resolvedTok;
-      configLoaded = true;
-    } catch {
-      configLoaded = true;
-    }
-  }
-
-  async function persistConfig({ showFeedback = true } = {}) {
-    const cleanUrl = normalizeSyslabBaseUrl(baseUrl);
-    if (!cleanUrl) {
-      healthTone = "error";
-      healthMsg = "URL inválida. Usa https://… (o http://127.0.0.1 / localhost).";
-      render();
-      return false;
-    }
-    const tokCheck = validateSyslabToken(tokenValue);
-    if (!tokCheck.ok) {
-      healthTone = "error";
-      healthMsg = tokCheck.error || "Token SYSLAB inválido.";
-      render();
-      return false;
-    }
-
-    baseUrl = cleanUrl;
-    tokenValue = tokCheck.token;
-    saveStoredValue(SYSLAB_CONFIG_META_KEY, {
-      baseUrl,
-      storageMode,
-    });
-
-    if (storageMode === "local") {
-      saveStoredValue(SYSLAB_TOKEN_KEY, tokenValue);
-      await removeSessionValue(SYSLAB_TOKEN_KEY);
-    } else {
-      await saveSessionValue(SYSLAB_TOKEN_KEY, tokenValue);
-      await removeStoredValue(SYSLAB_TOKEN_KEY);
-    }
-
-    if (showFeedback) {
-      showToast(
-        storageMode === "local"
-          ? "Token SYSLAB guardado en este navegador"
-          : "Token SYSLAB guardado solo en RAM de sesión"
-      );
-    }
-    return true;
-  }
-
   async function handleClearToken() {
-    tokenValue = "";
-    await Promise.all([
-      removeSessionValue(SYSLAB_TOKEN_KEY),
-      removeStoredValue(SYSLAB_TOKEN_KEY),
-    ]);
+    await configStore.clearToken();
     ordersCache.clear();
     detailsCache.clear();
     orders = [];
@@ -287,41 +215,19 @@ export function createSyslabModal({
     render();
   }
 
-  async function ensureHostPermission({ interactive = false } = {}) {
-    const originPattern = getActiveOriginPattern();
-    if (!originPattern) return false;
-    const already = await hasPermission(originPattern);
-    if (already) return true;
-    if (!interactive) return false;
-    const granted = await requestPermission(originPattern);
-    if (!granted) {
-      showToast(`Permiso para ${originPattern} no otorgado`);
-    }
-    return granted;
-  }
-
   async function handleTestHealth() {
-    const cleanUrl = normalizeSyslabBaseUrl(baseUrl);
-    if (!cleanUrl) {
+    const valid = configStore.validateCurrent();
+    if (!valid.ok) {
       healthTone = "error";
-      healthMsg = "URL inválida. Usa https://… (o http://127.0.0.1 / localhost).";
+      healthMsg = valid.error || "Configuración SYSLAB inválida.";
       render();
       return;
     }
-    const tokCheck = validateSyslabToken(tokenValue);
-    if (!tokCheck.ok) {
-      healthTone = "error";
-      healthMsg = tokCheck.error || "Token SYSLAB inválido.";
-      render();
-      return;
-    }
-    baseUrl = cleanUrl;
-    tokenValue = tokCheck.token;
 
-    const granted = await ensureHostPermission({ interactive: true });
+    const granted = await configStore.ensureHostPermission({ interactive: true });
     if (!granted) {
       healthTone = "error";
-      healthMsg = `Autoriza primero el acceso opcional a ${getActiveOriginPattern()}.`;
+      healthMsg = `Autoriza primero el acceso opcional a ${configStore.getActiveOriginPattern()}.`;
       render();
       return;
     }
@@ -332,8 +238,9 @@ export function createSyslabModal({
     render();
 
     const seq = requestSeq;
+    const cfg = configStore.getSnapshot();
     try {
-      const res = await checkHealth({ baseUrl, token: tokenValue });
+      const res = await checkHealth({ baseUrl: cfg.baseUrl, token: cfg.tokenValue });
       if (seq !== requestSeq) return;
       healthBusy = false;
       if (res && res.ok && res.connected) {
@@ -355,9 +262,14 @@ export function createSyslabModal({
   }
 
   async function handleSaveAndConnect() {
-    const saved = await persistConfig({ showFeedback: true });
-    if (!saved) return;
-    const granted = await ensureHostPermission({ interactive: true });
+    const saved = await configStore.persist({ showFeedback: true });
+    if (!saved.ok) {
+      healthTone = "error";
+      healthMsg = saved.error || "Configuración SYSLAB inválida.";
+      render();
+      return;
+    }
+    const granted = await configStore.ensureHostPermission({ interactive: true });
     if (!granted) {
       needsPermission = true;
       needsConfig = false;
@@ -382,8 +294,9 @@ export function createSyslabModal({
       return;
     }
 
-    const tokCheck = validateSyslabToken(tokenValue);
-    if (!tokCheck.ok || !normalizeSyslabBaseUrl(baseUrl)) {
+    const cfg = configStore.getSnapshot();
+    const tokCheck = validateSyslabToken(cfg.tokenValue);
+    if (!tokCheck.ok || !normalizeSyslabBaseUrl(cfg.baseUrl)) {
       needsConfig = true;
       configExpanded = true;
       needsPermission = false;
@@ -395,7 +308,7 @@ export function createSyslabModal({
     }
 
     const seq = ++requestSeq;
-    const cacheKey = `${baseUrl}|${currentRutBody}`;
+    const cacheKey = `${cfg.baseUrl}|${currentRutBody}`;
     if (!forceRefresh && ordersCache.has(cacheKey)) {
       orders = ordersCache.get(cacheKey) || [];
       needsConfig = false;
@@ -406,7 +319,7 @@ export function createSyslabModal({
       return;
     }
 
-    const granted = await ensureHostPermission({ interactive: false });
+    const granted = await configStore.ensureHostPermission({ interactive: false });
     if (seq !== requestSeq) return;
     if (!granted) {
       needsPermission = true;
@@ -425,8 +338,8 @@ export function createSyslabModal({
 
     try {
       const res = await searchExams({
-        baseUrl,
-        token: tokenValue,
+        baseUrl: cfg.baseUrl,
+        token: cfg.tokenValue,
         rut: currentRutBody,
       });
       if (seq !== requestSeq) return;
@@ -442,8 +355,8 @@ export function createSyslabModal({
           configExpanded = true;
           healthTone = "error";
           const doubleHint =
-            tokenValue.length > 100
-              ? ` (${tokenValue.length} caracteres: revisa si se pegó dos veces).`
+            cfg.tokenValue.length > 100
+              ? ` (${cfg.tokenValue.length} caracteres: revisa si se pegó dos veces).`
               : "";
           healthMsg = `${res.error || "Credencial SYSLAB rechazada."}${doubleHint}`;
           errorMsg = "";
@@ -469,7 +382,7 @@ export function createSyslabModal({
   }
 
   async function handleGrantPermission() {
-    const granted = await ensureHostPermission({ interactive: true });
+    const granted = await configStore.ensureHostPermission({ interactive: true });
     if (!granted) return;
     needsPermission = false;
     await runSearch({ forceRefresh: true });
@@ -481,9 +394,10 @@ export function createSyslabModal({
     if (!missing.length) return { ok: true };
 
     const seq = requestSeq;
+    const cfg = configStore.getSnapshot();
     const res = await fetchDetails({
-      baseUrl,
-      token: tokenValue,
+      baseUrl: cfg.baseUrl,
+      token: cfg.tokenValue,
       links: missing,
     });
     if (seq !== requestSeq) return { ok: false, stale: true };
@@ -678,8 +592,9 @@ export function createSyslabModal({
     render();
 
     const seq = requestSeq;
+    const cfg = configStore.getSnapshot();
     try {
-      const file = await fetchSyslabOrderPdf({ fetchPdf, baseUrl, token: tokenValue, order });
+      const file = await fetchSyslabOrderPdf({ fetchPdf, baseUrl: cfg.baseUrl, token: cfg.tokenValue, order });
       if (seq !== requestSeq) return;
       loadingPdfKeys.delete(k);
       render();
@@ -702,6 +617,7 @@ export function createSyslabModal({
   /** @param {"selected" | "visible" | "recent" | "abnormal"} mode */
   function handleOpenPdfBundle(mode) {
     if (typeof openMergedPdf !== "function") return;
+    const cfg = configStore.getSnapshot();
     openMergedPdf(
       buildSyslabPdfBundleRequest({
         mode,
@@ -712,7 +628,7 @@ export function createSyslabModal({
         getDetail: (o) => detailsCache.get(orderKey(o)),
         ensureDetails: (links) => fetchMissingDetails(links),
         fetchOrderBytes: async (order) =>
-          (await fetchSyslabOrderPdf({ fetchPdf, baseUrl, token: tokenValue, order })).bytes,
+          (await fetchSyslabOrderPdf({ fetchPdf, baseUrl: cfg.baseUrl, token: cfg.tokenValue, order })).bytes,
       })
     );
   }
@@ -726,19 +642,20 @@ export function createSyslabModal({
   }
 
   function buildViewSnapshot() {
+    const cfg = configStore.getSnapshot();
     return {
       clinical,
       currentAtt,
       currentPatientName,
       currentRutDisplay,
       currentRutBody,
-      baseUrl,
-      tokenValue,
-      storageMode,
+      baseUrl: cfg.baseUrl,
+      tokenValue: cfg.tokenValue,
+      storageMode: cfg.storageMode,
       configExpanded,
       needsConfig,
       needsPermission,
-      activeOriginPattern: getActiveOriginPattern(),
+      activeOriginPattern: cfg.originPattern,
       loading,
       errorMsg,
       healthBusy,
@@ -771,19 +688,21 @@ export function createSyslabModal({
     onToggleConfig: () => {
       configExpanded = !configExpanded;
       render();
-      if (configExpanded && !validateSyslabToken(tokenValue).ok) focusTokenInput();
+      if (configExpanded && !validateSyslabToken(configStore.getSnapshot().tokenValue).ok) {
+        focusTokenInput();
+      }
     },
     onTokenChange: (val) => {
-      tokenValue = val;
+      configStore.setTokenValue(val);
     },
     onBaseUrlChange: (val) => {
-      baseUrl = val;
+      configStore.setBaseUrl(val);
     },
     onStorageModeChange: (mode) => {
-      storageMode = mode;
+      configStore.setStorageMode(mode);
     },
     onRestoreDefaultUrl: () => {
-      baseUrl = DEFAULT_SYSLAB_BASE_URL;
+      configStore.restoreDefaultUrl();
       render();
     },
     onSaveAndConnect: () => handleSaveAndConnect(),
@@ -900,12 +819,12 @@ export function createSyslabModal({
 
     openFlag = true;
     modalEl.classList.remove("hidden");
-    if (!configLoaded) {
-      await loadSavedConfig();
+    if (!configStore.getSnapshot().loaded) {
+      await configStore.load();
     }
     render();
 
-    if (!validateSyslabToken(tokenValue).ok) {
+    if (!validateSyslabToken(configStore.getSnapshot().tokenValue).ok) {
       focusTokenInput();
     } else {
       const closeBtn = modalEl.querySelector('[data-syslab-action="close"]');
@@ -919,8 +838,9 @@ export function createSyslabModal({
 
   /** Saved bridge config for headless exports (never prompts; token may be empty). */
   async function getExportConfig() {
-    if (!configLoaded) await loadSavedConfig();
-    return { baseUrl, token: tokenValue, originPattern: getActiveOriginPattern() };
+    if (!configStore.getSnapshot().loaded) await configStore.load();
+    const cfg = configStore.getSnapshot();
+    return { baseUrl: cfg.baseUrl, token: cfg.tokenValue, originPattern: cfg.originPattern };
   }
 
   return {

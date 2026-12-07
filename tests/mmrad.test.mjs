@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import * as clinical from "../lib/clinical/index.js";
 import MmradClinical from "../lib/clinical/mmrad.js";
@@ -634,4 +635,15 @@ test("ui/mmrad-modal renders US/CR/CT tabs with counts and hides Por informar on
   } finally {
     env.restore();
   }
+});
+
+test("background.js and sidepanel.html load lib/mmrad-parser.js strictly before lib/mmrad.js", () => {
+  const bg = fs.readFileSync(new URL("../background.js", import.meta.url), "utf8");
+  const html = fs.readFileSync(new URL("../sidepanel.html", import.meta.url), "utf8");
+  const bgParserIdx = bg.indexOf('"lib/mmrad-parser.js"');
+  const bgMmradIdx = bg.indexOf('"lib/mmrad.js"');
+  assert.ok(bgParserIdx > 0 && bgMmradIdx > bgParserIdx, "background.js must importScripts mmrad-parser.js before mmrad.js");
+  const htmlParserIdx = html.indexOf('src="lib/mmrad-parser.js"');
+  const htmlMmradIdx = html.indexOf('src="lib/mmrad.js"');
+  assert.ok(htmlParserIdx > 0 && htmlMmradIdx > htmlParserIdx, "sidepanel.html must load mmrad-parser.js before mmrad.js");
 });
