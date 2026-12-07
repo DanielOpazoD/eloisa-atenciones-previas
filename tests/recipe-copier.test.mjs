@@ -605,6 +605,8 @@ test("in the Eloísa tab every in-page factory loads before the file that uses i
     ["inpage/recipe-form-driver.js", "inpage/recipe-copier.js"],
     ["content.js", "inpage/recipe-copier.js"],
     ["content.js", "inpage/diagnosis-copier.js"],
+    ["inpage/rayen-write-handlers.js", "inpage/rayen-action-handlers.js"],
+    ["inpage/rayen-action-handlers.js", "content.js"],
   ]) {
     assert.ok(scripts.indexOf(before) !== -1 && scripts.indexOf(before) < scripts.indexOf(after), `${before} before ${after}`);
   }

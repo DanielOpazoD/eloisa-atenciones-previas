@@ -33,6 +33,7 @@
     "lib/rayen-catalogs.js",
     "inpage/dom.js",
     "inpage/rayen-dom-reader.js",
+    "inpage/rayen-write-handlers.js",
     "inpage/rayen-action-handlers.js",
     "content.js",
     "inpage/recipe-form-driver.js",
