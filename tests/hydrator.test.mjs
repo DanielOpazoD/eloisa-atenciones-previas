@@ -133,7 +133,7 @@ test("hydrator.cancel discards stale in-flight results cleanly", async () => {
   assert.equal(store.findAttentionById(10).flags.abierta, false);
 });
 
-test("hydrator halts and notifies onSessionExpired on SESSION_EXPIRED", async () => {
+test("hydrator halts and notifies onSessionLost on SESSION_EXPIRED", async () => {
   const store = createStore({ LruCache, RequestGate, clinical });
   store.state.session = { loggedIn: true, fnpId: 100001 };
   store.state.mode = "mine";
@@ -144,7 +144,7 @@ test("hydrator halts and notifies onSessionExpired on SESSION_EXPIRED", async ()
     store,
     clinical,
     RequestGate,
-    onSessionExpired: (msg) => {
+    onSessionLost: (msg) => {
       expiredMsg = msg;
     },
     callBridge: async () => ({

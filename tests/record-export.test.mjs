@@ -570,7 +570,7 @@ test("fetchFullPatientHistory normalizes history rows as document-hydrated encou
     store,
     clinical,
     att,
-    onSessionExpired: (msg) => expired.push(msg),
+    onSessionLost: (msg) => expired.push(msg),
     callBridge: async () => ({ ok: false, code: clinical.ERROR_CODES.SESSION_EXPIRED, error: "Sesión expirada" }),
   });
   assert.deepEqual(failed, { ok: false, error: "Sesión expirada" });

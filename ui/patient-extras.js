@@ -16,7 +16,7 @@ const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
  *   callBridge: (payload: any) => Promise<any>,
  *   openUrl: (url: string) => void,
  *   getSession: () => any,
- *   onSessionExpired: (msg?: string) => void,
+ *   onSessionLost: (msg?: string) => void,
  *   onUpdated?: () => void,
  *   showToast?: (msg: string) => void,
  *   maxEntries?: number,
@@ -29,13 +29,13 @@ export function createPatientExtrasManager({
   callBridge,
   openUrl,
   getSession,
-  onSessionExpired,
+  onSessionLost,
   onUpdated = () => {},
   showToast = () => {},
   maxEntries = 40,
   fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
 }) {
-  const { ACTIONS, ERROR_CODES } = clinical;
+  const { ACTIONS } = clinical;
   const cache = new LruCache(maxEntries);
   /** @type {Map<string, Promise<any>>} */
   const inFlight = new Map();
@@ -97,8 +97,8 @@ export function createPatientExtrasManager({
         });
         if (callEpoch !== epoch) return null;
         if (!res || !res.ok) {
-          if (res?.code === ERROR_CODES.SESSION_EXPIRED) {
-            onSessionExpired(res.error);
+          if (clinical.isSessionLost(res)) {
+            onSessionLost(res.error);
           }
           return null;
         }
@@ -133,7 +133,7 @@ export function createPatientExtrasManager({
    * the SAS token expires).
    * @param {any} doc
    * @param {number | Record<string, any> | null} [fallback]
-   * @returns {Promise<{ ok: boolean, url?: string, error?: string, sessionExpired?: boolean }>}
+   * @returns {Promise<{ ok: boolean, url?: string, error?: string, sessionLost?: boolean }>}
    */
   async function resolveAttachmentUrl(doc, fallback = 0) {
     const failure = "No se pudo abrir el documento adjunto.";
@@ -159,9 +159,9 @@ export function createPatientExtrasManager({
         pathAzure: doc.pathAzure,
       });
       if (!res || !res.ok || !res.url) {
-        if (res?.code === ERROR_CODES.SESSION_EXPIRED) {
-          onSessionExpired(res.error);
-          return { ok: false, error: res.error || failure, sessionExpired: true };
+        if (clinical.isSessionLost(res)) {
+          onSessionLost(res.error);
+          return { ok: false, error: res.error || failure, sessionLost: true };
         }
         return { ok: false, error: (res && res.error) || failure };
       }
@@ -180,7 +180,7 @@ export function createPatientExtrasManager({
     showToast(`Abriendo ${doc.fileName || "adjunto"}…`);
     const res = await resolveAttachmentUrl(doc, fallback);
     if (!res.ok || !res.url) {
-      if (!res.sessionExpired) showToast(res.error || "No se pudo abrir el documento adjunto.");
+      if (!res.sessionLost) showToast(res.error || "No se pudo abrir el documento adjunto.");
       return false;
     }
     openUrl(res.url);

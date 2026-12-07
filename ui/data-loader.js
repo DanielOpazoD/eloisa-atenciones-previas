@@ -224,7 +224,7 @@ export function createDataLoader({
 
         const current = store.findAttentionById(att.id) || activeAtt;
         if (!res || !res.ok) {
-          if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
+          if (clinical.isSessionLost(res)) {
             onSessionLost(res.error);
             return;
           }
@@ -423,7 +423,7 @@ export function createDataLoader({
 
       if (!res || !res.ok) {
         if (res && res.code === ERROR_CODES.ABORTED) return;
-        if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
+        if (clinical.isSessionLost(res)) {
           onSessionLost(res.error);
           return;
         }

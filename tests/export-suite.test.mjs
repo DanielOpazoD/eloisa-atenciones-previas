@@ -278,7 +278,7 @@ test("print controller prints a single section through the viewer", () => {
     pdfViewer: { openHtmlString: (opts) => opened.push(opts) },
     callBridge: async () => ({ ok: false }),
     clinical,
-    onSessionExpired: () => {},
+    onSessionLost: () => {},
     buildHtml: (opts) => {
       htmlCalls.push(opts);
       return "<html></html>";
@@ -367,7 +367,7 @@ test("patient extras read attachment bytes when storage allows it and fall back 
     },
     openUrl: () => {},
     getSession: () => ({ loggedIn: true, nodeId: 5576 }),
-    onSessionExpired: () => {},
+    onSessionLost: () => {},
     fetchImpl: /** @type {any} */ (
       async (url, init) => {
         fetchCalls.push({ url, init });
@@ -413,7 +413,7 @@ test("viewer previews attachments in place with previous/next: image bytes, link
       LruCache,
       RequestGate,
       callBridge: async () => ({ ok: false }),
-      onSessionExpired: () => {},
+      onSessionLost: () => {},
       showToast: () => {},
       openNewTab: (url) => opened.push(url),
       detectBinaryKind: clinical.detectBinaryKind,

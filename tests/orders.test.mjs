@@ -480,7 +480,7 @@ test("pdf-viewer openHtmlString and openPdfBlob create and revoke ephemeral Blob
       LruCache,
       RequestGate,
       callBridge: async () => ({ ok: true }),
-      onSessionExpired: () => {},
+      onSessionLost: () => {},
       showToast: () => {},
     });
 
@@ -559,7 +559,7 @@ test("Opera PDF printing injects /OpenAction /Named /Print and opens a detached 
       LruCache,
       RequestGate,
       callBridge: async () => ({ ok: true }),
-      onSessionExpired: () => {},
+      onSessionLost: () => {},
       showToast: (m) => toasts.push(m),
       loadPdfLib: async () => PDFLib,
       addAutoPrintActionToPdf: clinical.addAutoPrintActionToPdf,
@@ -647,7 +647,7 @@ test("Chrome printing opens detached full tab for PDFs and packaged print.html h
       LruCache,
       RequestGate,
       callBridge: async () => ({ ok: true }),
-      onSessionExpired: () => {},
+      onSessionLost: () => {},
       showToast: () => {},
       loadPdfLib: async () => PDFLib,
       addAutoPrintActionToPdf: clinical.addAutoPrintActionToPdf,

@@ -31,19 +31,19 @@ Regla de medida para decidir qué mejorar, con la lente *zen-tao-craft*: **hueso
 
 **Lectura:** el hueso es sólido y casi no hay grasa clásica (código muerto, duplicación, scripts que vigilan scripts). La brecha está en el **tamaño y la responsabilidad de unos pocos módulos**: ahí se concentra el costo de entender y cambiar el código, y ahí está la raíz de composición que ninguna prueba toca.
 
-## Estado actual — `v6.11.3` (2026-12-07)
+## Estado actual — `v6.11.5` (2026-12-07)
 
 | # | Variable | Línea base | Hoy | Qué lo movió |
 | :-: | --- | :-: | :-: | --- |
-| 1 | Hueso | 6,5 | **6,85** | Un solo transporte Rayen (410, recuperación de token, reintento); identidad por nombre a palabra completa y sin adivinar; nombre leído sin RUN; dato desactualizado de anamnesis corregido. |
+| 1 | Hueso | 6,5 | **6,9** | Un solo transporte Rayen (410, recuperación de token, reintento); identidad por nombre a palabra completa y sin adivinar; nombre leído sin RUN; dato desactualizado de anamnesis corregido; toda lectura que pierde la sesión cierra el espacio de trabajo y purga cachés. |
 | 2 | Seguridad | 6,5 | **6,6** | Toda escritura clínica en un archivo, con cada rechazo probado sin `PUT`. |
 | 3 | Ergonomía | 6,0 | **6,0** | Sin medición en uso real: no sube. |
 | 4 | Eficiencia | 6,2 | **6,2** | Sin medición nueva: no sube. |
-| 5 | Arquitectura | 5,2 | **6,4** | Ningún archivo sobre 1.150 líneas (eran 4; el mayor bajó de 1.306 a 1.076). Sobre 800 siguen **21 de 22**: los cortes dejaron mitades de ~800–900. 9 archivos JS sobre 900. |
-| 6 | Pruebas | 6,0 | **6,8** | 332 → 359 pruebas; el panel real arranca en Chrome *headless*; escritura en Eloísa 100/90 %; lectura del paciente abierto 94 % de líneas. |
+| 5 | Arquitectura | 5,2 | **6,45** | Una sola regla y un solo nombre (`onSessionLost`) para la sesión perdida. Ningún archivo sobre 1.150 líneas (eran 4; el mayor bajó de 1.306 a 1.076). Sobre 800 siguen **21 de 22**: los cortes dejaron mitades de ~800–900. 9 archivos JS sobre 900. |
+| 6 | Pruebas | 6,0 | **6,8** | 332 → 373 pruebas; el panel real arranca en Chrome *headless*; escritura en Eloísa 100/90 %; lectura del paciente abierto 94 % de líneas. |
 | 7 | Simplicidad operativa | 6,4 | **6,7** | Documentación sin duplicados y con historial de una línea por versión. |
 | 8 | Tipado | 5,3 | **5,3** | Sin cambio (725 `any`; `noImplicitAny` sigue apagado). |
-| | **Total ponderado** | **6,1** (6,05) | **6,5** (6,48) | |
+| | **Total ponderado** | **6,1** (6,05) | **6,5** (6,50) | |
 
 **Verificación en Opera real (v6.11.3):** la extensión recargó en 6.11.3 y, con la sesión guardada en la pestaña de Eloísa, el panel cargó la lista real por el transporte nuevo sin aviso de error. No se probó en vivo la descarga de un PDF ni el guardado de anamnesis (exigen abrir datos de pacientes); los cubren las pruebas.
 
@@ -51,7 +51,7 @@ Regla de medida para decidir qué mejorar, con la lente *zen-tao-craft*: **hueso
 
 El 6,8 no se alcanzó. Lo que queda no es más corte de archivos, sino evidencia que hoy no existe:
 
-1. **Ergonomía (12 %)**: medirla en consulta real con `docs/SMOKE_CHECKLIST.md`, y decidir si «sin pestaña de Eloísa» o «sin sesión» en el historial de un paciente, la hidratación, el visor PDF y los extras deben volver a la pantalla de conexión como ya lo hace la lista (hoy muestran un error en su sección).
+1. **Ergonomía (12 %)**: medirla en consulta real con `docs/SMOKE_CHECKLIST.md` (incluye ver que perder la pestaña o la sesión lleve a la pantalla de conexión desde cualquier sección).
 2. **Tipado (5 %)**: `noImplicitAny` empezando por `lib/clinical/` con un `jsconfig` propio en `scripts/check.sh`.
 3. **Arquitectura (18 %)**: `ui/store.js` (1.076) queda sobre el presupuesto por la invariante 5 (toda mutación en el *store*); `lib/clinical/deidentify.js` (1.051) es un motor cohesivo de hueso. Los candidatos sanos son `lib/mmrad.js` (999), `ui/syslab-modal.js` (933) y `ui/mmrad-modal.js` (903).
 4. **Eficiencia (8 %)**: medir trabajo por interacción con la lista larga en el arnés de `panel-boot` antes de optimizar nada.
@@ -75,3 +75,4 @@ El 6,8 no se alcanzó. Lo que queda no es más corte de archivos, sino evidencia
 | 2026-12-07 | «Sesión perdida» (sin pestaña, sin sesión o expirada → pantalla de conexión) pasa de 6 condiciones copiadas en 3 archivos a `isSessionLost` junto a `ERROR_CODES`, con prueba en `data-loader`. Arquitectura 6,35 → 6,4. | 6,4 (6,44) |
 | 2026-12-07 | v6.11.2: pruebas de las 4 lecturas del paciente abierto en Eloísa (campo RUN + «Nombre legal», fila seleccionada, encabezado «Historia clínica de …», insignia con RUN), en su orden de confianza; líneas 75 → 94 %. Encontraron un defecto real: el nombre leído del encabezado arrastraba el RUN (`Paciente … 12.345.678-5`) y así se mostraba en «En Eloísa»; corregido. Hueso 6,7 → 6,75; Pruebas 6,7 → 6,75. | 6,5 (6,45) |
 | 2026-12-07 | v6.11.3: cuando Eloísa muestra el nombre del paciente pero no su RUN, los copiadores de recetas y diagnósticos lo resolvían por **prefijo de caracteres** y tomaban la **primera** coincidencia: «Juan» calzaba con «Juana …» y, con dos personas de nombre parecido, se ofrecían las recetas de la primera. Ahora el nombre calza palabra por palabra y, si calza con más de una persona, no se adivina: se pide el RUN (la salida que el copiador ya tenía). Prueba que falla en 3 de 4 casos contra el código anterior. Hueso 6,75 → 6,85; Pruebas 6,75 → 6,8. | 6,5 (6,48) |
+| 2026-12-07 | v6.11.5 (decisión del usuario): sin pestaña de Eloísa, sin sesión o sesión vencida llevan a la pantalla de conexión desde **toda** lectura —detalle, historial, hidratación, datos del paciente, adjuntos, PDF, historial para imprimir, precontrol—, no solo desde la lista; antes, 9 lecturas solo reconocían «vencida» y dejaban el espacio de trabajo abierto con un error local. El aviso se llama igual en todos lados (`onSessionLost`, antes dos nombres). `tests/session-lost.test.mjs` recorre las 9 lecturas con los 3 códigos y un error común; cada una falla si se vuelve a la condición anterior. Hueso 6,85 → 6,9; Arquitectura 6,4 → 6,45. | 6,5 (6,50) |

@@ -24,7 +24,7 @@ const inPageDom = require("../inpage/dom.js");
 
 test("createPatientExtrasManager coalesces in-flight fetches, guards against post-logout races, and opens SAS attachments", async () => {
   let loggedIn = true;
-  let sessionExpiredCalls = 0;
+  let sessionLostCalls = 0;
   let bridgeCalls = 0;
   let resolveFetch = null;
   const openedUrls = [];
@@ -51,8 +51,8 @@ test("createPatientExtrasManager coalesces in-flight fetches, guards against pos
     },
     openUrl: (u) => openedUrls.push(u),
     getSession: () => (loggedIn ? { loggedIn: true, nodeId: 5576 } : null),
-    onSessionExpired: () => {
-      sessionExpiredCalls += 1;
+    onSessionLost: () => {
+      sessionLostCalls += 1;
     },
     onUpdated: () => {
       updates += 1;
@@ -123,7 +123,7 @@ test("createPatientExtrasManager coalesces in-flight fetches, guards against pos
     await extras.openAttachment({ pathAzure: "docs/priv.pdf", restricted: true }),
     false
   );
-  assert.equal(sessionExpiredCalls, 0);
+  assert.equal(sessionLostCalls, 0);
   loggedIn = false;
   assert.equal(await extras.load(att), null);
 });

@@ -27,7 +27,7 @@ const latest = (values) => Math.max(0, ...values.filter((ts) => Number.isFinite(
  *   loadPatientExtras?: (att: any) => Promise<any>,
  *   clinicalSources?: any,
  *   getSession?: () => any,
- *   onSessionExpired?: (msg?: string) => void,
+ *   onSessionLost?: (msg?: string) => void,
  *   now?: () => Date,
  * }} deps
  */
@@ -41,7 +41,7 @@ export function createPreconsultGenerator({
   loadPatientExtras = async () => null,
   clinicalSources = null,
   getSession = () => null,
-  onSessionExpired = () => {},
+  onSessionLost = () => {},
   now = () => new Date(),
 }) {
   /** @param {any} att @param {string} abortKey */
@@ -59,7 +59,7 @@ export function createPreconsultGenerator({
       abortKey,
     }).catch(() => null);
     if (!res || !res.ok) {
-      if (res && res.code === clinical.ERROR_CODES.SESSION_EXPIRED) onSessionExpired(res.error);
+      if (clinical.isSessionLost(res)) onSessionLost(res.error);
       return { ok: false, error: (res && res.error) || "No se pudo leer el historial del paciente en Eloísa.", attentions: [] };
     }
     const attentions = (Array.isArray(res.attentions) ? res.attentions : [])

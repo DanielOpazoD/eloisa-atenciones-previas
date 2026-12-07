@@ -8,7 +8,7 @@ import { openUrlInNewTab, getExtensionAssetUrl } from "./bridge.js";
 import { classifyPreviewMedia } from "./binary.js";
 import Contracts from "../lib/clinical/contracts.js";
 
-const { ACTIONS, ERROR_CODES } = Contracts;
+const { ACTIONS } = Contracts;
 
 function revokeBlobUrlSafe(url) {
   if (!url) return;
@@ -43,7 +43,7 @@ function triggerBlobDownload(blobUrl, fileName) {
  *   LruCache: any,
  *   RequestGate: any,
  *   callBridge: (payload: any) => Promise<any>,
- *   onSessionExpired: (msg?: string) => void,
+ *   onSessionLost: (msg?: string) => void,
  *   showToast: (msg: string) => void,
  *   loadPdfLib?: (() => Promise<any>) | null,
  *   addAutoPrintActionToPdf?: ((opts: { pdfLib: any, pdfBytes: ArrayBuffer | Uint8Array }) => Promise<Uint8Array>) | null,
@@ -59,7 +59,7 @@ export function createPdfViewer({
   LruCache,
   RequestGate,
   callBridge,
-  onSessionExpired,
+  onSessionLost,
   showToast,
   loadPdfLib = null,
   addAutoPrintActionToPdf = null,
@@ -295,8 +295,8 @@ export function createPdfViewer({
     });
 
     if (!res || !res.ok) {
-      if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
-        onSessionExpired(res.error);
+      if (Contracts.isSessionLost(res)) {
+        onSessionLost(res.error);
       }
       return {
         ok: false,

@@ -16,7 +16,7 @@ import { el, svgIcon, copyTextToClipboard, createFocusRestorer } from "./dom.js"
  *   clinical: typeof import("../lib/clinical/index.js"),
  *   callBridge: (msg: any) => Promise<any>,
  *   onSaved?: (payload: { att: any, record: any, motivo: string, historia: string }) => void,
- *   onSessionExpired?: (msg?: string) => void,
+ *   onSessionLost?: (msg?: string) => void,
  *   copyText?: (text: string) => Promise<boolean>,
  *   showToast?: (msg: string) => void,
  * }} opts
@@ -26,7 +26,7 @@ export function createAnamnesisEditorModal({
   clinical,
   callBridge,
   onSaved = () => {},
-  onSessionExpired = () => {},
+  onSessionLost = () => {},
   copyText = copyTextToClipboard,
   showToast = () => {},
 }) {
@@ -89,7 +89,7 @@ export function createAnamnesisEditorModal({
         if (res && res.code === ERROR_CODES.ABORTED) return;
         if (clinical.isSessionLost(res)) {
           close();
-          onSessionExpired(res.error);
+          onSessionLost(res.error);
           return;
         }
         liveRecord = null;
@@ -155,7 +155,7 @@ export function createAnamnesisEditorModal({
       if (!res || !res.ok) {
         if (clinical.isSessionLost(res)) {
           close();
-          onSessionExpired(res.error);
+          onSessionLost(res.error);
           return;
         }
         if (res && res.code === ERROR_CODES.WRITE_CONFLICT) {

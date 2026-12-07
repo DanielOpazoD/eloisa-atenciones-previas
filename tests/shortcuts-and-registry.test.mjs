@@ -445,7 +445,7 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
       openUrlInNewTab: () => {},
       copyWithToast: () => {},
       showToast: () => {},
-      onSessionExpired: () => {},
+      onSessionLost: () => {},
       onScheduleSessionCacheSync: () => {},
       onOpenFullHistory: () => {},
       getCommandPalette: () => ({

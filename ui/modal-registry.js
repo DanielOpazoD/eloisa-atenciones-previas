@@ -82,7 +82,7 @@ import { createReferralReportAction } from "./referral-report.js";
  *   openUrlInNewTab: (url: string) => void,
  *   copyWithToast: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
- *   onSessionExpired: (msg?: string) => void,
+ *   onSessionLost: (msg?: string) => void,
  *   onScheduleSessionCacheSync: () => void,
  *   onOpenFullHistory: (att: any) => void,
  *   getCommandPalette: () => { close: () => void } | null,
@@ -103,7 +103,7 @@ export function createModalRegistry({
   openUrlInNewTab,
   copyWithToast,
   showToast,
-  onSessionExpired,
+  onSessionLost,
   onScheduleSessionCacheSync,
   onOpenFullHistory,
   getCommandPalette,
@@ -155,7 +155,7 @@ export function createModalRegistry({
     modalEl: dom.anamnesisEditorModal,
     clinical,
     callBridge: callEloisaBridge,
-    onSessionExpired,
+    onSessionLost,
     onSaved: ({ att, record, motivo, historia }) => {
       store.applySavedAnamnesis({
         attId: record?.id || att?.id || 0,
@@ -346,7 +346,7 @@ export function createModalRegistry({
     pdfBundler,
     patientExtras,
     clinicalSources,
-    onSessionExpired,
+    onSessionLost,
   });
 
   // Optional extension account: settings only, encrypted before leaving this computer.
@@ -413,7 +413,7 @@ export function createModalRegistry({
     loadPatientExtras: (att) => patientExtras.load(att),
     clinicalSources,
     getSession: () => state.session,
-    onSessionExpired,
+    onSessionLost,
   });
   const preconsultModal = createPreconsultModal({
     modalEl: dom.preconsultModal,

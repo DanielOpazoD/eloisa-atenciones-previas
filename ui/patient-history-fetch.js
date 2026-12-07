@@ -13,7 +13,7 @@ export const FULL_HISTORY_DAYS = 5840;
  *   clinical: any,
  *   att: any,
  *   abortKey?: string,
- *   onSessionExpired?: (msg?: string) => void,
+ *   onSessionLost?: (msg?: string) => void,
  * }} opts
  * @returns {Promise<{ ok: true, attentions: any[] } | { ok: false, error: string }>}
  *   attentions newest first, with cached encounter details merged in
@@ -24,7 +24,7 @@ export async function fetchFullPatientHistory({
   clinical,
   att,
   abortKey = "printHistory",
-  onSessionExpired = () => {},
+  onSessionLost = () => {},
 }) {
   const { state } = store;
   const range = store.computeDateRange(FULL_HISTORY_DAYS);
@@ -39,7 +39,7 @@ export async function fetchFullPatientHistory({
   });
 
   if (!res || !res.ok) {
-    if (res && res.code === clinical.ERROR_CODES.SESSION_EXPIRED) onSessionExpired(res.error);
+    if (clinical.isSessionLost(res)) onSessionLost(res.error);
     return {
       ok: false,
       error: (res && res.error) || "No se pudo obtener el historial clínico del paciente desde Eloísa.",
