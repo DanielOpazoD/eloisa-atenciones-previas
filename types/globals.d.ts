@@ -199,6 +199,8 @@ interface EloisaContractsApi {
   >;
   readonly SYNC_PREFS_MAX_BYTES: number;
   readonly DIAGNOSIS_STATUS_LABELS: Readonly<Record<number, string>>;
+  /** True when a bridge answer means the Eloísa session is gone (no tab, logged out or expired). */
+  isSessionLost(res: any): boolean;
   canSyncPreferenceSafely(key: string, value: any): { ok: boolean; reason?: string; bytes?: number };
   buildGestorDocumentoUrl(opts?: { tokenData?: any; rutaArchivo?: string; idPaciente?: number }): string;
   getRayenTimeUnit(

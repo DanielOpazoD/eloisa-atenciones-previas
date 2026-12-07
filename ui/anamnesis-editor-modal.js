@@ -87,12 +87,7 @@ export function createAnamnesisEditorModal({
 
       if (!res || !res.ok) {
         if (res && res.code === ERROR_CODES.ABORTED) return;
-        if (
-          res &&
-          (res.code === ERROR_CODES.SESSION_EXPIRED ||
-            res.code === ERROR_CODES.NOT_LOGGED_IN ||
-            res.code === ERROR_CODES.NO_ELOISA_TAB)
-        ) {
+        if (clinical.isSessionLost(res)) {
           close();
           onSessionExpired(res.error);
           return;
@@ -158,12 +153,7 @@ export function createAnamnesisEditorModal({
       if (!openFlag) return;
 
       if (!res || !res.ok) {
-        if (
-          res &&
-          (res.code === ERROR_CODES.SESSION_EXPIRED ||
-            res.code === ERROR_CODES.NOT_LOGGED_IN ||
-            res.code === ERROR_CODES.NO_ELOISA_TAB)
-        ) {
+        if (clinical.isSessionLost(res)) {
           close();
           onSessionExpired(res.error);
           return;
