@@ -121,3 +121,117 @@
   background: var(--teal-600);
   color: var(--white);
 }
+
+/* Full-record export dialog ("Ficha completa en un PDF") */
+.record-export-title-wrap {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.record-export-body {
+  gap: 10px;
+}
+
+.record-export-lead,
+.record-export-note {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--slate-600);
+}
+
+.record-export-note {
+  font-size: var(--fs-xs);
+}
+
+.record-export-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.record-export-legend {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--slate-600);
+}
+
+.record-export-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.record-export-options {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--slate-200);
+  border-radius: 7px;
+  background: var(--white);
+  overflow: hidden;
+}
+
+.record-export-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 9px;
+  cursor: pointer;
+}
+
+.record-export-option + .record-export-option {
+  border-top: 1px solid var(--slate-100);
+}
+
+.record-export-option input {
+  margin: 2px 0 0;
+  accent-color: var(--teal-600);
+  flex-shrink: 0;
+}
+
+.record-export-option.is-disabled {
+  cursor: default;
+}
+
+.record-export-option.is-disabled .record-export-option-label {
+  color: var(--slate-500);
+}
+
+.record-export-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.record-export-option-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--slate-900);
+}
+
+.record-export-option-hint,
+.record-export-hint {
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+}
+
+.record-export-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.record-export-actions .pdf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.record-export-actions .pdf-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

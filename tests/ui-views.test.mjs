@@ -206,6 +206,7 @@ test("detail-view copies pure RUTCONDV on RUT click, opens 3-option print menu, 
         "Imprimir atención actual",
         "Imprimir todas las atenciones médicas",
         "Imprimir toda la ficha clínica",
+        "Ficha completa en un PDF…",
       ]
     );
     items[1].click();

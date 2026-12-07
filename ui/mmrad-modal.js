@@ -14,7 +14,7 @@ import {
   isReportedCtModality,
   cleanRutForMmrad,
   buildMMRADReportClipboardText,
-  examKey,
+  getMmradCtReportItems,
 } from "../lib/clinical/mmrad.js";
 import Contracts from "../lib/clinical/contracts.js";
 
@@ -158,37 +158,6 @@ export function createMmradModal({
         typeof clinical?.canEditAttentionAnamnesis === "function" &&
         clinical.canEditAttentionAnamnesis(currentAtt, currentSession)
     );
-  }
-
-  /**
-   * Returns normalized report descriptors for CT scans ONLY.
-   * Plain X-rays (`CR`, `DX`), mammograms (`MG`), etc. are never reported in MMRAD
-   * at Hospital Hanga Roa and always return `[]`.
-   */
-  function getCtReportItems(exam) {
-    if (!exam || !isReportedCtModality(exam.mod, exam.nombre_examen)) return [];
-    const baseKey = examKey(exam);
-    if (Array.isArray(exam.informes) && exam.informes.length > 0) {
-      return exam.informes
-        .filter((inf) => inf && (inf.informe_html_url || inf.pdf_url))
-        .map((inf, idx) => ({
-          key: `${baseKey}::${inf.idprestacion || idx}`,
-          label: inf.label || exam.nombre_examen || "TAC",
-          pdf_url: inf.pdf_url || null,
-          informe_html_url: inf.informe_html_url || null,
-          preloadedReport: idx === 0 ? exam.report || null : null,
-        }));
-    }
-    if (!exam.informe_html_url && !exam.pdf_url) return [];
-    return [
-      {
-        key: baseKey,
-        label: exam.nombre_examen || "TAC",
-        pdf_url: exam.pdf_url || null,
-        informe_html_url: exam.informe_html_url || null,
-        preloadedReport: exam.report || null,
-      },
-    ];
   }
 
   function isOpen() {
@@ -536,7 +505,7 @@ export function createMmradModal({
 
   function buildExamCard(exam) {
     const isUniversitas = Boolean(exam.dicom_url && exam.dicom_url.includes("abrirestudio"));
-    const ctReports = getCtReportItems(exam);
+    const ctReports = getMmradCtReportItems(exam);
     const hasMultipleReports = ctReports.length > 1;
     const singleReport = ctReports.length === 1 ? ctReports[0] : null;
 

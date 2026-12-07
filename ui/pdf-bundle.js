@@ -55,7 +55,7 @@ export function createPdfBundler({ pdfViewer, loadPdfLib, clinical, concurrency 
    *   title: string,
    *   fileName: string,
    *   loadingMessage?: string,
-   *   items: BundleItem[] | ((ctx: { setProgress: (text: string) => void }) => Promise<BundleItem[]>),
+   *   items: BundleItem[] | ((ctx: { setProgress: (text: string) => void }) => Promise<BundleItem[] | { items: BundleItem[], cover?: any }>),
    *   cover?: any,
    *   pageNumbers?: boolean,
    *   footerLabel?: string,
@@ -78,8 +78,16 @@ export function createPdfBundler({ pdfViewer, loadPdfLib, clinical, concurrency 
       loadPdf: async ({ setProgress, isCurrent }) => {
         /** @type {BundleItem[]} */
         let list;
+        // A collector may also decide the cover once it knows what it gathered.
+        let finalCover = cover;
         try {
-          list = typeof items === "function" ? await items({ setProgress }) : items;
+          const collected = typeof items === "function" ? await items({ setProgress }) : items;
+          if (Array.isArray(collected)) {
+            list = collected;
+          } else {
+            list = collected?.items || [];
+            if (collected?.cover) finalCover = collected.cover;
+          }
         } catch (err) {
           return { ok: false, error: String(err?.message || "No se pudieron reunir los documentos.") };
         }
@@ -109,7 +117,7 @@ export function createPdfBundler({ pdfViewer, loadPdfLib, clinical, concurrency 
         setProgress("Uniendo en un solo PDF…");
         const pdfLib = await loadPdfLib();
         try {
-          const result = await clinical.mergePdfParts({ pdfLib, parts, cover, pageNumbers, footerLabel });
+          const result = await clinical.mergePdfParts({ pdfLib, parts, cover: finalCover, pageNumbers, footerLabel });
           return {
             ok: true,
             bytes: result.bytes,

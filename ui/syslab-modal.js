@@ -917,10 +917,17 @@ export function createSyslabModal({
     await runSearch({ forceRefresh: false });
   }
 
+  /** Saved bridge config for headless exports (never prompts; token may be empty). */
+  async function getExportConfig() {
+    if (!configLoaded) await loadSavedConfig();
+    return { baseUrl, token: tokenValue, originPattern: getActiveOriginPattern() };
+  }
+
   return {
     open,
     close,
     isOpen,
     clearCache,
+    getExportConfig,
   };
 }

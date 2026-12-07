@@ -145,6 +145,7 @@ const dom = {
   mmradModal: $("mmradModal"),
   syslabModal: $("syslabModal"),
   exalabModal: $("exalabModal"),
+  recordExportModal: $("recordExportModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -357,6 +358,12 @@ const printController = createPrintController({
 
 const exportActions = createExportActions({ pdfViewer, pdfBundler, printController, clinical: C });
 
+/** Print menu routing: "record-pdf" opens the full-record export dialog. */
+function handlePrintOption(att, mode) {
+  if (mode === "record-pdf") return handleClinicalAction(att, "record-export");
+  return printController.handlePrintOption(att, mode);
+}
+
 const commandPalette = createCommandPalette({
   modalEl: dom.commandPaletteModal,
   getCommands: () => {
@@ -381,7 +388,7 @@ const commandPalette = createCommandPalette({
         },
         openRxText: (att) => handleOpenRxText(att),
         openFullHistory: (att) => openPatientFullHistory(att),
-        printOption: (att, mode) => printController.handlePrintOption(att, mode),
+        printOption: (att, mode) => handlePrintOption(att, mode),
         copyRut: (rutConDv) => copyWithToast(rutConDv, `RUT copiado (${rutConDv})`),
         toggleTimeline: () => store.togglePatientHistoryView(),
         backToMine: () => dom.btnBackToMine.click(),
@@ -412,7 +419,7 @@ const detailView = createDetailView({
   callbacks: {
     onCopy: copyWithToast,
     onOpenHistory: openPatientFullHistory,
-    onPrintOption: printController.handlePrintOption,
+    onPrintOption: handlePrintOption,
     exportActions,
     onClinicalAction: handleClinicalAction,
     onOpenDoc: (doc, actionMode) => {

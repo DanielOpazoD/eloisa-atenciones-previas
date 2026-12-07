@@ -3,6 +3,8 @@
  * ("Todas las atenciones médicas" and "Toda la ficha clínica").
  * Uses ONLY createElement/textContent — zero innerHTML/outerHTML/document.write.
  */
+import { collectConsolidatedAntecedentes } from "../lib/clinical/record-export.js";
+import { fetchFullPatientHistory } from "./patient-history-fetch.js";
 
 const PRINT_STYLES = `
 @page {
@@ -219,37 +221,6 @@ function node(doc, tag, className, text, children) {
     }
   }
   return el;
-}
-
-function collectConsolidatedAntecedentes(attentions, clinical) {
-  const buckets = {
-    alergias: new Map(),
-    medicos: new Map(),
-    quirurgicos: new Map(),
-    familiares: new Map(),
-    habitos: new Map(),
-  };
-
-  for (const att of attentions) {
-    const ant = att?.antecedentes;
-    if (!ant) continue;
-    for (const key of Object.keys(buckets)) {
-      for (const item of ant[key] || []) {
-        const label = clinical.cleanText(item?.text);
-        if (!label) continue;
-        const norm = clinical.stripAccents(label);
-        if (!buckets[key].has(norm)) buckets[key].set(norm, label);
-      }
-    }
-  }
-
-  return {
-    alergias: Array.from(buckets.alergias.values()),
-    medicos: Array.from(buckets.medicos.values()),
-    quirurgicos: Array.from(buckets.quirurgicos.values()),
-    familiares: Array.from(buckets.familiares.values()),
-    habitos: Array.from(buckets.habitos.values()),
-  };
 }
 
 function buildSectionBlock(doc, label, contentNodes) {
@@ -520,7 +491,7 @@ export function populatePrintableClinicalDocument({
       ]),
   ]);
 
-  const ant = collectConsolidatedAntecedentes(list, clinical);
+  const ant = collectConsolidatedAntecedentes(list);
   const antRows = [];
   if (ant.alergias.length) {
     antRows.push(
@@ -614,7 +585,6 @@ export function createPrintController({
   onSessionExpired,
   buildHtml = buildPrintableHtmlString,
 }) {
-  const { ACTIONS, ERROR_CODES } = clinical;
 
   function handlePrintOption(att, mode) {
     if (!att) return;
@@ -652,42 +622,16 @@ export function createPrintController({
         ? "Obteniendo todas las atenciones médicas del paciente desde Eloísa…"
         : "Obteniendo toda la ficha clínica del paciente desde Eloísa…",
       loadReport: async () => {
-        const range = store.computeDateRange(5840);
-        const res = await callBridge({
-          action: ACTIONS.FETCH_PATIENT_HISTORY,
-          idUsuario: att.idUsuario || state.patientContext?.idUsuario || 0,
-          attentionId: att.id,
-          idCita: att.idCita,
-          fromDate: range.fromDate,
-          toDate: range.toDate,
+        const history = await fetchFullPatientHistory({
+          store,
+          callBridge,
+          clinical,
+          att,
           abortKey: "printHistory",
+          onSessionExpired,
         });
-
-        if (!res || !res.ok) {
-          if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
-            onSessionExpired(res.error);
-          }
-          return {
-            ok: false,
-            error:
-              (res && res.error) ||
-              "No se pudo obtener el historial clínico del paciente desde Eloísa.",
-          };
-        }
-
-        const rawList = Array.isArray(res.attentions) ? res.attentions : [];
-        const allNormalized = rawList
-          .map((raw) => {
-            const norm = clinical.normalizeAttention(raw);
-            if (!norm) return null;
-            if (state.detailCache.has(norm.id)) {
-              const cached = state.detailCache.get(norm.id);
-              return clinical.mergeAttentionDetail(norm, cached.detail, cached.idUsuario);
-            }
-            return norm;
-          })
-          .filter(Boolean)
-          .sort((a, b) => b.fechaTs - a.fechaTs);
+        if (!history.ok) return { ok: false, error: history.error };
+        const allNormalized = history.attentions;
 
         const selected = isMedicalOnly
           ? allNormalized.filter((a) => clinical.isMedicalAttention(a))

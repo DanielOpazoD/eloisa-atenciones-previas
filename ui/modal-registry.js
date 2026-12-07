@@ -1,9 +1,10 @@
 /**
  * Central clinical modal registry for the Side Panel.
- * Instantiates and wires the 10 clinical/utility modals (`labOrderModal`,
+ * Instantiates and wires the 11 clinical/utility modals (`labOrderModal`,
  * `imagingOrderModal`, `documentGenerator`, `anamnesisEditorModal`,
  * `aiAssistantModal`, `rxTextModal`, `patientSummaryModal`, `mmradModal`,
- * `syslabModal`, `exalabModal`) and exposes unified routing (`handleClinicalAction`,
+ * `syslabModal`, `exalabModal`, `recordExportModal`) plus the headless external
+ * sources (`clinicalSources`) and exposes unified routing (`handleClinicalAction`,
  * `closeAllModals`, `hasBlockingModalOpen`, `clearExternalCaches`), keeping
  * `sidepanel.js` lean with low import fan-out.
  */
@@ -50,6 +51,8 @@ import { createPatientSummaryModal } from "./patient-summary-modal.js";
 import { createMmradModal } from "./mmrad-modal.js";
 import { createSyslabModal } from "./syslab-modal.js";
 import { createExalabModal } from "./exalab-modal.js";
+import { createRecordExportModal } from "./record-export-modal.js";
+import { createClinicalSources } from "./clinical-sources.js";
 
 /**
  * @param {{
@@ -289,6 +292,31 @@ export function createModalRegistry({
     openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
   });
 
+  const clinicalSources = createClinicalSources({
+    LruCache,
+    getSyslabConfig: () => syslabModal.getExportConfig(),
+    hasSyslabPermission,
+    searchSyslabExams,
+    fetchSyslabDetails,
+    fetchSyslabPdf,
+    hasMmradPermission,
+    searchMmradExams,
+    fetchMmradReport,
+    fetchMmradPdf,
+  });
+
+  const recordExportModal = createRecordExportModal({
+    modalEl: dom.recordExportModal,
+    clinical,
+    store,
+    callBridge: callEloisaBridge,
+    pdfViewer,
+    pdfBundler,
+    patientExtras,
+    clinicalSources,
+    onSessionExpired,
+  });
+
   const clinicalModals = [
     labOrderModal,
     imagingOrderModal,
@@ -300,6 +328,7 @@ export function createModalRegistry({
     mmradModal,
     syslabModal,
     exalabModal,
+    recordExportModal,
   ];
 
   /** @param {{ except?: any, includePdf?: boolean }} [opts] */
@@ -325,6 +354,7 @@ export function createModalRegistry({
     exalab: exalabModal,
     ai: aiAssistantModal,
     "edit-anamnesis": anamnesisEditorModal,
+    "record-export": recordExportModal,
   };
 
   function handleClinicalAction(att, action) {
@@ -339,6 +369,7 @@ export function createModalRegistry({
   function clearExternalCaches() {
     mmradModal.clearCache();
     syslabModal.clearCache();
+    clinicalSources.clear();
   }
 
   return {
@@ -353,7 +384,9 @@ export function createModalRegistry({
       mmradModal,
       syslabModal,
       exalabModal,
+      recordExportModal,
     },
+    clinicalSources,
     clinicalModals,
     closeAllModals,
     hasBlockingModalOpen,

@@ -408,6 +408,7 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
       mmradModal: createFakeElement("div"),
       syslabModal: createFakeElement("div"),
       exalabModal: buildExalabModalShell(),
+      recordExportModal: createFakeElement("div"),
     };
     for (const key of Object.keys(dom)) {
       if (key !== "documentGenerator") dom[key].classList.add("hidden");
@@ -452,7 +453,7 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
       }),
     });
 
-    assert.equal(registry.clinicalModals.length, 10);
+    assert.equal(registry.clinicalModals.length, 11);
     assert.equal(registry.hasBlockingModalOpen(), false);
 
     const att = {
@@ -479,6 +480,12 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
     registry.handleClinicalAction(att, "lab");
     assert.equal(registry.modals.exalabModal.isOpen(), false);
     assert.equal(registry.modals.labOrderModal.isOpen(), true);
+
+    // The full-record export dialog is a routed clinical action like the rest
+    registry.handleClinicalAction(att, "record-export");
+    assert.equal(registry.modals.labOrderModal.isOpen(), false);
+    assert.equal(registry.modals.recordExportModal.isOpen(), true);
+    assert.equal(typeof registry.clinicalSources.getLabResults, "function");
 
     // closeAllModals with includePdf clears PDF cache and closes all modals
     registry.closeAllModals({ includePdf: true });
