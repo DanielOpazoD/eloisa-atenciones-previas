@@ -125,14 +125,15 @@
   }
 
   if (benchCount > 0) {
-    const bootT0 = performance.now();
-    const waitReady = () => {
+    let ran = false;
+    const runBenchIfReady = () => {
+      if (ran) return false;
       const countEl = document.getElementById("resultCount");
       const listEl = document.getElementById("attentionList");
       if (!countEl || !listEl || !String(countEl.textContent || "").includes(`${benchCount} atenciones`)) {
-        setTimeout(waitReady, 150);
-        return;
+        return false;
       }
+      ran = true;
       const initialDomRows = listEl.querySelectorAll(".att-card").length;
 
       // 1. Synchronous group-by-patient switch (400 attentions -> 200 patient groups, progressively sliced)
@@ -196,7 +197,26 @@
           })}`
         );
       }, 300);
+      return true;
     };
-    addEventListener("load", () => setTimeout(waitReady, 250), { once: true });
+
+    const startObserving = () => {
+      if (runBenchIfReady()) return;
+      const target = document.getElementById("resultCount") || document.body;
+      if (!target) return;
+      const obs = new MutationObserver(() => {
+        if (runBenchIfReady()) obs.disconnect();
+      });
+      obs.observe(target, { childList: true, characterData: true, subtree: true });
+      setTimeout(() => {
+        if (runBenchIfReady()) obs.disconnect();
+      }, 2500);
+    };
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", startObserving, { once: true });
+    } else {
+      startObserving();
+    }
   }
 })();
