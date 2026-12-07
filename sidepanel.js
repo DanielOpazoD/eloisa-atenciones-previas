@@ -64,6 +64,8 @@ const sessionCache = createSessionCache({
 
 /** @type {ReturnType<typeof setTimeout>|null} */
 let toastTimer = null;
+/** @type {ReturnType<typeof setInterval>|null} */
+let accountTickTimer = null;
 
 /** @param {string} id @returns {any} */
 const $ = (id) => document.getElementById(id);
@@ -683,6 +685,9 @@ const sessionController = createSessionController({
   onClearExtraCaches: () => {
     modalRegistry.clearExternalCaches();
   },
+  onClinicianScopeChanged: (scope) => {
+    modalRegistry.account.handleClinicianScope(scope).catch(() => {});
+  },
   showToast,
   setGateIcon: (node, iconName) => setIconSlot(node, iconName, 28),
 });
@@ -845,6 +850,10 @@ function bindEvents() {
         clearTimeout(toastTimer);
         toastTimer = null;
       }
+      if (accountTickTimer != null) {
+        clearInterval(accountTickTimer);
+        accountTickTimer = null;
+      }
       listView.destroy();
       detailView.destroy();
     },
@@ -903,7 +912,8 @@ async function boot() {
     .init()
     .then(() => preconsult.followAccount())
     .catch(() => {});
-  setInterval(() => {
+  if (accountTickTimer != null) clearInterval(accountTickTimer);
+  accountTickTimer = setInterval(() => {
     modalRegistry.account
       .tick()
       .then(() => preconsult.tick())

@@ -21,6 +21,7 @@ const { ACTIONS, ERROR_CODES } = Contracts;
  *   followPatientController: any,
  *   closeAllModals: (opts?: { except?: any, includePdf?: boolean }) => void,
  *   onClearExtraCaches?: (() => void) | null,
+ *   onClinicianScopeChanged?: ((scope: string) => void | Promise<void>) | null,
  *   showToast: (msg: string) => void,
  *   setGateIcon?: (node: any, iconName: string) => void,
  *   delay?: (ms: number) => Promise<void>,
@@ -44,6 +45,7 @@ export function createSessionController({
   followPatientController,
   closeAllModals,
   onClearExtraCaches = null,
+  onClinicianScopeChanged = null,
   showToast,
   setGateIcon = (node, iconName) => {
     if (node && node.dataset) node.dataset.icon = iconName;
@@ -82,6 +84,15 @@ export function createSessionController({
     dom.filtersSection.classList.remove("hidden");
   }
 
+  const scopeForSession = (s) =>
+    s && s.loggedIn && Number(s.nodeId) > 0 && Number(s.fnpId) > 0 ? `${Number(s.nodeId)}:${Number(s.fnpId)}` : "";
+
+  function notifyClinicianScope(scope) {
+    if (typeof onClinicianScopeChanged === "function") {
+      Promise.resolve(onClinicianScopeChanged(scope)).catch(() => {});
+    }
+  }
+
   function resetWorkspaceSession({ purgePersistentCaches = false, clearPdfCache = false } = {}) {
     hydrator.cancel();
     dataLoader.resetTransientState();
@@ -91,6 +102,7 @@ export function createSessionController({
     if (purgePersistentCaches) {
       Promise.resolve(sessionCache.purge()).catch(() => {});
       Promise.resolve(encryptedVault.purge()).catch(() => {});
+      notifyClinicianScope("");
     }
     closeAllModals({ includePdf: clearPdfCache });
   }
@@ -143,6 +155,7 @@ export function createSessionController({
 
       showWorkspace();
       store.setSession(res.session, res.activePatient || null);
+      notifyClinicianScope(scopeForSession(res.session));
       await Promise.resolve(encryptedVault.ensureClinicianScope(res.session)).catch(() => {});
       await dataLoader.loadMyAttentions();
       if (state.followActivePatient && (res.activePatient || state.activePatientOnScreen)) {
@@ -175,6 +188,7 @@ export function createSessionController({
         store.clearClinicalMemory();
         showWorkspace();
         store.setSession(s);
+        notifyClinicianScope(scopeForSession(s));
         await Promise.resolve(encryptedVault.ensureClinicianScope(s)).catch(() => {});
         await dataLoader.loadMyAttentions();
       } else {
@@ -215,6 +229,8 @@ export function createSessionController({
             force: forceFollow,
           });
         }
+      } else if (Contracts.isSessionLost(res)) {
+        handleSessionLost(res?.error);
       }
     } catch {
       // Non-critical background sync

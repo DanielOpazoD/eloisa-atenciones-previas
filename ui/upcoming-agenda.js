@@ -191,8 +191,12 @@ export function createUpcomingAgenda({
         res = null;
       }
       if (token !== requestToken) return false;
-      // A failed refresh keeps what is on screen rather than emptying the agenda.
-      if (!res || !res.ok) return false;
+      // A failed refresh keeps what is on screen rather than emptying the agenda,
+      // unless the Eloísa session itself was lost.
+      if (!res || !res.ok) {
+        if (clinical.isSessionLost(res)) onSessionLost(res.error);
+        return false;
+      }
       store.applyUpcomingAppointments(res.appointments, { fromTs: win.fromTs, throughTs: win.throughTs, replace });
       replace = false;
       loadedThrough = win.throughTs;

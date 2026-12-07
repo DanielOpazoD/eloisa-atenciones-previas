@@ -206,6 +206,30 @@ test("errors never carry the password, tokens or the API key", async () => {
     Firebase.sanitizeFirebaseError("x https://a/b?key=AIzaSyntheticKey0123456789abcdefghij Bearer abcdefghijkl", []),
     "x https://a/b?key=[REDACTADO] Bearer [REDACTADO]"
   );
+  assert.equal(
+    Firebase.sanitizeFirebaseError(
+      "redirect https://p.firebaseapp.com/__/auth/handler?code=oauthCode123&state=oauthState456#id_token=tok789&access_token=acc999",
+      []
+    ),
+    "redirect https://p.firebaseapp.com/__/auth/handler?code=[REDACTADO]&state=[REDACTADO]#id_token=[REDACTADO]&access_token=[REDACTADO]"
+  );
+  const leakedUri = "https://eloisa-sync-test.firebaseapp.com/__/auth/handler?code=secretOAuthCode999&state=secretState111";
+  const reqUriRes = await Firebase.executeFirebaseOperation({
+    fetchImpl: async () => {
+      throw new Error(`network failure for ${leakedUri}`);
+    },
+    payload: {
+      op: "get",
+      config: { apiKey: "AIzaSyntheticKey0123456789abcdefghij", projectId: "eloisa-sync-test" },
+      uid: UID,
+      collection: "sync",
+      docId: "view-prefs",
+      idToken: "idTokenSynthetic123456",
+      requestUri: leakedUri,
+    },
+  });
+  assert.equal(reqUriRes.ok, false);
+  assert.doesNotMatch(JSON.stringify(reqUriRes), /secretOAuthCode999|secretState111|idTokenSynthetic/);
 });
 
 test("service worker gateway enforces the optional Firebase origins and extension-page senders", async () => {

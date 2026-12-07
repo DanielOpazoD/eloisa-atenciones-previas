@@ -221,6 +221,7 @@ export function createModalRegistry({
     loadPatientExtras: (att) => patientExtras.load(att),
     clinicalSources,
     onSendToAnamnesisEditor: sendDraftToAnamnesis,
+    onSessionLost,
     showToast,
   });
 
@@ -350,13 +351,18 @@ export function createModalRegistry({
   });
 
   // Optional extension account: settings only, encrypted before leaving this computer.
+  /** @type {ReturnType<typeof createAccount> | null} */
+  let accountRef = null;
   const accountItems = createAccountSyncItems({
     loadStoredValue,
     saveStoredValue,
     loadSyncedValue,
     saveSyncedValue,
     signingStore,
-    getScope: () => computeClinicianScope(state.session),
+    getScope: () => {
+      const scope = computeClinicianScope(state.session);
+      return scope && (!accountRef || accountRef.matchesClinicianScope(scope)) ? scope : "";
+    },
   });
   const account = createAccount({
     session: createAccountSession({
@@ -373,9 +379,11 @@ export function createModalRegistry({
     loadStoredValue,
     saveStoredValue,
     removeStoredValue,
+    getClinicianScope: () => computeClinicianScope(state.session),
     onApplied: onAccountApplied,
     onConflict: () => showToast("Sincronización: se conservó la versión más reciente"),
   });
+  accountRef = account;
   const accountModal = createAccountModal({
     modalEl: dom.accountModal,
     account,

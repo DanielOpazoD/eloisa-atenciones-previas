@@ -17,7 +17,7 @@ const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
 /**
  * @typedef {{ uid: string, email: string, refreshToken: string, idToken: string,
- *   expiresAt: number, remember: boolean }} AccountSession
+ *   expiresAt: number, remember: boolean, clinicianScope?: string }} AccountSession
  *
  * @param {{
  *   callFirebase: (payload: any) => Promise<any>,
@@ -57,6 +57,7 @@ export function createAccountSession({
       idToken: String(raw.idToken || ""),
       expiresAt: Number(raw.expiresAt || 0),
       remember: Boolean(raw.remember),
+      clinicianScope: typeof raw.clinicianScope === "string" ? raw.clinicianScope : "",
     };
   }
 
@@ -131,9 +132,18 @@ export function createAccountSession({
       idToken: res.idToken,
       expiresAt: now() + Number(res.expiresInSec || 3600) * 1000,
       remember: Boolean(remember),
+      clinicianScope: "",
     };
     await persistSession();
     return { ok: true, error: "" };
+  }
+
+  /** Associates the active Firebase session with the Eloísa clinician who unlocked it. @param {string} scope */
+  async function setClinicianScope(scope) {
+    const clean = String(scope || "").trim();
+    if (!session || session.clinicianScope === clean) return;
+    session = { ...session, clinicianScope: clean };
+    await persistSession();
   }
 
   async function signOut() {
@@ -204,9 +214,11 @@ export function createAccountSession({
     signIn,
     signInWithGoogle,
     signOut,
+    setClinicianScope,
     request,
     hasConfig: () => Boolean(config),
     getProjectId: () => (config ? config.projectId : ""),
+    getClinicianScope: () => (session ? session.clinicianScope || "" : ""),
     /** @returns {{ uid: string, email: string, remember: boolean } | null} */
     getUser: () => (session ? { uid: session.uid, email: session.email, remember: session.remember } : null),
   };

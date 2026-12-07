@@ -12,6 +12,10 @@ import { createPatientExtrasManager } from "../ui/patient-extras.js";
 import { createPdfViewer } from "../ui/pdf-viewer.js";
 import { createPreconsultGenerator } from "../ui/preconsult-generator.js";
 import { fetchFullPatientHistory } from "../ui/patient-history-fetch.js";
+import { createUpcomingAgenda } from "../ui/upcoming-agenda.js";
+import { createAiAssistantModal } from "../ui/ai-assistant-modal.js";
+import { createSessionController } from "../ui/session-controller.js";
+import { installFakeDom, createFakeElement } from "./helpers/fake-dom.mjs";
 
 const require = createRequire(import.meta.url);
 const { LruCache, RequestGate } = require("../lib/lru.js");
@@ -110,6 +114,89 @@ const READERS = {
       clinical, callBridge: fail, callAiCompletion: async () => ({ ok: false }), aiConfig: {}, onSessionLost,
     });
     await generator.collect(att, { deep: false });
+  },
+  "agenda futura (refresh)": async (fail, onSessionLost) => {
+    const store = loggedInStore();
+    const t0 = new Date(2026, 11, 4, 10, 0, 0).getTime();
+    store.applyUpcomingAppointments([], { fromTs: t0 + 86400000, throughTs: t0 + 15 * 86400000 });
+    const agenda = createUpcomingAgenda({
+      dom: {},
+      store,
+      clinical,
+      callBridge: fail,
+      onSessionLost,
+      showToast: () => {},
+      now: () => new Date(t0),
+    });
+    await agenda.refresh();
+  },
+  "asistente IA (historial longitudinal)": async (fail, onSessionLost) => {
+    const env = installFakeDom();
+    try {
+      const modalEl = createFakeElement("div");
+      const noop = async () => null;
+      const modal = createAiAssistantModal({
+        modalEl,
+        clinical,
+        callBridge: fail,
+        callAiCompletion: async () => ({ ok: false }),
+        testAiConnection: async () => ({ ok: false }),
+        hasAiHostPermission: async () => false,
+        requestAiHostPermission: async () => false,
+        loadStoredValue: noop,
+        saveStoredValue: noop,
+        removeStoredValue: noop,
+        loadSyncedValue: noop,
+        saveSyncedValue: noop,
+        removeSyncedValue: noop,
+        isSyncStorageAvailable: () => false,
+        loadSessionValue: noop,
+        saveSessionValue: noop,
+        removeSessionValue: noop,
+        onSessionLost,
+        showToast: () => {},
+      });
+      await modal.open({ ...att, idUsuario: 77001, isScheduledOnly: true }, SESSION);
+      modal.close();
+    } finally {
+      env.restore();
+    }
+  },
+  "polling paciente activo": async (fail, onSessionLost) => {
+    const store = loggedInStore();
+    const dom = {
+      gateIcon: createFakeElement("div"),
+      gateTitle: createFakeElement("h2"),
+      gateMessage: createFakeElement("p"),
+      btnOpenEloisa: createFakeElement("button"),
+      gateView: createFakeElement("section"),
+      workspace: createFakeElement("main"),
+      filtersSection: createFakeElement("section"),
+      patientHistoryBar: createFakeElement("div"),
+      activePatientBar: createFakeElement("div"),
+    };
+    const ctrl = createSessionController({
+      dom,
+      store,
+      callBridge: fail,
+      dataLoader: {
+        resetTransientState: () => {},
+        loadMyAttentions: async () => {},
+        getActiveRangeBounds: () => ({ fromTs: 0, toTs: Number.MAX_SAFE_INTEGER }),
+        scheduleSessionCacheSync: () => {},
+      },
+      hydrator: { cancel: () => {} },
+      sessionCache: { purge: async () => {} },
+      encryptedVault: { purge: async () => {}, ensureClinicianScope: async () => {} },
+      patientExtras: { clear: () => {} },
+      followPatientController: { reset: () => {}, applyActivePatient: () => {} },
+      closeAllModals: () => {},
+      showToast: () => {},
+      nav: { onLine: true },
+      doc: { visibilityState: "visible" },
+    });
+    await ctrl.syncActivePatientOnce();
+    if (!store.state.session) onSessionLost(dom.gateMessage.textContent);
   },
 };
 

@@ -54,6 +54,7 @@ function buildHarness(overrides = {}) {
     closeModals: [],
     bridge: [],
     pageHide: 0,
+    clinicianScopes: [],
   };
   const win = makeEventTarget();
   const doc = { ...makeEventTarget(), visibilityState: "visible" };
@@ -110,6 +111,9 @@ function buildHarness(overrides = {}) {
     },
     closeAllModals: (opts) => {
       calls.closeModals.push(opts);
+    },
+    onClinicianScopeChanged: (scope) => {
+      calls.clinicianScopes.push(scope);
     },
     showToast: (msg) => toasts.push(msg),
     delay: async () => {},
@@ -262,4 +266,28 @@ test("session-controller handles clinician switch, logout broadcast, offline/onl
   h.win.emit("pagehide");
   assert.equal(clearedTimers, 1);
   assert.equal(h.calls.pageHide, 1);
+  assert.deepEqual(h.calls.clinicianScopes, ["5576:100001", "", "5576:200002", ""]);
+});
+
+test("session-controller syncActivePatientOnce routes session-lost codes to login gate and ignores transient API errors", async () => {
+  const sessionA = { loggedIn: true, fnpId: 100001, nodeId: 5576, doctorName: "Dr. A" };
+  let nextRes = { ok: false, code: Contracts.ERROR_CODES.API_ERROR, error: "Error transitorio" };
+  const h = buildHarness({
+    callBridge: async () => nextRes,
+  });
+  await h.ctrl.handleSessionBroadcast(sessionA);
+  assert.equal(h.dom.gateView.classList.contains("hidden"), true);
+
+  // Transient API error keeps session open
+  await h.ctrl.syncActivePatientOnce();
+  assert.equal(h.store.state.session?.fnpId, 100001);
+  assert.equal(h.dom.gateView.classList.contains("hidden"), true);
+
+  // SESSION_EXPIRED routes to login gate and notifies empty clinician scope
+  nextRes = { ok: false, code: Contracts.ERROR_CODES.SESSION_EXPIRED, error: "Sesión vencida." };
+  await h.ctrl.syncActivePatientOnce();
+  assert.equal(h.store.state.session, null);
+  assert.equal(h.dom.gateView.classList.contains("hidden"), false);
+  assert.equal(h.dom.gateMessage.textContent, "Sesión vencida.");
+  assert.equal(h.calls.clinicianScopes.at(-1), "");
 });
