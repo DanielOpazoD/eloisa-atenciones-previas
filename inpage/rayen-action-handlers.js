@@ -123,6 +123,29 @@
       return data;
     }
 
+    /**
+     * Same name, word by word: the shorter name starts the longer one
+     * ("juan perez" ~ "juan perez soto"; never "juan" ~ "juana soto").
+     */
+    function namesStartAlike(a, b) {
+      const wa = a.split(/\s+/).filter(Boolean);
+      const wb = b.split(/\s+/).filter(Boolean);
+      const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+      return short.length > 0 && short.every((word, i) => long[i] === word);
+    }
+
+    /** One person or nobody: a name that fits two different people resolves no one. */
+    function onlyPerson(candidates) {
+      const people = new Map();
+      for (const c of candidates) people.set(c.rutRaw || `id:${c.idUsuario}`, c);
+      return people.size === 1 ? [...people.values()][0] : null;
+    }
+
+    /**
+     * Last resort when the page shows a name but no RUN: today's appointments,
+     * then the clinician's last 30 days. Fails closed (null) when no one or more
+     * than one person fits, so the copier asks for the RUN instead of guessing.
+     */
     async function resolvePatientFromName(session, rawName) {
       const targetNorm = normalizeColHeader(rawName);
       if (!targetNorm || targetNorm.length < 4) return null;
@@ -135,6 +158,7 @@
         toDate: todayTo,
       });
 
+      const fromToday = [];
       for (const item of Array.isArray(scheduled) ? scheduled : []) {
         const user = item?.UsuarioAps || item?.usuarioAps || {};
         const fullName = String(
@@ -143,18 +167,16 @@
             [user.Nombres, user.ApellidoPaterno, user.ApellidoMaterno].filter(Boolean).join(" ") ||
             ""
         ).trim();
-        if (!fullName) continue;
-        const norm = normalizeColHeader(fullName);
-        if (norm === targetNorm || norm.startsWith(targetNorm) || targetNorm.startsWith(norm)) {
-          const uid = Number(user.Id ?? item?.IdUsuarioAps ?? 0);
-          const rut = String(user.Rut ?? item?.RutUsuarioAps ?? "")
-            .replace(/[^0-9kK]/g, "")
-            .toUpperCase();
-          if (uid > 0 || rut.length >= 7) {
-            return { idUsuario: uid, rutRaw: rut, patientName: fullName };
-          }
+        if (!fullName || !namesStartAlike(normalizeColHeader(fullName), targetNorm)) continue;
+        const uid = Number(user.Id ?? item?.IdUsuarioAps ?? 0);
+        const rut = String(user.Rut ?? item?.RutUsuarioAps ?? "")
+          .replace(/[^0-9kK]/g, "")
+          .toUpperCase();
+        if (uid > 0 || rut.length >= 7) {
+          fromToday.push({ idUsuario: uid, rutRaw: rut, patientName: fullName });
         }
       }
+      if (fromToday.length > 0) return onlyPerson(fromToday);
 
       // Fallback: recent 30-day clinician encounters
       const from30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
@@ -167,22 +189,22 @@
         abortKey: "recipeNameResolve",
         allowLightweightFallback: true,
       });
+      const fromRecent = [];
       if (recent.ok && Array.isArray(recent.attentions)) {
         for (const att of recent.attentions) {
           const fullName = String(att?.NombreCompleto || att?.NombrePaciente || "").trim();
           const norm = normalizeColHeader(fullName);
-          if (norm && (norm === targetNorm || norm.startsWith(targetNorm) || targetNorm.startsWith(norm))) {
-            const rut = String(att?.RutPaciente || att?.Rut || "")
-              .replace(/[^0-9kK]/g, "")
-              .toUpperCase();
-            const uid = extractUserIdFromRecord(att);
-            if (uid > 0 || rut.length >= 7) {
-              return { idUsuario: uid, rutRaw: rut, patientName: fullName };
-            }
+          if (!norm || !namesStartAlike(norm, targetNorm)) continue;
+          const rut = String(att?.RutPaciente || att?.Rut || "")
+            .replace(/[^0-9kK]/g, "")
+            .toUpperCase();
+          const uid = extractUserIdFromRecord(att);
+          if (uid > 0 || rut.length >= 7) {
+            fromRecent.push({ idUsuario: uid, rutRaw: rut, patientName: fullName });
           }
         }
       }
-      return null;
+      return fromRecent.length > 0 ? onlyPerson(fromRecent) : null;
     }
 
     // =========================================================================
