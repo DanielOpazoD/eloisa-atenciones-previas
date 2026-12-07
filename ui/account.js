@@ -41,6 +41,7 @@ const FULL_SYNC_EVERY_TICKS = 5;
  *   removeStoredValue: (key: string) => Promise<any>,
  *   onApplied?: (itemIds: string[]) => void,
  *   onConflict?: (itemIds: string[]) => void,
+ *   getClinicianScope?: () => string,
  *   now?: () => number,
  * }} deps
  */
@@ -53,12 +54,14 @@ export function createAccount({
   removeStoredValue,
   onApplied = () => {},
   onConflict = () => {},
+  getClinicianScope = () => "",
   now = () => Date.now(),
 }) {
   /** @type {CryptoKey | null} */
   let key = null;
   /** @type {ReturnType<typeof createAccountSync> | null} */
   let engine = null;
+  let unlockedScope = "";
   /** @type {boolean | null} */
   let vaultExists = null;
   let syncing = false;
@@ -96,7 +99,29 @@ export function createAccount({
   function dropKey() {
     key = null;
     engine = null;
+    unlockedScope = "";
     lastSync = null;
+  }
+
+  /**
+   * True when the unlocked account belongs to the active Eloísa clinician (or when no
+   * clinician scope is bound). Prevents cross-clinician leakage on shared hospital boxes.
+   * @param {string} [scope]
+   */
+  function matchesClinicianScope(scope = getClinicianScope()) {
+    if (!key) return false;
+    const active = String(scope || "").trim();
+    const sessionScope = typeof session.getClinicianScope === "function" ? session.getClinicianScope() : "";
+    const bound = unlockedScope || String(sessionScope || "").trim();
+    if (!bound) return true;
+    return Boolean(active) && active === bound;
+  }
+
+  /** Drops the in-memory key without removing saved Firebase config or remembered tokens. */
+  function lock() {
+    if (!key && !engine && !unlockedScope) return;
+    dropKey();
+    emit();
   }
 
   /** @param {string} uid @param {CryptoKey} accountKey */
@@ -129,7 +154,7 @@ export function createAccount({
   function getDraftVault() {
     const user = session.getUser();
     const accountKey = key;
-    if (!user || !accountKey) return null;
+    if (!user || !accountKey || !matchesClinicianScope()) return null;
     const uid = user.uid;
     return {
       uid,
@@ -172,15 +197,74 @@ export function createAccount({
   async function init() {
     await session.restore();
     const user = session.getUser();
-    if (user && user.remember) {
+    const activeScope = String(getClinicianScope() || "").trim();
+    const sessionScope = typeof session.getClinicianScope === "function" ? session.getClinicianScope() : "";
+    const boundScope = String(sessionScope || "").trim();
+    const scopeAllowed = !boundScope || (Boolean(activeScope) && activeScope === boundScope);
+    if (user && user.remember && scopeAllowed) {
       const stored = await keyStore.load(user.uid).catch(() => null);
       if (stored) {
         vaultExists = true;
+        unlockedScope = boundScope || activeScope;
         startEngine(user.uid, stored);
       }
     }
     emit();
     if (engine) syncNow();
+  }
+
+  /**
+   * Reacts to Eloísa login, logout and clinician switches on shared computers:
+   *  - Logout (`""`): locks the in-memory key (and signs out non-remembered sessions).
+   *  - Clinician switch (scope mismatch): locks immediately so drafts and signature profiles
+   *    never cross between clinicians.
+   *  - Same remembered clinician returning: restores the key handle transparently.
+   * @param {string} nextScope
+   */
+  async function handleClinicianScope(nextScope) {
+    const scope = String(nextScope || "").trim();
+    const user = session.getUser();
+    if (!scope) {
+      const hadKey = Boolean(key || engine || unlockedScope);
+      dropKey();
+      if (user && !user.remember) {
+        vaultExists = null;
+        await session.signOut().catch(() => {});
+        emit();
+        return;
+      }
+      if (hadKey) emit();
+      return;
+    }
+    if (!user) return;
+    const sessionScope = typeof session.getClinicianScope === "function" ? session.getClinicianScope() : "";
+    const boundScope = unlockedScope || String(sessionScope || "").trim();
+    if (boundScope && boundScope !== scope) {
+      lock();
+      return;
+    }
+    if (key) {
+      if (!boundScope) {
+        unlockedScope = scope;
+        if (typeof session.setClinicianScope === "function") {
+          await session.setClinicianScope(scope).catch(() => {});
+        }
+      }
+      return;
+    }
+    if (user.remember) {
+      const stored = await keyStore.load(user.uid).catch(() => null);
+      if (stored && session.getUser()?.uid === user.uid) {
+        vaultExists = true;
+        unlockedScope = scope;
+        if (!boundScope && typeof session.setClinicianScope === "function") {
+          await session.setClinicianScope(scope).catch(() => {});
+        }
+        startEngine(user.uid, stored);
+        emit();
+        syncNow();
+      }
+    }
   }
 
   /** @param {any} raw */
@@ -257,6 +341,11 @@ export function createAccount({
   /** @param {{ uid: string, remember: boolean }} user @param {CryptoKey} accountKey */
   async function finishUnlock(user, accountKey) {
     vaultExists = true;
+    const activeScope = String(getClinicianScope() || "").trim();
+    unlockedScope = activeScope;
+    if (activeScope && typeof session.setClinicianScope === "function") {
+      await session.setClinicianScope(activeScope).catch(() => {});
+    }
     startEngine(user.uid, accountKey);
     if (user.remember) await keyStore.save(user.uid, accountKey).catch(() => {});
     emit();
@@ -312,7 +401,10 @@ export function createAccount({
     signIn,
     signInWithGoogle,
     unlock,
+    lock,
     signOut,
+    handleClinicianScope,
+    matchesClinicianScope,
     refreshVaultState,
     syncNow,
     tick,

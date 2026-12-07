@@ -72,6 +72,7 @@ function formatCompactModelLabel(provider, activeModel) {
  *   loadPatientExtras?: (att: any) => Promise<any>,
  *   clinicalSources?: any,
  *   onSendToAnamnesisEditor?: ((att: any, draftText: string, taskLabel?: string) => void)|null,
+ *   onSessionLost?: (msg?: string) => void,
  *   copyText?: (text: string) => Promise<boolean>,
  *   showToast?: (msg: string) => void,
  * }} opts
@@ -98,6 +99,7 @@ export function createAiAssistantModal({
   loadPatientExtras = async () => null,
   clinicalSources = null,
   onSendToAnamnesisEditor = null,
+  onSessionLost = () => {},
   copyText = copyTextToClipboard,
   showToast = () => {},
 }) {
@@ -232,6 +234,10 @@ export function createAiAssistantModal({
         toDate: clinical.formatRayenDateParam(now, true),
         abortKey: "aiAssistantHistory",
       });
+      if (res && !res.ok && typeof clinical.isSessionLost === "function" && clinical.isSessionLost(res)) {
+        onSessionLost(res.error);
+        return;
+      }
       const rawList = Array.isArray(res?.attentions)
         ? res.attentions
         : Array.isArray(res?.items)
@@ -255,8 +261,10 @@ export function createAiAssistantModal({
       historyAttentions = alreadyLoaded.length ? alreadyLoaded : [attSnapshot];
     } finally {
       historyLoading = false;
-      rebuildBundle();
-      render();
+      if (openFlag) {
+        rebuildBundle();
+        render();
+      }
     }
   }
 

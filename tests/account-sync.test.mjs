@@ -444,3 +444,83 @@ test("the dialog signs in with Google, keeps the remember choice and goes on to 
     env.restore();
   }
 });
+
+test("shared hospital box: account isolates clinicians on Eloísa logout, switch and panel boot", async () => {
+  const { server, clock } = createWorld();
+  const local = new Map();
+  const sessionArea = new Map();
+  const keys = new Map();
+  let activeClinician = "5576:100001";
+  const storage = {
+    loadStoredValue: async (key) => structuredClone(local.get(key)),
+    saveStoredValue: async (key, value) => void local.set(key, structuredClone(value)),
+    removeStoredValue: async (key) => void local.delete(key),
+    loadSessionValue: async (key) => structuredClone(sessionArea.get(key)),
+    saveSessionValue: async (key, value) => void sessionArea.set(key, structuredClone(value)),
+    removeSessionValue: async (key) => void sessionArea.delete(key),
+  };
+  const callFirebase = (payload) => Firebase.executeFirebaseOperation({ fetchImpl: server.fetchImpl, payload });
+  const keyStore = {
+    load: async (uid) => keys.get(uid) || null,
+    save: async (uid, key) => void keys.set(uid, key),
+    clear: async () => keys.clear(),
+  };
+  const makeAccount = () => {
+    const session = createAccountSession({ callFirebase, ...storage, now: clock });
+    const account = createAccount({
+      session,
+      keyStore,
+      getItems: () => [],
+      ...storage,
+      getClinicianScope: () => activeClinician,
+      now: clock,
+    });
+    return { session, account };
+  };
+
+  // 1. Non-remembered session signs out completely when Eloísa logs out.
+  const first = makeAccount();
+  await first.account.saveConfig(server.config);
+  await first.account.signIn(EMAIL, PASSWORD, { remember: false });
+  assert.equal((await first.account.unlock(PASSPHRASE)).ok, true);
+  assert.equal(first.account.matchesClinicianScope("5576:100001"), true);
+  assert.equal(first.account.matchesClinicianScope("5576:200002"), false);
+  assert.ok(first.account.getDraftVault());
+
+  activeClinician = "";
+  await first.account.handleClinicianScope("");
+  assert.equal(first.account.getStatus().phase, "signed-out");
+  assert.equal(first.session.getUser(), null);
+  assert.equal(first.account.getDraftVault(), null);
+
+  // 2. Remembered session binds to Dr. A, locks on Dr. B, stays locked on boot for Dr. B, and restores for Dr. A.
+  activeClinician = "5576:100001";
+  await first.account.signIn(EMAIL, PASSWORD, { remember: true });
+  assert.equal((await first.account.unlock(PASSPHRASE)).ok, true);
+  assert.equal(first.session.getClinicianScope(), "5576:100001");
+  assert.ok(first.account.getDraftVault());
+
+  activeClinician = "5576:200002";
+  await first.account.handleClinicianScope("5576:200002");
+  assert.equal(first.account.getStatus().phase, "locked");
+  assert.equal(first.account.getDraftVault(), null);
+  assert.equal(first.account.matchesClinicianScope("5576:200002"), false);
+
+  // Reopen panel before Eloísa login (empty scope) or as Dr. B → must NOT unlock Dr. A's key.
+  activeClinician = "";
+  const rebootedBeforeLogin = makeAccount();
+  await rebootedBeforeLogin.account.init();
+  assert.equal(rebootedBeforeLogin.account.getStatus().phase, "locked");
+  assert.equal(rebootedBeforeLogin.account.getDraftVault(), null);
+
+  activeClinician = "5576:200002";
+  await rebootedBeforeLogin.account.handleClinicianScope("5576:200002");
+  assert.equal(rebootedBeforeLogin.account.getStatus().phase, "locked");
+  assert.equal(rebootedBeforeLogin.account.getDraftVault(), null);
+
+  // When Dr. A logs back in, the remembered handle restores transparently.
+  activeClinician = "5576:100001";
+  await rebootedBeforeLogin.account.handleClinicianScope("5576:100001");
+  assert.equal(rebootedBeforeLogin.account.getStatus().phase, "ready");
+  assert.ok(rebootedBeforeLogin.account.getDraftVault());
+});
