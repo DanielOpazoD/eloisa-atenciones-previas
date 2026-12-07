@@ -38,6 +38,7 @@ import { createSessionCache } from "./ui/session-cache.js";
 import { computeClinicianScope, createEncryptedVault } from "./ui/encrypted-vault.js";
 import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
+import { createUpcomingAgenda } from "./ui/upcoming-agenda.js";
 import { createCommandPalette, buildSidePanelCommands } from "./ui/command-palette.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
@@ -127,6 +128,7 @@ const dom = {
   listCapWarning: $("listCapWarning"),
   listError: $("listError"),
   attentionList: $("attentionList"),
+  upcomingBar: $("upcomingBar"),
   splitHandle: $("splitHandle"),
 
   detailPane: $("detailPane"),
@@ -423,6 +425,9 @@ const commandPalette = createCommandPalette({
         toggleExpand: () => store.toggleReaderExpanded(),
         toggleFilters: () => dom.btnToggleOptions.click(),
         refresh: () => dom.btnRefresh.click(),
+        loadUpcoming: () => {
+          upcomingAgenda.loadNext();
+        },
         showHealthStatus: () => {
           showPanelHealthStatus().catch(() => {});
         },
@@ -526,6 +531,21 @@ const dataLoader = createDataLoader({
   },
   onRutLookupState: updateRutLookupStatus,
 });
+
+const upcomingAgenda = createUpcomingAgenda({
+  dom,
+  store,
+  clinical: C,
+  callBridge: callEloisaBridge,
+  onSessionLost: handleSessionLost,
+  showToast,
+});
+
+/** Refreshes the own list and, when it is on screen, the future agenda above it. */
+async function refreshMyList() {
+  await dataLoader.loadMyAttentions({ forceFull: true });
+  await upcomingAgenda.refresh();
+}
 
 let isRutLookupLoading = false;
 
@@ -776,6 +796,7 @@ store.subscribe((slices) => {
 
   if (slices.has("list")) listView.render();
   else if (slices.has("selection")) listView.syncSelection();
+  if (slices.has("upcoming") || slices.has("list") || slices.has("header")) upcomingAgenda.renderBar();
 
   if (slices.has("detail")) detailView.render();
   if (slices.has("list") || slices.has("detail")) patientSummaryModal.refreshIfOpen();
@@ -875,9 +896,7 @@ function bindEvents() {
 
   dom.btnRefresh.addEventListener("click", () => {
     if (!state.session?.loggedIn) return sessionController.initializeConnection();
-    return state.mode === "patientHistory"
-      ? dataLoader.loadPatientHistory()
-      : dataLoader.loadMyAttentions({ forceFull: true });
+    return state.mode === "patientHistory" ? dataLoader.loadPatientHistory() : refreshMyList();
   });
 
   dom.btnOpenEloisa.addEventListener("click", () => {

@@ -2,7 +2,7 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.7.0`)
+## Funcionalidades principales (`v6.8.0`)
 
 - **Cuenta y sincronización opcional (`v6.7.0`, solo configuración — sin datos de pacientes):**
   - **Tu configuración te sigue a cualquier equipo:** preferencias de vista, grupos de exámenes, indicaciones y fuentes del Asistente IA, bóveda de claves API (ya cifrada) y firmas, timbres y datos del generador de documentos.
@@ -12,6 +12,11 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
   - **Equipos compartidos:** sin «Recordar en este equipo», la sesión vive solo en memoria de sesión y la frase se pide al abrir el panel.
   - Guía paso a paso: [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md). Reglas por usuario: [`firestore.rules`](firestore.rules).
 
+- **Agenda futura sobre la lista (`v6.8.0`):**
+  - **Scroll hacia arriba para ver lo que viene:** con la lista en su tope, un scroll hacia arriba pregunta en una línea *¿Cargar tu agenda de las próximas 2 semanas?*; un segundo scroll hacia arriba (o el botón **Cargar**) la trae, y desde ahí cada scroll hacia arriba en el tope carga dos semanas más sin volver a preguntar. Bajar por la lista retira la pregunta.
+  - **Arriba el futuro, abajo lo de siempre:** las citas aparecen sobre la lista con un separador por día (*Mañana · mar 08-12*) y una marca *Hoy y anteriores* donde empieza la lista habitual. La fila sigue mostrando solo nombre, RUN y hora.
+  - **Una línea de estado:** *Agenda hasta lun 21-12 · 8 citas*, con **+2 sem.** y `✕` para ocultarla. *Actualizar* vuelve a leer la agenda cargada (cambios de estado y anulaciones). También está en `Ctrl/Cmd+K` → *Cargar mi agenda de las próximas 2 semanas*.
+  - **Sin datos nuevos guardados:** usa el mismo contrato de la agenda del día (`Citas/ListaPacientesCitados`) con una acción propia del puente (`FETCH_SCHEDULED_APPOINTMENTS`), vive solo en memoria (fuera de la caché de sesión y de la bóveda) y se borra al cerrar sesión. No se ofrece con un rango de fechas personalizado ni dentro del historial de un paciente.
 - **Cabecera del visor más clara (`v6.6.0`, fase 3 visual — misma densidad, sin flujos nuevos):**
   - **Botón «Acciones» con texto:** la entrada a documentos, órdenes, resultados y asistente ya no es un icono suelto. Imprimir e historial siguen como iconos, ahora con `aria-label`.
   - **Misma lectura que la fila de la lista:** *Completado* no lleva `✓`; atención abierta, inasistente, agendada, en espera o cancelada muestran su icono junto al nombre, y la segunda línea empieza siempre por el RUN.
@@ -221,6 +226,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── ai-assistant-modal.js / ai-config-store.js / ai-config-panel.js # Asistente IA sin ID + bóveda Sync + prompts guardados
 │   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
+│   ├── upcoming-agenda.js   # Agenda futura sobre la lista: gesto de scroll hacia arriba, tramos de 14 días y barra de estado
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
 │   ├── mmrad-modal.js / syslab-modal.js / syslab-results-view.js / exalab-client.js / exalab-modal.js

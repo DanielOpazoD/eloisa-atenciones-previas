@@ -1,7 +1,7 @@
 /**
  * Pure reactive side-panel state store (testable in Node without Chrome/DOM APIs).
  * All state mutations flow through explicit store actions that emit dirty UI slices:
- * "header" | "list" | "detail" | "selection" | "split" | "prefs".
+ * "header" | "list" | "detail" | "selection" | "split" | "prefs" | "upcoming".
  */
 
 export const PREFS_KEY = "eloisa_ap_prefs_v1";
@@ -17,6 +17,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   let cachedFacets = null;
   /** @type {{ source: any[], length: number, version: number, searchQuery: string, openOnly: boolean, statusFilter: string, attentionTypeFilter: string, icFilter: string, onlyMineFnpId: number, value: any[] } | null} */
   let cachedVisible = null;
+  /** @type {{ mine: any[], upcoming: any[], value: any[] } | null} */
+  let upcomingMerged = null;
 
   function invalidateDerivedCaches() {
     dataVersion += 1;
@@ -49,6 +51,15 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     myStale: false,
     myLoading: false,
     myError: "",
+
+    // Own future agenda, loaded on demand above the list (memory only, never cached)
+    /** @type {any[]} */
+    upcomingAttentions: [],
+    /** Exclusive end of the future window already loaded (0 = nothing loaded). */
+    upcomingThroughTs: 0,
+    upcomingLoading: false,
+    /** The "load the next two weeks?" question is on screen. */
+    upcomingPrompt: false,
 
     // Patient full history drill-down
     /** @type {any} */
@@ -107,9 +118,18 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return () => listeners.delete(listener);
   }
 
+  function resetUpcomingState() {
+    state.upcomingAttentions = [];
+    state.upcomingThroughTs = 0;
+    state.upcomingLoading = false;
+    state.upcomingPrompt = false;
+    upcomingMerged = null;
+  }
+
   function clearClinicalMemory() {
     myGate.invalidate();
     patientGate.invalidate();
+    resetUpcomingState();
     state.myAttentions = [];
     state.myRawCount = 0;
     state.myHitCap = false;
@@ -133,10 +153,76 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     invalidateDerivedCaches();
   }
 
+  /** The future agenda belongs above ranges that end today, never above a custom range. */
+  function canShowUpcoming() {
+    return state.mode === "mine" && state.datePresetDays !== -1;
+  }
+
   function getActiveSourceList() {
-    return state.mode === "patientHistory"
-      ? state.patientAttentions
-      : state.myAttentions;
+    if (state.mode === "patientHistory") return state.patientAttentions;
+    const mine = state.myAttentions;
+    const upcoming = state.upcomingAttentions;
+    if (!upcoming.length || !canShowUpcoming()) return mine;
+    if (!upcomingMerged || upcomingMerged.mine !== mine || upcomingMerged.upcoming !== upcoming) {
+      // An appointment that has since become a real row of the list is not shown twice.
+      const known = new Set(mine.map((att) => att.id));
+      upcomingMerged = {
+        mine,
+        upcoming,
+        value: [...upcoming.filter((att) => !known.has(att.id)), ...mine],
+      };
+    }
+    return upcomingMerged.value;
+  }
+
+  function setUpcomingPrompt(asking) {
+    const next = Boolean(asking);
+    if (state.upcomingPrompt === next) return;
+    state.upcomingPrompt = next;
+    emit("upcoming");
+  }
+
+  function beginLoadUpcoming() {
+    state.upcomingLoading = true;
+    state.upcomingPrompt = false;
+    emit("upcoming");
+  }
+
+  function failLoadUpcoming() {
+    state.upcomingLoading = false;
+    emit("upcoming");
+  }
+
+  /**
+   * Adds one loaded window `[fromTs, throughTs)` of the own future agenda.
+   * `replace` starts over (used when the list is refreshed).
+   * @returns {number} appointments added
+   */
+  function applyUpcomingAppointments(rawAppointments, { fromTs, throughTs, replace = false }) {
+    const incoming = clinical
+      .mergeAttentionsWithScheduled([], rawAppointments, state.session)
+      .filter((att) => att.isScheduledOnly && att.fechaTs >= fromTs && att.fechaTs < throughTs)
+      .map((att) => ({ ...att, isUpcoming: true }));
+    const kept = replace ? [] : state.upcomingAttentions;
+    const seen = new Set(kept.map((att) => att.id));
+    const added = incoming.filter((att) => !seen.has(att.id));
+    state.upcomingAttentions = [...kept, ...added].sort((a, b) => b.fechaTs - a.fechaTs);
+    state.upcomingThroughTs = Math.max(replace ? 0 : state.upcomingThroughTs, throughTs);
+    state.upcomingLoading = false;
+    state.upcomingPrompt = false;
+    invalidateDerivedCaches();
+    emit("header", "list", "upcoming");
+    return added.length;
+  }
+
+  function clearUpcoming() {
+    const had = state.upcomingAttentions.length > 0;
+    const pinnedUpcoming = state.upcomingAttentions.some((att) => att.id === state.pinnedId);
+    resetUpcomingState();
+    if (pinnedUpcoming) state.pinnedId = null;
+    invalidateDerivedCaches();
+    if (had) emit("header", "list", "detail", "upcoming");
+    else emit("upcoming");
   }
 
   function getVisibleAttentions() {
@@ -222,7 +308,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     };
     patch(state.myAttentions);
     patch(state.patientAttentions);
-    if (changed) invalidateDerivedCaches();
+    patch(state.upcomingAttentions);
+    if (changed) {
+      upcomingMerged = null;
+      invalidateDerivedCaches();
+    }
   }
 
   function applyCachedDataToAttention(att) {
@@ -1087,6 +1177,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     subscribe,
     clearClinicalMemory,
     getActiveSourceList,
+    canShowUpcoming,
+    setUpcomingPrompt,
+    beginLoadUpcoming,
+    failLoadUpcoming,
+    applyUpcomingAppointments,
+    clearUpcoming,
     getVisibleAttentions,
     getFilterFacets,
     getDisplayedAttentionId,
