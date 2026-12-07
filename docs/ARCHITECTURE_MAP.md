@@ -152,7 +152,7 @@ flowchart TB
 │   ├── EVALUACION.md        # Nota 1–7 vigente, cómo se mide y plan de mejora
 │   ├── FIREBASE_SETUP.md    # Guía de la cuenta opcional (Firebase propio)
 │   └── SMOKE_CHECKLIST.md   # Checklist de humo manual de 2 minutos en Eloísa real antes de etiquetar una versión
-└── tests/                   # Suite unitaria en Node 22 + fake-dom compartido (sin build step ni deps)
+└── tests/                   # Suite unitaria en Node 22 + fake-dom compartido (sin build step ni deps); panel-boot arranca sidepanel.html real en Chrome headless (helpers/panel-stub.js)
 ```
 
 ### Gates de integridad exigidos por CI (`.github/workflows/ci.yml` → `scripts/check.sh`)
