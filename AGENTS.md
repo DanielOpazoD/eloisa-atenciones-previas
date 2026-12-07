@@ -25,7 +25,7 @@ Principio rector: **máxima fidelidad clínica, seguridad fail-closed y simplici
 | **Service Worker MV3** | `background.js`, `lib/{lru,rayen-contracts,mmrad,syslab,firebase}.js`, `lib/ai/providers.js` | Classic (`importScripts`) | Selección de pestaña, auto-inyección, keepalive MV3 y gateways HTTPS opcionales (IA, MMRAD, SYSLAB, cuenta Firebase) con guard PHI independiente. |
 | **Dominio Clínico Puro** | `lib/clinical/*.js` (fachada: `lib/clinical/index.js`) | Native ESM | Normalización, recetas, citas, documentos, filtros, resúmenes, desidentificación, `ClinicalCaseV1`, órdenes y generador de documentos. Cero DOM, cero red. |
 | **Side Panel UI** | `sidepanel.js`, `ui/*.js`, `styles/*.css` | Native ESM | `bridge.js` (MV3), `store.js` (estado), `dom.js` (render), `doc-menus.js`, bóvedas cifradas (`encrypted-vault.js`, `ai-key-vault.js`), vistas y modales clínicos. |
-| **Pruebas** | `tests/*.test.mjs`, `tests/helpers/fake-dom.mjs` | Native ESM (`node:test`) | Suite completa sin frameworks externos (~1,6 s, incluye Web Crypto real en Node 22). |
+| **Pruebas** | `tests/*.test.mjs`, `tests/helpers/fake-dom.mjs` | Native ESM (`node:test`) | Suite completa sin frameworks externos (~1,6 s, incluye Web Crypto real en Node 22). `tests/panel-boot.test.mjs` arranca el panel real en Chrome headless con datos sintéticos (se omite si no hay Chrome). |
 
 Ver [docs/ARCHITECTURE_MAP.md](docs/ARCHITECTURE_MAP.md) para el catálogo completo de archivos y contratos JSON de Rayen, y [docs/DECISIONS.md](docs/DECISIONS.md) para los ADRs del *porqué* de cada decisión estructural. La nota 1–7 vigente y el plan de mejora están en [docs/EVALUACION.md](docs/EVALUACION.md).
 
