@@ -2,8 +2,9 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.10.1`)
+## Funcionalidades principales (`v6.10.2`)
 
+- **El estado de la atención manda (`v6.10.2`):** una atención cerrada ya no aparece como abierta, «Agendado» o «En espera» porque su cita (o una fila antigua de la tabla de Eloísa) diga otra cosa; dos citas del mismo paciente el mismo día conservan cada una su fila.
 - **Citas y atenciones guardadas después (`v6.10.1`):** si atiendes a un paciente un día y guardas o cierras la atención días más tarde, la lista ya no muestra la cita como una fila aparte sin evoluciones: la atención guardada (hasta 14 días después, mismo paciente) representa a ambas. Una cita marcada como inasistente o cancelada sigue apareciendo por separado. Además, las filas de citas sin atención ya no llevan borde ni fondo azul: se distinguen solo por el ícono de estado (agendado, en espera, iniciado, inasistente, cancelado).
 - **Exalab en la ficha completa (`v6.10.0`):** *Impresora `▾` → Ficha completa en un PDF…* ofrece la casilla **Laboratorio Exalab**. Une los PDF originales de hasta 10 folios del período elegido (los más recientes), cada uno tras la verificación de RUT de siempre; un folio que no la pasa queda fuera y se nombra en el índice. La casilla se activa sola cuando Exalab ya está autorizado en Chrome y la sesión de ClaveÚnica está abierta en este perfil; si no, aparece desactivada con el motivo y el PDF se genera sin Exalab. El diálogo nunca abre el portal ni pide ClaveÚnica.
 - **Moldes de preconsulta cifrados (`v6.9.0`):**

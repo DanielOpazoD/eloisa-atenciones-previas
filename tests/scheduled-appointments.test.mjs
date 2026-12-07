@@ -474,3 +474,146 @@ test("appointment-only rows carry no colour of their own: the state icon is what
   const css = await readFile(new URL("../styles/list.css", import.meta.url), "utf8");
   assert.equal(/\.att-card\.is-scheduled-only/.test(css), false);
 });
+
+test("an attention with a known state of its own is never reopened or relabelled by its appointment", () => {
+  const NAME = "PACIENTE SINTETICO PRUEBA";
+  const attention = (id, fecha, extra = {}) =>
+    clinical.normalizeAttention({
+      Id: id,
+      Fecha: fecha,
+      NombreCompleto: NAME,
+      RutPaciente: "123456785",
+      EstadoAtencion: 2,
+      ...extra,
+    });
+  const appointment = (id, inicio, estado) => ({
+    Id: id,
+    FechaHoraInicio: inicio,
+    NombreUsuarioAps: NAME,
+    UsuarioAps: { Id: 70010, Rut: "123456785" },
+    EstadoCita: estado,
+  });
+  const pageRow = (inicio, estado) => ({
+    _fromDom: true,
+    FechaHoraInicio: inicio,
+    NombreUsuarioAps: NAME,
+    EstadoCita: { Nombre: estado },
+    TipoCupo: "Normal",
+  });
+  const AGENDADA = { Id: 3, EsAgendado: true, Nombre: "Agendada" };
+  const INICIADO = { Id: 4, EsComenzado: true, Nombre: "Iniciado" };
+  const COMPLETADO = { Id: 5, EsCompletado: true, Nombre: "Completado" };
+
+  // A row remembered from the page while the patient was being seen ("Iniciado")
+  // comes after the API row: it must not reopen the attention closed since then.
+  const stale = clinical.mergeAttentionsWithScheduled(
+    [attention(9921, "20261203 100000", { IdCita: 8831, IdEstadoPacienteCita: 5 })],
+    [appointment(8831, "20261203 093000", COMPLETADO), pageRow("20261203 093000", "Iniciado")]
+  );
+  assert.equal(stale.length, 1);
+  assert.equal(stale[0].flags.abierta, false);
+  assert.equal(stale[0].appointmentStatus, "completado");
+  assert.equal(stale[0].tipoCupo, "Normal", "the page row still lends its agenda data");
+  assert.equal(clinical.getFilterFacets(stale).openCount, 0);
+
+  // Closed attention whose appointment never left "Agendada" or "En espera".
+  for (const rows of [
+    [appointment(8832, "20261203 093000", AGENDADA)],
+    [pageRow("20261203 093000", "En espera")],
+  ]) {
+    const [row] = clinical.mergeAttentionsWithScheduled([attention(9922, "20261203 100000")], rows);
+    assert.equal(row.appointmentStatus, "completado");
+    assert.equal(row.appointmentStatusLabel, "Completado");
+    assert.equal(clinical.isAttentionCompleted(row), true, "its pre-consultation draft can be cleaned up");
+  }
+
+  // Open attention: a stale "En espera" neither closes it nor hides that it is started.
+  const [open] = clinical.mergeAttentionsWithScheduled(
+    [attention(9923, "20261203 100000", { EstadoAtencion: 1 })],
+    [pageRow("20261203 093000", "En espera")]
+  );
+  assert.equal(open.flags.abierta, true);
+  assert.equal(open.appointmentStatus, "iniciado");
+
+  // Own state unknown (lightweight list row): the API appointment may lend its state,
+  // a row remembered from the page may not.
+  const unknown = () => attention(9924, "20261203 100000", { EstadoAtencion: 0 });
+  const [fromApi] = clinical.mergeAttentionsWithScheduled([unknown()], [appointment(8834, "20261203 093000", INICIADO)]);
+  assert.equal(fromApi.flags.abierta, true);
+  assert.equal(fromApi.appointmentStatus, "iniciado");
+  const [fromPage] = clinical.mergeAttentionsWithScheduled([unknown()], [pageRow("20261203 093000", "Iniciado")]);
+  assert.equal(fromPage.flags.abierta, false);
+  assert.equal(fromPage.appointmentStatus, "completado");
+});
+
+test("a second appointment of the same patient on the same day keeps its own row", () => {
+  const merged = clinical.mergeAttentionsWithScheduled(
+    [
+      clinical.normalizeAttention({
+        Id: 9931,
+        IdCita: 8841,
+        Fecha: "20261203 100000",
+        NombreCompleto: "PACIENTE SINTETICO PRUEBA",
+        RutPaciente: "123456785",
+        EstadoAtencion: 2,
+        IdEstadoPacienteCita: 5,
+      }),
+    ],
+    [8841, 8842].map((id) => ({
+      Id: id,
+      FechaHoraInicio: id === 8841 ? "20261203 093000" : "20261203 150000",
+      NombreUsuarioAps: "PACIENTE SINTETICO PRUEBA",
+      UsuarioAps: { Id: 70010, Rut: "123456785" },
+      EstadoCita:
+        id === 8841
+          ? { Id: 5, EsCompletado: true, Nombre: "Completado" }
+          : { Id: 3, EsAgendado: true, Nombre: "Agendada" },
+    }))
+  );
+  assert.equal(merged.length, 2);
+  const attended = merged.find((row) => row.id === 9931);
+  assert.equal(attended.idCita, 8841);
+  assert.equal(attended.appointmentStatus, "completado");
+  const pending = merged.find((row) => row.isScheduledOnly);
+  assert.equal(pending.idCita, 8842);
+  assert.equal(pending.appointmentStatus, "agendado");
+  assert.equal(pending.horaShort, "15:00");
+});
+
+test("classifyAppointmentStatus keeps pre-attention states for appointments and unknown attentions only", () => {
+  const classify = (params) => Contracts.classifyAppointmentStatus(params).key;
+  for (const id of [1, 2, 3]) {
+    assert.equal(classify({ idEstadoPacienteCita: id, estadoAtencion: 2, hasAttention: true }), "completado");
+    assert.equal(classify({ idEstadoPacienteCita: id, estadoAtencion: 1, hasAttention: true }), "iniciado");
+  }
+  assert.equal(classify({ idEstadoPacienteCita: 3, estadoAtencion: 0, hasAttention: true }), "agendado");
+  assert.equal(classify({ idEstadoPacienteCita: 2, hasAttention: false }), "espera");
+  assert.equal(classify({ idEstadoPacienteCita: 11, estadoAtencion: 2, hasAttention: true }), "inasistente");
+});
+
+test("opening an attention that was closed meanwhile updates its label together with the padlock", () => {
+  const base = clinical.normalizeAttention({
+    Id: 9941,
+    Fecha: "20261203 100000",
+    NombreCompleto: "PACIENTE SINTETICO PRUEBA",
+    RutPaciente: "123456785",
+    EstadoAtencion: 1,
+    IdEstadoPacienteCita: 4,
+  });
+  assert.equal(base.appointmentStatus, "iniciado");
+  const closed = clinical.mergeFullAttention(base, { Id: 9941, Fecha: "20261203 100000", EstadoAtencion: 2 });
+  assert.equal(closed.flags.abierta, false);
+  assert.equal(closed.appointmentStatus, "completado");
+  assert.equal(closed.appointmentStatusLabel, "Completado");
+
+  const noShow = clinical.normalizeAttention({
+    Id: 9942,
+    Fecha: "20261203 100000",
+    NombreCompleto: "PACIENTE SINTETICO PRUEBA",
+    RutPaciente: "123456785",
+    EstadoAtencion: 2,
+    IdEstadoPacienteCita: 11,
+  });
+  const stillNoShow = clinical.mergeFullAttention(noShow, { Id: 9942, Fecha: "20261203 100000", EstadoAtencion: 2 });
+  assert.equal(stillNoShow.appointmentStatus, "inasistente", "a no-show keeps its label");
+});
