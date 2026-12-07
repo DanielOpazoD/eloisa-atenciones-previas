@@ -176,12 +176,12 @@ export function buildOrderPatientCard({
     onClick: () => onToggleEdit(),
   });
 
-  const patientSummary = el("div", { className: "order-patient-summary phi" });
+  const patientSummary = el("div", { className: "order-patient-summary phi pii" });
 
   const editorFields = fields.map(
     ({ key, label, type = "text", maxLength = 160, wide = false, placeholder = "" }) => {
       const input = el("input", {
-        className: "order-field-input phi",
+        className: "order-field-input phi pii",
         type,
         value: draft?.[key] || "",
         maxlength: type === "text" ? String(maxLength) : null,
