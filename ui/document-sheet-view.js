@@ -16,7 +16,13 @@ import {
 } from "../lib/clinical/document-generator.js";
 import { cleanText } from "../lib/clinical/formatters.js";
 import { calculateCurrentAge, formatDateCL } from "../lib/clinical/orders-common.js";
+import { buildSnippetContextFromAttention } from "../lib/clinical/snippets.js";
 import { el } from "./dom.js";
+import {
+  createClinicalSnippetsStore,
+  attachSlashSnippetPicker,
+  buildSnippetManagerDrawer,
+} from "./snippet-picker.js";
 
 /** @param {HTMLTextAreaElement | null | undefined} textarea */
 function autoResizeTextarea(textarea) {
@@ -39,6 +45,8 @@ function autoResizeTextarea(textarea) {
  *   onPlacementCommitted: () => void,
  *   onRestoreDeletedType: (type: string) => void,
  *   onFeedback: (message?: string, error?: boolean) => void,
+ *   snippetsStore?: ReturnType<typeof createClinicalSnippetsStore> | null,
+ *   showToast?: (message: string) => void,
  * }} deps
  */
 export function createDocumentSheetView({
@@ -53,10 +61,22 @@ export function createDocumentSheetView({
   onPlacementCommitted,
   onRestoreDeletedType,
   onFeedback,
+  snippetsStore = null,
+  showToast = () => {},
 }) {
   const draft = getDraft();
+  const snippets = snippetsStore || createClinicalSnippetsStore();
+  let snippetsDrawerOpen = false;
+  /** @type {Array<ReturnType<typeof attachSlashSnippetPicker>>} */
+  let activeSnippetPickers = [];
+
+  function destroySnippetPickers() {
+    for (const picker of activeSnippetPickers) picker.destroy();
+    activeSnippetPickers = [];
+  }
 
   const prefillBar = el("div", { className: "document-prefill-bar", hidden: true });
+  const snippetDrawerHost = el("div", { className: "document-snippet-drawer-host", hidden: true });
   const undoBar = el("div", {
     className: "document-undo-bar",
     role: "status",
@@ -559,28 +579,77 @@ export function createDocumentSheetView({
 
   function renderPrefillBar() {
     const current = getDraft();
-    const snippets = current.prefillSnippets || [];
-    if (current.cleanPreview || snippets.length === 0) {
+    const prefillItems = current.prefillSnippets || [];
+    if (current.cleanPreview) {
       prefillBar.hidden = true;
       prefillBar.replaceChildren();
+      snippetDrawerHost.hidden = true;
+      snippetDrawerHost.replaceChildren();
       return;
     }
     prefillBar.hidden = false;
-    prefillBar.replaceChildren(
-      el("span", { className: "document-prefill-label", text: "Desde atención:" }),
-      ...snippets.map((snippet) =>
-        el("button", {
-          type: "button",
-          className: "document-prefill-chip",
-          text: "+ " + snippet.label,
-          title: `Insertar ${snippet.label.toLowerCase()} de la atención actual sin sobrescribir`,
-          onClick: () => applyPrefillSnippet(snippet),
-        })
-      )
+    const barNodes = [];
+    if (prefillItems.length > 0) {
+      barNodes.push(
+        el("span", { className: "document-prefill-label", text: "Desde atención:" }),
+        ...prefillItems.map((snippet) =>
+          el("button", {
+            type: "button",
+            className: "document-prefill-chip",
+            text: "+ " + snippet.label,
+            title: `Insertar ${snippet.label.toLowerCase()} de la atención actual sin sobrescribir`,
+            onClick: () => applyPrefillSnippet(snippet),
+          })
+        )
+      );
+    }
+    barNodes.push(
+      el("button", {
+        type: "button",
+        className: `document-snippet-btn snippet-toggle-btn${snippetsDrawerOpen ? " is-active" : ""}`,
+        "aria-pressed": String(snippetsDrawerOpen),
+        dataset: { docAction: "toggle-snippets" },
+        title: "Insertar o administrar plantillas rápidas (también escribiendo / en cualquier sección)",
+        iconText: ["zap", "Plantillas /", 10],
+        onClick: () => {
+          snippetsDrawerOpen = !snippetsDrawerOpen;
+          renderPrefillBar();
+        },
+      })
     );
+    prefillBar.replaceChildren(...barNodes);
+
+    if (snippetsDrawerOpen) {
+      snippetDrawerHost.hidden = false;
+      snippetDrawerHost.replaceChildren(
+        buildSnippetManagerDrawer({
+          snippetsStore: snippets,
+          getContext: () => buildSnippetContextFromAttention(getDraft()?.attention),
+          onInsertText: (expanded, item) => {
+            applyPrefillSnippet({
+              label: item.label || `/${item.trigger}`,
+              text: expanded,
+              preferredSectionKeys: [],
+              fallbackTitle: item.label || "Observaciones",
+            });
+            snippetsDrawerOpen = false;
+            renderPrefillBar();
+          },
+          onClose: () => {
+            snippetsDrawerOpen = false;
+            renderPrefillBar();
+          },
+          showToast,
+        })
+      );
+    } else {
+      snippetDrawerHost.hidden = true;
+      snippetDrawerHost.replaceChildren();
+    }
   }
 
   function renderSections() {
+    destroySnippetPickers();
     const current = getDraft();
     const list = getCurrentDoc().sections;
 
@@ -672,7 +741,7 @@ export function createDocumentSheetView({
           className: "paper-section-body",
           rows: Math.max(2, section.rows || 2),
           maxlength: 8000,
-          placeholder: "Escribir contenido…",
+          placeholder: "Escribir contenido… (escribe / para plantillas)",
           "aria-label": section.label || `Contenido de sección ${index + 1}`,
           onFocus: () => {
             current.activeSectionId = section.id;
@@ -686,6 +755,18 @@ export function createDocumentSheetView({
       );
       bodyInput.value = section.value || "";
       textareas.push(bodyInput);
+      const bodyWrap = el("div", { className: "snippet-field-wrap" }, [bodyInput]);
+      activeSnippetPickers.push(
+        attachSlashSnippetPicker({
+          textarea: bodyInput,
+          getSnippets: () => snippets.getAll(),
+          getContext: () => buildSnippetContextFromAttention(getDraft()?.attention),
+          onValueApplied: (nextValue) => {
+            section.value = nextValue;
+            autoResizeTextarea(bodyInput);
+          },
+        })
+      );
 
       card = el(
         "section",
@@ -732,7 +813,7 @@ export function createDocumentSheetView({
             titleInput,
             el("div", { className: "paper-section-tools" }, [moveUpBtn, moveDownBtn, removeBtn]),
           ]),
-          bodyInput,
+          bodyWrap,
         ]
       );
       return card;
@@ -783,6 +864,7 @@ export function createDocumentSheetView({
   return {
     elements: {
       prefillBar,
+      snippetDrawerHost,
       undoBar,
       paperStage,
       date: dateInput,
@@ -796,6 +878,7 @@ export function createDocumentSheetView({
     renderPrefillBar,
     renderSections,
     syncCleanPreviewMode,
+    destroy: destroySnippetPickers,
     setBlocked: (blocked) => {
       paperStage.classList.toggle("is-blocked", Boolean(blocked));
     },

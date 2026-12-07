@@ -11,6 +11,7 @@ import { normalizeSigningProfile } from "./document-signing-assets.js";
 import { LAB_GROUPS_STORAGE_KEY } from "../lib/clinical/orders-lab.js";
 import { AI_PROMPTS_STORAGE_KEY } from "../lib/clinical/ai-context.js";
 import { AI_SOURCES_STORAGE_KEY } from "../lib/clinical/ai-sources.js";
+import { CLINICAL_SNIPPETS_STORAGE_KEY } from "../lib/clinical/snippets.js";
 
 export const VIEW_PREFS_ITEM_ID = "view-prefs";
 export const SIGNING_ITEM_ID = "signing-profile";
@@ -22,6 +23,7 @@ const IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 export const ACCOUNT_KV_ITEMS = Object.freeze([
   { id: VIEW_PREFS_ITEM_ID, label: "Preferencias de vista", key: PREFS_KEY, synced: true },
   { id: "lab-groups", label: "Grupos de exámenes", key: LAB_GROUPS_STORAGE_KEY, synced: true },
+  { id: "clinical-snippets", label: "Plantillas rápidas (/)", key: CLINICAL_SNIPPETS_STORAGE_KEY, synced: true },
   { id: "ai-prompts", label: "Indicaciones del asistente IA", key: AI_PROMPTS_STORAGE_KEY, synced: true },
   { id: "ai-sources", label: "Fuentes del asistente IA", key: AI_SOURCES_STORAGE_KEY, synced: false },
   { id: "ai-key-vault", label: "Claves API (bóveda cifrada)", key: AI_VAULT_STORAGE_KEY, synced: true },

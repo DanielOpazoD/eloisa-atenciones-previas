@@ -503,3 +503,250 @@
 .syslab-compare-table td:not(:first-child) {
   text-align: right;
 }
+
+/* --- Longitudinal Lab Trends + CKD-EPI 2021 --- */
+.syslab-trends-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lab-trends-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--surface-banner-border);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+}
+
+.lab-trends-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lab-trends-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--teal-700);
+}
+
+.lab-trends-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lab-trends-meta {
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-trends-copy-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lab-trends-demo-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--surface-warning-border);
+  background: var(--surface-warning-bg);
+}
+
+.lab-trends-demo-hint {
+  font-size: var(--fs-xs);
+  color: var(--amber-800);
+  font-weight: 600;
+}
+
+.lab-trends-age-input {
+  width: 56px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-900);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-trends-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.lab-trend-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--slate-200);
+  background: var(--surface-card-soft);
+}
+
+.lab-trend-card.is-egfr {
+  border-color: var(--surface-banner-border);
+  background: var(--teal-50);
+}
+
+.lab-trend-card.is-alert {
+  border-color: var(--red-100);
+}
+
+.lab-trend-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lab-trend-name {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--slate-800);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lab-trend-count {
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--slate-500);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.lab-trend-metric-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.lab-trend-value {
+  font-size: 16px;
+  font-weight: 750;
+  line-height: 1.15;
+  color: var(--slate-900);
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-trend-value.is-alert {
+  color: var(--red-700);
+}
+
+.lab-trend-unit {
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+}
+
+.lab-trend-delta {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--slate-100);
+  color: var(--slate-700);
+}
+
+.lab-trend-delta.is-worse {
+  background: var(--red-100);
+  color: var(--red-700);
+}
+
+.lab-trend-delta.is-better {
+  background: var(--teal-50);
+  color: var(--teal-700);
+}
+
+.lab-trend-spark-wrap {
+  width: 100%;
+  height: 36px;
+  margin-top: 2px;
+}
+
+.lab-sparkline-svg {
+  display: block;
+  width: 100%;
+  height: 36px;
+  overflow: visible;
+}
+
+.lab-sparkline-ref {
+  fill: var(--teal-50);
+  opacity: 0.7;
+}
+
+.lab-trend-card.is-egfr .lab-sparkline-ref {
+  fill: var(--white);
+  opacity: 0.55;
+}
+
+.lab-sparkline-threshold {
+  stroke: var(--tone-amber-solid);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+.lab-sparkline-line {
+  stroke: var(--teal-700);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lab-sparkline-line.is-alert {
+  stroke: var(--red-700);
+}
+
+.lab-sparkline-dot {
+  fill: var(--white);
+  stroke: var(--teal-700);
+  stroke-width: 1.5;
+}
+
+.lab-sparkline-dot.is-latest {
+  fill: var(--teal-700);
+}
+
+.lab-sparkline-dot.is-alert {
+  stroke: var(--red-700);
+}
+
+.lab-sparkline-dot.is-latest.is-alert {
+  fill: var(--red-700);
+}
+
+.lab-trend-dates {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--slate-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-trend-dates.is-single {
+  justify-content: center;
+}

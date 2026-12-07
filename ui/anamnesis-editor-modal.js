@@ -9,12 +9,18 @@
  *  - Strictly XSS-safe (`textContent` / DOM nodes only) and zero direct browser extension APIs.
  */
 import { el, svgIcon, copyTextToClipboard, createFocusRestorer } from "./dom.js";
+import {
+  createClinicalSnippetsStore,
+  attachSlashSnippetPicker,
+  buildSnippetManagerDrawer,
+} from "./snippet-picker.js";
 
 /**
  * @param {{
  *   modalEl: HTMLElement,
  *   clinical: typeof import("../lib/clinical/index.js"),
  *   callBridge: (msg: any) => Promise<any>,
+ *   snippetsStore?: ReturnType<typeof createClinicalSnippetsStore> | null,
  *   onSaved?: (payload: { att: any, record: any, motivo: string, historia: string }) => void,
  *   onSessionLost?: (msg?: string) => void,
  *   copyText?: (text: string) => Promise<boolean>,
@@ -25,12 +31,14 @@ export function createAnamnesisEditorModal({
   modalEl,
   clinical,
   callBridge,
+  snippetsStore = null,
   onSaved = () => {},
   onSessionLost = () => {},
   copyText = copyTextToClipboard,
   showToast = () => {},
 }) {
   const { ACTIONS, ERROR_CODES } = clinical;
+  const snippets = snippetsStore || createClinicalSnippetsStore();
 
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
@@ -45,6 +53,9 @@ export function createAnamnesisEditorModal({
   let pendingAiDraft = "";
   let autoAppliedFromAi = false;
   let draftSourceLabel = "";
+  let snippetsDrawerOpen = false;
+  /** @type {ReturnType<typeof attachSlashSnippetPicker> | null} */
+  let activeSnippetPicker = null;
 
   let loading = false;
   let saving = false;
@@ -207,6 +218,10 @@ export function createAnamnesisEditorModal({
 
   function render() {
     if (!openFlag || !modalEl) return;
+    if (activeSnippetPicker) {
+      activeSnippetPicker.destroy();
+      activeSnippetPicker = null;
+    }
 
     const patientLabel = currentAtt?.patientName
       ? clinical.formatShortPatientName(currentAtt.patientName)
@@ -440,7 +455,7 @@ export function createAnamnesisEditorModal({
       const historiaArea = el("textarea", {
         className: "ai-textarea anam-historia-textarea",
         rows: "11",
-        placeholder: "Escribe o pega aquí la anamnesis / evolución clínica…",
+        placeholder: "Escribe o pega aquí la anamnesis / evolución clínica… (escribe / para plantillas)",
         dataset: { anamInput: "historia" },
         value: historiaDraft,
         onInput: (e) => {
@@ -452,18 +467,55 @@ export function createAnamnesisEditorModal({
       });
       /** @type {any} */ (historiaArea).value = historiaDraft;
 
+      const getSnippetContext = () =>
+        typeof clinical.buildSnippetContextFromAttention === "function"
+          ? clinical.buildSnippetContextFromAttention(currentAtt)
+          : {};
+
+      const snippetToggleBtn = el("button", {
+        className: `ai-mini-btn snippet-toggle-btn${snippetsDrawerOpen ? " is-active" : ""}`,
+        type: "button",
+        "aria-pressed": String(snippetsDrawerOpen),
+        dataset: { anamAction: "toggle-snippets" },
+        title: "Insertar o administrar plantillas rápidas (también disponibles escribiendo /)",
+        iconText: ["zap", "Plantillas /", 10],
+        onClick: () => {
+          snippetsDrawerOpen = !snippetsDrawerOpen;
+          render();
+        },
+      });
+
+      const snippetDrawerNode = snippetsDrawerOpen
+        ? buildSnippetManagerDrawer({
+            snippetsStore: snippets,
+            getContext: getSnippetContext,
+            onInsertText: (expanded) => {
+              historiaDraft = clinical.mergeDraftIntoAnamnesis(historiaDraft, expanded, "append");
+              savedNotice = "";
+              snippetsDrawerOpen = false;
+              render();
+            },
+            onClose: () => {
+              snippetsDrawerOpen = false;
+              render();
+            },
+            showToast,
+          })
+        : null;
+
       bodyNodes.push(
         el("section", { className: "ai-card anam-form-card" }, [
           el("label", { className: "ai-field" }, [
             el("span", { text: "Motivo de consulta" }),
             motivoInput,
           ]),
-          el("label", { className: "ai-field" }, [
+          el("div", { className: "ai-field" }, [
             el("div", { className: "anam-label-row" }, [
               el("span", { text: "Historia de la enfermedad actual / Evolución" }),
-              charCounter,
+              el("div", { className: "anam-label-meta" }, [snippetToggleBtn, charCounter]),
             ]),
-            historiaArea,
+            snippetDrawerNode,
+            el("div", { className: "snippet-field-wrap" }, [historiaArea]),
           ]),
           el("div", { className: "anam-footer-bar" }, [
             el("span", {
@@ -497,6 +549,16 @@ export function createAnamnesisEditorModal({
           ]),
         ])
       );
+      activeSnippetPicker = attachSlashSnippetPicker({
+        textarea: /** @type {HTMLTextAreaElement} */ (historiaArea),
+        getSnippets: () => snippets.getAll(),
+        getContext: getSnippetContext,
+        onValueApplied: (nextVal) => {
+          historiaDraft = nextVal;
+          savedNotice = "";
+          charCounter.textContent = `${historiaDraft.length} car.`;
+        },
+      });
     }
 
     modalEl.replaceChildren(
@@ -530,8 +592,10 @@ export function createAnamnesisEditorModal({
     errorMsg = "";
     savedNotice = "";
     saving = false;
+    snippetsDrawerOpen = false;
     openFlag = true;
     modalEl.classList.remove("hidden");
+    void snippets.load();
 
     await loadLiveAttention({ incomingDraft: options.draftText || "" });
     return true;
@@ -542,6 +606,11 @@ export function createAnamnesisEditorModal({
     openFlag = false;
     loading = false;
     saving = false;
+    snippetsDrawerOpen = false;
+    if (activeSnippetPicker) {
+      activeSnippetPicker.destroy();
+      activeSnippetPicker = null;
+    }
     loadSeq += 1;
     if (modalEl) {
       modalEl.classList.add("hidden");

@@ -172,6 +172,7 @@ export function createFakeElement(tag) {
     setAttribute(k, v) {
       this.attributes[k] = String(v);
       if (k === "id") this.id = String(v);
+      if (k === "class") this.className = String(v);
       if (k === "value") this.value = String(v);
       if (k === "checked") this.checked = true;
       if (k === "disabled") this.disabled = true;

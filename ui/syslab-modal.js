@@ -150,6 +150,13 @@ export function createSyslabModal({
   /** @type {"essential"|"abnormal"|"all"} */
   let compareViewFilter = "essential";
 
+  // Longitudinal trends + CKD-EPI 2021 panel state
+  let trendsOpen = false;
+  let trendsLoading = false;
+  let trendsError = "";
+  let trendsAgeOverride = "";
+  let trendsSexOverride = "";
+
   function isOpen() {
     return openFlag;
   }
@@ -179,6 +186,11 @@ export function createSyslabModal({
     comparisonOpen = false;
     comparisonLoading = false;
     comparisonError = "";
+    trendsOpen = false;
+    trendsLoading = false;
+    trendsError = "";
+    trendsAgeOverride = "";
+    trendsSexOverride = "";
     filterText = "";
     errorMsg = "";
     healthMsg = "";
@@ -191,6 +203,7 @@ export function createSyslabModal({
     openFlag = false;
     loading = false;
     comparisonLoading = false;
+    trendsLoading = false;
     healthBusy = false;
     if (modalEl) {
       modalEl.classList.add("hidden");
@@ -206,6 +219,9 @@ export function createSyslabModal({
     orders = [];
     selectedKeys = new Set();
     comparisonOpen = false;
+    trendsOpen = false;
+    trendsLoading = false;
+    trendsError = "";
     needsConfig = true;
     configExpanded = true;
     errorMsg = "";
@@ -521,6 +537,7 @@ export function createSyslabModal({
   async function handleOpenComparison() {
     const chosen = orders.filter((o) => selectedKeys.has(orderKey(o)) && o.link);
     if (chosen.length < 2) return;
+    trendsOpen = false;
     comparisonOpen = true;
     comparisonError = "";
     comparisonLoading = true;
@@ -537,6 +554,50 @@ export function createSyslabModal({
     } catch (err) {
       comparisonLoading = false;
       comparisonError = `Error al comparar resultados: ${err && err.message ? err.message : err}`;
+      render();
+    }
+  }
+
+  /**
+   * 1-click longitudinal trends + CKD-EPI 2021 panel: loads structured details for up
+   * to the 6 most recent orders (2 batches of 3 max, reusing detailsCache for instant opens).
+   */
+  async function handleToggleTrends() {
+    if (trendsOpen) {
+      trendsOpen = false;
+      trendsLoading = false;
+      trendsError = "";
+      render();
+      return;
+    }
+    const candidates = orders.filter((o) => o && o.link).slice(0, 6);
+    trendsOpen = true;
+    comparisonOpen = false;
+    trendsError = "";
+
+    const missing = candidates
+      .map((o) => o.link)
+      .filter((link) => !detailsCache.has(link) && !omittedLinks.has(link));
+
+    if (!missing.length) {
+      trendsLoading = false;
+      render();
+      return;
+    }
+
+    trendsLoading = true;
+    render();
+    try {
+      const outcome = await fetchMissingDetails(missing);
+      if (outcome.stale) return;
+      trendsLoading = false;
+      if (!outcome.ok) {
+        trendsError = outcome.error || "No se pudieron cargar los resultados para tendencias.";
+      }
+      render();
+    } catch (err) {
+      trendsLoading = false;
+      trendsError = `Error al cargar tendencias: ${err && err.message ? err.message : err}`;
       render();
     }
   }
@@ -674,6 +735,11 @@ export function createSyslabModal({
       comparisonOpen,
       comparisonLoading,
       comparisonError,
+      trendsOpen,
+      trendsLoading,
+      trendsError,
+      trendsAgeOverride,
+      trendsSexOverride,
       multiCopyLoading,
       detailViewFilter,
       compareViewFilter,
@@ -712,6 +778,21 @@ export function createSyslabModal({
     onRetry: () => runSearch({ forceRefresh: true }),
     onCopySelectedParagraphs: () => handleCopySelectedParagraphs({ sendToAnamnesis: false }),
     onOpenComparison: () => handleOpenComparison(),
+    onToggleTrends: () => handleToggleTrends(),
+    onCloseTrends: () => {
+      trendsOpen = false;
+      trendsLoading = false;
+      trendsError = "";
+      render();
+    },
+    onTrendsAgeChange: (val) => {
+      trendsAgeOverride = String(val || "").replace(/[^\d]/g, "").slice(0, 3);
+      render();
+    },
+    onTrendsSexChange: (val) => {
+      trendsSexOverride = val === "Mujer" || val === "Hombre" ? val : "";
+      render();
+    },
     onClearSelection: () => {
       selectedKeys.clear();
       comparisonOpen = false;
@@ -813,6 +894,11 @@ export function createSyslabModal({
       comparisonOpen = false;
       comparisonLoading = false;
       comparisonError = "";
+      trendsOpen = false;
+      trendsLoading = false;
+      trendsError = "";
+      trendsAgeOverride = "";
+      trendsSexOverride = "";
       filterText = "";
       errorMsg = "";
     }

@@ -66,6 +66,7 @@ function choices(title, name, options, selected, select, className = "document-c
  *   signingStore: ReturnType<typeof import("./document-signing-assets.js").createDocumentSigningStore>,
  *   loadLogo: (variant: "hhr" | "neutral") => Promise<string>,
  *   printHtml: (payload: { html: string, title: string, fileName: string }) => boolean,
+ *   snippetsStore?: ReturnType<typeof import("./snippet-picker.js").createClinicalSnippetsStore> | null,
  *   showToast: (message: string) => void,
  * }} options
  */
@@ -75,6 +76,7 @@ export function createDocumentGenerator({
   signingStore,
   loadLogo,
   printHtml,
+  snippetsStore = null,
   showToast,
 }) {
   /** @type {any} */
@@ -98,6 +100,7 @@ export function createDocumentGenerator({
   function clearClosedDialog() {
     if (dialog.open) return;
     clearPrefsTimer();
+    sheet?.destroy?.();
     draft = null;
     refs = null;
     sheet = null;
@@ -510,6 +513,8 @@ export function createDocumentGenerator({
       onPlacementCommitted: scheduleSavePreferences,
       onRestoreDeletedType: (type) => updateChoiceRadio("document-type", type),
       onFeedback: feedback,
+      snippetsStore,
+      showToast,
     });
     sheet = sheetView;
 
@@ -553,7 +558,7 @@ export function createDocumentGenerator({
         ),
       ]),
     ]);
-    selection.append(sheetView.elements.prefillBar);
+    selection.append(sheetView.elements.prefillBar, sheetView.elements.snippetDrawerHost);
 
     refs.signingDetails = el("details", { className: "order-card document-signing" }, [
       el("summary", { text: "Firma y timbre" }),
@@ -639,6 +644,7 @@ export function createDocumentGenerator({
     );
     draft = {
       scope: context.scope,
+      attention: context.attention || attention,
       patient: frozenPatient,
       patientNameOverride: "",
       openedScreenKey,
@@ -666,6 +672,7 @@ export function createDocumentGenerator({
     build();
     dialog.showModal();
     refreshContext();
+    void snippetsStore?.load?.();
     void prepare(draft);
   }
 
