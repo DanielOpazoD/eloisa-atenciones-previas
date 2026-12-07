@@ -5,7 +5,7 @@
  * already-encrypted AI key vault, and the document signing profile with its
  * signature / stamp images.
  */
-import { PREFS_KEY } from "./store.js";
+import { PREFS_KEY } from "./preferences.js";
 import { AI_VAULT_STORAGE_KEY } from "./ai-key-vault.js";
 import { normalizeSigningProfile } from "./document-signing-assets.js";
 import { LAB_GROUPS_STORAGE_KEY } from "../lib/clinical/orders-lab.js";

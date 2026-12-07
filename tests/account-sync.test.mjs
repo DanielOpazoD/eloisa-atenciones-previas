@@ -19,7 +19,7 @@ import { createAccountSyncItems, ACCOUNT_KV_ITEMS } from "../ui/account-sync-ite
 import { createAccount, ACCOUNT_META_DOC_ID } from "../ui/account.js";
 import { createAccountModal, describeAccountSync } from "../ui/account-modal.js";
 import { emptySigningProfile, normalizeSigningProfile } from "../ui/document-signing-assets.js";
-import { PREFS_KEY } from "../ui/store.js";
+import { PREFS_KEY } from "../ui/preferences.js";
 
 const require = createRequire(import.meta.url);
 const Firebase = require("../lib/firebase.js");
