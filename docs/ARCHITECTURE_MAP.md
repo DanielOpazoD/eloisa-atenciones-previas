@@ -1,4 +1,4 @@
-# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v6.3.0`)
+# Mapa de Arquitectura y Contratos Clínicos — Eloísa (`v6.3.1`)
 
 Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas`** (Panel Lateral + capa `inpage/` dentro de Eloísa) y mantiene documentados los contratos reales de **lectura, guardado de formularios clínicos (Anamnesis, Recetas, Orden de Atención Interna, Atención) y cierre de atención** en la API de Eloísa / Rayen (`/API/api/rayen/...`). Para las reglas operativas diarias de contribución e IA, consulta [AGENTS.md](../AGENTS.md).
 
@@ -6,7 +6,7 @@ Este documento consolida la arquitectura vigente de **`eloisa-atenciones-previas
 
 ---
 
-## 1. Mapa actual de capas (`v6.3.0`)
+## 1. Mapa actual de capas (`v6.3.1`)
 
 ```mermaid
 flowchart TB
@@ -41,7 +41,7 @@ flowchart TB
   BG <--> BR
 ```
 
-### Inventario Completo de Módulos Productivos (`v6.3.0`)
+### Inventario Completo de Módulos Productivos (`v6.3.1`)
 - **Raíz y automatización:** `manifest.json`, `background.js`, `content.js`, `sidepanel.html`, `sidepanel.css`, `sidepanel.js`, `print.html`, `jsconfig.json`, `AGENTS.md`, `scripts/check.sh`, `docs/DECISIONS.md`, `docs/ARCHITECTURE_MAP.md`, `docs/SMOKE_CHECKLIST.md`.
 - **In-page (`inpage/`):** `dom.js`, `rayen-dom-reader.js`, `rayen-action-handlers.js`, `recipe-copier.js`, `clinical-accelerators.js`, `encounter-ux.js`, `agenda-ux.js`, `eloisa-compat.css`, `eloisa-inpage.css`.
 - **Librerías compartidas (`lib/`):** `lru.js`, `rayen-contracts.js`, `rayen-catalogs.js`, `mmrad.js`, `syslab.js`, `ai/providers.js`.
@@ -55,6 +55,7 @@ flowchart TB
 3. **Inmutabilidad de estado:** cero mutaciones directas de `state.*` fuera de `ui/store.js`.
 4. **Paridad de inyección, bóveda y CSS dark/light:** tests contractuales que verifican coincidencia exacta entre `manifest.json` y `INPAGE_CSS_FILES` / `INPAGE_SCRIPT_FILES` en `background.js`, cobertura de `optional_host_permissions`, fuente única `VAULT_DB_NAME`, paridad `:root[data-theme="dark"] ↔ @media (prefers-color-scheme: dark)` y cero hex UI sueltos en `styles/*.css`.
    - **Sistema visual (`tests/visual-system.test.mjs`):** escala tipográfica `--fs-*` (ningún texto del Panel Lateral bajo 11 px; `--fs-2xs` de 10 px solo en chips/badges con peso ≥ 600; el papel imprimible queda exento), contraste ≥ 4,5:1 de los datos secundarios (`--slate-600`) en claro y oscuro, todo nombre de icono usado existe en `ui/icons.js` (y ninguno sobra), cero emojis/glifos usados como iconos en `sidepanel.html`, `sidepanel.js` y `ui/*.js`, y `title` + `aria-label` en todo botón solo-icono.
+   - **Cabecera de modales (`tests/modal-header-bar.test.mjs`):** la barra `.order-modal-bar` puede partirse en dos filas, el título nunca se encoge, la píldora junto al título es la pieza flexible (parte de ancho 0, crece hasta su texto y trunca con elipsis) y los grupos de acciones conservan su ancho; además verifica que Orden de laboratorio, Orden de imágenes, MMRAD y SYSLAB construyen la estructura `volver · título + píldora · acciones` a la que apuntan esas reglas.
 5. **Tipado estático real con 100 % `strictNullChecks: true` sin build step:** `types/globals.d.ts` + único `jsconfig.json` (`checkJs: true`, `strictNullChecks: true`, **0 errores**, **0 `@ts-ignore`**) y suite Node (`tests/*.test.mjs`) 100 % verde (+ checklist manual de 2 minutos en `docs/SMOKE_CHECKLIST.md`).
 
 ---
@@ -344,3 +345,4 @@ Antes de implementar cualquier función que escriba datos en Eloísa desde el Pa
 | **`v6.2.0`** | **Entregado** | **Blindaje MV3, 100 % `strictNullChecks`, 100 % tokens dark/light y cobertura cerrada:** separación de privilegios `sender.tab` en `background.js`, script único canónico `scripts/check.sh` (local ≡ CI), ADRs (`docs/DECISIONS.md`), cierre de los 5 puntos ciegos de cobertura (`exalab-client`, `shortcuts`, `document-signing-assets`, `modal-registry`, `bridge`), tokenización CSS al 100 % + división `styles/timeline.css` + test anti-hex/paridad dark, adelgazamiento del Service Worker (`lib/rayen-catalogs.js` + formateo MMRAD en `lib/clinical/mmrad.js`) y **`strictNullChecks: true` unificado en el 100 % del repositorio** (0 errores, 0 `@ts-ignore`). | `background.js`, `scripts/check.sh`, `docs/DECISIONS.md`, `styles/timeline.css`, `lib/rayen-catalogs.js`, `lib/clinical/mmrad.js`, `jsconfig.json`, `tests/shortcuts-and-registry.test.mjs`. |
 | **`v6.2.1`** | **Entregado** | **Cierre de riesgos silenciosos de la auditoría:** el historial cargado por tramos avisa cuando falta parte del rango (`partial`) y no se guarda en la caché de sesión; aviso persistente cuando la caché no pudo revalidarse; `SAVE_ANAMNESIS`, el permiso de IA y los mensajes sin remitente fallan cerrado; la apertura de la bóveda IndexedDB tiene tiempo máximo y ya no retiene la primera carga; el Modo privacidad cubre los nodos de identidad restantes con la clase `pii`; la compuerta XSS detecta `insertAdjacentHTML`, `createContextualFragment` e `innerHTML +=`. | `content.js`, `inpage/rayen-action-handlers.js`, `background.js`, `ui/list-warnings.js`, `ui/store.js`, `ui/data-loader.js`, `ui/encrypted-vault.js`, `styles/layout.css`, `scripts/check.sh`, `tests/data-completeness.test.mjs`, `tests/privacy-mode.test.mjs`. |
 | **`v6.3.0`** | **Entregado** | **Fase 1 visual — legibilidad e iconos (sin cambios de layout ni flujos):** escala tipográfica `--fs-2xs/xs/sm/md/lg` en `styles/tokens.css` (datos clínicos ≥ 11 px; chips/badges ≥ 10 px con peso ≥ 600), datos secundarios de lista, etiquetas de fecha del Resumen y separadores de año de la Cronología en `--slate-600` (≥ 4,5:1 en claro y oscuro), y reemplazo de emojis/glifos de texto por iconos SVG de trazo con `currentColor` (`ui/icons.js`: `svgIcon`, `iconLabel`, ranuras `data-icon` hidratadas al arrancar; `el({ icon, iconText })` en `ui/dom.js`). | `styles/tokens.css`, `styles/*.css`, `ui/icons.js`, `ui/dom.js`, `sidepanel.html`, `tests/visual-system.test.mjs`. |
+| **`v6.3.1`** | **Entregado** | **Cabeceras de modales sin solapes en panel angosto (400 px):** en Orden de laboratorio, Orden de imágenes, Imágenes MMRAD y Laboratorio SYSLAB el título ya no se encoge, la píldora de paciente trunca con elipsis y, si título y acciones no caben en una fila, las acciones bajan a una segunda fila alineadas a la derecha. Donde ya cabía todo, la cabecera queda idéntica. | `styles/orders.css`, `styles/mmrad.css`, `styles/document-generator.css`, `tests/modal-header-bar.test.mjs`, `tests/helpers/css-rules.mjs`. |
