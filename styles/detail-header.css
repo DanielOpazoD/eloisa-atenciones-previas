@@ -1,0 +1,332 @@
+/* Encounter reader header: patient banner, its action buttons and the emitted
+   documents strip. Split from detail.css, which keeps menus and clinical sections. */
+
+/* Compact 2-line patient banner. Same reading order as a list row: the name line carries
+   the state (exceptions only) and the second line always starts with the RUN. */
+.patient-banner {
+  background: var(--surface-banner-bg);
+  border: 1px solid var(--surface-banner-border);
+  border-radius: var(--radius-md);
+  padding: 5px 8px;
+  margin-bottom: 6px;
+}
+
+.patient-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.patient-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.patient-banner-name {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--slate-900);
+  line-height: 1.2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mine-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--teal-600);
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.patient-banner-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.patient-banner-meta {
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  line-height: 1.25;
+  min-width: 0;
+  flex: 1;
+}
+
+.rut-copy-btn {
+  border: 0;
+  background: transparent;
+  padding: 0 3px;
+  margin: 0 -3px;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--teal-700);
+  cursor: pointer;
+  text-decoration: underline dotted rgba(0, 105, 92, 0.45);
+  text-underline-offset: 2px;
+}
+
+.rut-copy-btn:hover,
+.rut-copy-btn:focus-visible {
+  background: var(--teal-100);
+  color: var(--teal-700);
+  text-decoration: underline solid var(--teal-700);
+  outline: none;
+}
+
+.patient-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+/* The only labelled action: it is the door to documents, orders, results and the assistant */
+.actions-menu-trigger.is-labelled {
+  padding: 0 7px;
+  gap: 4px;
+}
+
+.actions-menu-trigger-label {
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  line-height: 1;
+}
+
+.banner-status-badge {
+  flex-shrink: 0;
+}
+
+.banner-back-list-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-teal-soft);
+  background: var(--white);
+  color: var(--teal-700);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.banner-back-list-btn:hover {
+  background: var(--teal-600);
+  border-color: var(--teal-600);
+  color: var(--white);
+}
+
+.banner-date-pill {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.patient-banner-context {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px dashed rgba(0, 105, 92, 0.14);
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.icon-act-btn {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-700);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.icon-act-btn:hover {
+  border-color: var(--teal-600);
+  background: var(--teal-600);
+  color: var(--white);
+}
+
+.icon-act-btn.primary {
+  border-color: var(--border-teal-soft);
+  background: var(--teal-50);
+  color: var(--teal-700);
+}
+
+.icon-act-btn.primary:hover {
+  background: var(--teal-600);
+  border-color: var(--teal-600);
+  color: var(--white);
+}
+
+/* Emitted documents strip: outlined chips, the same family as the list row chips */
+.docs-bar {
+  background: var(--white);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  padding: 5px 7px;
+  margin-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.docs-bar.is-minimal {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--slate-200);
+  border-radius: 0;
+  padding: 0 0 6px;
+  margin-bottom: 7px;
+}
+
+.doc-disclosure {
+  width: 100%;
+}
+
+.doc-disclosure-summary {
+  list-style: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+.doc-disclosure-summary:focus-visible {
+  outline: 2px solid var(--teal-600);
+  outline-offset: 2px;
+}
+
+.doc-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Per-document list toggle, drawn as one more chip of the strip */
+.doc-disclosure-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--slate-300);
+  border-radius: 5px;
+  color: var(--slate-600);
+  flex-shrink: 0;
+  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.doc-disclosure-toggle .print-caret {
+  transition: transform 0.14s ease;
+}
+
+.doc-disclosure-summary:hover .doc-disclosure-toggle,
+.doc-disclosure[open] .doc-disclosure-toggle {
+  color: var(--teal-700);
+  border-color: var(--border-teal-soft);
+  background: var(--teal-50);
+}
+
+.doc-disclosure[open] .doc-disclosure-toggle .print-caret {
+  transform: rotate(180deg);
+}
+
+.doc-disclosure .doc-list {
+  margin-top: 6px;
+}
+
+.doc-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Longhands on purpose: the border colour comes from the tone class (.doc-icon-*, list.css) */
+.doc-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  border-width: 1px;
+  border-style: solid;
+  background: transparent;
+  line-height: 1;
+}
+
+.doc-status-chip.active {
+  cursor: pointer;
+  transition: filter 0.1s ease;
+}
+
+.doc-status-chip.active:hover {
+  filter: brightness(0.93);
+}
+
+.doc-rx-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.doc-rx-menu-trigger[aria-expanded="true"] {
+  background: var(--tone-ok-hover-bg);
+  border-color: var(--tone-ok-hover-border);
+  color: var(--tone-ok-fg);
+}
+
+.doc-status-chip.empty {
+  background: var(--slate-50);
+  border-color: var(--slate-200);
+  color: var(--slate-400);
+  font-weight: 500;
+}
+
+.doc-status-chip.loading {
+  background: var(--teal-50);
+  border-color: var(--teal-100);
+  color: var(--teal-700);
+  font-weight: 500;
+}
+
+.spinner-xs {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+
+.doc-chip-code {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}

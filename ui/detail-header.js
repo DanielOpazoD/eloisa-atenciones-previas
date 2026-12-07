@@ -2,11 +2,15 @@
  * Patient banner and primary clinical actions menu renderer for the Detail Viewer.
  * Extracted from `ui/detail-view.js` to keep banner/menu chrome cleanly separated
  * from clinical body sections.
+ *
+ * Same reading order as a list row: the name line carries the state (only the
+ * exceptions; a completed attention is silent) and the second line always starts
+ * with the RUN.
  */
 import { el, svgIcon, createDropdownMenu } from "./dom.js";
 
+/** Exceptions only: "completado" is the state of almost every attention, so it draws nothing. */
 const STATUS_ICON_META = {
-  completado: { icon: "check", size: 11.5, title: "Completado" },
   iniciado: { icon: "unlock", size: 11, title: "Iniciado (atención abierta)" },
   inasistente: { icon: "userX", size: 11.5, title: "Inasistente" },
   agendado: { icon: "calendar", size: 11, title: "Agendado" },
@@ -15,17 +19,46 @@ const STATUS_ICON_META = {
   cancelado: { icon: "ban", size: 11, title: "Cancelado" },
 };
 
-const STATUS_BADGE_CLASS = {
-  agendado: "badge-blue",
-  espera: "badge-amber",
-  iniciado: "badge-amber",
-  completado: "badge-teal",
-  inasistente: "badge-red",
-  cancelado: "badge-slate",
-  pendiente: "badge-slate",
-};
+const QUIET_STATUS_KEYS = new Set(["completado"]);
 
-export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, registerOpenMenu }) {
+/**
+ * State badge for the name line, or null when there is nothing to flag.
+ * @param {{ key: string, label: string } | null} status
+ */
+export function buildBannerStatusNode(status) {
+  if (!status?.label || QUIET_STATUS_KEYS.has(status.key)) return null;
+  const iconMeta = STATUS_ICON_META[status.key];
+  if (!iconMeta) {
+    return el("span", {
+      className: "badge badge-blue banner-status-badge",
+      title: status.label,
+      dataset: { status: status.key },
+      text: status.label,
+    });
+  }
+  return el(
+    "span",
+    {
+      className: `badge badge-icon banner-status-badge status-${status.key}`,
+      title: iconMeta.title,
+      "aria-label": status.label,
+      role: "img",
+      dataset: { status: status.key },
+    },
+    [svgIcon(iconMeta.icon, iconMeta.size)]
+  );
+}
+
+/**
+ * Clinical actions menu. `labelled` (default) shows the "Acciones" text next to the icon;
+ * the timeline header passes `labelled: false` because its title line has no room for it.
+ * @param {any} att
+ * @param {{ state: any, clinical: any, onClinicalAction: any, registerOpenMenu: any, labelled?: boolean }} ctx
+ */
+export function buildActionsMenuWrap(
+  att,
+  { state, clinical, onClinicalAction, registerOpenMenu, labelled = true }
+) {
   if (!onClinicalAction || !att) return null;
 
   const makeActionItem = ({ icon, label, sub, action }) => ({
@@ -103,12 +136,16 @@ export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, r
 
   return createDropdownMenu({
     wrapClass: "print-menu-wrap actions-menu-wrap",
-    triggerClass: "icon-act-btn primary print-menu-trigger actions-menu-trigger",
+    triggerClass: `icon-act-btn primary print-menu-trigger actions-menu-trigger${labelled ? " is-labelled" : ""}`,
     menuClass: "print-menu actions-menu",
-    triggerTitle: "Acciones clínicas",
+    triggerTitle: "Acciones clínicas: documentos, órdenes, resultados y asistente",
     triggerAriaLabel: "Acciones clínicas",
     menuAriaLabel: "Acciones clínicas",
-    triggerChildren: [svgIcon("actions", 13), el("span", { className: "print-caret", text: "▾" })],
+    triggerChildren: [
+      svgIcon("actions", 13),
+      labelled && el("span", { className: "actions-menu-trigger-label", text: "Acciones" }),
+      el("span", { className: "print-caret", text: "▾" }),
+    ].filter(Boolean),
     items,
     registerOpenMenu,
   });
@@ -146,33 +183,8 @@ export function renderPatientBanner(
           })
         : null;
 
+  const statusNode = buildBannerStatusNode(resolvedStatus);
   const metaParts = [];
-  if (resolvedStatus?.label) {
-    const iconMeta = STATUS_ICON_META[resolvedStatus.key];
-    if (iconMeta) {
-      metaParts.push(
-        el(
-          "span",
-          {
-            className: `badge badge-icon status-${resolvedStatus.key}`,
-            title: iconMeta.title,
-            "aria-label": resolvedStatus.label,
-            dataset: { status: resolvedStatus.key },
-          },
-          [svgIcon(iconMeta.icon, iconMeta.size)]
-        )
-      );
-    } else {
-      metaParts.push(
-        el("span", {
-          className: `badge ${STATUS_BADGE_CLASS[resolvedStatus.key] || "badge-blue"}`,
-          title: resolvedStatus.label,
-          dataset: { status: resolvedStatus.key },
-          text: resolvedStatus.label,
-        })
-      );
-    }
-  }
 
   const rutConDv = att.rutRaw || clinical.normalizeRut(att.rutFormatted);
   if (att.rutFormatted || rutConDv) {
@@ -222,6 +234,7 @@ export function renderPatientBanner(
   const printMenuWrap = onPrintOption
     ? createDropdownMenu({
         triggerTitle: "Opciones de impresión",
+        triggerAriaLabel: "Opciones de impresión",
         menuAriaLabel: "Opciones de impresión",
         triggerChildren: [svgIcon("printer", 13), el("span", { className: "print-caret", text: "▾" })],
         items: printItems,
@@ -246,6 +259,7 @@ export function renderPatientBanner(
           className: "icon-act-btn",
           type: "button",
           title: "Historial completo del paciente",
+          "aria-label": "Historial completo del paciente",
           onClick: () => onOpenHistory(att),
         },
         [svgIcon("history", 13)]
@@ -302,6 +316,7 @@ export function renderPatientBanner(
           text: cleanName,
           title: att.patientName,
         }),
+        statusNode,
         att.flags.abierta &&
           resolvedStatus?.key !== "iniciado" &&
           el(

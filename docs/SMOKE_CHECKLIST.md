@@ -7,6 +7,7 @@
    - [ ] Abre `https://clinicohangaroa.eloisa.cl/main` y el Panel Lateral (`Alt + Shift + E`).
    - [ ] Verifica que cargan tus atenciones y *Pacientes citados* sin errores en consola ni advertencias de permiso.
    - [ ] En la lista principal, cada fila muestra nombre y `RUN · edad` (sin diagnóstico; el diagnóstico solo aparece en las filas del historial de un paciente); las atenciones completadas no llevan icono y las abiertas o inasistentes sí (junto al nombre). El contador dice `N atenciones · M pacientes`.
+   - [ ] Al abrir una atención, la cabecera muestra el botón **Acciones** con texto, el RUN al inicio de la segunda línea y los chips de documentos (`Rx`, `OA`, `IC`) con contorno; el chip con icono de lista despliega el detalle documento por documento.
    - [ ] Pulsa `Ctrl/Cmd + K` → `🩺 Estado del panel` y confirma versión, `Conectada`, bóveda y sync (sin PHI).
 
 2. **Seguimiento automático y privacidad**

@@ -4,6 +4,14 @@
  */
 import { el, svgIcon } from "./dom.js";
 
+/** Emitted-document kinds, in display order. One source for list chips and reader chips. */
+export const DOC_KIND_META = [
+  { kind: "receta", code: "Rx", name: "Receta", cls: "doc-icon-rx" },
+  { kind: "orden", code: "OA", name: "Orden de atención", cls: "doc-icon-oa" },
+  { kind: "interconsulta", code: "IC", name: "Interconsulta", cls: "doc-icon-ic" },
+  { kind: "examen", code: "Ex", name: "Exámenes", cls: "doc-icon-ex" },
+];
+
 /**
  * Strips redundant type prefixes so menu rows and chips read cleanly.
  * @param {any} doc
