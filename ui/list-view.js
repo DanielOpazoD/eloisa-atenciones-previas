@@ -3,6 +3,7 @@
  */
 import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
+import { buildListDataWarnings } from "./list-warnings.js";
 import {
   resolveEncounterAttachments,
   buildRxMenuItems,
@@ -653,6 +654,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     const error = isHistory ? state.patientError : state.myError;
     const rawCount = isHistory ? state.patientRawCount : state.myRawCount;
     const flaggedCap = isHistory ? state.patientHitCap : state.myHitCap;
+    const flaggedPartial = isHistory ? state.patientPartial : state.myPartial;
 
     dom.listLoading.classList.toggle("hidden", !loading);
     if (loading) {
@@ -669,11 +671,16 @@ export function createListView({ dom, store, clinical, callbacks }) {
       !loading &&
       !error &&
       (flaggedCap === true || (flaggedCap == null && rawCount >= ELOISA_SERVER_CAP));
-    dom.listCapWarning.classList.toggle("hidden", !hitCap);
-    if (hitCap) {
-      dom.listCapWarning.textContent =
-        "Tope de 600 atenciones por tramo en Eloísa alcanzado. Acota el rango de fechas para ver todas.";
-    }
+    const dataWarnings =
+      loading || error
+        ? []
+        : buildListDataWarnings({
+            hitCap,
+            partial: flaggedPartial === true,
+            stale: !isHistory && state.myStale === true,
+          });
+    dom.listCapWarning.classList.toggle("hidden", dataWarnings.length === 0);
+    dom.listCapWarning.textContent = dataWarnings.join(" ");
 
     dom.listError.classList.toggle("hidden", !error);
     dom.listError.textContent = error || "";

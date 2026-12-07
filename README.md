@@ -2,7 +2,7 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.2.0`)
+## Funcionalidades principales (`v6.2.1`)
 
 - **Menús desplegables `▾` unificados en `Rx`, `OA`, `IC`, `Ex` y `Adj` + Adjuntos clínicos clasificados (`v5.4.3`–`v5.5.1`):**
   - **Todas las etiquetas con múltiples archivos** muestran menú desplegable `▾` en lista, visor clínico y cronología (`ui/doc-menus.js`) para abrir/imprimir cada documento individualmente o todos juntos, con alineación automática en los bordes del panel.

@@ -64,7 +64,10 @@ export function createDataLoader({
       !state.session?.loggedIn ||
       state.myLoading ||
       !activeMyRange ||
-      !state.myAttentions.length
+      !state.myAttentions.length ||
+      // A list with a known date gap must not become the cached "truth":
+      // the next panel open has to refetch the whole range.
+      state.myPartial
     ) {
       return;
     }
@@ -326,6 +329,7 @@ export function createDataLoader({
               onSessionLost(res.error);
               return;
             }
+            store.setMyStale(true);
             showToast("Mostrando caché de sesión · No se pudo actualizar recientes");
             return;
           }
@@ -336,6 +340,7 @@ export function createDataLoader({
             rawAttentions: res.attentions,
             rawAppointments: res.appointments,
             hitCap: res.hitCap,
+            partial: res.partial,
             windowFromTs: reval.windowFromTs,
           });
           const openTargets = store.resetHydrationForOpenAttentions();
@@ -343,6 +348,7 @@ export function createDataLoader({
           kickOffPostLoadHydration(openTargets);
         } catch {
           if (myGate.isCurrent(reqToken)) {
+            store.setMyStale(true);
             showToast("Mostrando caché de sesión · Error temporal al revalidar");
           }
         } finally {
@@ -389,6 +395,7 @@ export function createDataLoader({
         rawAttentions: res.attentions,
         rawAppointments: res.appointments,
         hitCap: res.hitCap,
+        partial: res.partial,
       });
       activeMyRange = rangeMeta;
     } catch (err) {
@@ -440,6 +447,7 @@ export function createDataLoader({
         idUsuario: res.idUsuario || 0,
         rawAttentions: res.attentions,
         hitCap: res.hitCap,
+        partial: res.partial,
       });
 
       const current = store.findAttentionById(state.pinnedId);

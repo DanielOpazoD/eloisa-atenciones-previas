@@ -436,3 +436,54 @@ test("background onMessage enforces sender.tab privilege separation between exte
   assert.equal(cleared, 1);
   assert.equal(broadcasts.length, 2);
 });
+
+test("privileged gateways fail closed without a sender and when the AI permission check throws", async () => {
+  let fetched = 0;
+  const ctrl = createBackgroundController({
+    contracts: Contracts,
+    aiProviders: AiProviders,
+    fetchImpl: async () => {
+      fetched += 1;
+      return { status: 200, text: async () => "{}" };
+    },
+    chromeApi: {
+      runtime: { id: "ext-own-id", sendMessage: async () => {} },
+      storage: { session: { clear: async () => {} } },
+      permissions: {
+        contains: async () => {
+          throw new Error("permissions API unavailable");
+        },
+      },
+    },
+  });
+
+  // 1. A message with no sender metadata cannot be proven to come from an extension page
+  for (const sender of [undefined, null, "ext-own-id"]) {
+    let reply = null;
+    const isAsync = ctrl.onMessage(
+      { type: Contracts.RUNTIME_EVENTS.BRIDGE_CALL, payload: { action: "GET_SESSION" } },
+      sender,
+      (res) => {
+        reply = res;
+      }
+    );
+    assert.equal(isAsync, false);
+    assert.equal(reply?.ok, false);
+    assert.match(reply?.error || "", /no autorizado/i);
+  }
+
+  // 2. An unverifiable host permission is treated as not granted (same as MMRAD / SYSLAB)
+  const aiReply = await new Promise((resolve) => {
+    ctrl.onMessage(
+      {
+        type: Contracts.RUNTIME_EVENTS.AI_COMPLETE,
+        payload: { provider: "anthropic", apiKey: "synthetic-key", prompt: "Caso sintetico" },
+      },
+      { id: "ext-own-id" },
+      resolve
+    );
+  });
+  assert.equal(aiReply.ok, false);
+  assert.equal(aiReply.code, Contracts.ERROR_CODES.AI_PERMISSION_DENIED);
+  assert.equal(fetched, 0, "no request may leave the service worker without a verified permission");
+});

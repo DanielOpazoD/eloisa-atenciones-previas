@@ -104,7 +104,8 @@
   border-color: rgba(255, 255, 255, 0.5);
 }
 
-/* Privacy blur strictly on patient identity (Name & RUT), revealing smoothly on hover */
+/* Privacy blur strictly on patient identity (Name & RUT), revealing smoothly on hover.
+   New identity nodes opt in with the `pii` class instead of growing this selector list. */
 .app.is-privacy-mode .att-patient,
 .app.is-privacy-mode .att-rut,
 .app.is-privacy-mode .patient-banner-name,
@@ -116,7 +117,8 @@
 .app.is-privacy-mode .order-modal-patient,
 .app.is-privacy-mode .order-count-pill.phi,
 .app.is-privacy-mode .rx-text-sub,
-.app.is-privacy-mode .ps-phone-btn {
+.app.is-privacy-mode .ps-phone-btn,
+.app.is-privacy-mode .pii {
   filter: blur(5px);
   transition: filter 0.14s ease;
 }
@@ -132,7 +134,10 @@
 .app.is-privacy-mode .order-modal-patient:hover,
 .app.is-privacy-mode .order-count-pill.phi:hover,
 .app.is-privacy-mode .rx-text-sub:hover,
-.app.is-privacy-mode .ps-phone-btn:hover {
+.app.is-privacy-mode .ps-phone-btn:hover,
+.app.is-privacy-mode .pii:hover,
+.app.is-privacy-mode .pii:focus,
+.app.is-privacy-mode .pii:focus-within {
   filter: none;
 }
 

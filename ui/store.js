@@ -43,6 +43,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     myAttentions: [],
     myRawCount: 0,
     myHitCap: false,
+    /** Some 90-day windows failed on the last load: the list has a date gap. */
+    myPartial: false,
+    /** Session cache is on screen and the background revalidation failed. */
+    myStale: false,
     myLoading: false,
     myError: "",
 
@@ -58,6 +62,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     patientAttentions: [],
     patientRawCount: 0,
     patientHitCap: false,
+    patientPartial: false,
     patientLoading: false,
     patientError: "",
 
@@ -108,9 +113,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.myAttentions = [];
     state.myRawCount = 0;
     state.myHitCap = false;
+    state.myPartial = false;
+    state.myStale = false;
     state.patientAttentions = [];
     state.patientRawCount = 0;
     state.patientHitCap = false;
+    state.patientPartial = false;
     state.patientContext = null;
     state.mode = "mine";
     state.patientHistoryView = "individual";
@@ -285,12 +293,15 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     rawAttentions,
     rawAppointments = [],
     hitCap,
+    partial = false,
   }) {
     state.session = session;
     state.activePatientOnScreen = activePatient || null;
     const rawList = Array.isArray(rawAttentions) ? rawAttentions : [];
     state.myRawCount = rawList.length;
     state.myHitCap = Boolean(hitCap);
+    state.myPartial = Boolean(partial);
+    state.myStale = false;
     const normalized = rawList
       .map(clinical.normalizeAttention)
       .filter(Boolean)
@@ -328,6 +339,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.myAttentions = list;
     state.myRawCount = Number(rawCount || list.length);
     state.myHitCap = Boolean(hitCap);
+    state.myPartial = false;
+    state.myStale = false;
     invalidateDerivedCaches();
     emit("header", "list", "detail");
   }
@@ -342,6 +355,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     rawAttentions,
     rawAppointments = [],
     hitCap,
+    partial = false,
     windowFromTs,
   }) {
     if (session) state.session = session;
@@ -427,6 +441,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.myAttentions = combined;
     state.myRawCount = Math.max(combined.length, state.myRawCount);
     state.myHitCap = Boolean(state.myHitCap || hitCap);
+    state.myPartial = Boolean(state.myPartial || partial);
+    state.myStale = false;
     invalidateDerivedCaches();
     emit("header", "list", "detail");
   }
@@ -497,6 +513,14 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.myError = errorMsg || "";
   }
 
+  /** Marks the on-screen session cache as not revalidated (persistent list notice). */
+  function setMyStale(flag) {
+    const next = Boolean(flag);
+    if (state.myStale === next) return;
+    state.myStale = next;
+    emit("list");
+  }
+
   function finishLoadMyAttentions() {
     state.myLoading = false;
     if (state.session?.loggedIn) {
@@ -525,6 +549,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.patientAttentions = [];
     state.patientRawCount = 0;
     state.patientHitCap = false;
+    state.patientPartial = false;
     state.searchQuery = "";
     state.statusFilter = "";
     state.attentionTypeFilter = "";
@@ -543,6 +568,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.patientAttentions = [];
     state.patientRawCount = 0;
     state.patientHitCap = false;
+    state.patientPartial = false;
     state.searchQuery = "";
     state.statusFilter = "";
     state.attentionTypeFilter = "";
@@ -559,13 +585,14 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("list");
   }
 
-  function applyPatientHistoryResult({ idUsuario, rawAttentions, hitCap }) {
+  function applyPatientHistoryResult({ idUsuario, rawAttentions, hitCap, partial = false }) {
     if (idUsuario && state.patientContext) {
       state.patientContext = { ...state.patientContext, idUsuario };
     }
     const rawList = Array.isArray(rawAttentions) ? rawAttentions : [];
     state.patientRawCount = rawList.length;
     state.patientHitCap = Boolean(hitCap);
+    state.patientPartial = Boolean(partial);
 
     const normalized = rawList
       .map((raw) => {
@@ -1078,6 +1105,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     mergeLiveScheduledAppointments,
     resetHydrationForOpenAttentions,
     setMyError,
+    setMyStale,
     finishLoadMyAttentions,
     enterPatientHistory,
     exitPatientHistory,

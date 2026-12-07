@@ -234,7 +234,10 @@ export function createAnamnesisEditorModal({
       }),
       el("div", { className: "order-modal-title-wrap" }, [
         el("span", { className: "order-modal-icon" }, [svgIcon("edit", 13)]),
-        el("span", { className: "order-modal-title phi", text: `Anamnesis · ${patientLabel}` }),
+        el("span", { className: "order-modal-title phi" }, [
+          "Anamnesis · ",
+          el("span", { className: "pii", text: patientLabel }),
+        ]),
         el("span", {
           className: `order-count-pill${liveRecord ? " is-active" : ""}`,
           text: loading ? "Cargando…" : liveRecord ? "Abierta" : "Sin conexión",
@@ -256,11 +259,11 @@ export function createAnamnesisEditorModal({
       el("div", { className: "anam-safety-bar" }, [
         el("div", { className: "anam-safety-main" }, [
           el("div", {
-            className: "anam-safety-title phi",
+            className: "anam-safety-title phi pii",
             text: currentAtt?.patientName || "Atención abierta",
           }),
           el("div", {
-            className: "anam-safety-sub phi",
+            className: "anam-safety-sub phi pii",
             text: metaSubParts.join(" · "),
           }),
         ]),
