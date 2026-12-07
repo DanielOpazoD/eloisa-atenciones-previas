@@ -522,7 +522,7 @@
         }
       }
       return await withWorkerKeepalive(() =>
-        firebaseApi.executeFirebaseOperation({ fetchImpl, payload: reqPayload })
+        firebaseApi.executeFirebaseOperation({ fetchImpl, tabsApi: chromeApi.tabs || null, payload: reqPayload })
       );
     }
 

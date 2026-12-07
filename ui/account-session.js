@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Session of the optional extension account: the pasted Firebase web config, the
- * email + password sign-in and a fresh ID token for every Firestore call.
+ * email + password or Google sign-in and a fresh ID token for every Firestore call.
  *
  * - The password is forwarded once to the gateway and never stored.
  * - Tokens stay in session storage unless the clinician marks the computer as
@@ -109,6 +109,18 @@ export function createAccountSession({
   async function signIn(email, password, { remember = false } = {}) {
     if (!config) return { ok: false, error: "Primero guarda la configuración de Firebase." };
     const res = await callFirebase({ op: "signIn", config, email, password }).catch(() => null);
+    return await adopt(res, remember);
+  }
+
+  /** Google sign-in: the service worker opens Google in a tab and returns the same tokens. */
+  async function signInWithGoogle({ remember = false } = {}) {
+    if (!config) return { ok: false, error: "Primero guarda la configuración de Firebase." };
+    const res = await callFirebase({ op: "googleSignIn", config }).catch(() => null);
+    return await adopt(res, remember);
+  }
+
+  /** Keeps the tokens of a successful sign-in, whatever the method. @param {any} res @param {boolean} remember */
+  async function adopt(res, remember) {
     if (!res || !res.ok) {
       return { ok: false, code: res?.code || "", error: res?.error || "No se pudo iniciar sesión." };
     }
@@ -190,6 +202,7 @@ export function createAccountSession({
     saveConfig,
     clearConfig,
     signIn,
+    signInWithGoogle,
     signOut,
     request,
     hasConfig: () => Boolean(config),
