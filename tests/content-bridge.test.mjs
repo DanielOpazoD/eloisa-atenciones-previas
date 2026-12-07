@@ -642,6 +642,82 @@ test("content bridge fetchReportPdf retries once on transient 503/network blips 
   assert.equal(pdf404Calls, 1);
 });
 
+test("fetchReportPdf shares the transport: 412 recovers with the refreshed token, 410 does not refresh", async () => {
+  const pdfBytes = Uint8Array.from([37, 80, 68, 70, 45]); // "%PDF-"
+  const makeStorage = () => {
+    const storeMap = new Map([
+      [
+        "userSession",
+        JSON.stringify({
+          accessToken: "expired-jwt",
+          refreshToken: "valid-refresh-tok",
+          nombre: "Profesional",
+          apellidoPaterno: "Prueba",
+          nodo: JSON.stringify({ id: 5576, razonSocial: "Hospital Prueba" }),
+          funcionarioPrestador: JSON.stringify({ id: 100001 }),
+        }),
+      ],
+    ]);
+    return { getItem: (k) => storeMap.get(k) ?? null, setItem: (k, v) => storeMap.set(k, v) };
+  };
+  const doc = { kind: "receta", id: 301, attId: 901, esExterna: false, fileName: "rx.pdf" };
+
+  const calls = [];
+  const bridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeStorage(),
+    sessionStore: null,
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), auth: init?.headers?.Authorization || "", accept: init?.headers?.Accept || "" });
+      if (String(url).endsWith("/API/tokenAcceso")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({ access_token: "fresh-jwt", refresh_token: "fresh-refresh", expires_in: 1800 }),
+        };
+      }
+      if (init?.headers?.Authorization === "Bearer expired-jwt") {
+        return { ok: false, status: 412, statusText: "Precondition Failed", text: async () => "" };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Map([["content-type", "application/pdf"]]),
+        arrayBuffer: async () => pdfBytes.buffer,
+      };
+    },
+  });
+  const res = await bridge.handleAction({ action: "FETCH_DOCUMENT_PDF", doc });
+  assert.equal(res.ok, true);
+  assert.equal(res.size, 5);
+  assert.equal(calls.length, 3);
+  assert.ok(calls[1].url.endsWith("/API/tokenAcceso"));
+  assert.equal(calls[2].auth, "Bearer fresh-jwt");
+  assert.ok(calls[2].url.includes("/reporte/ReportePDF/"));
+  assert.match(calls[2].accept, /application\/pdf/);
+
+  let refreshCalled = false;
+  const revoked = createContentBridge({
+    contracts: Contracts,
+    storage: makeStorage(),
+    sessionStore: null,
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/API/tokenAcceso")) refreshCalled = true;
+      return { ok: false, status: 410, statusText: "Gone", text: async () => "" };
+    },
+  });
+  const gone = await revoked.handleAction({ action: "FETCH_DOCUMENT_PDF", doc });
+  assert.equal(gone.ok, false);
+  assert.equal(gone.code, "SESSION_EXPIRED");
+  assert.match(gone.error, /obtener el PDF/);
+  assert.equal(refreshCalled, false);
+});
+
 test("fetchSilentRayenGet delegates to rayenFetch (retries 503 and stays fail-soft on hard error)", async () => {
   let citasCalls = 0;
   const bridge = createContentBridge({
