@@ -35,13 +35,16 @@ export function createHydrator({
   const hydrateGate = new RequestGate();
   const hydratingAttIds = new Set();
   let activeToken = hydrateGate.next();
+  /** @type {Array<{ idUsuario: number, repAttId: number, repIdCita: number, repRutRaw: string, repFechaRaw: string, fromDate: string, toDate: string, attIds: number[], includeOpenByCita: boolean, scheduledCitaIds: number[] }>} */
   let queue = [];
   let activeWorkers = 0;
 
+  /** @param {any} att */
   const isHydratableScheduledOpen = (att) =>
     typeof clinical.isHydratableScheduledOpen === "function" &&
     clinical.isHydratableScheduledOpen(att);
 
+  /** @param {any} att */
   const canHydrateRecord = (att) =>
     Boolean(
       att &&
@@ -78,8 +81,9 @@ export function createHydrator({
     notifyProgress();
   }
 
+  /** @param {any[]} attentions */
   function computePatientWindowRange(attentions) {
-    const validTs = attentions.map((a) => a.fechaTs).filter((t) => t > 0);
+    const validTs = attentions.map((/** @type {any} */ a) => a.fechaTs).filter((/** @type {number} */ t) => t > 0);
     if (!validTs.length) return { fromDate: "", toDate: "" };
     const minDate = new Date(Math.min(...validTs));
     minDate.setDate(minDate.getDate() - 1);
@@ -104,6 +108,7 @@ export function createHydrator({
     };
   }
 
+  /** @param {number} token */
   async function runWorker(token) {
     activeWorkers += 1;
     try {
@@ -223,6 +228,7 @@ export function createHydrator({
     }
   }
 
+  /** @param {any[]} targets */
   async function enqueueTargets(targets) {
     if (state.mode !== "mine" || !state.session?.loggedIn) return;
     const token = activeToken;
@@ -242,13 +248,13 @@ export function createHydrator({
     notifyProgress();
 
     const needBatch = eligible.filter(
-      (a) => a.idCita > 0 && (!(a.idUsuario > 0) || !(a.estadoAtencion > 0))
+      (/** @type {any} */ a) => a.idCita > 0 && (!(a.idUsuario > 0) || !(a.estadoAtencion > 0))
     );
     if (needBatch.length > 0) {
       try {
         const batchRes = await callBridge({
           action: ACTIONS.BATCH_RESOLVE_USER_IDS,
-          items: needBatch.map((a) => ({ attentionId: a.id > 0 ? a.id : 0, idCita: a.idCita })),
+          items: needBatch.map((/** @type {any} */ a) => ({ attentionId: a.id > 0 ? a.id : 0, idCita: a.idCita })),
         });
         if (!hydrateGate.isCurrent(token)) {
           for (const att of eligible) hydratingAttIds.delete(att.id);
@@ -289,14 +295,14 @@ export function createHydrator({
 
     // Read fresh immutable records from store after batch patch
     const freshEligible = eligible
-      .map((a) => store.findAttentionById(a.id) || a)
-      .filter((a) => !a.docsHydrated);
+      .map((/** @type {any} */ a) => store.findAttentionById(a.id) || a)
+      .filter((/** @type {any} */ a) => !a.docsHydrated);
 
     // Satisfy proven closed encounters from local AES-GCM vault before queuing HTTP calls
     let remoteTargets = freshEligible;
     if (encryptedVault && state.session?.loggedIn && freshEligible.length > 0) {
       const vaultHits = await Promise.all(
-        freshEligible.map((att) =>
+        freshEligible.map((/** @type {any} */ att) =>
           encryptedVault.getClosedEncounter(state.session, att).catch(() => null)
         )
       );
@@ -347,8 +353,8 @@ export function createHydrator({
       const win = computePatientWindowRange(group);
       const scheduledOpenCitaIds = group
         .filter(isHydratableScheduledOpen)
-        .map((a) => Number(a.idCita || 0))
-        .filter((n) => n > 0);
+        .map((/** @type {any} */ a) => Number(a.idCita || 0))
+        .filter((/** @type {number} */ n) => n > 0);
       queue.push({
         idUsuario: rep.idUsuario || 0,
         repAttId: rep.id > 0 ? rep.id : 0,
@@ -357,7 +363,7 @@ export function createHydrator({
         repFechaRaw: rep.fechaRaw || "",
         fromDate: win.fromDate,
         toDate: win.toDate,
-        attIds: group.map((a) => a.id),
+        attIds: group.map((/** @type {any} */ a) => a.id),
         includeOpenByCita: group.some(isHydratableScheduledOpen),
         scheduledCitaIds: scheduledOpenCitaIds,
       });
@@ -377,9 +383,11 @@ export function createHydrator({
     if (!visible.length) return Promise.resolve();
 
     const nearViewportIds = getViewportAttentionIds();
+    /** @type {any[]} */
     const picked = [];
     const seen = new Set();
 
+    /** @param {any} att */
     const addIfEligible = (att) => {
       if (
         picked.length >= maxItems ||
@@ -409,7 +417,7 @@ export function createHydrator({
   function hydrateAllRemaining() {
     if (state.mode !== "mine" || !state.session?.loggedIn) return Promise.resolve();
     const remaining = state.myAttentions.filter(
-      (att) =>
+      (/** @type {any} */ att) =>
         canHydrateRecord(att) &&
         !att.docsHydrated &&
         !hydratingAttIds.has(att.id)

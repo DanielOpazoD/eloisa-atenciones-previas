@@ -8,7 +8,7 @@ import { DEFAULT_SYSLAB_ORIGIN_PATTERN } from "../lib/clinical/syslab.js";
 import { createStore } from "../ui/store.js";
 import { createPatientExtrasManager } from "../ui/patient-extras.js";
 import { buildSidePanelCommands } from "../ui/command-palette.js";
-import { buildExtensionHealthReport } from "../ui/health-status.js";
+import { buildExtensionHealthReport, createNetTelemetry } from "../ui/health-status.js";
 import { createEncryptedVault } from "../ui/encrypted-vault.js";
 import { createMemoryVaultBackend } from "./helpers/memory-vault-backend.mjs";
 import {
@@ -343,6 +343,35 @@ test("buildExtensionHealthReport and encryptedVault.getStats produce strictly ze
   assert.equal(stats.scopeActive, true);
   assert.equal(stats.entries, 1);
 
+  const tel = createNetTelemetry({ now: () => Date.parse("2026-12-05T15:04:05Z") });
+  for (const ms of [120, 180, 210, 240, 260, 310, 420, 500, 620, 950]) {
+    tel.record({ service: "eloisa", op: "FETCH_MY_ATTENTIONS", ok: true, durationMs: ms, status: 200 });
+  }
+  tel.record({ service: "eloisa", op: "FETCH_MY_ATTENTIONS", ok: false, durationMs: 50, code: "ABORTED" });
+  tel.record({
+    service: "syslab",
+    op: "SEARCH",
+    ok: false,
+    durationMs: 1200,
+    status: 503,
+    code: "SYSLAB_ERROR",
+  });
+  tel.record({
+    service: "unknown-host.evil",
+    op: "weird op/123",
+    ok: false,
+    durationMs: 300,
+    status: 999,
+    code: "BAD_CODE",
+  });
+  const snap = tel.getSnapshot();
+  assert.equal(snap.totalCalls, 12, "ABORTED must not count as a call/error");
+  assert.equal(snap.totalErrors, 2);
+  assert.equal(snap.p50Ms, 300);
+  assert.equal(snap.p95Ms, 1200);
+  assert.equal(snap.services.other.calls, 1, "Unrecognized services collapse to allowlisted 'other'");
+  assert.equal(snap.recentErrors[1].status, 0, "Out-of-range HTTP status clamped to 0");
+
   const report = buildExtensionHealthReport({
     version: "4.9.0",
     connected: true,
@@ -354,6 +383,7 @@ test("buildExtensionHealthReport and encryptedVault.getStats produce strictly ze
     syncAvailable: true,
     followActivePatient: true,
     privacyMode: false,
+    telemetry: snap,
   });
 
   assert.equal(report.text.includes("Versión: v4.9.0"), true);
@@ -362,9 +392,15 @@ test("buildExtensionHealthReport and encryptedVault.getStats produce strictly ze
   assert.equal(report.text.includes("Activa (1 cerradas cifradas)"), true);
   assert.equal(report.text.includes("Sincronización de preferencias: Disponible"), true);
   assert.equal(report.text.includes("Seguir paciente=Sí"), true);
+  assert.equal(report.text.includes("Red (RAM): 12 llamadas · p50 300 ms · p95 1200 ms · errores 2"), true);
+  assert.equal(report.text.includes("syslab/SEARCH SYSLAB_ERROR HTTP 503 (1200 ms)"), true);
+  assert.equal(report.text.includes("unknown-host.evil"), false);
   assert.equal(report.text.includes("Dr. Secreto"), false);
   assert.equal(report.toast.includes("v4.9.0"), true);
   assert.equal(report.toast.includes("Bóveda: 1"), true);
+
+  tel.clear();
+  assert.equal(tel.getSnapshot().totalCalls, 0);
 
   // Command palette exposes health-status, theme, and density when callbacks are provided
   let healthTriggered = 0;

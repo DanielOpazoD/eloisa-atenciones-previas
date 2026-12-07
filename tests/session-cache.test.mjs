@@ -167,3 +167,66 @@ test("session-cache enforces TTL expiration, day boundary invalidation, and max 
   await cache.purge();
   assert.equal(mem.map.size, 0);
 });
+
+test("session-cache auto-invalidates and purges stale entries when extension appVersion changes", async () => {
+  const mem = createMemorySessionStorage();
+  const fakeNow = new Date(2026, 11, 4, 10, 0, 0).getTime();
+  const session = { loggedIn: true, nodeId: 5576, fnpId: 100001 };
+  const att = clinical.normalizeAttention({
+    Id: 404,
+    Fecha: "20261204 090000",
+    RutPaciente: "444444444",
+    NombreCompleto: "Paciente Upgrade",
+  });
+
+  const cacheV1 = createSessionCache({
+    load: mem.load,
+    save: mem.save,
+    clear: mem.clear,
+    clinical,
+    appVersion: "6.13.0",
+    now: () => fakeNow,
+  });
+  await cacheV1.writeRange({
+    session,
+    datePresetDays: 30,
+    fromDate: "20261104 000000",
+    toDate: "20261204 235959",
+    attentions: [att],
+    rawCount: 1,
+    hitCap: false,
+  });
+  assert.ok(await cacheV1.readRange({ session, datePresetDays: 30, fromDate: "20261104 000000", toDate: "20261204 235959" }));
+
+  // Extension upgraded to 6.13.1 -> readRange must return null and purge stale v6.13.0 cache
+  const cacheV2 = createSessionCache({
+    load: mem.load,
+    save: mem.save,
+    clear: mem.clear,
+    clinical,
+    appVersion: "6.13.1",
+    now: () => fakeNow,
+  });
+  const staleHit = await cacheV2.readRange({
+    session,
+    datePresetDays: 30,
+    fromDate: "20261104 000000",
+    toDate: "20261204 235959",
+  });
+  assert.equal(staleHit, null);
+  assert.equal(mem.clearCount, 1);
+  assert.equal(mem.map.size, 0);
+
+  // Writing on 6.13.1 stores the new appVersion and hits cleanly
+  await cacheV2.writeRange({
+    session,
+    datePresetDays: 30,
+    fromDate: "20261104 000000",
+    toDate: "20261204 235959",
+    attentions: [att],
+    rawCount: 1,
+    hitCap: false,
+  });
+  assert.equal(mem.map.get(SESSION_CACHE_KEY).appVersion, "6.13.1");
+  assert.ok(await cacheV2.readRange({ session, datePresetDays: 30, fromDate: "20261104 000000", toDate: "20261204 235959" }));
+});

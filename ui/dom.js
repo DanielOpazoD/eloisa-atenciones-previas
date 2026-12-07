@@ -14,6 +14,10 @@ export { svgIcon, iconLabel };
  *   `aria-label` on it);
  * - `iconText: ["name", "Label", size?, trailing?]` for an icon + label control.
  * Icon nodes are inserted before `children`.
+ * @param {string} tag
+ * @param {Record<string, any>} [attrs]
+ * @param {any} [children]
+ * @returns {any}
  */
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -45,15 +49,17 @@ export function el(tag, attrs = {}, children = []) {
   return node;
 }
 
+/** @param {(...args: any[]) => any} fn @param {number} [waitMs] */
 export function debounce(fn, waitMs = 120) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
-  return (...args) => {
+  return (/** @type {any[]} */ ...args) => {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), waitMs);
   };
 }
 
+/** @param {string} text */
 export async function copyTextToClipboard(text) {
   try {
     await navigator.clipboard.writeText(text);
@@ -74,6 +80,8 @@ export async function copyTextToClipboard(text) {
 /**
  * Safely splits text into Text nodes and <mark class="search-hit"> elements
  * matching accent-insensitive search tokens without ever touching innerHTML.
+ * @param {any} text
+ * @param {any} query
  */
 export function buildHighlightedNodes(text, query) {
   const str = String(text ?? "");
@@ -217,7 +225,7 @@ export function createDropdownMenu({
         disabled: item.disabled ? true : undefined,
         text: item.children ? undefined : item.text,
         dataset: item.dataset,
-        onClick: (e) => {
+        onClick: (/** @type {any} */ e) => {
           e.preventDefault();
           e.stopPropagation();
           if (item.disabled) return;
@@ -236,7 +244,7 @@ export function createDropdownMenu({
       className: `${menuClass} hidden`.trim(),
       role: "menu",
       "aria-label": menuAriaLabel,
-      onKeydown: (e) => {
+      onKeydown: (/** @type {any} */ e) => {
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
         if (!menuItemNodes.length) return;
         e.preventDefault();
@@ -264,7 +272,7 @@ export function createDropdownMenu({
       "aria-label": triggerAriaLabel || undefined,
       "aria-haspopup": "menu",
       "aria-expanded": "false",
-      onClick: (e) => {
+      onClick: (/** @type {any} */ e) => {
         e.preventDefault();
         e.stopPropagation();
         const opening = menuEl.classList.contains("hidden");
@@ -314,16 +322,17 @@ export function createStandaloneDropdownMenu(opts) {
   /** @type {{ wrap: HTMLElement, close: () => void } | null} */
   let openEntry = null;
 
-  const onPointerDown = (e) => {
+  const onPointerDown = (/** @type {any} */ e) => {
     if (openEntry && !openEntry.wrap.contains(e.target)) release(true);
   };
-  const onKeydown = (e) => {
+  const onKeydown = (/** @type {any} */ e) => {
     if (e.key !== "Escape" || !openEntry) return;
     e.stopPropagation();
     e.preventDefault();
     release(true);
   };
 
+  /** @param {boolean} closeMenu */
   function release(closeMenu) {
     const entry = openEntry;
     openEntry = null;

@@ -41,6 +41,7 @@ function memoizeLast(compute) {
   return memo;
 }
 
+/** @param {{ LruCache: any, RequestGate: any, clinical: any }} deps */
 export function createStore({ LruCache, RequestGate, clinical }) {
   const myGate = new RequestGate();
   const patientGate = new RequestGate();
@@ -180,6 +181,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.patientPartial = false;
   }
 
+  /** @param {...string} sliceNames */
   function emit(...sliceNames) {
     if (!listeners.size || !sliceNames.length) return;
     const slices = new Set(sliceNames);
@@ -188,6 +190,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     }
   }
 
+  /** @param {(slices: Set<string>, st: typeof state) => void} listener */
   function subscribe(listener) {
     listeners.add(listener);
     return () => listeners.delete(listener);
@@ -234,6 +237,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return mergeUpcoming(mine, upcoming);
   }
 
+  /** @param {boolean} asking */
   function setUpcomingPrompt(asking) {
     update("upcomingPrompt", Boolean(asking), "upcoming");
   }
@@ -252,16 +256,18 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /**
    * Adds one loaded window `[fromTs, throughTs)` of the own future agenda.
    * `replace` starts over (used when the list is refreshed).
+   * @param {any[]} rawAppointments
+   * @param {{ fromTs: number, throughTs: number, replace?: boolean }} win
    * @returns {number} appointments added
    */
   function applyUpcomingAppointments(rawAppointments, { fromTs, throughTs, replace = false }) {
     const incoming = clinical
       .mergeAttentionsWithScheduled([], rawAppointments, state.session)
-      .filter((att) => att.isScheduledOnly && att.fechaTs >= fromTs && att.fechaTs < throughTs)
-      .map((att) => ({ ...att, isUpcoming: true }));
+      .filter((/** @type {any} */ att) => att.isScheduledOnly && att.fechaTs >= fromTs && att.fechaTs < throughTs)
+      .map((/** @type {any} */ att) => ({ ...att, isUpcoming: true }));
     const kept = replace ? [] : state.upcomingAttentions;
     const seen = new Set(kept.map((att) => att.id));
-    const added = incoming.filter((att) => !seen.has(att.id));
+    const added = incoming.filter((/** @type {any} */ att) => !seen.has(att.id));
     state.upcomingAttentions = [...kept, ...added].sort((a, b) => b.fechaTs - a.fechaTs);
     state.upcomingThroughTs = Math.max(replace ? 0 : state.upcomingThroughTs, throughTs);
     state.upcomingLoading = false;
@@ -307,6 +313,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return state.pinnedId;
   }
 
+  /** @param {number | null | undefined} id */
   function findAttentionById(id) {
     if (id == null) return null;
     const fromActive = getActiveSourceList().find((a) => a.id === id);
@@ -316,11 +323,13 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return state.patientAttentions.find((a) => a.id === id) || null;
   }
 
+  /** @param {any} updated */
   function replaceAttention(updated) {
     if (!updated) return;
     let changed = false;
+    /** @param {any[]} arr */
     const patch = (arr) => {
-      const idx = arr.findIndex((a) => a.id === updated.id);
+      const idx = arr.findIndex((/** @type {any} */ a) => a.id === updated.id);
       if (idx !== -1) {
         arr[idx] = updated;
         changed = true;
@@ -332,6 +341,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     if (changed) invalidateDerivedCaches();
   }
 
+  /** @param {any} att */
   function applyCachedDataToAttention(att) {
     if (!att) return null;
     let out = att;
@@ -352,6 +362,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   // --- Explicit State Actions (zero external state.* writes) ---
 
+  /** @param {any} session @param {any} [activePatient] */
   function setSession(session, activePatient = undefined) {
     state.session = session || null;
     if (activePatient !== undefined) {
@@ -366,6 +377,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header");
   }
 
+  /** @param {any} nextAp */
   function setActivePatient(nextAp) {
     const prevKey = `${state.activePatientOnScreen?.rutRaw || ""}|${
       state.activePatientOnScreen?.name || ""
@@ -389,11 +401,13 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("list");
   }
 
+  /** @param {string} fromInput @param {string} toInput */
   function setCustomDateInputs(fromInput, toInput) {
     state.customFrom = fromInput;
     state.customTo = toInput;
   }
 
+  /** @param {{ session: any, activePatient?: any, rawAttentions: any[], rawAppointments?: any[], hitCap?: boolean, partial?: boolean }} res */
   function applyMyAttentionsResult({
     session,
     activePatient,
@@ -425,6 +439,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /**
    * Paints a RAM-cached range immediately on panel reopen (< 50 ms) while
    * background incremental revalidation fetches recent changes.
+   * @param {{ session?: any, activePatient?: any, cachedAttentions: any[], rawCount?: number, hitCap?: boolean }} res
    */
   function applyCachedMyAttentions({
     session,
@@ -455,6 +470,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /**
    * Reconciles a fresh recent-window fetch (e.g. last 7 days) into cached
    * myAttentions without discarding older historical records or hydrated docs.
+   * @param {{ session?: any, activePatient?: any, rawAttentions: any[], rawAppointments?: any[], hitCap?: boolean, partial?: boolean, windowFromTs: number }} res
    */
   function mergeRecentMyAttentionsResult({
     session,
@@ -510,6 +526,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /**
    * Silently reconciles live DOM-read "Pacientes citados" rows into `myAttentions`
    * when their day falls within the currently displayed date range.
+   * @param {any[]} rawAppointments
+   * @param {{ rangeFromTs?: number, rangeToTs?: number }} [bounds]
    */
   function mergeLiveScheduledAppointments(rawAppointments, { rangeFromTs = 0, rangeToTs = Infinity } = {}) {
     const incoming = (Array.isArray(rawAppointments) ? rawAppointments : []).filter(Boolean);
@@ -523,10 +541,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     });
     if (!inRange.length) return false;
 
+    /** @param {any[]} list */
     const fingerprintOf = (list) =>
       list
         .map(
-          (a) =>
+          (/** @type {any} */ a) =>
             `${a.id}|${a.appointmentStatus || ""}|${a.rutRaw || ""}|${a.patientName || ""}|${a.horaShort || ""}`
         )
         .join("\n");
@@ -550,6 +569,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
    * current closed/open padlock and emitted docs stay clinically accurate.
    */
   function resetHydrationForOpenAttentions() {
+    /** @type {any[]} */
     const openTargets = [];
     let changed = false;
     state.myAttentions = state.myAttentions.map((att) => {
@@ -575,11 +595,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return openTargets;
   }
 
+  /** @param {string} errorMsg */
   function setMyError(errorMsg) {
     state.myError = errorMsg || "";
   }
 
-  /** Marks the on-screen session cache as not revalidated (persistent list notice). */
+  /** Marks the on-screen session cache as not revalidated (persistent list notice). @param {boolean} flag */
   function setMyStale(flag) {
     const next = Boolean(flag);
     if (state.myStale === next) return;
@@ -596,6 +617,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     }
   }
 
+  /** @param {any} att */
   function enterPatientHistory(att) {
     if (!att) return;
     patientGate.invalidate();
@@ -639,6 +661,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("list");
   }
 
+  /** @param {{ idUsuario?: number, rawAttentions: any[], hitCap?: boolean, partial?: boolean }} res */
   function applyPatientHistoryResult({ idUsuario, rawAttentions, hitCap, partial = false }) {
     if (idUsuario && state.patientContext) {
       state.patientContext = { ...state.patientContext, idUsuario };
@@ -686,6 +709,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     }
   }
 
+  /** @param {string} errorMsg */
   function setPatientError(errorMsg) {
     state.patientError = errorMsg || "";
   }
@@ -695,16 +719,19 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header", "list", "detail");
   }
 
+  /** @param {any} query @param {{ silent?: boolean }} [opts] */
   function setSearchQuery(query, { silent = false } = {}) {
     state.searchQuery = String(query ?? "");
     if (!silent) emit("list", "detail");
   }
 
+  /** @param {number | string} days */
   function setDatePreset(days) {
     state.datePresetDays = Number(days);
     emit("header", "prefs");
   }
 
+  /** @param {string} fromVal @param {string} toVal */
   function setCustomDateRange(fromVal, toVal) {
     state.datePresetDays = -1;
     state.customFrom = fromVal;
@@ -712,24 +739,29 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header");
   }
 
+  /** @param {string} viewMode */
   function setViewMode(viewMode) {
     if (viewMode !== "chrono" && viewMode !== "patients") return;
     state.viewMode = viewMode;
     emit("header", "list", "prefs");
   }
 
+  /** @param {string} value */
   function setStatusFilter(value) {
     update("statusFilter", String(value || ""), "header", "list");
   }
 
+  /** @param {string} value */
   function setAttentionTypeFilter(value) {
     update("attentionTypeFilter", String(value || ""), "header", "list");
   }
 
+  /** @param {string} value */
   function setIcFilter(value) {
     update("icFilter", String(value || ""), "header", "list");
   }
 
+  /** @param {boolean} enabled */
   function setOpenOnlyFilter(enabled) {
     update("openOnlyFilter", Boolean(enabled), "header", "list");
   }
@@ -738,6 +770,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     setOpenOnlyFilter(!state.openOnlyFilter);
   }
 
+  /** @param {boolean} enabled */
   function setFollowActivePatient(enabled) {
     update("followActivePatient", Boolean(enabled), "header", "prefs");
   }
@@ -746,6 +779,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     setFollowActivePatient(!state.followActivePatient);
   }
 
+  /** @param {boolean} enabled */
   function setPrivacyMode(enabled) {
     update("privacyMode", Boolean(enabled), "header");
   }
@@ -767,12 +801,14 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header", "list");
   }
 
+  /** @param {string} key */
   function togglePatientGroup(key) {
     if (state.expandedPatients.has(key)) state.expandedPatients.delete(key);
     else state.expandedPatients.add(key);
     emit("list");
   }
 
+  /** @param {boolean} expanded */
   function setReaderExpanded(expanded) {
     update("readerExpanded", Boolean(expanded), "header", "detail");
   }
@@ -791,6 +827,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return state.mode === "patientHistory" ? state.historySplitRatio : state.splitRatio;
   }
 
+  /** @param {string} view */
   function setPatientHistoryView(view) {
     if (view !== "individual" && view !== "timeline") return;
     state.patientHistoryView = view;
@@ -812,10 +849,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     }
   }
 
+  /** @param {number | string} days */
   function setPatientHistoryRange(days) {
     state.patientHistoryRangeDays = Number(days) || 365;
   }
 
+  /** @param {number | string} ratio @param {{ persist?: boolean }} [opts] */
   function setSplitRatio(ratio, { persist = false } = {}) {
     const clamped = Math.max(0.22, Math.min(0.68, Number(ratio) || 0.36));
     if (state.mode === "patientHistory") {
@@ -831,18 +870,21 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("prefs");
   }
 
+  /** @param {number | null} attId */
   function pinAttention(attId) {
     if (state.pinnedId === attId) return;
     state.pinnedId = attId;
     emit("selection", "detail");
   }
 
+  /** @param {number | null} attId */
   function expandAttention(attId) {
     state.pinnedId = attId;
     state.readerExpanded = true;
     emit("header", "selection", "detail");
   }
 
+  /** @param {number | null} attId */
   function selectFromTimeline(attId) {
     state.patientHistoryView = "individual";
     state.pinnedId = attId;
@@ -851,6 +893,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   /**
    * Immutably updates resolved userId and/or open-attention state for an encounter.
+   * @param {number} attId
+   * @param {{ idUsuario?: number, estadoAtencion?: number }} [meta]
    */
   function patchAttentionMeta(attId, meta = {}) {
     const existing = findAttentionById(attId);
@@ -862,6 +906,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   /**
    * Immutably hydrates an encounter with a full per-patient HistorialAtencion record.
+   * @param {number} attId
+   * @param {any} rawFull
+   * @param {number} [resolvedUid]
    */
   function applyFullAttention(attId, rawFull, resolvedUid = 0) {
     const existing = findAttentionById(attId);
@@ -878,6 +925,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
    * `Attention` (`id > 0`) once single-patient history or `FichaClinica/Atencion`
    * returns the saved open encounter, keeping the pinned selection and re-rendering
    * the list row with real `data-id` and emitted-document chips (`Rx`, `OA`, `IC`).
+   * @param {number} syntheticId
+   * @param {any} rawFull
+   * @param {number} [resolvedUid]
+   * @param {any} [rawDetail]
    */
   function promoteScheduledAttention(syntheticId, rawFull, resolvedUid = 0, rawDetail = null) {
     const existing = findAttentionById(syntheticId);
@@ -908,8 +959,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       return merged;
     }
 
+    /** @param {any[]} arr */
     const patchList = (arr) => {
-      const idx = arr.findIndex((a) => a.id === syntheticId);
+      const idx = arr.findIndex((/** @type {any} */ a) => a.id === syntheticId);
       if (idx !== -1) {
         arr[idx] = promoted;
         return true;
@@ -929,6 +981,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return promoted;
   }
 
+  /** @param {number} attId @param {number} [resolvedUid] */
   function markDocsHydrated(attId, resolvedUid = 0) {
     const existing = findAttentionById(attId);
     if (!existing) return null;
@@ -944,6 +997,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return updated;
   }
 
+  /** @param {number} attId @param {{ detail?: any, fullAttention?: any, idUsuario?: number }} res */
   function applyDetailResponse(attId, { detail, fullAttention, idUsuario = 0 }) {
     const current = findAttentionById(attId);
     if (!current) return null;
@@ -967,6 +1021,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return merged;
   }
 
+  /** @param {number} attId @param {{ loading?: boolean, error?: string }} nextState */
   function setDetailLoadingState(attId, { loading, error = "" }) {
     const existing = findAttentionById(attId);
     if (!existing) return null;
@@ -982,6 +1037,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /**
    * Synchronizes freshly saved Anamnesis prose back into local store lists and invalidates
    * stale detail/full caches so the clinical viewer reflects the saved Eloísa state instantly.
+   * @param {{ attId?: number, idCita?: number, motivo?: string, historia?: string }} [saved]
    */
   function applySavedAnamnesis({ attId = 0, idCita = 0, motivo = "", historia = "" } = {}) {
     let existing = attId > 0 ? findAttentionById(attId) : null;
@@ -997,9 +1053,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const updated = clinical.withSavedAnamnesis(existing, { attId, motivo, historia });
     const nextId = updated.id;
 
+    /** @param {any[]} arr */
     const patchList = (arr) => {
       const idx = arr.findIndex(
-        (a) => a.id === existing.id || (idCita > 0 && Number(a.idCita) === Number(idCita))
+        (/** @type {any} */ a) => a.id === existing.id || (idCita > 0 && Number(a.idCita) === Number(idCita))
       );
       if (idx !== -1) arr[idx] = updated;
     };
@@ -1021,6 +1078,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return updated;
   }
 
+  /** @param {number} days @param {Date} [now] */
   function computeDateRange(days, now = new Date()) {
     const to = new Date(now.getTime());
     const from = new Date(to.getFullYear(), to.getMonth(), to.getDate());
@@ -1033,10 +1091,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     };
   }
 
+  /** @param {any} prefs */
   function applyPreferences(prefs) {
     Object.assign(state, sanitizePreferences(prefs));
   }
 
+  /** @param {any} theme */
   function setTheme(theme) {
     if (THEMES.includes(theme)) update("theme", theme, "header", "prefs");
   }
@@ -1047,6 +1107,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return state.theme;
   }
 
+  /** @param {any} density */
   function setDensity(density) {
     if (DENSITIES.includes(density)) update("density", density, "header", "prefs");
   }

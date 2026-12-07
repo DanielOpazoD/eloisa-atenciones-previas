@@ -1,8 +1,133 @@
 /**
- * Strictly zero-PHI diagnostic status builder for `Ctrl/Cmd + K` -> "Estado del panel".
- * Reports only structural counters and feature flags (never patient or clinician identifiers).
+ * Strictly zero-PHI diagnostic status builder & RAM-only network latency/error ring buffer
+ * for `Ctrl/Cmd + K` -> "Estado del panel".
+ * Reports only allowlisted service/op names, HTTP codes, latencies, and structural counters
+ * (never patient identifiers, URLs, or free-text error payloads).
  */
 
+const ALLOWED_SERVICES = new Set(["eloisa", "syslab", "mmrad", "exalab", "ai", "firebase"]);
+const MAX_SAMPLES = 60;
+const MAX_ERRORS = 10;
+
+/** @param {any} raw @param {string} fallback */
+function sanitizeToken(raw, fallback) {
+  const clean = String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 40);
+  return clean || fallback;
+}
+
+/** @param {any} raw */
+function sanitizeService(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  return ALLOWED_SERVICES.has(s) ? s : "other";
+}
+
+/** @param {number} ts */
+function formatClockTime(ts) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "00:00:00";
+  const p = (/** @type {number} */ n) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/** @param {number[]} sorted @param {number} pct */
+function percentile(sorted, pct) {
+  if (!sorted.length) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((pct / 100) * sorted.length) - 1));
+  return sorted[idx];
+}
+
+/**
+ * RAM-only zero-PHI network telemetry ring buffer (latency p50/p95 + last 10 errors).
+ * @param {{ maxSamples?: number, maxErrors?: number, now?: () => number }} [opts]
+ */
+export function createNetTelemetry({
+  maxSamples = MAX_SAMPLES,
+  maxErrors = MAX_ERRORS,
+  now = () => Date.now(),
+} = {}) {
+  /** @type {Array<{ service: string, op: string, ok: boolean, durationMs: number }>} */
+  const samples = [];
+  /** @type {Array<{ ts: number, service: string, op: string, code: string, status: number, durationMs: number }>} */
+  const errors = [];
+  /** @type {Map<string, { calls: number, errors: number }>} */
+  const byService = new Map();
+  let totalCalls = 0;
+  let totalErrors = 0;
+
+  /**
+   * @param {{
+   *   service?: string,
+   *   op?: string,
+   *   ok?: boolean,
+   *   durationMs?: number,
+   *   status?: number,
+   *   code?: string,
+   * }} entry
+   */
+  function record(entry) {
+    if (!entry || typeof entry !== "object") return;
+    const service = sanitizeService(entry.service);
+    const op = sanitizeToken(entry.op, "CALL");
+    const ok = Boolean(entry.ok);
+    const durationMs = Math.max(0, Math.min(600000, Math.round(Number(entry.durationMs) || 0)));
+    const rawStatus = Math.round(Number(entry.status) || 0);
+    const status = rawStatus >= 100 && rawStatus <= 599 ? rawStatus : 0;
+    const code = sanitizeToken(entry.code, ok ? "OK" : "ERROR");
+
+    // Aborted superseding requests are expected concurrency control, not failures
+    if (!ok && code === "ABORTED") return;
+
+    totalCalls += 1;
+    const svc = byService.get(service) || { calls: 0, errors: 0 };
+    svc.calls += 1;
+    if (!ok) {
+      totalErrors += 1;
+      svc.errors += 1;
+      errors.push({ ts: now(), service, op, code, status, durationMs });
+      if (errors.length > maxErrors) errors.shift();
+    }
+    byService.set(service, svc);
+
+    samples.push({ service, op, ok, durationMs });
+    if (samples.length > maxSamples) samples.shift();
+  }
+
+  function getSnapshot() {
+    const durations = samples.map((s) => s.durationMs).sort((a, b) => a - b);
+    /** @type {Record<string, { calls: number, errors: number }>} */
+    const services = {};
+    for (const [k, v] of byService.entries()) {
+      services[k] = { calls: v.calls, errors: v.errors };
+    }
+    return {
+      totalCalls,
+      totalErrors,
+      sampleCount: samples.length,
+      p50Ms: percentile(durations, 50),
+      p95Ms: percentile(durations, 95),
+      services,
+      recentErrors: errors.map((e) => ({ ...e })),
+    };
+  }
+
+  function clear() {
+    samples.length = 0;
+    errors.length = 0;
+    byService.clear();
+    totalCalls = 0;
+    totalErrors = 0;
+  }
+
+  return { record, getSnapshot, clear };
+}
+
+/** @param {any} datePresetDays */
 function formatRangeLabel(datePresetDays) {
   const d = Number(datePresetDays);
   if (d === 0) return "Hoy";
@@ -23,7 +148,15 @@ function formatRangeLabel(datePresetDays) {
  *   syncAvailable?: boolean,
  *   followActivePatient?: boolean,
  *   privacyMode?: boolean,
- * }} info
+ *   telemetry?: {
+ *     totalCalls?: number,
+ *     totalErrors?: number,
+ *     p50Ms?: number,
+ *     p95Ms?: number,
+ *     services?: Record<string, { calls: number, errors: number }>,
+ *     recentErrors?: Array<{ ts: number, service: string, op: string, code: string, status: number, durationMs: number }>,
+ *   } | null,
+ * }} [info]
  */
 export function buildExtensionHealthReport(info = {}) {
   const versionLabel = info.version ? `v${String(info.version).replace(/^v/i, "")}` : "v4.x";
@@ -63,6 +196,28 @@ export function buildExtensionHealthReport(info = {}) {
       privacyOn ? "Sí" : "No"
     }`,
   ];
+
+  const tel = info.telemetry;
+  if (tel && Number(tel.totalCalls || 0) > 0) {
+    const svcParts = Object.entries(tel.services || {})
+      .sort((a, b) => b[1].calls - a[1].calls)
+      .map(([name, st]) => (st.errors > 0 ? `${name}: ${st.calls} (${st.errors} err)` : `${name}: ${st.calls}`));
+    lines.push(
+      `Red (RAM): ${tel.totalCalls} llamadas · p50 ${tel.p50Ms || 0} ms · p95 ${
+        tel.p95Ms || 0
+      } ms · errores ${tel.totalErrors || 0}${svcParts.length ? ` (${svcParts.join(", ")})` : ""}`
+    );
+    const recErrs = Array.isArray(tel.recentErrors) ? tel.recentErrors.slice(-MAX_ERRORS) : [];
+    if (recErrs.length) {
+      lines.push("Últimos errores de red (sin PHI):");
+      for (const e of recErrs) {
+        const httpPart = e.status > 0 ? ` HTTP ${e.status}` : "";
+        lines.push(
+          `  - ${formatClockTime(e.ts)} ${e.service}/${e.op} ${e.code}${httpPart} (${e.durationMs} ms)`
+        );
+      }
+    }
+  }
 
   const toast = `${versionLabel} · ${
     connected ? "Conectada" : "Sin sesión"
