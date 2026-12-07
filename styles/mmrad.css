@@ -4,6 +4,8 @@
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+  /* Stays right-aligned if the shared bar wraps it to its own row */
+  margin-inline-start: auto;
 }
 
 .mmrad-body {
