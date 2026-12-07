@@ -193,9 +193,19 @@ export function createAccount({
 
   /** @param {string} email @param {string} password @param {{ remember?: boolean }} [opts] */
   async function signIn(email, password, opts = {}) {
+    return await afterSignIn(() => session.signIn(email, password, opts));
+  }
+
+  /** @param {{ remember?: boolean }} [opts] */
+  async function signInWithGoogle(opts = {}) {
+    return await afterSignIn(() => session.signInWithGoogle(opts));
+  }
+
+  /** A new sign-in never reuses the previous user's key or vault state. @param {() => Promise<any>} attempt */
+  async function afterSignIn(attempt) {
     dropKey();
     vaultExists = null;
-    const res = await session.signIn(email, password, opts);
+    const res = await attempt();
     emit();
     if (res.ok) await refreshVaultState();
     return res;
@@ -300,6 +310,7 @@ export function createAccount({
     },
     saveConfig,
     signIn,
+    signInWithGoogle,
     unlock,
     signOut,
     refreshVaultState,

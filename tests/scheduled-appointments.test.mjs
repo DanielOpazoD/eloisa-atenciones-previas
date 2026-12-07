@@ -548,7 +548,7 @@ test("an attention with a known state of its own is never reopened or relabelled
 
 test("attention and API appointment contradicting each other: unchanged until checked against real cases", () => {
   // Not settled: which label prevails must be decided by comparing real rows with Eloísa.
-  // This only pins that v6.10.2 did not change it in either direction.
+  // This only pins that v6.11.4 did not change it in either direction.
   const attention = (estado) =>
     clinical.normalizeAttention({
       Id: 9951,

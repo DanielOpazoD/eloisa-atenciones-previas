@@ -36,27 +36,14 @@ export function createFollowPatientController({
     return name ? `N:${name}` : "";
   }
 
-  function matchesTarget(record, ap) {
-    if (!record || !ap) return false;
-    const targetRut = ap.rutRaw ? clinical.normalizeRut(ap.rutRaw) : "";
-    const recRut = clinical.normalizeRut(record.rutRaw || record.rutFormatted || "");
-    if (targetRut && recRut) return targetRut === recRut;
-
-    const targetName = ap.name ? clinical.stripAccents(ap.name).toLowerCase().trim() : "";
-    const recName = record.patientName
-      ? clinical.stripAccents(record.patientName).toLowerCase().trim()
-      : "";
-    return Boolean(targetName && recName && targetName === recName);
-  }
-
   function isAlreadyViewing(ap) {
     const { state } = store;
     if (state.mode === "patientHistory") {
       const ctx = state.patientContext || state.patientAttentions[0] || null;
-      return matchesTarget(ctx, ap);
+      return clinical.isSamePatient(ctx, ap);
     }
     const pinned = state.pinnedId != null ? store.findAttentionById(state.pinnedId) : null;
-    return matchesTarget(pinned, ap);
+    return clinical.isSamePatient(pinned, ap);
   }
 
   function reset() {
@@ -90,7 +77,7 @@ export function createFollowPatientController({
       return { action: "noop_already_viewing" };
     }
 
-    const matchedInMine = state.myAttentions.filter((a) => matchesTarget(a, ap));
+    const matchedInMine = state.myAttentions.filter((a) => clinical.isSamePatient(a, ap));
     const bestMatch = matchedInMine[0] || null;
     const cleanRut = ap?.rutRaw ? clinical.normalizeRut(ap.rutRaw) : "";
 

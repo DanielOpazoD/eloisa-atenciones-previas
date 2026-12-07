@@ -2,9 +2,10 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.10.2`)
+## Funcionalidades principales
 
-- **Estados de fila más fiables (`v6.10.2`):** una fila antigua de la tabla de Eloísa ya no reabre una atención cerrada, y una atención cerrada ya no aparece «Agendado» o «En espera» porque su cita no avanzó; dos citas del mismo paciente el mismo día conservan cada una su fila.
+- **Estados de fila más fiables (`v6.11.4`):** una fila antigua de la tabla de Eloísa ya no reabre una atención cerrada, y una atención cerrada ya no aparece «Agendado» o «En espera» porque su cita no avanzó; dos citas del mismo paciente el mismo día conservan cada una su fila.
+- **Acceso con Google en la cuenta (`v6.11.0`):** en **⋯ → Cuenta y sincronización**, **Continuar con Google** abre una pestaña de Google; al elegir la cuenta, la pestaña se cierra sola y el panel sigue con la frase de cifrado. Solo entran correos que ya tienen usuario en tu proyecto Firebase (registro cerrado). Pasos en `docs/FIREBASE_SETUP.md` (4 b).
 - **Citas y atenciones guardadas después (`v6.10.1`):** si atiendes a un paciente un día y guardas o cierras la atención días más tarde, la lista ya no muestra la cita como una fila aparte sin evoluciones: la atención guardada (hasta 14 días después, mismo paciente) representa a ambas. Una cita marcada como inasistente o cancelada sigue apareciendo por separado. Además, las filas de citas sin atención ya no llevan borde ni fondo azul: se distinguen solo por el ícono de estado (agendado, en espera, iniciado, inasistente, cancelado).
 - **Exalab en la ficha completa (`v6.10.0`):** *Impresora `▾` → Ficha completa en un PDF…* ofrece la casilla **Laboratorio Exalab**. Une los PDF originales de hasta 10 folios del período elegido (los más recientes), cada uno tras la verificación de RUT de siempre; un folio que no la pasa queda fuera y se nombra en el índice. La casilla se activa sola cuando Exalab ya está autorizado en Chrome y la sesión de ClaveÚnica está abierta en este perfil; si no, aparece desactivada con el motivo y el PDF se genera sin Exalab. El diálogo nunca abre el portal ni pide ClaveÚnica.
 - **Moldes de preconsulta cifrados (`v6.9.0`):**
@@ -19,7 +20,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 
 - **Cuenta y sincronización opcional (`v6.7.0`, solo configuración — sin datos de pacientes):**
   - **Tu configuración te sigue a cualquier equipo:** preferencias de vista, grupos de exámenes, indicaciones y fuentes del Asistente IA, bóveda de claves API (ya cifrada) y firmas, timbres y datos del generador de documentos.
-  - **Proyecto Firebase propio, sin SDK:** pegas tu `firebaseConfig` en **⋯ → Cuenta y sincronización**; el *service worker* llama a las API REST (Identity Toolkit + Firestore) como un gateway HTTPS opcional más. Acceso con correo y contraseña.
+  - **Proyecto Firebase propio, sin SDK:** pegas tu `firebaseConfig` en **⋯ → Cuenta y sincronización**; el *service worker* llama a las API REST (Identity Toolkit + Firestore) como un gateway HTTPS opcional más. Acceso con correo y contraseña o con Google (pestaña normal del navegador, sin credenciales OAuth propias).
   - **Cifrado en el equipo antes de subir:** frase que solo tú conoces → PBKDF2-SHA256 (310.000 iteraciones) → AES-256-GCM por documento, ligado a tu usuario y al documento. Firebase guarda únicamente texto cifrado.
   - **Primero lo local:** el panel trabaja siempre con la copia del equipo; si Firebase no responde, nada se bloquea y se reintenta solo. Un equipo nuevo recibe la configuración de la cuenta; ante cambios en dos equipos gana el más reciente y el panel avisa.
   - **Equipos compartidos:** sin «Recordar en este equipo», la sesión vive solo en memoria de sesión y la frase se pide al abrir el panel.
@@ -171,94 +172,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 
 ## Arquitectura modular (ES Modules nativos, sin build step)
 
-```text
-├── AGENTS.md                # Constitución operativa para IA y desarrolladores (invariantes, gates CI, comandos)
-├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (IA, MMRAD, Exalab, SYSLAB, cuenta Firebase)
-├── background.js            # Service Worker: selección de pestaña Eloísa, inyección in-page y gateways IA / MMRAD / SYSLAB / cuenta
-├── content.js               # Puente same-origin inyectable (token Rayen confinado; nunca accede a claves IA)
-├── inpage/                  # Capa in-page dentro de Eloísa (1 archivo por flujo + 1 MutationObserver compartido):
-│   ├── dom.js               # Helpers XSS-safe, setters React, observador DOM único, selectores Eloísa y toast compartido
-│   ├── recipe-copier.js     # Renovador rápido de recetas previas en el formulario oficial de Eloísa
-│   ├── clinical-accelerators.js # Copiar Dx previos, presets de OA y actividades favoritas
-│   ├── encounter-ux.js      # Flujo Atención: snippets/macros + fármacos activos, semáforo pre-cierre, Ctrl+S / Ctrl+K
-│   ├── agenda-ux.js         # Flujo Agenda: Pacientes citados (estados, resumen, filtro) + Copiar RUN 1-clic
-│   ├── eloisa-compat.css    # Elimina bloqueo de ancho mínimo (.rescheck-modal) en Eloísa
-│   └── eloisa-inpage.css    # Estilos aislados (.eap-rc-*, .eap-acc-*, .eap-ux-*, .eap-ag-*) in-page
-├── lib/
-│   ├── lru.js               # LruCache acotado con onEvict + RequestGate anti-race-condition
-│   ├── rayen-contracts.js   # Contratos Rayen núcleo (chunking >100d, ReportePDF, estado abierto, eventos, VAULT_DB_NAME)
-│   ├── rayen-catalogs.js    # Matchers de arsenal farmacéutico, CIE-10 y esquema breve de fármacos (fuera del SW)
-│   ├── mmrad.js             # Motor de transporte/parser MMRAD RIS + Visualizador Universitas (sesión propia Chrome)
-│   ├── syslab.js            # Cliente SYSLAB Mac Mini (Bearer + ngrok-skip-browser-warning, lotes ≤3, PDF ≤4 MiB)
-│   ├── firebase.js          # Gateway REST de la cuenta opcional (Identity Toolkit + Firestore, sin SDK, rutas confinadas a users/<uid>)
-│   ├── ai/
-│   │   └── providers.js     # Adaptadores directos Anthropic Claude, OpenAI, DeepSeek + guard PHI en salida
-│   └── clinical/            # Dominio clínico ESM puro:
-│       ├── formatters.js    # RUT, fechas Rayen, edad, nombres sin 2° nombre, diagnósticos
-│       ├── prescriptions.js # Recetas limpias, abreviación compacta, indicaciones deduplicadas
-│       ├── normalizer.js    # Normalización e hidratación inmutable de atenciones
-│       ├── scheduled.js     # Normalización y reconciliación de citas agendadas (ListaPacientesCitados / DOM)
-│       ├── documents.js     # Documentos emitidos (Rx, OA, IC, Ex) y parámetros ReportePDF
-│       ├── queries.js       # Filtros, facetas Telemedicina/IC, agrupación por paciente, resúmenes
-│       ├── patient-summary.js # Agregador determinístico longitudinal sin IA (alergias, Dx, fármacos, OA/IC)
-│       ├── patient-profile.js # Normalizador de previsión (FONASA/PRAIS), teléfonos y adjuntos externos (GestorDocumento)
-│       ├── orders-common.js / orders-lab.js / orders-imaging.js / orders.js
-│       ├── document-generator.js # Modelo de documentos clínicos HHR/neutros, plantillas y prerrelleno
-│       ├── deidentify.js    # Motor de desidentificación clínica (doble capa + verificador fail-closed)
-│       ├── ai-context.js    # Empaquetador ClinicalCaseV1, presupuesto de tokens y 5 presets clínicos
-│       ├── ai-sources.js    # Fuentes opcionales del contexto IA (antecedentes, fármacos en uso, laboratorio, imágenes) ya desidentificadas
-│       ├── ai-providers.js  # Accessor ESM de proveedores IA
-│       ├── pdf-text.js / pdf-merge.js # Flujo de texto a PDF y unidor único (portada, índice, numeración, omitidos)
-│       ├── record-export.js / referral-report.js # Modelo de la ficha completa en PDF y del informe de derivación de una página
-│       ├── mmrad.js / syslab.js # Accessors ESM de motores MMRAD y SYSLAB
-│       ├── write-contracts.js # Elegibilidad de escritura, normalización de borradores IA y contratos v4.0
-│       └── types.js         # Contratos JSDoc canónicos verificados con tsc --noEmit
-├── ui/
-│   ├── bridge.js            # Frontera ÚNICA para APIs chrome.* (runtime, storage local/sync/session, tabs, permissions)
-│   ├── dom.js               # Render XSS-safe (textContent), el({ icon, iconText }), createDropdownMenu, debounce
-│   ├── icons.js             # Set único de iconos SVG de trazo (currentColor): svgIcon, iconLabel, ranuras data-icon de sidepanel.html
-│   ├── doc-menus.js / binary.js # Menús desplegables unificados (Rx, OA, IC, Ex, Adj) y utilidades binarias
-│   ├── store.js             # Estado canónico reactivo con slices sucios
-│   ├── modal-registry.js    # Registro central de los 11 modales clínicos y enrutador de acciones
-│   ├── session-cache.js     # Caché RAM de sesión (TTL 4h, aislamiento por profesional, cero disco)
-│   ├── encrypted-vault.js   # Bóveda local cifrada AES-GCM 256 (IndexedDB) solo para atenciones cerradas (TTL 72h, purga en logout)
-│   ├── ai-key-vault.js      # Bóveda nube cifrada PBKDF2/AES-GCM para claves API IA en storage.sync (cero texto plano)
-│   ├── account-crypto.js / account-session.js # Cuenta opcional: cifrado PBKDF2/AES-GCM en el equipo y sesión correo+contraseña
-│   ├── account-sync.js / account-sync-items.js / account.js / account-modal.js # Sincronización local-first, qué viaja y diálogo «Cuenta y sincronización»
-│   ├── data-loader.js       # Orquestación SWR caché/bóveda/red, búsqueda global por RUN, historial paciente y deduplicación
-│   ├── filter-bar.js        # Filtros clínicos dinámicos (Estado, Telemedicina/tipo, IC, píldoras y progreso)
-│   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
-│   ├── pdf-viewer.js / print-document.js / print-host.js
-│   ├── pdf-bundle.js / export-actions.js / section-print.js / syslab-pdf-menu.js # PDF unidos, impresora por sección y menú «PDF unido» de SYSLAB
-│   ├── record-export-modal.js / patient-history-fetch.js # Diálogo «Ficha completa en un PDF» y lectura del historial completo
-│   ├── clinical-sources.js  # Lecturas fail-closed de SYSLAB, MMRAD y Exalab para exportación, derivación, IA y moldes (nunca pide token, permiso ni sesión)
-│   ├── referral-report.js   # Acción «Informe de derivación» del Resumen clínico
-│   ├── ai-source-picker.js / safe-markdown.js # Fila «Fuentes» del Asistente IA y render seguro de Markdown
-│   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
-│   ├── document-generator.js / document-sheet-view.js / document-signing-assets.js # Hoja viva editable A4/Carta + firma/timbre en IndexedDB
-│   ├── ai-assistant-modal.js / ai-config-store.js / ai-config-panel.js # Asistente IA sin ID + bóveda Sync + prompts guardados
-│   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
-│   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
-│   ├── upcoming-agenda.js   # Agenda futura sobre la lista: gesto de scroll hacia arriba, tramos de 14 días y barra de estado
-│   ├── preconsult-drafts.js / preconsult-generator.js / preconsult-modal.js / preconsult-card.js  # Moldes de preconsulta: almacén cifrado y sincronizado, fuentes + IA desidentificada, diálogo y tarjeta del visor
-│   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
-│   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
-│   ├── mmrad-modal.js / syslab-modal.js / syslab-results-view.js / exalab-client.js / exalab-modal.js
-│   ├── patient-extras.js    # Gestor RAM LRU de previsión, teléfonos, FarmacoEnUso y apertura SAS de adjuntos
-│   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
-│   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
-│   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
-│   ├── timeline-view.js / shortcuts.js / list-view.js / detail-header.js / detail-docs-bar.js / detail-view.js
-├── styles/                  # CSS por capas 100 % tokenizado dark/light + escala tipográfica --fs-* (tokens, layout, list, detail, timeline, modal, mmrad, syslab, orders, document-generator, ai, export)
-├── sidepanel.html / .css / .js
-├── scripts/
-│   └── check.sh             # Compuerta única canónica (manifiesto, sintaxis, higiene, tsc 100 % strictNullChecks y tests)
-├── docs/
-│   ├── ARCHITECTURE_MAP.md  # Mapa completo de capas, contratos de escritura (Anamnesis/Receta/OA/Cierre) y evolución v4–v6
-│   ├── DECISIONS.md         # ADRs (porqué de las 6 decisiones arquitectónicas clave)
-│   └── SMOKE_CHECKLIST.md   # Checklist de humo manual de 2 minutos en Eloísa real antes de etiquetar una versión
-└── tests/                   # Suite unitaria en Node 22 + fake-dom compartido (sin build step ni deps)
-```
+Capas, catálogo de archivos con la responsabilidad de cada uno y contratos de Rayen: [`docs/ARCHITECTURE_MAP.md`](docs/ARCHITECTURE_MAP.md). Reglas para cambiarlo: [`AGENTS.md`](AGENTS.md).
 
 ## Instalación en Chrome / Opera
 

@@ -4,7 +4,7 @@
  * and all browser extension APIs flow through `ui/bridge.js`.
  */
 import * as C from "./lib/clinical/index.js";
-import { el, debounce, copyTextToClipboard, svgIcon } from "./ui/dom.js";
+import { debounce, copyTextToClipboard } from "./ui/dom.js";
 import { hydrateIconSlots, setIconSlot } from "./ui/icons.js";
 import {
   callEloisaBridge,
@@ -23,11 +23,14 @@ import {
   isSyncStorageAvailable,
   loadPdfLib,
 } from "./ui/bridge.js";
-import { createStore, PREFS_KEY } from "./ui/store.js";
+import { createStore } from "./ui/store.js";
+import { PREFS_KEY } from "./ui/preferences.js";
 import { createListView } from "./ui/list-view.js";
 import { createTopbarMenu, themeToast, densityToast } from "./ui/topbar-menu.js";
 import { createDetailView } from "./ui/detail-view.js";
 import { createFilterBar } from "./ui/filter-bar.js";
+import { createHeaderBar } from "./ui/header-bar.js";
+import { createSearchBar } from "./ui/search-bar.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
 import { createPdfBundler } from "./ui/pdf-bundle.js";
 import { createExportActions } from "./ui/export-actions.js";
@@ -172,17 +175,6 @@ const dom = {
 // Static sidepanel.html icons are declared as `data-icon` slots (single source: ui/icons.js)
 hydrateIconSlots(document);
 
-function syncPrivacyModeUI() {
-  const enabled = Boolean(state.privacyMode);
-  if (dom.app) dom.app.classList.toggle("is-privacy-mode", enabled);
-  if (!dom.btnPrivacyMode) return;
-  dom.btnPrivacyMode.setAttribute("aria-pressed", String(enabled));
-  dom.btnPrivacyMode.title = enabled
-    ? "Desactivar modo privacidad (Alt+P)"
-    : "Modo privacidad: difuminar nombre y RUT (Alt+P)";
-  dom.btnPrivacyMode.replaceChildren(svgIcon(enabled ? "eyeOff" : "eye", 12));
-}
-
 function togglePrivacyMode() {
   store.togglePrivacyMode();
   showToast(
@@ -190,15 +182,6 @@ function togglePrivacyMode() {
       ? "Modo privacidad activado (pasa el cursor para revelar)"
       : "Modo privacidad desactivado"
   );
-}
-
-function syncVisualPrefsUI() {
-  const theme = state.theme || "light";
-  const density = state.density || "compact";
-  if (typeof document !== "undefined" && document.documentElement) {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.density = density;
-  }
 }
 
 function cycleThemeMode() {
@@ -230,6 +213,13 @@ const topbarMenu = createTopbarMenu({
     },
     openAccount: () => modalRegistry.openAccount(),
   },
+});
+
+const headerBar = createHeaderBar({
+  dom,
+  store,
+  clinical: C,
+  getPatientExtras: (ctx) => patientExtras.getCached(ctx),
 });
 
 function showToast(msg) {
@@ -286,7 +276,7 @@ const patientExtras = createPatientExtrasManager({
   getSession: () => state.session,
   onSessionExpired: (msg) => handleSessionLost(msg),
   onUpdated: () => {
-    syncHistorySummaryBadge();
+    headerBar.syncHistorySummaryBadge();
     patientSummaryModal.refreshIfOpen();
     const displayedId = store.getDisplayedAttentionId();
     if (displayedId != null) {
@@ -305,29 +295,6 @@ const patientExtras = createPatientExtrasManager({
   showToast,
 });
 
-function syncHistorySummaryBadge() {
-  if (!dom.btnHistorySummary) return;
-  if (state.mode !== "patientHistory") {
-    dom.btnHistorySummary.textContent = "Resumen";
-    return;
-  }
-  const ctx = state.patientContext || state.patientAttentions[0] || null;
-  const extras = patientExtras.getCached(ctx);
-  const count = extras?.attachments?.length || 0;
-  if (count > 0) {
-    dom.btnHistorySummary.replaceChildren(
-      el("span", { className: "icon-label-text", text: "Resumen ·" }),
-      svgIcon("paperclip", 10),
-      el("span", { text: String(count) })
-    );
-  } else {
-    dom.btnHistorySummary.textContent = "Resumen";
-  }
-  dom.btnHistorySummary.title =
-    count > 0
-      ? `Resumen longitudinal del paciente · ${count} adjunto${count === 1 ? "" : "s"} externo${count === 1 ? "" : "s"}`
-      : "Resumen longitudinal instantáneo del paciente (sin IA)";
-}
 
 const modalRegistry = createModalRegistry({
   dom,
@@ -376,7 +343,7 @@ const listView = createListView({
     onOpenAttachment: (att, doc) => patientExtras.openAttachment(doc, att),
     getPatientExtras: (att) => patientExtras.getCached(att),
     onTogglePatientGroup: (key) => store.togglePatientGroup(key),
-    onLookupRut: (query) => handleLookupPatientByRut(query),
+    onLookupRut: (query) => searchBar.lookupByRut(query),
     getDraftState: getRowDraftState,
   },
 });
@@ -559,7 +526,7 @@ const dataLoader = createDataLoader({
     dom.inputFromDate.value = fromInput;
     dom.inputToDate.value = toInput;
   },
-  onRutLookupState: updateRutLookupStatus,
+  onRutLookupState: (status) => searchBar.setLookupStatus(status),
 });
 
 const upcomingAgenda = createUpcomingAgenda({
@@ -600,70 +567,16 @@ async function refreshMyList() {
   await upcomingAgenda.refresh();
 }
 
-let isRutLookupLoading = false;
-
-function syncRutLookupBar(rawQuery = dom.searchInput.value) {
-  if (!dom.rutLookupBar) return;
-  const query = String(rawQuery || "").trim();
-  const isLikely = Boolean(state.session?.loggedIn) && C.isLikelyRutQuery(query);
-  const currentPatientRut =
-    state.mode === "patientHistory" ? state.patientContext?.rutRaw || "" : "";
-  const queryRut = isLikely ? C.normalizeRut(query) : "";
-  const show = isLikely && (!currentPatientRut || queryRut !== currentPatientRut);
-
-  dom.rutLookupBar.classList.toggle("hidden", !show);
-  if (!show) {
-    if (dom.rutLookupHint) {
-      dom.rutLookupHint.textContent = "";
-      dom.rutLookupHint.classList.add("hidden");
-      dom.rutLookupHint.classList.remove("is-error");
-    }
-    return;
-  }
-
-  const formatted = C.formatRut(queryRut);
-  dom.btnLookupByRut.disabled = isRutLookupLoading;
-  dom.rutLookupLabel.textContent = isRutLookupLoading
-    ? `Buscando RUN ${formatted} en Eloísa…`
-    : `Buscar RUN ${formatted} en todo Eloísa`;
-
-  if (!isRutLookupLoading && dom.rutLookupHint) {
-    const validDv = C.isValidChileanRut(query);
-    if (!validDv) {
-      dom.rutLookupHint.textContent = "Verifica el dígito verificador (igual puedes intentar buscar).";
-      dom.rutLookupHint.classList.remove("hidden", "is-error");
-    } else if (!dom.rutLookupHint.classList.contains("is-error")) {
-      dom.rutLookupHint.textContent = "";
-      dom.rutLookupHint.classList.add("hidden");
-    }
-  }
-}
-
-function updateRutLookupStatus({ loading, error = "" }) {
-  isRutLookupLoading = Boolean(loading);
-  syncRutLookupBar(dom.searchInput.value);
-  if (!dom.rutLookupHint) return;
-  if (error) {
-    dom.rutLookupHint.textContent = error;
-    dom.rutLookupHint.classList.remove("hidden");
-    dom.rutLookupHint.classList.add("is-error");
-  } else if (!loading) {
-    dom.rutLookupHint.classList.remove("is-error");
-    syncRutLookupBar(dom.searchInput.value);
-  }
-}
-
-async function handleLookupPatientByRut(rawQuery) {
-  if (isRutLookupLoading || !state.session?.loggedIn) return;
-  const res = await dataLoader.lookupPatientByRut(rawQuery);
-  if (res && res.ok) {
-    dom.searchInput.value = "";
-    dom.btnClearSearch.classList.add("hidden");
-    syncRutLookupBar("");
+const searchBar = createSearchBar({
+  dom,
+  store,
+  clinical: C,
+  lookupPatient: (query) => dataLoader.lookupPatientByRut(query),
+  onPatientFound: () => {
     const ctx = state.patientContext || state.patientAttentions[0] || null;
     if (ctx) patientExtras.load(ctx).catch(() => {});
-  }
-}
+  },
+});
 
 const followPatientController = createFollowPatientController({
   store,
@@ -678,29 +591,14 @@ const followPatientController = createFollowPatientController({
     if (card) card.scrollIntoView({ block: "nearest" });
   },
   openFullHistory: (att) => openPatientFullHistory(att),
-  lookupByRut: (rutRaw) => handleLookupPatientByRut(rutRaw),
+  lookupByRut: (rutRaw) => searchBar.lookupByRut(rutRaw),
   clearConflictingFilters: () => {
-    dom.searchInput.value = "";
-    dom.btnClearSearch.classList.add("hidden");
-    syncRutLookupBar("");
+    searchBar.clear();
     store.setSearchQuery("", { silent: true });
     store.clearClinicalFilters();
   },
   showToast,
 });
-
-function syncFollowButtonUI() {
-  if (!dom.btnFollowPatient) return;
-  const active = Boolean(state.followActivePatient);
-  dom.btnFollowPatient.setAttribute("aria-pressed", String(active));
-  dom.btnFollowPatient.title = active
-    ? "Siguiendo automáticamente al paciente activo en Eloísa (clic para pausar)"
-    : "Seguir automáticamente al paciente activo en Eloísa";
-  dom.btnFollowPatient.replaceChildren(
-    svgIcon("link", 11.5),
-    el("span", { text: "Seguir" })
-  );
-}
 
 function toggleFollowActivePatient() {
   store.toggleFollowActivePatient();
@@ -726,102 +624,13 @@ function applySplitRatio() {
   }
 }
 
+/** Paints the "header" slice: the bars above the list and the list options. */
 function updateHeaderUI() {
-  // Two parts so a narrow panel truncates the hospital before the clinician name.
-  const loggedIn = Boolean(state.session && state.session.loggedIn);
-  const doctorLabel = loggedIn ? state.session.doctorName || "" : "Sin sesión activa en Eloísa";
-  const nodeLabel = loggedIn ? state.session.nodeName || "" : "";
-  dom.sessionDoctor.textContent = doctorLabel;
-  dom.sessionNode.textContent = nodeLabel ? `· ${nodeLabel}` : "";
-  dom.sessionSubtitle.title = [doctorLabel, nodeLabel].filter(Boolean).join(" · ");
-
-  syncFollowButtonUI();
-  syncPrivacyModeUI();
-  syncVisualPrefsUI();
-
-  dom.btnViewChrono.classList.toggle("active", state.viewMode === "chrono");
-  dom.btnViewChrono.setAttribute("aria-pressed", String(state.viewMode === "chrono"));
-  dom.btnViewPatients.classList.toggle("active", state.viewMode === "patients");
-  dom.btnViewPatients.setAttribute("aria-pressed", String(state.viewMode === "patients"));
-
-  dom.btnHistoryOnlyMine.setAttribute("aria-pressed", String(state.patientHistoryOnlyMine));
-  const isTimeline = state.mode === "patientHistory" && state.patientHistoryView === "timeline";
-  dom.btnHistoryTimeline.setAttribute("aria-pressed", String(isTimeline));
-
-  const expandReader = state.readerExpanded || isTimeline;
-  dom.workspace.classList.toggle("reader-expanded", expandReader);
+  headerBar.render();
   topbarMenu.sync();
-
-  const ap = state.activePatientOnScreen;
-  const pinnedAtt = state.pinnedId ? store.findAttentionById(state.pinnedId) : null;
-  const alreadyViewingActive = Boolean(
-    ap &&
-      pinnedAtt &&
-      ((ap.rutRaw &&
-        (pinnedAtt.rutRaw || C.normalizeRut(pinnedAtt.rutFormatted)) ===
-          C.normalizeRut(ap.rutRaw)) ||
-        (!ap.rutRaw &&
-          ap.name &&
-          pinnedAtt.patientName &&
-          C.stripAccents(pinnedAtt.patientName).toLowerCase() ===
-            C.stripAccents(ap.name).toLowerCase()))
-  );
-  if (
-    state.session?.loggedIn &&
-    state.mode === "mine" &&
-    !state.followActivePatient &&
-    ap &&
-    (ap.rutRaw || ap.name) &&
-    !state.activePatientDismissed &&
-    !alreadyViewingActive
-  ) {
-    const label = [ap.name, ap.rutRaw ? C.formatRut(ap.rutRaw) : ""]
-      .filter(Boolean)
-      .join(" · ");
-    dom.activePatientText.textContent = `En Eloísa: ${label}`;
-    dom.activePatientText.classList.add("phi");
-    dom.activePatientBar.classList.remove("hidden");
-  } else {
-    dom.activePatientBar.classList.add("hidden");
-  }
-
-  const isHistory = state.mode === "patientHistory";
-  dom.patientHistoryBar.classList.toggle("hidden", !isHistory);
-  dom.selectDatePreset.classList.toggle("hidden", isHistory);
-  if (isHistory) dom.customDateRow.classList.add("hidden");
-  dom.viewModeGroup.classList.toggle("hidden", isHistory);
-
   filterBar.sync();
   filterBar.updateHydrationHint(hydrator.getHydrationProgress());
-
-  const hasActiveFilter =
-    (!isHistory && state.viewMode === "patients") ||
-    Boolean(state.statusFilter) ||
-    Boolean(state.attentionTypeFilter) ||
-    Boolean(state.icFilter) ||
-    (!isHistory && Boolean(state.openOnlyFilter)) ||
-    (!isHistory && state.datePresetDays === -1);
-  dom.filterActiveDot.classList.toggle("hidden", !hasActiveFilter);
-
-  if (isHistory && state.patientContext) {
-    // Same name format as the list rows and the detail banner right below.
-    const shortHistoryName = C.formatOrderPatientName(state.patientContext.patientName);
-    const subMeta = [
-      state.patientContext.rutFormatted ? `RUN ${state.patientContext.rutFormatted}` : "",
-      state.patientContext.ageText,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    dom.drilldownPatientName.textContent = shortHistoryName || state.patientContext.patientName;
-    dom.drilldownPatientName.title = [state.patientContext.patientName, subMeta]
-      .filter(Boolean)
-      .join(" · ");
-    dom.drilldownPatientSub.textContent = subMeta;
-    syncHistorySummaryBadge();
-  }
-
-  dom.selectDatePreset.value = String(state.datePresetDays);
-  syncRutLookupBar(dom.searchInput.value);
+  searchBar.syncLookup();
   applySplitRatio();
 }
 
@@ -903,9 +712,7 @@ function handleOpenRxText(att, docs = []) {
 async function openPatientFullHistory(att) {
   if (!att) return;
   hydrator.cancel();
-  dom.searchInput.value = "";
-  dom.btnClearSearch.classList.add("hidden");
-  syncRutLookupBar("");
+  searchBar.clear();
   store.enterPatientHistory(att);
   patientExtras.load(att).catch(() => {});
   await dataLoader.loadPatientHistory();
@@ -964,9 +771,7 @@ function bindEvents() {
     const ap = state.activePatientOnScreen;
     if (!ap) return;
     const q = ap.rutRaw ? C.formatRut(ap.rutRaw) : ap.name || "";
-    dom.searchInput.value = q;
-    dom.btnClearSearch.classList.toggle("hidden", !q);
-    syncRutLookupBar(q);
+    searchBar.setQuery(q);
     store.setSearchQuery(q);
     const first = store.getVisibleAttentions()[0];
     if (first) {
@@ -979,9 +784,7 @@ function bindEvents() {
 
   dom.btnBackToMine.addEventListener("click", () => {
     hydrator.cancel();
-    dom.searchInput.value = "";
-    dom.btnClearSearch.classList.add("hidden");
-    syncRutLookupBar("");
+    searchBar.clear();
     store.exitPatientHistory();
     hydrator.hydrateVisible(25);
   });
@@ -1019,98 +822,22 @@ function bindEvents() {
     { passive: true }
   );
 
-  dom.searchInput.addEventListener("input", () => {
-    dom.btnClearSearch.classList.toggle("hidden", !dom.searchInput.value);
-    if (dom.rutLookupHint) dom.rutLookupHint.classList.remove("is-error");
-    syncRutLookupBar(dom.searchInput.value);
-    applySearch();
+  searchBar.bind({
+    onInput: applySearch,
+    onCleared: () => {
+      store.setSearchQuery("");
+      hydrator.hydrateVisible(20);
+    },
   });
 
-  dom.searchInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && C.isLikelyRutQuery(dom.searchInput.value)) {
-      e.preventDefault();
-      handleLookupPatientByRut(dom.searchInput.value);
-    }
-  });
-
-  dom.btnLookupByRut.addEventListener("click", () => {
-    handleLookupPatientByRut(dom.searchInput.value);
-  });
-
-  dom.btnClearSearch.addEventListener("click", () => {
-    dom.searchInput.value = "";
-    dom.btnClearSearch.classList.add("hidden");
-    syncRutLookupBar("");
-    store.setSearchQuery("");
-    hydrator.hydrateVisible(20);
-    dom.searchInput.focus();
-  });
-
-  dom.selectDatePreset.addEventListener("change", () => {
-    const val = Number(dom.selectDatePreset.value);
-    if (val === -1) {
-      dom.optionsDrawer.classList.remove("hidden");
-      dom.btnToggleOptions.setAttribute("aria-expanded", "true");
-      dom.customDateRow.classList.remove("hidden");
-      return;
-    }
-    dom.customDateRow.classList.add("hidden");
-    store.setDatePreset(val);
-    dataLoader.loadMyAttentions();
-  });
-
-  dom.btnToggleOptions.addEventListener("click", () => {
-    const opening = dom.optionsDrawer.classList.contains("hidden");
-    dom.optionsDrawer.classList.toggle("hidden", !opening);
-    dom.btnToggleOptions.setAttribute("aria-expanded", String(opening));
-    filterBar.updateHydrationHint(hydrator.getHydrationProgress());
-  });
-
-  dom.btnApplyDates.addEventListener("click", () => {
-    const fromVal = dom.inputFromDate.value;
-    const toVal = dom.inputToDate.value;
-    if (!fromVal || !toVal) return showToast("Selecciona fecha de inicio y término");
-    if (fromVal > toVal) return showToast("La fecha inicial no puede ser mayor a la final");
-    dom.optionsDrawer.classList.add("hidden");
-    dom.btnToggleOptions.setAttribute("aria-expanded", "false");
-    store.setCustomDateRange(fromVal, toVal);
-    dataLoader.loadMyAttentions();
-  });
-
-  dom.btnViewChrono.addEventListener("click", () => store.setViewMode("chrono"));
-  dom.btnViewPatients.addEventListener("click", () => store.setViewMode("patients"));
-  dom.selectStatusFilter.addEventListener("change", () => {
-    store.setStatusFilter(dom.selectStatusFilter.value);
-    hydrator.hydrateVisible(20);
-  });
-  dom.selectAttentionType.addEventListener("change", () => {
-    store.setAttentionTypeFilter(dom.selectAttentionType.value);
-    hydrator.hydrateVisible(20);
-  });
-  const triggerLazyIcHydration = () => {
-    if (state.mode === "mine" && state.session?.loggedIn) {
-      hydrator.hydrateAllRemaining();
-      filterBar.updateHydrationHint(hydrator.getHydrationProgress());
-    }
-  };
-  dom.selectIcFilter.addEventListener("pointerdown", triggerLazyIcHydration);
-  dom.selectIcFilter.addEventListener("focus", triggerLazyIcHydration);
-  dom.selectIcFilter.addEventListener("change", () => {
-    const val = dom.selectIcFilter.value;
-    store.setIcFilter(val);
-    if (val) triggerLazyIcHydration();
-    else filterBar.updateHydrationHint(hydrator.getHydrationProgress());
-  });
-  dom.btnClearFilters.addEventListener("click", () => {
-    store.clearClinicalFilters();
-    hydrator.hydrateVisible(20);
+  filterBar.bind({
+    hydrator,
+    reloadMine: () => dataLoader.loadMyAttentions(),
+    showToast,
   });
   if (dom.btnPrivacyMode) {
     dom.btnPrivacyMode.addEventListener("click", () => togglePrivacyMode());
   }
-  syncPrivacyModeUI();
-  syncVisualPrefsUI();
-
   pdfViewer.bindEvents();
   sessionController.bindLifecycleEvents({
     onPageHide: () => {

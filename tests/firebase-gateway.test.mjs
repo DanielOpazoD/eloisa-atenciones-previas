@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import { createFakeFirebase } from "./helpers/fake-firebase.mjs";
+import { createFakeFirebase, createFakeGoogleTabs, googleRedirectFor } from "./helpers/fake-firebase.mjs";
 
 const require = createRequire(import.meta.url);
 const Firebase = require("../lib/firebase.js");
@@ -97,6 +97,95 @@ test("sign-in, token refresh and document round trip against the fake endpoints"
   assert.ok(server.requests.every((r) => /^https:\/\/(identitytoolkit|securetoken|firestore)\.googleapis\.com\//.test(r.url)));
 });
 
+test("Google sign-in opens a tab, reads only the project's auth handler, closes the tab and signs in", async () => {
+  const server = createFakeFirebase();
+  server.addUser(EMAIL, PASSWORD, UID);
+  const handler = Firebase.googleRedirectUri(server.config.projectId);
+  assert.equal(handler, "https://eloisa-sync-test.firebaseapp.com/__/auth/handler");
+  const tabs = createFakeGoogleTabs({
+    activeTabId: 7,
+    onOpen: (tab, t) => {
+      assert.match(tab.url, /^https:\/\/accounts\.google\.com\//);
+      const back = googleRedirectFor(tab.url, EMAIL);
+      t.navigate(tab.id, "https://accounts.google.com/signin/oauth/consent?x=1");
+      t.navigate(tab.id, back.replace("/__/auth/handler", "/__/auth/handlerX"));
+      t.navigate(tab.id, back.replace("firebaseapp.com", "firebaseapp.com.example.org"));
+      t.navigate(999, back); // another tab never counts
+      t.navigate(tab.id, back);
+    },
+  });
+  const res = await Firebase.executeFirebaseOperation({
+    fetchImpl: server.fetchImpl,
+    tabsApi: tabs,
+    payload: { op: "googleSignIn", config: server.config },
+  });
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.uid, UID, "the Google account lands on the existing user with that email");
+  assert.equal(res.email, EMAIL);
+  assert.ok(res.idToken && res.refreshToken);
+  assert.equal(tabs.opened.length, 1);
+  assert.deepEqual(tabs.removed, [tabs.opened[0].id], "the Google tab is closed");
+  assert.deepEqual(tabs.activated, [7], "the previous tab comes back");
+  assert.equal(tabs.listenerCount(), 0, "no tab listener survives the attempt");
+  assert.deepEqual(
+    server.requests.map((r) => new URL(r.url).pathname),
+    ["/v1/accounts:createAuthUri", "/v1/accounts:signInWithIdp"]
+  );
+  const idp = JSON.parse(server.requests[1].body);
+  assert.ok(Firebase.isGoogleRedirect(idp.requestUri, handler));
+  assert.match(idp.sessionId, /^session-/);
+  assert.equal(Firebase.isGoogleRedirect(`${handler}X`, handler), false);
+  assert.equal(Firebase.isGoogleRedirect(`${handler}?a=1`, handler), true);
+});
+
+test("Google sign-in: closing the tab or a timeout cancels; closed sign-up and a disabled provider are explained", async () => {
+  const server = createFakeFirebase();
+  server.addUser(EMAIL, PASSWORD, UID);
+  const run = (tabsApi, extra = {}) =>
+    Firebase.executeFirebaseOperation({
+      fetchImpl: server.fetchImpl,
+      tabsApi,
+      payload: { op: "googleSignIn", config: server.config, ...extra },
+    });
+
+  const closing = createFakeGoogleTabs({ onOpen: (tab, t) => t.remove(tab.id) });
+  const closed = await run(closing);
+  assert.equal(closed.ok, false);
+  assert.equal(closed.code, "FIREBASE_AUTH_CANCELLED");
+  assert.equal(closing.listenerCount(), 0);
+
+  const idle = createFakeGoogleTabs();
+  const slow = await run(idle, { windowTimeoutMs: 20 });
+  assert.equal(slow.code, "FIREBASE_AUTH_CANCELLED");
+  assert.match(slow.error, /tardó demasiado/);
+  assert.deepEqual(idle.removed, [idle.opened[0].id], "an abandoned Google tab is closed");
+
+  const stranger = await run(createFakeGoogleTabs({ onOpen: (tab, t) => t.navigate(tab.id, googleRedirectFor(tab.url, "otra.persona@example.com")) }));
+  assert.equal(stranger.ok, false);
+  assert.equal(stranger.authCode, "ADMIN_ONLY_OPERATION");
+  assert.match(stranger.error, /registro está cerrado/);
+
+  const before = server.requests.length;
+  assert.equal((await run(null)).ok, false, "no tabs API, no Google sign-in");
+  server.setGoogleEnabled(false);
+  const off = createFakeGoogleTabs();
+  const disabled = await run(off);
+  assert.equal(disabled.authCode, "OPERATION_NOT_ALLOWED");
+  assert.match(disabled.error, /Google no está habilitado/);
+  assert.equal(off.opened.length, 0, "no tab when Firebase refuses up front");
+  assert.ok(server.requests.slice(before).every((r) => !r.url.includes("signInWithIdp")));
+
+  // A forged redirect never reaches Firebase
+  const forged = await Firebase.signInWithGoogleRedirect({
+    fetchImpl: server.fetchImpl,
+    config: server.config,
+    requestUri: "https://evil.example.org/__/auth/handler#id_token=x",
+    sessionId: "session-1",
+  });
+  assert.equal(forged.authCode, "INVALID_IDP_RESPONSE");
+  assert.ok(server.requests.every((r) => !r.url.includes("signInWithIdp") || !r.body.includes("evil")));
+});
+
 test("errors never carry the password, tokens or the API key", async () => {
   const secretPassword = "clave-sintetica-123";
   const res = await Firebase.executeFirebaseOperation({
@@ -158,6 +247,24 @@ test("service worker gateway enforces the optional Firebase origins and extensio
   });
   assert.equal(fromTab.ok, false);
   assert.equal(fromTab.code, Contracts.ERROR_CODES.FIREBASE_ERROR);
+
+  // Google sign-in uses the worker's own tabs API, never one smuggled in the payload
+  const tabs = createFakeGoogleTabs({ onOpen: (tab, t) => t.navigate(tab.id, googleRedirectFor(tab.url, EMAIL)) });
+  const withTabs = createBackgroundController({
+    chromeApi: { runtime: { id: "ext-id" }, permissions: { contains: async () => true }, tabs },
+    contracts: Contracts,
+    firebaseApi: Firebase,
+    fetchImpl: server.fetchImpl,
+    keepaliveIntervalMs: 0,
+  });
+  const google = await withTabs.handleFirebaseRequest({
+    op: "googleSignIn",
+    config: server.config,
+    tabsApi: { create: async () => assert.fail("payload tabsApi must be ignored") },
+  });
+  assert.equal(google.ok, true, google.error);
+  assert.equal(google.uid, UID);
+  assert.equal(tabs.opened.length, 1);
 
   const noModule = createBackgroundController({ chromeApi: {}, contracts: Contracts });
   assert.equal((await noModule.handleFirebaseRequest(payload)).code, Contracts.ERROR_CODES.BACKGROUND_ERROR);

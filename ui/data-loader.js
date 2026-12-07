@@ -320,12 +320,7 @@ export function createDataLoader({
 
           if (!res || !res.ok) {
             if (res && res.code === ERROR_CODES.ABORTED) return;
-            if (
-              res &&
-              (res.code === ERROR_CODES.NO_ELOISA_TAB ||
-                res.code === ERROR_CODES.NOT_LOGGED_IN ||
-                res.code === ERROR_CODES.SESSION_EXPIRED)
-            ) {
+            if (clinical.isSessionLost(res)) {
               onSessionLost(res.error);
               return;
             }
@@ -375,12 +370,7 @@ export function createDataLoader({
 
       if (!res || !res.ok) {
         if (res && res.code === ERROR_CODES.ABORTED) return;
-        if (
-          res &&
-          (res.code === ERROR_CODES.NO_ELOISA_TAB ||
-            res.code === ERROR_CODES.NOT_LOGGED_IN ||
-            res.code === ERROR_CODES.SESSION_EXPIRED)
-        ) {
+        if (clinical.isSessionLost(res)) {
           onSessionLost(res.error);
           return;
         }
@@ -483,12 +473,7 @@ export function createDataLoader({
           onRutLookupState({ loading: false, error: "" });
           return { ok: false, aborted: true };
         }
-        if (
-          res &&
-          (res.code === ERROR_CODES.NO_ELOISA_TAB ||
-            res.code === ERROR_CODES.NOT_LOGGED_IN ||
-            res.code === ERROR_CODES.SESSION_EXPIRED)
-        ) {
+        if (clinical.isSessionLost(res)) {
           onRutLookupState({ loading: false, error: "" });
           onSessionLost(res.error);
           return { ok: false, error: res.error };

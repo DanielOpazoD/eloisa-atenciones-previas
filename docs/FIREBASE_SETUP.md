@@ -40,6 +40,11 @@ Estas reglas solo dejan leer y escribir a cada persona bajo su propia carpeta `u
 3. Pestaña **Usuarios → Agregar usuario**: tu correo y una contraseña larga. Esta es la contraseña de la **cuenta**; no es la frase de cifrado.
 4. Pestaña **Configuración → Acciones del usuario**: **desmarca «Habilitar la creación (registro)»** y guarda. Así nadie más puede crear usuarios en tu proyecto.
 
+### 4 b. (Opcional) Acceso con Google
+
+1. En **Authentication → Método de acceso → Agregar proveedor nuevo → Google**: habilítalo, elige el correo de asistencia y **Guardar**. No hay que crear credenciales OAuth: la extensión usa el controlador de acceso que Firebase ya publica en `https://<tu-proyecto>.firebaseapp.com/__/auth/handler`.
+2. Con el registro cerrado (paso 4.4) solo entran cuentas de Google cuyo correo **ya tiene usuario** en el proyecto: usa el mismo correo del usuario del paso 4.3. La primera vez, Firebase une esa cuenta de Google al usuario existente (mismo identificador, la misma configuración cifrada); si el correo de ese usuario no estaba verificado, Firebase puede dejar Google como su único método de acceso.
+
 ## 5. Copiar la configuración web
 
 1. Engranaje **⚙ → Configuración del proyecto → General → Tus apps → icono `</>` (Web)**.
@@ -61,7 +66,7 @@ La extensión solo usa `apiKey` y `projectId`. La `apiKey` de Firebase identific
 
 1. En el panel: botón **⋯ (Más opciones) → Cuenta y sincronización**.
 2. Pega el bloque `firebaseConfig` y pulsa **Guardar configuración**. Chrome pedirá permiso para tres direcciones de Google (`identitytoolkit`, `securetoken` y `firestore.googleapis.com`): acéptalo.
-3. Escribe el correo y la contraseña del paso 4 y pulsa **Iniciar sesión**.
+3. Escribe el correo y la contraseña del paso 4 y pulsa **Iniciar sesión**, o pulsa **Continuar con Google** si hiciste el paso 4 b: se abre una pestaña de Google; al elegir la cuenta, la pestaña se cierra sola y vuelves al panel. Cerrar esa pestaña cancela el intento.
    - Marca **Recordar en este equipo** solo en equipos personales. En un equipo compartido déjalo sin marcar: la sesión termina al cerrar el navegador y la frase se pide cada vez que abres el panel.
 4. La primera vez te pedirá **elegir la frase de cifrado** (mínimo 8 caracteres; mejor varias palabras). Anótala en un lugar seguro: **no se guarda en ninguna parte y no se puede recuperar**.
 5. Listo: el equipo sube su configuración actual.

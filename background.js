@@ -33,10 +33,14 @@
     "lib/rayen-catalogs.js",
     "inpage/dom.js",
     "inpage/rayen-dom-reader.js",
+    "inpage/rayen-write-handlers.js",
     "inpage/rayen-action-handlers.js",
     "content.js",
+    "inpage/recipe-form-driver.js",
     "inpage/recipe-copier.js",
     "inpage/clinical-accelerators.js",
+    "inpage/diagnosis-copier.js",
+    "inpage/encounter-quick-nav.js",
     "inpage/encounter-ux.js",
     "inpage/agenda-ux.js",
   ]);
@@ -522,7 +526,7 @@
         }
       }
       return await withWorkerKeepalive(() =>
-        firebaseApi.executeFirebaseOperation({ fetchImpl, payload: reqPayload })
+        firebaseApi.executeFirebaseOperation({ fetchImpl, tabsApi: chromeApi.tabs || null, payload: reqPayload })
       );
     }
 

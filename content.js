@@ -4,7 +4,7 @@
  * verify chunking, auth errors, batch resolution, and PDF contracts without Chrome.
  *
  * Mapa de secciones (para orientarse en 10 segundos):
- *   1. Sesión, autenticación y transporte HTTP (`rayenFetch`)
+ *   1. Sesión, autenticación y transporte HTTP único (`sendRayen`, sobre el que leen `rayenFetch` y `fetchReportPdf`)
  *   2. Historial clínico por tramos y agenda (`Pacientes citados`)
  *   3. Resolución de usuario APS y reportes PDF (`fetchReportPdf`)
  *   4. Despachador de acciones (`handleAction` delegando a `inpage/rayen-action-handlers.js`)
@@ -274,8 +274,38 @@
       };
     }
 
-    async function rayenFetch(session, path, options = {}) {
+    /** User-facing texts for transport failures, per kind of request. */
+    const API_TEXT = {
+      expired:
+        "Tu sesión en Eloísa expiró o requiere reingreso. Inicia sesión nuevamente en Eloísa.",
+      timeout:
+        "La consulta tardó demasiado en responder. Intenta con un rango de fechas más acotado.",
+      network: "No fue posible comunicarse con Eloísa",
+    };
+    const PDF_TEXT = {
+      expired: "Tu sesión en Eloísa expiró. Vuelve a iniciar sesión para obtener el PDF.",
+      timeout: "La descarga del PDF tardó demasiado.",
+      network: "Error al descargar PDF",
+    };
+
+    function abortedResult() {
+      return {
+        ok: false,
+        code: ERROR_CODES.ABORTED,
+        error: "Consulta reemplazada por una solicitud más reciente.",
+      };
+    }
+
+    /**
+     * The one Rayen transport: timeout, external abort and superseded requests
+     * (`abortKey`), 410 as a revoked session, one token recovery on 401/412 and
+     * one retry on transient failures for safe requests (GET or `retrySafe`).
+     * `read(response)` turns any other HTTP answer into the caller's result; it
+     * runs under the same timeout, so a stalled body also times out.
+     */
+    async function sendRayen(session, url, options, read) {
       const method = String(options.method || "GET").toUpperCase();
+      const text = options.text || API_TEXT;
       const canRetryTransient =
         !options._retriedTransient && (method === "GET" || options.retrySafe === true);
       const controller = new AbortController();
@@ -291,13 +321,7 @@
         controller.abort();
       };
       if (options.signal) {
-        if (options.signal.aborted) {
-          return {
-            ok: false,
-            code: ERROR_CODES.ABORTED,
-            error: "Consulta reemplazada por una solicitud más reciente.",
-          };
-        }
+        if (options.signal.aborted) return abortedResult();
         options.signal.addEventListener("abort", onExternalAbort, { once: true });
       }
 
@@ -306,58 +330,75 @@
         controller.abort();
       }, options.timeoutMs || REQUEST_TIMEOUT_MS);
 
+      const expired = (status) => ({
+        ok: false,
+        code: ERROR_CODES.SESSION_EXPIRED,
+        status,
+        error: text.expired,
+      });
+
+      /** Waits briefly, then repeats the request once unless the caller aborted meanwhile. */
+      const retryOnce = async () => {
+        clearTimeout(timer);
+        if (options.abortKey && activeControllers.get(options.abortKey) === controller) {
+          activeControllers.delete(options.abortKey);
+        }
+        if (!(await waitRetryDelay(retryDelayMs, options.signal))) return abortedResult();
+        return await sendRayen(session, url, { ...options, _retriedTransient: true }, read);
+      };
+
       try {
-        const response = await fetchImpl(`${API_BASE}/${path}`, {
+        const response = await fetchImpl(url, {
           method,
-          headers: buildHeaders(session),
+          headers: { ...buildHeaders(session), ...options.headers },
           credentials: "same-origin",
           body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
           signal: controller.signal,
         });
 
-        if (response.status === 410) {
-          return {
-            ok: false,
-            code: ERROR_CODES.SESSION_EXPIRED,
-            status: response.status,
-            error:
-              "Tu sesión en Eloísa expiró o requiere reingreso. Inicia sesión nuevamente en Eloísa.",
-          };
-        }
+        if (response.status === 410) return expired(response.status);
 
         if (response.status === 401 || response.status === 412) {
           if (!options._retriedAuth) {
             const recovered = await tryRecoverSessionToken(session);
             if (recovered && recovered.accessToken) {
               clearTimeout(timer);
-              return await rayenFetch(recovered, path, { ...options, _retriedAuth: true });
+              return await sendRayen(recovered, url, { ...options, _retriedAuth: true }, read);
             }
           }
-          return {
-            ok: false,
-            code: ERROR_CODES.SESSION_EXPIRED,
-            status: response.status,
-            error:
-              "Tu sesión en Eloísa expiró o requiere reingreso. Inicia sesión nuevamente en Eloísa.",
-          };
+          return expired(response.status);
         }
 
         if (!response.ok && canRetryTransient && TRANSIENT_RETRY_STATUSES.has(response.status)) {
-          clearTimeout(timer);
-          if (options.abortKey && activeControllers.get(options.abortKey) === controller) {
-            activeControllers.delete(options.abortKey);
-          }
-          const shouldContinue = await waitRetryDelay(retryDelayMs, options.signal);
-          if (!shouldContinue) {
-            return {
-              ok: false,
-              code: ERROR_CODES.ABORTED,
-              error: "Consulta reemplazada por una solicitud más reciente.",
-            };
-          }
-          return await rayenFetch(session, path, { ...options, _retriedTransient: true });
+          return await retryOnce();
         }
 
+        return await read(response);
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          if (!timedOut || externalAborted) return abortedResult();
+          return { ok: false, code: ERROR_CODES.TIMEOUT, error: text.timeout };
+        }
+        if (canRetryTransient && !externalAborted) return await retryOnce();
+        return {
+          ok: false,
+          code: ERROR_CODES.NETWORK_ERROR,
+          error: `${text.network}: ${err && err.message ? err.message : String(err)}`,
+        };
+      } finally {
+        clearTimeout(timer);
+        if (options.signal) {
+          options.signal.removeEventListener("abort", onExternalAbort);
+        }
+        if (options.abortKey && activeControllers.get(options.abortKey) === controller) {
+          activeControllers.delete(options.abortKey);
+        }
+      }
+    }
+
+    /** JSON request to the Rayen API: `{ ok, status, data }` or a classified error. */
+    async function rayenFetch(session, path, options = {}) {
+      return sendRayen(session, `${API_BASE}/${path}`, options, async (response) => {
         const rawText = await response.text();
         const parsed = rawText ? safeJsonParse(rawText) : null;
 
@@ -386,53 +427,7 @@
         }
 
         return { ok: true, status: response.status, data: parsed };
-      } catch (err) {
-        if (err && err.name === "AbortError") {
-          if (!timedOut || externalAborted) {
-            return {
-              ok: false,
-              code: ERROR_CODES.ABORTED,
-              error: "Consulta reemplazada por una solicitud más reciente.",
-            };
-          }
-          return {
-            ok: false,
-            code: ERROR_CODES.TIMEOUT,
-            error:
-              "La consulta tardó demasiado en responder. Intenta con un rango de fechas más acotado.",
-          };
-        }
-        if (canRetryTransient && !externalAborted) {
-          clearTimeout(timer);
-          if (options.abortKey && activeControllers.get(options.abortKey) === controller) {
-            activeControllers.delete(options.abortKey);
-          }
-          const shouldContinue = await waitRetryDelay(retryDelayMs, options.signal);
-          if (!shouldContinue) {
-            return {
-              ok: false,
-              code: ERROR_CODES.ABORTED,
-              error: "Consulta reemplazada por una solicitud más reciente.",
-            };
-          }
-          return await rayenFetch(session, path, { ...options, _retriedTransient: true });
-        }
-        return {
-          ok: false,
-          code: ERROR_CODES.NETWORK_ERROR,
-          error: `No fue posible comunicarse con Eloísa: ${
-            err && err.message ? err.message : String(err)
-          }`,
-        };
-      } finally {
-        clearTimeout(timer);
-        if (options.signal) {
-          options.signal.removeEventListener("abort", onExternalAbort);
-        }
-        if (options.abortKey && activeControllers.get(options.abortKey) === controller) {
-          activeControllers.delete(options.abortKey);
-        }
-      }
+      });
     }
 
     // =========================================================================
@@ -709,12 +704,7 @@
       return 0;
     }
 
-    async function fetchReportPdf(
-      session,
-      docReq,
-      _retriedAuth = false,
-      _retriedTransient = false
-    ) {
+    async function fetchReportPdf(session, docReq) {
       let resolvedUserId = Number(docReq?.idUsuario || 0);
       if (
         docReq?.kind === "examen" &&
@@ -741,57 +731,14 @@
         };
       }
 
-      const serialized = serializeReportParams(params);
-      const url = `${API_BASE}/reporte/ReportePDF/${serialized}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-      try {
-        const headers = buildHeaders(session);
-        headers.Accept = "application/pdf, application/json, */*";
-
-        const response = await fetchImpl(url, {
-          method: "GET",
-          headers,
-          credentials: "same-origin",
-          signal: controller.signal,
-        });
-
-        if (response.status === 410) {
-          return {
-            ok: false,
-            code: ERROR_CODES.SESSION_EXPIRED,
-            status: response.status,
-            error: "Tu sesión en Eloísa expiró. Vuelve a iniciar sesión para obtener el PDF.",
-          };
-        }
-
-        if (response.status === 401 || response.status === 412) {
-          if (!_retriedAuth) {
-            const recovered = await tryRecoverSessionToken(session);
-            if (recovered && recovered.accessToken) {
-              clearTimeout(timer);
-              return await fetchReportPdf(recovered, docReq, true, _retriedTransient);
-            }
-          }
-          return {
-            ok: false,
-            code: ERROR_CODES.SESSION_EXPIRED,
-            status: response.status,
-            error: "Tu sesión en Eloísa expiró. Vuelve a iniciar sesión para obtener el PDF.",
-          };
-        }
-
+      const url = `${API_BASE}/reporte/ReportePDF/${serializeReportParams(params)}`;
+      const options = {
+        headers: { Accept: "application/pdf, application/json, */*" },
+        text: PDF_TEXT,
+      };
+      return sendRayen(session, url, options, async (response) => {
         if (!response.ok) {
-          if (TRANSIENT_RETRY_STATUSES.has(response.status) && !_retriedTransient) {
-            clearTimeout(timer);
-            const canRetry = await waitRetryDelay(retryDelayMs, controller.signal);
-            if (canRetry) {
-              return await fetchReportPdf(session, docReq, _retriedAuth, true);
-            }
-          }
-          const errText = await response.text().catch(() => "");
-          const parsed = safeJsonParse(errText);
+          const parsed = safeJsonParse(await response.text().catch(() => ""));
           const msg =
             parsed?.Message ||
             parsed?.CustomMessage ||
@@ -818,8 +765,7 @@
           };
         }
 
-        const buffer = await response.arrayBuffer();
-        const bytes = new Uint8Array(buffer);
+        const bytes = new Uint8Array(await response.arrayBuffer());
         if (bytes.length === 0) {
           return {
             ok: false,
@@ -837,29 +783,7 @@
           fileName: docReq.fileName || "documento_eloisa.pdf",
           size: bytes.length,
         };
-      } catch (err) {
-        if (err && err.name === "AbortError") {
-          return {
-            ok: false,
-            code: ERROR_CODES.TIMEOUT,
-            error: "La descarga del PDF tardó demasiado.",
-          };
-        }
-        if (!_retriedTransient && !controller.signal.aborted) {
-          clearTimeout(timer);
-          const canRetry = await waitRetryDelay(retryDelayMs, controller.signal);
-          if (canRetry) {
-            return await fetchReportPdf(session, docReq, _retriedAuth, true);
-          }
-        }
-        return {
-          ok: false,
-          code: ERROR_CODES.NETWORK_ERROR,
-          error: `Error al descargar PDF: ${err && err.message ? err.message : String(err)}`,
-        };
-      } finally {
-        clearTimeout(timer);
-      }
+      });
     }
 
     // =========================================================================

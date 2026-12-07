@@ -1,7 +1,8 @@
 /**
  * Authenticated RPC action handlers for the Eloísa same-origin content bridge.
- * Covers clinical history, scheduled appointments, previous recipes/diagnoses catalogs,
- * patient attachments, and guarded single-flight open anamnesis edits.
+ * Covers clinical history, scheduled appointments, previous recipes/diagnoses catalogs
+ * and patient attachments. Every action that writes to Eloísa lives apart, in
+ * `inpage/rayen-write-handlers.js`, and is merged in here.
  */
 ((root) => {
   function createRayenActionHandlers({
@@ -15,6 +16,8 @@
     parseUsuarioApsRecord,
     sanitizeSession,
     domReader,
+    writeHandlersModule = root.EloisaRayenWriteHandlers ||
+      (typeof require === "function" ? require("./rayen-write-handlers.js") : null),
   }) {
     const {
       ACTIONS,
@@ -24,8 +27,6 @@
       buildDayWindowAroundRayenDate,
       buildScheduledAppointmentsWindow,
       serializeReportParams,
-      extractEditableOpenAttention,
-      buildSaveAnamnesisPayload,
       formatRayenDateParam,
       normalizePreviousRecipesCatalog,
       normalizePreviousDiagnosesCatalog,
@@ -39,9 +40,6 @@
       collectDomAppointmentsForRange,
       readActivePatientFromDom,
     } = domReader;
-
-    /** Single-flight write lock per encounter key (prevents duplicate PUTs on rapid clicks). */
-    const writeInFlight = new Set();
 
     /**
      * Fetches scheduled appointments (`Pacientes citados`) via Eloísa's official
@@ -125,6 +123,29 @@
       return data;
     }
 
+    /**
+     * Same name, word by word: the shorter name starts the longer one
+     * ("juan perez" ~ "juan perez soto"; never "juan" ~ "juana soto").
+     */
+    function namesStartAlike(a, b) {
+      const wa = a.split(/\s+/).filter(Boolean);
+      const wb = b.split(/\s+/).filter(Boolean);
+      const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+      return short.length > 0 && short.every((word, i) => long[i] === word);
+    }
+
+    /** One person or nobody: a name that fits two different people resolves no one. */
+    function onlyPerson(candidates) {
+      const people = new Map();
+      for (const c of candidates) people.set(c.rutRaw || `id:${c.idUsuario}`, c);
+      return people.size === 1 ? [...people.values()][0] : null;
+    }
+
+    /**
+     * Last resort when the page shows a name but no RUN: today's appointments,
+     * then the clinician's last 30 days. Fails closed (null) when no one or more
+     * than one person fits, so the copier asks for the RUN instead of guessing.
+     */
     async function resolvePatientFromName(session, rawName) {
       const targetNorm = normalizeColHeader(rawName);
       if (!targetNorm || targetNorm.length < 4) return null;
@@ -137,6 +158,7 @@
         toDate: todayTo,
       });
 
+      const fromToday = [];
       for (const item of Array.isArray(scheduled) ? scheduled : []) {
         const user = item?.UsuarioAps || item?.usuarioAps || {};
         const fullName = String(
@@ -145,18 +167,16 @@
             [user.Nombres, user.ApellidoPaterno, user.ApellidoMaterno].filter(Boolean).join(" ") ||
             ""
         ).trim();
-        if (!fullName) continue;
-        const norm = normalizeColHeader(fullName);
-        if (norm === targetNorm || norm.startsWith(targetNorm) || targetNorm.startsWith(norm)) {
-          const uid = Number(user.Id ?? item?.IdUsuarioAps ?? 0);
-          const rut = String(user.Rut ?? item?.RutUsuarioAps ?? "")
-            .replace(/[^0-9kK]/g, "")
-            .toUpperCase();
-          if (uid > 0 || rut.length >= 7) {
-            return { idUsuario: uid, rutRaw: rut, patientName: fullName };
-          }
+        if (!fullName || !namesStartAlike(normalizeColHeader(fullName), targetNorm)) continue;
+        const uid = Number(user.Id ?? item?.IdUsuarioAps ?? 0);
+        const rut = String(user.Rut ?? item?.RutUsuarioAps ?? "")
+          .replace(/[^0-9kK]/g, "")
+          .toUpperCase();
+        if (uid > 0 || rut.length >= 7) {
+          fromToday.push({ idUsuario: uid, rutRaw: rut, patientName: fullName });
         }
       }
+      if (fromToday.length > 0) return onlyPerson(fromToday);
 
       // Fallback: recent 30-day clinician encounters
       const from30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
@@ -169,22 +189,22 @@
         abortKey: "recipeNameResolve",
         allowLightweightFallback: true,
       });
+      const fromRecent = [];
       if (recent.ok && Array.isArray(recent.attentions)) {
         for (const att of recent.attentions) {
           const fullName = String(att?.NombreCompleto || att?.NombrePaciente || "").trim();
           const norm = normalizeColHeader(fullName);
-          if (norm && (norm === targetNorm || norm.startsWith(targetNorm) || targetNorm.startsWith(norm))) {
-            const rut = String(att?.RutPaciente || att?.Rut || "")
-              .replace(/[^0-9kK]/g, "")
-              .toUpperCase();
-            const uid = extractUserIdFromRecord(att);
-            if (uid > 0 || rut.length >= 7) {
-              return { idUsuario: uid, rutRaw: rut, patientName: fullName };
-            }
+          if (!norm || !namesStartAlike(norm, targetNorm)) continue;
+          const rut = String(att?.RutPaciente || att?.Rut || "")
+            .replace(/[^0-9kK]/g, "")
+            .toUpperCase();
+          const uid = extractUserIdFromRecord(att);
+          if (uid > 0 || rut.length >= 7) {
+            fromRecent.push({ idUsuario: uid, rutRaw: rut, patientName: fullName });
           }
         }
       }
-      return null;
+      return fromRecent.length > 0 ? onlyPerson(fromRecent) : null;
     }
 
     // =========================================================================
@@ -384,6 +404,7 @@
     // 6. Despachador de acciones (AUTH_ACTION_HANDLERS + handleAction)
     // =========================================================================
     const AUTH_ACTION_HANDLERS = {
+      ...writeHandlersModule.createRayenWriteHandlers({ contracts, rayenFetch }),
       [ACTIONS.GET_ACTIVE_PATIENT]: async (session) => ({
         ok: true,
         activePatient: readActivePatientFromDom(),
@@ -700,162 +721,6 @@
           code: ERROR_CODES.USER_ID_NOT_FOUND,
           error: "No se encontró ningún paciente registrado en Eloísa con ese RUN.",
         };
-      },
-
-      [ACTIONS.FETCH_OPEN_ATTENTION_FOR_EDIT]: async (session, message) => {
-        const attentionId = Number(message.attentionId || 0);
-        const idCita = Number(message.idCita || 0);
-        if (!(attentionId > 0) && !(idCita > 0)) {
-          return {
-            ok: false,
-            code: ERROR_CODES.ATTENTION_NOT_OPEN,
-            error: "No se pudo identificar la atención abierta a editar.",
-          };
-        }
-
-        let rawData = null;
-        if (idCita > 0) {
-          const byCita = await rayenFetch(
-            session,
-            `FichaClinica/Atencion/EsModificado=true;UsarEstado=true;Estado=1;IdCita=${encodeURIComponent(
-              idCita
-            )};EsPacientesCitados=true`,
-            { method: "GET", timeoutMs: 15000, abortKey: "editOpenAttention" }
-          );
-          if (!byCita.ok) {
-            if (
-              byCita.code === ERROR_CODES.SESSION_EXPIRED ||
-              byCita.code === ERROR_CODES.ABORTED
-            ) {
-              return byCita;
-            }
-          } else if (
-            (Array.isArray(byCita.data) && byCita.data.length > 0) ||
-            (byCita.data && !Array.isArray(byCita.data))
-          ) {
-            rawData = byCita.data;
-          }
-        }
-
-        if (!rawData && attentionId > 0) {
-          const byId = await rayenFetch(
-            session,
-            `FichaClinica/Atencion/Id=${encodeURIComponent(attentionId)}`,
-            { method: "GET", timeoutMs: 15000, abortKey: "editOpenAttention" }
-          );
-          if (!byId.ok) return byId;
-          rawData = byId.data;
-        }
-
-        return extractEditableOpenAttention(rawData, session);
-      },
-
-      [ACTIONS.SAVE_ANAMNESIS]: async (session, message) => {
-        const rec = message.record;
-        if (!rec || !(Number(rec.id) > 0) || !String(rec.timeStamp || "").trim()) {
-          return {
-            ok: false,
-            code: ERROR_CODES.INVALID_WRITE_PAYLOAD,
-            error: "Faltan datos de control (ID o TimeStamp) para guardar la anamnesis.",
-          };
-        }
-        // `record` always comes from extractEditableOpenAttention, which sets both
-        // fields; a record without them is malformed and must not reach the PUT.
-        if (Number(rec.estado) !== 1) {
-          return {
-            ok: false,
-            code: ERROR_CODES.ATTENTION_NOT_OPEN,
-            error: "No se puede guardar en una atención cerrada.",
-          };
-        }
-        const prestadorId = Number(rec.idFuncionarioPrestador || 0);
-        if (!(prestadorId > 0) || prestadorId !== Number(session.fnpId)) {
-          return {
-            ok: false,
-            code: ERROR_CODES.NOT_OWN_ATTENTION,
-            error: "Solo puedes guardar anamnesis en tus propias atenciones abiertas.",
-          };
-        }
-
-        const motivoConsulta = String(message.motivoConsulta ?? "").trim();
-        const historiaEnfermedad = String(message.historiaEnfermedad ?? "").trim();
-        if (!motivoConsulta && !historiaEnfermedad) {
-          return {
-            ok: false,
-            code: ERROR_CODES.INVALID_WRITE_PAYLOAD,
-            error: "Ingresa al menos el motivo de consulta o la historia clínica antes de guardar.",
-          };
-        }
-
-        const lockKey = `anamnesis:${Number(rec.id)}`;
-        if (writeInFlight.has(lockKey)) {
-          return {
-            ok: false,
-            code: ERROR_CODES.WRITE_IN_FLIGHT,
-            error: "Ya hay un guardado de anamnesis en curso para esta atención.",
-          };
-        }
-
-        const payload = buildSaveAnamnesisPayload(rec, {
-          motivoConsulta,
-          historiaEnfermedad,
-          fnpId: session.fnpId,
-        });
-        if (!payload) {
-          return {
-            ok: false,
-            code: ERROR_CODES.INVALID_WRITE_PAYLOAD,
-            error: "No se pudo construir el paquete de guardado para Eloísa.",
-          };
-        }
-
-        writeInFlight.add(lockKey);
-        try {
-          const res = await rayenFetch(
-            session,
-            `FichaClinica/Anamnesis/${encodeURIComponent(rec.id)}`,
-            {
-              method: "PUT",
-              body: payload,
-              timeoutMs: 20000,
-            }
-          );
-
-          if (!res.ok) {
-            if (res.code === ERROR_CODES.SESSION_EXPIRED) return res;
-            const errTxt = String(res.error || "");
-            if (
-              res.status === 409 ||
-              /concurr|timestamp|modificad[oa]|bloquead[oa]|cerrad[oa]/i.test(errTxt)
-            ) {
-              return {
-                ok: false,
-                code: ERROR_CODES.WRITE_CONFLICT,
-                status: res.status,
-                error:
-                  "La atención cambió en otra pestaña o ya fue cerrada en Eloísa. Recarga la versión actual antes de guardar.",
-              };
-            }
-            return res;
-          }
-
-          const extracted = extractEditableOpenAttention(res.data, session);
-          const updatedRecord = extracted.ok
-            ? extracted.record
-            : {
-                ...rec,
-                motivoConsulta,
-                historiaEnfermedad,
-              };
-
-          return {
-            ok: true,
-            record: updatedRecord,
-            savedAt: new Date().toISOString(),
-          };
-        } finally {
-          writeInFlight.delete(lockKey);
-        }
       },
 
       [ACTIONS.FETCH_PREVIOUS_RECIPES_FOR_PATIENT]: async (session, message) =>

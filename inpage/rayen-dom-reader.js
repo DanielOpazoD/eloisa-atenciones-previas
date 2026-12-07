@@ -179,9 +179,13 @@
           const hcMatch = text.match(/Historia\s+cl[ií]nica\s+de\s+([^\n▾]+)/i);
           if (hcMatch && hcMatch[1]) {
             const rutInline = text.match(/\b(\d{1,2}\.?\d{3}\.?\d{3}-[0-9kK])\b/);
+            // A RUN shown next to the name is not part of the name.
+            const name = (rutInline ? hcMatch[1].replace(rutInline[1], "") : hcMatch[1])
+              .replace(/[\s·|,()-]+$/, "")
+              .trim();
             return {
               rutRaw: rutInline ? rutInline[1].replace(/[^0-9kK]/g, "").toUpperCase() : "",
-              name: hcMatch[1].trim(),
+              name,
             };
           }
         }
