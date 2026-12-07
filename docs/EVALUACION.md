@@ -44,3 +44,4 @@ Regla de medida para decidir qué mejorar, con la lente *zen-tao-craft*: **hueso
 | Fecha | Cambio | Nota |
 | --- | --- | :-: |
 | 2026-12-07 | Línea base y retiro de 2 funciones muertas (`hasHostPermissions`, `buildDedupeFindingKey`). | 6,1 |
+| 2026-12-07 | #97: cabecera y búsqueda fuera de `sidepanel.js` (1.191 → 971 líneas) a `ui/header-bar.js` y `ui/search-bar.js`, con pruebas; una sola comparación de identidad de paciente (`isSamePatient`). Arquitectura 5,2 → 5,4; Pruebas 6,0 → 6,1. | 6,1 (6,10) |
