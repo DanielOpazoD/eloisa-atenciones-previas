@@ -216,9 +216,9 @@ export function buildAiConfigDrawer({
             el("div", { className: "ai-vault-head" }, [
               el("span", {
                 className: "ai-vault-title",
-                text: isFreshUnlock
-                  ? "🔒 Bóveda cifrada detectada en la nube"
-                  : "↻ Bóveda actualizada desde otro equipo",
+                iconText: isFreshUnlock
+                  ? ["lock", "Bóveda cifrada detectada en la nube"]
+                  : ["refresh", "Bóveda actualizada desde otro equipo"],
               }),
               el("span", {
                 className: "ai-vault-meta",
@@ -300,7 +300,7 @@ export function buildAiConfigDrawer({
             href: provider.docsUrl,
             target: "_blank",
             rel: "noopener noreferrer",
-            text: "Obtener clave ↗",
+            iconText: ["external", "Obtener clave", 10, true],
           }),
         ]),
         el("div", { className: "ai-key-wrap" }, [keyInput, toggleKeyBtn]),
@@ -337,9 +337,12 @@ export function buildAiConfigDrawer({
           el("div", { className: "ai-vault-head" }, [
             el("span", {
               className: "ai-vault-title",
-              text: s.syncedVault
-                ? `🔒 Bóveda cifrada activa (${[providersLabel, dateLabel].filter(Boolean).join(" · ")})`
-                : "🔒 Cifrado local AES-256-GCM antes de sincronizar",
+              iconText: [
+                "lock",
+                s.syncedVault
+                  ? `Bóveda cifrada activa (${[providersLabel, dateLabel].filter(Boolean).join(" · ")})`
+                  : "Cifrado local AES-256-GCM antes de sincronizar",
+              ],
             }),
           ]),
           el("label", { className: "ai-field" }, [
@@ -523,14 +526,15 @@ export function buildAiConfigDrawer({
   }
 
   const statusText = cfg.needsVaultUnlock()
-    ? "🔒 Bloqueada"
+    ? "Bloqueada"
     : activeKey
       ? !s.hostPermissionGranted
         ? "Falta permiso"
         : s.storageMode === "sync" && s.syncedVault
-          ? "🔒 Sync cifrado"
+          ? "Sync cifrado"
           : "Lista"
       : "Sin clave";
+  const statusShowsLock = statusText === "Bloqueada" || statusText === "Sync cifrado";
 
   return el(
     "section",
@@ -569,7 +573,8 @@ export function buildAiConfigDrawer({
         ]),
         el("span", {
           className: `ai-details-badge${activeKey ? " ok" : ""}`,
-          text: statusText,
+          text: statusShowsLock ? undefined : statusText,
+          iconText: statusShowsLock ? ["lock", statusText, 10] : undefined,
         }),
       ]),
       s.configTab === "prompts" ? buildPromptsConfigTab() : buildApiConfigTab(),

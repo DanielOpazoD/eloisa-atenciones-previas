@@ -2,7 +2,11 @@
  * Dynamic clinical filter-bar renderer (attention type / Telemedicina specialties,
  * emitted interconsultas, removable active filter pills, and IC hydration hint).
  */
-import { el } from "./dom.js";
+import { el, svgIcon } from "./dom.js";
+
+function pillRemoveIcon() {
+  return el("span", { className: "pill-x", "aria-hidden": "true" }, [svgIcon("close", 9)]);
+}
 
 export function describeStatusFilter(value, facets) {
   if (!value) return "";
@@ -165,8 +169,7 @@ export function createFilterBar({ dom, store }) {
     const pills = [];
     const openCount = Number(facets.openCount || 0);
     if (state.mode === "mine" && (openCount > 0 || state.openOnlyFilter)) {
-      const label =
-        openCount === 1 ? "🔓 1 abierta" : `🔓 ${openCount} abiertas`;
+      const label = openCount === 1 ? "1 abierta" : `${openCount} abiertas`;
       pills.push(
         el(
           "button",
@@ -183,8 +186,9 @@ export function createFilterBar({ dom, store }) {
             onClick: () => store.toggleOpenOnlyFilter(),
           },
           [
+            svgIcon("unlock", 11),
             el("span", { text: label }),
-            state.openOnlyFilter && el("span", { className: "pill-x", text: "×" }),
+            state.openOnlyFilter && pillRemoveIcon(),
           ]
         )
       );
@@ -201,7 +205,7 @@ export function createFilterBar({ dom, store }) {
           },
           [
             el("span", { text: `Estado: ${describeStatusFilter(state.statusFilter, facets)}` }),
-            el("span", { className: "pill-x", text: "×" }),
+            pillRemoveIcon(),
           ]
         )
       );
@@ -218,7 +222,7 @@ export function createFilterBar({ dom, store }) {
           },
           [
             el("span", { text: describeAttentionTypeFilter(state.attentionTypeFilter, facets) }),
-            el("span", { className: "pill-x", text: "×" }),
+            pillRemoveIcon(),
           ]
         )
       );
@@ -235,7 +239,7 @@ export function createFilterBar({ dom, store }) {
           },
           [
             el("span", { text: describeIcFilter(state.icFilter, facets) }),
-            el("span", { className: "pill-x", text: "×" }),
+            pillRemoveIcon(),
           ]
         )
       );

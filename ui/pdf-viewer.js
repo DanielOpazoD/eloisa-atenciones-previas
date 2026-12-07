@@ -1,7 +1,7 @@
 /**
  * Encapsulated PDF preview, print, download, and bounded Blob LRU cache controller.
  */
-import { el, createFocusRestorer } from "./dom.js";
+import { el, createFocusRestorer, iconLabel } from "./dom.js";
 import { openUrlInNewTab, getExtensionAssetUrl } from "./bridge.js";
 import Contracts from "../lib/clinical/contracts.js";
 
@@ -84,6 +84,10 @@ export function createPdfViewer({
     ephemeralBlobUrl: "",
   };
 
+  function setDownloadLabel(label) {
+    dom.btnPdfDownload.replaceChildren(...iconLabel("download", label, 12));
+  }
+
   function createDetachedTabUrl(blob) {
     if (!blob) return "";
     const url = URL.createObjectURL(blob);
@@ -116,7 +120,7 @@ export function createPdfViewer({
     const detachedUrl = createDetachedTabUrl(printBlob) || fallbackUrl;
     if (!detachedUrl) return false;
     openNewTab(detachedUrl);
-    showToast("PDF abierto en pestaña nueva para imprimir (🖨 o Cmd/Ctrl+P)");
+    showToast("PDF abierto en pestaña nueva para imprimir (Cmd/Ctrl+P)");
     return true;
   }
 
@@ -203,7 +207,7 @@ export function createPdfViewer({
     dom.pdfFrame.classList.remove("is-html-report");
     dom.pdfError.classList.add("hidden");
     dom.pdfLoading.classList.add("hidden");
-    dom.btnPdfDownload.textContent = "⬇ PDF";
+    setDownloadLabel("PDF");
     activePdfState = {
       docs: [],
       index: 0,
@@ -298,7 +302,7 @@ export function createPdfViewer({
       ephemeralBlobUrl: "",
     };
     dom.pdfModalTitle.textContent = [doc.label, doc.patientName].filter(Boolean).join(" · ");
-    dom.btnPdfDownload.textContent = "⬇ PDF";
+    setDownloadLabel("PDF");
     dom.btnPdfPrint.title = "Imprimir este PDF en pestaña completa (Chrome / Opera)";
     renderTabs();
 
@@ -361,7 +365,7 @@ export function createPdfViewer({
     dom.pdfModalTitle.textContent = title || "Ficha clínica";
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
-    dom.btnPdfDownload.textContent = "⬇ HTML";
+    setDownloadLabel("HTML");
     dom.btnPdfPrint.title = "Imprimir este documento";
 
     showModalSurface();
@@ -445,7 +449,7 @@ export function createPdfViewer({
     dom.pdfModalTitle.textContent = title || "Orden de laboratorio";
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
-    dom.btnPdfDownload.textContent = "⬇ HTML";
+    setDownloadLabel("HTML");
     dom.btnPdfPrint.title = "Imprimir este documento";
     dom.pdfLoading.classList.add("hidden");
     dom.pdfError.classList.add("hidden");
@@ -481,7 +485,7 @@ export function createPdfViewer({
     dom.pdfModalTitle.textContent = title || "Orden de imágenes";
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
-    dom.btnPdfDownload.textContent = "⬇ PDF";
+    setDownloadLabel("PDF");
     dom.btnPdfPrint.title = "Imprimir este PDF en pestaña completa (Chrome / Opera)";
     dom.pdfLoading.classList.add("hidden");
     dom.pdfError.classList.add("hidden");

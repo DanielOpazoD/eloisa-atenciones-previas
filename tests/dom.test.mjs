@@ -146,7 +146,7 @@ test("createFocusRestorer and commandPalette restore prior focus on Esc and avoi
       getCommands: () => [
         {
           id: "focus-search",
-          icon: "🔎",
+          icon: "search",
           title: "Buscar",
           run: () => searchInput.focus(),
         },

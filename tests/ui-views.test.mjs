@@ -88,7 +88,7 @@ test("pdf-viewer revokes ephemeral HTML blob URLs on close and retries failed PD
     assert.equal(env.fakeDoc.activeElement, dom.btnPdfClose);
     assert.equal(dom.pdfFrame.src, "blob:test-1");
     assert.equal(dom.pdfFrame.classList.contains("is-html-report"), true);
-    assert.equal(dom.btnPdfDownload.textContent, "⬇ HTML");
+    assert.equal(collectText(dom.btnPdfDownload), "HTML");
 
     pdfViewer.close();
     assert.equal(pdfViewer.isOpen(), false);
@@ -504,7 +504,7 @@ test("createPrintController dispatches current PDF, medical-only filter, and ful
   assert.equal(lastHtmlReport.html, "REPORT:Ficha clínica completa:2");
 });
 
-test("minimalist detail hides empty docs bar, shows ← Lista when expanded, separates history split ratio, and renders timeline year dividers + Solo médicas", () => {
+test("minimalist detail hides empty docs bar, shows the Lista back button when expanded, separates history split ratio, and renders timeline year dividers + Solo médicas", () => {
   const env = installUiEnv();
   try {
     const store = createStore({ LruCache, RequestGate, clinical });
@@ -570,15 +570,16 @@ test("minimalist detail hides empty docs bar, shows ← Lista when expanded, sep
 
     // 1. Zero documents -> NO .docs-bar rendered at all (no "Sin receta" noise!)
     assert.equal(dom.detailBody.querySelector(".docs-bar"), null);
-    // 2. Clean name omits 2nd given name ("María González Pérez") & no ← Lista while not expanded
+    // 2. Clean name omits 2nd given name ("María González Pérez") & no Lista back button while not expanded
     assert.equal(dom.detailBody.querySelector(".patient-banner-name")?.textContent, "María González Pérez");
     assert.equal(dom.detailBody.querySelector(".banner-back-list-btn"), null);
 
-    // 3. Expanding reader shows ← Lista in patient banner; clicking it collapses cleanly
+    // 3. Expanding reader shows the Lista back button in patient banner; clicking it collapses cleanly
     store.setReaderExpanded(true);
     detailView.render();
     const backBtn = dom.detailBody.querySelector(".banner-back-list-btn");
-    assert.ok(backBtn && backBtn.textContent.includes("Lista"));
+    assert.equal(collectText(backBtn), "Lista");
+    assert.ok(backBtn.querySelector('[data-icon-name="arrowLeft"]'));
     backBtn.click();
     assert.equal(collapsed, 1);
     assert.equal(store.state.readerExpanded, false);
@@ -625,9 +626,9 @@ test("Side Panel command palette (Ctrl/Cmd+K) filters commands accent-insensitiv
     const palette = createCommandPalette({
       modalEl,
       getCommands: () => [
-        { id: "lab", icon: "🧪", title: "Orden de laboratorio", keywords: "examenes", run: () => ran.push("lab") },
-        { id: "img", icon: "🩻", title: "Orden de imágenes", keywords: "tac rx", run: () => ran.push("img") },
-        { id: "ai", icon: "✨", title: "Asistente IA (sin ID)", keywords: "resumen", run: () => ran.push("ai") },
+        { id: "lab", icon: "flask", title: "Orden de laboratorio", keywords: "examenes", run: () => ran.push("lab") },
+        { id: "img", icon: "scan", title: "Orden de imágenes", keywords: "tac rx", run: () => ran.push("img") },
+        { id: "ai", icon: "spark", title: "Asistente IA (sin ID)", keywords: "resumen", run: () => ran.push("ai") },
       ],
     });
 

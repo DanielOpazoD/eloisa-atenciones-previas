@@ -51,8 +51,8 @@ export function applyOrderFeedback(feedbackEl, text, isError = false) {
 }
 
 /**
- * Shared topbar for clinical order modals (`← Volver`, icon + title + patient chip,
- * custom extra actions, discreet `👁` preview button, and 1-click primary `🖨 Imprimir`).
+ * Shared topbar for clinical order modals (back button, icon + title + patient chip,
+ * custom extra actions, discreet eye preview button, and 1-click primary print button).
  * @param {{
  *   icon: string,
  *   title: string,
@@ -109,7 +109,7 @@ export function buildOrderModalTopbar({
   const closeBtn = el("button", {
     className: "pdf-btn back-nav-btn",
     type: "button",
-    text: "← Volver",
+    iconText: ["arrowLeft", "Volver"],
     title: "Volver a la vista anterior (Esc)",
     "aria-label": backAriaLabel,
     onClick: onClose,

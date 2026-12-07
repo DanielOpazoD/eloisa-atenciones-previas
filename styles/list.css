@@ -37,7 +37,7 @@
   border-radius: var(--radius-sm);
   background: var(--amber-100);
   color: var(--amber-800);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   line-height: 1.3;
 }
 
@@ -127,7 +127,7 @@
   height: 15px;
   padding: 0 5px;
   border-radius: 999px;
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -271,8 +271,8 @@
 }
 
 .att-date {
-  font-size: 10px;
-  color: var(--slate-500);
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
   white-space: nowrap;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
@@ -284,8 +284,8 @@
   justify-content: space-between;
   gap: 4px;
   margin-top: 1px;
-  font-size: 10.5px;
-  color: var(--slate-500);
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
   line-height: 1.2;
 }
 
@@ -320,7 +320,7 @@
   min-width: 18px;
   padding: 0 3.5px;
   border-radius: 3px;
-  font-size: 8.5px;
+  font-size: var(--fs-2xs);
   font-weight: 750;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -353,7 +353,7 @@
 
 .doc-icon-oa {
   background: transparent;
-  color: var(--tone-amber-fg);
+  color: var(--amber-800);
   border-color: var(--tone-amber-soft-border);
 }
 
@@ -410,6 +410,7 @@
 .att-rut {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  color: var(--slate-600);
 }
 
 .att-age {
@@ -418,6 +419,7 @@
 }
 
 .att-sub-item {
+  color: var(--slate-600);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -448,7 +450,7 @@
 }
 
 .patient-group-count {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   color: var(--teal-700);
   background: var(--teal-100);
@@ -469,7 +471,7 @@
   align-items: center;
   padding: 0 5px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   line-height: 1.45;
   white-space: nowrap;

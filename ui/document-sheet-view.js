@@ -396,7 +396,7 @@ export function createDocumentSheetView({
       el("button", {
         type: "button",
         className: "document-undo-dismiss",
-        text: "×",
+        icon: ["close", 11],
         title: "Descartar",
         "aria-label": "Descartar aviso",
         onClick: () => {
@@ -609,7 +609,7 @@ export function createDocumentSheetView({
       const dragHandle = el("button", {
         type: "button",
         className: "paper-section-btn paper-drag-handle",
-        text: "⋮⋮",
+        icon: ["grip", 12],
         title: "Arrastra para cambiar de lugar",
         "aria-label": `Arrastrar sección ${section.label || index + 1}`,
         onPointerDown: () => {
@@ -641,7 +641,7 @@ export function createDocumentSheetView({
       const moveUpBtn = el("button", {
         type: "button",
         className: "paper-section-btn",
-        text: "↑",
+        icon: ["arrowUp", 11],
         title: "Mover arriba",
         "aria-label": `Mover arriba ${section.label || "sección"}`,
         disabled: index === 0,
@@ -651,7 +651,7 @@ export function createDocumentSheetView({
       const moveDownBtn = el("button", {
         type: "button",
         className: "paper-section-btn",
-        text: "↓",
+        icon: ["arrowDown", 11],
         title: "Mover abajo",
         "aria-label": `Mover abajo ${section.label || "sección"}`,
         disabled: index === list.length - 1,
@@ -661,7 +661,7 @@ export function createDocumentSheetView({
       const removeBtn = el("button", {
         type: "button",
         className: "paper-section-btn is-danger",
-        text: "×",
+        icon: ["close", 11],
         title: "Eliminar sección",
         "aria-label": `Eliminar ${section.label || "sección"}`,
         onClick: () => deleteSection(index),

@@ -98,6 +98,14 @@
   --radius-lg: 10px;
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.12);
+  /* Type scale (theme-independent). Clinical data (dates, RUN, age, diagnoses) never goes
+     below --fs-xs. --fs-2xs is reserved for chips, badges and uppercase micro-labels and
+     always ships with font-weight >= 600 (enforced in tests/visual-system.test.mjs). */
+  --fs-2xs: 10px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 14px;
 }
 
 /* Clinical Dark Theme (manual `data-theme="dark"` or system `data-theme="auto"`) */
@@ -330,7 +338,7 @@
 
 /* Comfortable reading density for large box monitors */
 :root[data-density="comfortable"] body {
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.48;
 }
 
@@ -379,7 +387,7 @@ body {
   width: 100%;
   overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   color: var(--slate-800);
   background: var(--slate-50);
@@ -388,6 +396,36 @@ body {
 
 .hidden {
   display: none !important;
+}
+
+/* Stroke icons (ui/icons.js). Zero-specificity defaults: any host rule overrides them. */
+svg[data-icon-name] {
+  flex-shrink: 0;
+  vertical-align: -0.14em;
+}
+
+:where([data-icon]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:where(:has(> .icon-label-text):not([hidden])) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+:where(button:has(> .icon-label-text)) {
+  justify-content: center;
+}
+
+:where(div:has(> .icon-label-text):not([hidden]), p:has(> .icon-label-text):not([hidden])) {
+  display: flex;
+}
+
+:where(.icon-label-text) {
+  min-width: 0;
 }
 
 /* Consistent keyboard-only focus ring across buttons, links, and interactive controls */

@@ -229,7 +229,7 @@ export function createAnamnesisEditorModal({
         type: "button",
         title: "Volver a la vista anterior (Esc)",
         "aria-label": "Volver desde editor de anamnesis",
-        text: "← Volver",
+        iconText: ["arrowLeft", "Volver"],
         onClick: () => close(),
       }),
       el("div", { className: "order-modal-title-wrap" }, [
@@ -270,7 +270,7 @@ export function createAnamnesisEditorModal({
           disabled: loading || saving,
           dataset: { anamAction: "reload" },
           title: "Recargar texto actual y token TimeStamp desde Eloísa",
-          text: "↻ Recargar",
+          iconText: ["refresh", "Recargar", 11],
           onClick: () => loadLiveAttention(),
         }),
       ])
@@ -293,7 +293,7 @@ export function createAnamnesisEditorModal({
             className: "ai-mini-btn",
             type: "button",
             dataset: { anamAction: "copy-unsaved" },
-            text: "📋 Copiar mi borrador",
+            iconText: ["copy", "Copiar mi borrador"],
             onClick: async () => {
               const combined = [
                 motivoDraft.trim() ? `Motivo de consulta: ${motivoDraft.trim()}` : "",
@@ -309,7 +309,7 @@ export function createAnamnesisEditorModal({
             className: "ai-mini-btn",
             type: "button",
             dataset: { anamAction: "reload-conflict" },
-            text: "↻ Recargar versión actual de Eloísa",
+            iconText: ["refresh", "Recargar versión actual de Eloísa", 11],
             onClick: () => loadLiveAttention(),
           })
         );
@@ -336,7 +336,7 @@ export function createAnamnesisEditorModal({
         el("div", {
           className: "ai-status-msg ok",
           dataset: { anamStatus: "saved" },
-          text: `✓ ${savedNotice}`,
+          iconText: ["check", savedNotice],
         })
       );
     }
@@ -355,7 +355,7 @@ export function createAnamnesisEditorModal({
             [
               el("div", {
                 className: "anam-draft-title",
-                text: `✨ Borrador recibido de ${draftSourceLabel || "Asistente IA"} (Eloísa ya tiene texto guardado)`,
+                iconText: ["spark", `Borrador recibido de ${draftSourceLabel || "Asistente IA"} (Eloísa ya tiene texto guardado)`],
               }),
               el("div", { className: "anam-draft-preview", text: previewText }),
               el("div", { className: "anam-inline-actions" }, [
@@ -363,7 +363,7 @@ export function createAnamnesisEditorModal({
                   className: "ai-mini-btn",
                   type: "button",
                   dataset: { anamAction: "draft-append" },
-                  text: "➕ Agregar al final",
+                  iconText: ["plus", "Agregar al final", 11],
                   onClick: () => {
                     historiaDraft = clinical.mergeDraftIntoAnamnesis(
                       historiaDraft,
@@ -378,7 +378,7 @@ export function createAnamnesisEditorModal({
                   className: "ai-mini-btn",
                   type: "button",
                   dataset: { anamAction: "draft-replace" },
-                  text: "⇄ Reemplazar texto",
+                  iconText: ["swap", "Reemplazar texto", 11],
                   onClick: () => {
                     historiaDraft = clinical.mergeDraftIntoAnamnesis(
                       historiaDraft,
@@ -407,13 +407,13 @@ export function createAnamnesisEditorModal({
         bodyNodes.push(
           el("div", { className: "anam-draft-applied", dataset: { anamDraftBanner: "applied" } }, [
             el("span", {
-              text: `✨ Borrador de ${draftSourceLabel || "Asistente IA"} precargado (revisa y edita antes de guardar).`,
+              iconText: ["spark", `Borrador de ${draftSourceLabel || "Asistente IA"} precargado (revisa y edita antes de guardar).`],
             }),
             el("button", {
               className: "ai-mini-btn",
               type: "button",
               dataset: { anamAction: "draft-undo" },
-              text: "↶ Deshacer",
+              iconText: ["undo", "Deshacer", 11],
               onClick: () => {
                 historiaDraft = String(liveRecord?.historiaEnfermedad || "");
                 autoAppliedFromAi = false;

@@ -5,6 +5,7 @@
  */
 import * as C from "./lib/clinical/index.js";
 import { el, debounce, copyTextToClipboard, svgIcon } from "./ui/dom.js";
+import { hydrateIconSlots, setIconSlot } from "./ui/icons.js";
 import {
   callEloisaBridge,
   openOrFocusEloisaTab,
@@ -155,6 +156,9 @@ const dom = {
   btnPdfClose: $("btnPdfClose"),
 };
 
+// Static sidepanel.html icons are declared as `data-icon` slots (single source: ui/icons.js)
+hydrateIconSlots(document);
+
 function syncPrivacyModeUI() {
   const enabled = Boolean(state.privacyMode);
   if (dom.app) dom.app.classList.toggle("is-privacy-mode", enabled);
@@ -280,7 +284,15 @@ function syncHistorySummaryBadge() {
   const ctx = state.patientContext || state.patientAttentions[0] || null;
   const extras = patientExtras.getCached(ctx);
   const count = extras?.attachments?.length || 0;
-  dom.btnHistorySummary.textContent = count > 0 ? `Resumen · 📎${count}` : "Resumen";
+  if (count > 0) {
+    dom.btnHistorySummary.replaceChildren(
+      el("span", { className: "icon-label-text", text: "Resumen ·" }),
+      svgIcon("paperclip", 10),
+      el("span", { text: String(count) })
+    );
+  } else {
+    dom.btnHistorySummary.textContent = "Resumen";
+  }
   dom.btnHistorySummary.title =
     count > 0
       ? `Resumen longitudinal del paciente · ${count} adjunto${count === 1 ? "" : "s"} externo${count === 1 ? "" : "s"}`
@@ -627,11 +639,15 @@ function updateHeaderUI() {
   dom.btnToggleExpand.classList.toggle("hidden", isTimeline);
   dom.btnToggleExpand.setAttribute("aria-pressed", String(state.readerExpanded));
   if (dom.expandGlyph) {
-    dom.expandGlyph.textContent = state.readerExpanded ? "⤡" : "⤢";
+    dom.expandGlyph.replaceChildren(svgIcon(state.readerExpanded ? "collapse" : "expand", 12));
   }
   dom.btnToggleExpand.title = state.readerExpanded
     ? "Volver a vista dividida"
     : "Ampliar visor clínico a pantalla completa";
+  dom.btnToggleExpand.setAttribute(
+    "aria-label",
+    state.readerExpanded ? "Volver a vista dividida" : "Ampliar visor clínico"
+  );
 
   const ap = state.activePatientOnScreen;
   const pinnedAtt = state.pinnedId ? store.findAttentionById(state.pinnedId) : null;
@@ -752,6 +768,7 @@ const sessionController = createSessionController({
     modalRegistry.clearExternalCaches();
   },
   showToast,
+  setGateIcon: (node, iconName) => setIconSlot(node, iconName, 28),
 });
 
 function showWorkspace() {

@@ -126,17 +126,14 @@ export function createRxTextModal({
 
     // Header
     const header = el("div", { className: "rx-text-head" }, [
-      el(
-        "button",
-        {
-          className: "rx-text-back-btn",
-          type: "button",
-          dataset: { rxAction: "close" },
-          title: "Volver (Esc)",
-          onClick: close,
-        },
-        [el("span", { text: "← Volver" })]
-      ),
+      el("button", {
+        className: "rx-text-back-btn",
+        type: "button",
+        dataset: { rxAction: "close" },
+        title: "Volver (Esc)",
+        onClick: close,
+        iconText: ["arrowLeft", "Volver"],
+      }),
       el("div", { className: "rx-text-title-wrap" }, [
         el("div", { className: "rx-text-title", text: "Receta en texto" }),
         el("div", {
