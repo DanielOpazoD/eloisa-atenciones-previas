@@ -150,6 +150,7 @@ export function createDataLoader({
     }
 
     const promise = (async () => {
+      /** @type {any} */
       let promoted = null;
       try {
         store.setDetailLoadingState(att.id, { loading: true, error: "" });
