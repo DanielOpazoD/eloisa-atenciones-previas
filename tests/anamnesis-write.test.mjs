@@ -534,3 +534,150 @@ test("SAVE_ANAMNESIS rejects malformed records instead of assuming an open, own 
     "no PUT may reach Eloísa for a rejected record"
   );
 });
+
+test("anamnesis-editor-modal covers rejection, auto-applied AI draft undo, replace/dismiss, Ctrl+S, validation, and error/session branches", async () => {
+  const env = installFakeDom();
+  try {
+    const session = { loggedIn: true, fnpId: 100001, nodeId: 5576, doctorName: "Dr. Prueba" };
+    const closedAtt = clinical.normalizeAttention({
+      Id: 500200,
+      IdCita: 700200,
+      Fecha: "20261204 103000",
+      RutPaciente: "111111111",
+      NombreCompleto: "Paciente Cerrado",
+      EstadoAtencion: 2,
+      FuncionariosPrestadores: [{ Id: 100001, NombreCompleto: "Dr. Prueba" }],
+    });
+    const openAtt = clinical.normalizeAttention({
+      Id: 500201,
+      IdCita: 700201,
+      Fecha: "20261204 103000",
+      RutPaciente: "111111111",
+      NombreCompleto: "Paciente Abierto",
+      EstadoAtencion: 1,
+      FuncionariosPrestadores: [{ Id: 100001, NombreCompleto: "Dr. Prueba" }],
+    });
+
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const toasts = [];
+    const lost = [];
+    let fetchMode = "empty-historia";
+    let saveMode = "ok";
+    let saveCalls = 0;
+
+    const editor = createAnamnesisEditorModal({
+      modalEl,
+      clinical,
+      showToast: (m) => toasts.push(m),
+      onSessionLost: (m) => lost.push(m),
+      callBridge: async (msg) => {
+        if (msg.action === clinical.ACTIONS.FETCH_OPEN_ATTENTION_FOR_EDIT) {
+          if (fetchMode === "abort") return { ok: false, code: "ABORTED" };
+          if (fetchMode === "session") return { ok: false, code: "SESSION_EXPIRED", error: "Sesión expirada" };
+          if (fetchMode === "error") return { ok: false, code: "API_ERROR", error: "Error de carga" };
+          if (fetchMode === "throw") throw new Error("fetch boom");
+          const raw = makeRawOpenAtencion();
+          if (fetchMode === "empty-historia") {
+            raw.Anamnesis = { MotivoConsulta: "", HistoriaEnfermedad: "" };
+          }
+          return {
+            ok: true,
+            record: clinical.extractEditableOpenAttention([raw], session).record,
+          };
+        }
+        if (msg.action === clinical.ACTIONS.SAVE_ANAMNESIS) {
+          saveCalls += 1;
+          if (saveMode === "session") return { ok: false, code: "SESSION_EXPIRED", error: "Sesión expirada al guardar" };
+          if (saveMode === "error") return { ok: false, code: "API_ERROR", error: "Error 500 al guardar" };
+          if (saveMode === "throw") throw new Error("save boom");
+          return { ok: true, record: null }; // exercises fallback liveRecord spread
+        }
+        return { ok: false };
+      },
+    });
+
+    // 1. Closed encounter rejected before opening
+    assert.equal(await editor.open(closedAtt, session), false);
+    assert.equal(editor.isOpen(), false);
+    assert.equal(toasts.length, 1);
+
+    // 2. Empty Eloísa historia + AI draft -> auto-applied banner + undo restores empty + empty save validation
+    await editor.open(openAtt, session, { draftText: "Borrador IA inicial" });
+    assert.ok(modalEl.querySelector('[data-anam-draft-banner="applied"]'));
+    assert.equal(modalEl.querySelector('[data-anam-input="historia"]').value, "Borrador IA inicial");
+
+    modalEl.querySelector('[data-anam-action="draft-undo"]').dispatch("click");
+    assert.equal(modalEl.querySelector('[data-anam-input="historia"]').value, "");
+
+    // Empty motivo & historia blocked from saving
+    modalEl.querySelector('[data-anam-action="save"]').dispatch("click");
+    assert.equal(saveCalls, 0);
+    assert.ok(modalEl.querySelector('[data-anam-error="generic"]'));
+
+    // Typing into motivo & historia + Ctrl+S triggers save
+    const motivoEl = modalEl.querySelector('[data-anam-input="motivo"]');
+    motivoEl.value = "Control HTA";
+    motivoEl.dispatch("input", { target: motivoEl });
+    const histEl = modalEl.querySelector('[data-anam-input="historia"]');
+    histEl.value = "Evolución redactada";
+    histEl.dispatch("input", { target: histEl });
+    let prevented = false;
+    histEl.dispatch("keydown", { ctrlKey: true, key: "s", preventDefault: () => { prevented = true; } });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(prevented, true);
+    assert.equal(saveCalls, 1);
+
+    // Save error & throw & session lost
+    saveMode = "error";
+    modalEl.querySelector('[data-anam-action="save"]').dispatch("click");
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(modalEl.querySelector('[data-anam-error="generic"]'));
+
+    saveMode = "throw";
+    modalEl.querySelector('[data-anam-action="save"]').dispatch("click");
+    await new Promise((r) => setTimeout(r, 15));
+    assert.match(collectText(modalEl), /save boom/);
+
+    saveMode = "session";
+    modalEl.querySelector('[data-anam-action="save"]').dispatch("click");
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(editor.isOpen(), false);
+    assert.equal(lost.length, 1);
+
+    // 3. Pending long AI draft (>260 chars): replace & dismiss + cancel button
+    fetchMode = "existing";
+    const longDraft = "Evolución clínica detallada ".repeat(14);
+    await editor.open(openAtt, session, { draftText: longDraft });
+    assert.ok(modalEl.querySelector('[data-anam-draft-banner="pending"]'));
+    modalEl.querySelector('[data-anam-action="draft-replace"]').dispatch("click");
+    assert.ok(modalEl.querySelector('[data-anam-input="historia"]').value.startsWith("Evolución clínica"));
+    assert.equal(collectText(modalEl.querySelector('[data-anam-action="cancel"]')), "Descartar");
+
+    await editor.open(openAtt, session, { draftText: "Otro borrador" });
+    modalEl.querySelector('[data-anam-action="draft-dismiss"]').dispatch("click");
+    assert.equal(modalEl.querySelector('[data-anam-draft-banner="pending"]'), null);
+    modalEl.querySelector('[data-anam-action="cancel"]').dispatch("click");
+    assert.equal(editor.isOpen(), false);
+
+    // 4. Load failure paths: abort, generic error, throw, session lost
+    fetchMode = "abort";
+    await editor.open(openAtt, session);
+    assert.equal(modalEl.querySelector('[data-anam-error="generic"]'), null);
+
+    fetchMode = "error";
+    await editor.open(openAtt, session);
+    assert.ok(modalEl.querySelector('[data-anam-error="generic"]'));
+
+    fetchMode = "throw";
+    await editor.open(openAtt, session);
+    assert.match(collectText(modalEl), /fetch boom/);
+
+    fetchMode = "session";
+    await editor.open(openAtt, session);
+    assert.equal(editor.isOpen(), false);
+    assert.equal(lost.length, 2);
+  } finally {
+    env.restore();
+  }
+});

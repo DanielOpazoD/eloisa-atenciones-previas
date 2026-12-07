@@ -754,3 +754,441 @@ test("fetchSilentRayenGet delegates to rayenFetch (retries 503 and stays fail-so
   assert.equal(res.appointments.length, 1);
   assert.equal(res.appointments[0].IdCita, 8801);
 });
+
+test("rayen-action-handlers covers scheduled enrichment/strict failure, detail edge cases, batch resolve, hydration, and history errors", async () => {
+  // 1. FETCH_SCHEDULED_APPOINTMENTS enriches missing RUT via inscripcion/usuarioAps & fails cleanly when strict
+  let enrichCalled = false;
+  const schedBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.includes("ListaPacientesCitados")) {
+        return makeJsonResponse(200, [
+          { IdCita: 7001, FechaHora: "20261206 090000", IdUsuarioAps: 5501, UsuarioAps: { Id: 5501, Nombres: "Ana" } },
+          { IdCita: 7002, FechaHora: "20261206 100000", IdUsuarioAps: 5502, RutUsuarioAps: "222222222" },
+        ]);
+      }
+      if (u.includes("inscripcion/usuarioAps/ids=")) {
+        enrichCalled = true;
+        return makeJsonResponse(200, [{ Id: 5501, Rut: "111111111", FechaDeNacimiento: "19850101" }]);
+      }
+      return makeJsonResponse(200, []);
+    },
+  });
+  const schedOk = await schedBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_SCHEDULED_APPOINTMENTS,
+    fromDate: "20261206 000000",
+    toDate: "20261206 235959",
+  });
+  assert.equal(schedOk.ok, true);
+  assert.equal(enrichCalled, true);
+  assert.equal(schedOk.appointments[0].UsuarioAps.Rut, "111111111");
+
+  const schedFailBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async () => makeJsonResponse(500, { Message: "Down" }),
+  });
+  const schedFail = await schedFailBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_SCHEDULED_APPOINTMENTS,
+    fromDate: "20261206 000000",
+    toDate: "20261206 235959",
+  });
+  assert.equal(schedFail.ok, false);
+  assert.equal(schedFail.code, Contracts.ERROR_CODES.API_ERROR);
+
+  // 2. FETCH_ATTENTION_DETAIL: match by IdCita when detail fails, and propagate SESSION_EXPIRED from either leg
+  const detailFallbackBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url) => {
+      if (String(url).includes("HistorialAtencionDetalle")) return makeJsonResponse(404, { Message: "Missing" });
+      return makeJsonResponse(200, [{ Id: 999, IdCita: 888, Recetas: [{ Id: 1 }] }]);
+    },
+  });
+  const detByCita = await detailFallbackBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_ATTENTION_DETAIL,
+    attentionId: 123,
+    idCita: 888,
+    idUsuario: 777,
+    fechaRaw: "20261203 100000",
+  });
+  assert.equal(detByCita.ok, true);
+  assert.equal(detByCita.detail, null);
+  assert.equal(detByCita.fullAttention.IdCita, 888);
+
+  const detailExpBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url) => {
+      if (String(url).includes("HistorialAtencionDetalle")) return makeJsonResponse(200, {});
+      return makeJsonResponse(401, { Message: "Expired" });
+    },
+  });
+  const detExp = await detailExpBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_ATTENTION_DETAIL,
+    attentionId: 123,
+    idCita: 888,
+    idUsuario: 777,
+    fechaRaw: "20261203 100000",
+  });
+  assert.equal(detExp.ok, false);
+  assert.equal(detExp.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
+
+  // 3. BATCH_RESOLVE_USER_IDS: 401 aborts immediately; 404 skips chunk gracefully
+  const batchExp = await createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async () => makeJsonResponse(401, {}),
+  }).handleAction({ action: Contracts.ACTIONS.BATCH_RESOLVE_USER_IDS, items: [{ idCita: 10 }] });
+  assert.equal(batchExp.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
+
+  const batchSkip = await createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async () => makeJsonResponse(404, {}),
+  }).handleAction({ action: Contracts.ACTIONS.BATCH_RESOLVE_USER_IDS, items: [{ idCita: 10 }] });
+  assert.equal(batchSkip.ok, true);
+  assert.deepEqual(batchSkip.byCitaId, {});
+
+  // 4. HYDRATE_PATIENT_ATTENTIONS: unresolved userId, day-window fallback, and API error
+  let hydrateBody = null;
+  const hydBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (_u, init) => {
+      hydrateBody = JSON.parse(init.body);
+      if (hydrateBody.IdUsuario === 999) return makeJsonResponse(500, { Message: "Err" });
+      return makeJsonResponse(200, [{ Id: 41 }]);
+    },
+  });
+  const hydZero = await hydBridge.handleAction({ action: Contracts.ACTIONS.HYDRATE_PATIENT_ATTENTIONS });
+  assert.equal(hydZero.ok, true);
+  assert.equal(hydZero.idUsuario, 0);
+
+  const hydWin = await hydBridge.handleAction({
+    action: Contracts.ACTIONS.HYDRATE_PATIENT_ATTENTIONS,
+    idUsuario: 777,
+    fechaRaw: "20261203 100000",
+  });
+  assert.equal(hydWin.ok, true);
+  assert.equal(hydrateBody.FechaInicio, "20261202 000000");
+
+  const hydErr = await hydBridge.handleAction({
+    action: Contracts.ACTIONS.HYDRATE_PATIENT_ATTENTIONS,
+    idUsuario: 999,
+    fromDate: "20261201 000000",
+    toDate: "20261203 235959",
+  });
+  assert.equal(hydErr.ok, false);
+
+  // 5. FETCH_PATIENT_HISTORY: unresolved userId & non-400 failure
+  const histUnresolved = await hydBridge.handleAction({ action: Contracts.ACTIONS.FETCH_PATIENT_HISTORY });
+  assert.equal(histUnresolved.ok, false);
+  assert.equal(histUnresolved.code, Contracts.ERROR_CODES.USER_ID_NOT_FOUND);
+
+  const histErr = await hydBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PATIENT_HISTORY,
+    idUsuario: 999,
+    fromDate: "20261201 000000",
+    toDate: "20261203 235959",
+  });
+  assert.equal(histErr.ok, false);
+});
+
+test("rayen-action-handlers covers RUT lookup, previous recipes/diagnoses/meds brief, profile+attachments, and attachment URL resolution", async () => {
+  // 1. LOOKUP_PATIENT_BY_RUT: invalid, nodeId -> 0 fallback, 500 error, not-found, 401
+  const lookupCalls = [];
+  const lookupBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      lookupCalls.push(u);
+      if (u.includes("/111111111/5576")) return makeJsonResponse(404, {});
+      if (u.includes("/111111111/0")) return makeJsonResponse(200, { Id: 810, Rut: "111111111", NombreCompleto: "Paciente Fallback" });
+      if (u.includes("/222222222/")) return makeJsonResponse(500, { Message: "Server error" });
+      if (u.includes("/333333333/")) return makeJsonResponse(401, { Message: "Unauthorized" });
+      return makeJsonResponse(200, null);
+    },
+  });
+
+  const lInvalid = await lookupBridge.handleAction({ action: Contracts.ACTIONS.LOOKUP_PATIENT_BY_RUT, rutRaw: "123" });
+  assert.equal(lInvalid.ok, false);
+  assert.equal(lInvalid.code, Contracts.ERROR_CODES.USER_ID_NOT_FOUND);
+
+  const lOk = await lookupBridge.handleAction({ action: Contracts.ACTIONS.LOOKUP_PATIENT_BY_RUT, rutRaw: "11.111.111-1" });
+  assert.equal(lOk.ok, true);
+  assert.equal(lOk.patient.idUsuario, 810);
+
+  const l500 = await lookupBridge.handleAction({ action: Contracts.ACTIONS.LOOKUP_PATIENT_BY_RUT, rutRaw: "222222222" });
+  assert.equal(l500.ok, false);
+  assert.equal(l500.status, 500);
+
+  const l401 = await lookupBridge.handleAction({ action: Contracts.ACTIONS.LOOKUP_PATIENT_BY_RUT, rutRaw: "333333333" });
+  assert.equal(l401.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
+
+  const lMiss = await lookupBridge.handleAction({ action: Contracts.ACTIONS.LOOKUP_PATIENT_BY_RUT, rutRaw: "444444444" });
+  assert.equal(lMiss.ok, false);
+  assert.equal(lMiss.code, Contracts.ERROR_CODES.USER_ID_NOT_FOUND);
+
+  // 2. Previous recipes, active meds brief, previous diagnoses (with 400 span fallback + name resolution via agenda & recent)
+  let spanAttempts = 0;
+  const clinBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url, init) => {
+      const u = String(url);
+      if (u.includes("ListaPacientesCitados")) {
+        return makeJsonResponse(200, [
+          { IdCita: 1, IdUsuarioAps: 901, UsuarioAps: { Id: 901, Rut: "151112223", NombreFormateado: "Elena Soto Perez" } },
+          { IdCita: 2, IdUsuarioAps: 902, UsuarioAps: { Id: 902, Rut: "152223334", NombreFormateado: "Carlos Diaz A" } },
+          { IdCita: 3, IdUsuarioAps: 903, UsuarioAps: { Id: 903, Rut: "153334445", NombreFormateado: "Carlos Diaz B" } },
+        ]);
+      }
+      if (u.includes("FarmacoEnUso")) {
+        return makeJsonResponse(200, [
+          { IdReceta: 601, FechaReceta: "20261201 100000", Descripcion: "Losartán 50 mg", Posologia: "1 cada 12h" },
+        ]);
+      }
+      if (u.includes("HistorialAtencion")) {
+        const body = JSON.parse(init.body);
+        if (!body.IdUsuario) {
+          // 30d recent encounters for name fallback
+          return makeJsonResponse(200, [
+            { Id: 10, IdUsuarioAps: 904, RutPaciente: "154445556", NombreCompleto: "Maria Vega Lopez" },
+          ]);
+        }
+        spanAttempts += 1;
+        if (spanAttempts === 1) {
+          return makeJsonResponse(400, { Message: "Rango supera los 100 días" });
+        }
+        return makeJsonResponse(200, [
+          {
+            Id: 88,
+            Fecha: "20261201 100000",
+            NombreCompleto: "Elena Soto Perez",
+            RutPaciente: "151112223",
+            Recetas: [{ Id: 602, FechaGeneracion: "20261201 100000" }],
+            Diagnosticos: [{ Codigo: "I10", Descripcion: "Hipertensión esencial", Principal: true }],
+          },
+        ]);
+      }
+      if (u.includes("Farmacia/Receta/id=")) {
+        if (u.includes("id=602")) {
+          return makeJsonResponse(200, [
+            {
+              Id: 602,
+              FechaGeneracion: "20261201 100000",
+              Prescripciones: [{ DescripcionArticulo: "Enalapril 10 mg", Posologia: "1 c/12h" }],
+            },
+          ]);
+        }
+        return makeJsonResponse(200, {
+          Resultado: [
+            {
+              Id: 601,
+              FechaGeneracion: "20261201 100000",
+              Prescripciones: [{ DescripcionArticulo: "Losartán 50 mg", Posologia: "1 comp c/12h", Suspendido: false }],
+            },
+          ],
+        });
+      }
+      if (u.includes("UsuarioApsRut/159998887/")) {
+        return makeJsonResponse(200, { Id: 909, Rut: "159998887", NombreCompleto: "Paciente Por Rut" });
+      }
+      if (u.includes("UsuarioApsRut/150004011/")) {
+        return makeJsonResponse(401, { Message: "Expired" });
+      }
+      return makeJsonResponse(200, []);
+    },
+  });
+
+  // GET_ACTIVE_PATIENT
+  const activePat = await clinBridge.handleAction({ action: Contracts.ACTIONS.GET_ACTIVE_PATIENT });
+  assert.equal(activePat.ok, true);
+  assert.ok(Array.isArray(activePat.scheduledAppointments));
+
+  // Unidentified patient fails closed for both recipes and diagnoses
+  const noPatRx = await clinBridge.handleAction({ action: Contracts.ACTIONS.FETCH_PREVIOUS_RECIPES_FOR_PATIENT });
+  assert.equal(noPatRx.code, Contracts.ERROR_CODES.USER_ID_NOT_FOUND);
+  const noPatDx = await clinBridge.handleAction({ action: Contracts.ACTIONS.FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT });
+  assert.equal(noPatDx.code, Contracts.ERROR_CODES.USER_ID_NOT_FOUND);
+
+  // Ambiguous name ("Carlos Diaz") fails closed instead of guessing
+  const ambig = await clinBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT,
+    patientName: "Carlos Diaz",
+  });
+  assert.equal(ambig.code, Contracts.ERROR_CODES.USER_ID_NOT_FOUND);
+
+  // Name match via today's agenda -> triggers 400 chunked span + recipe hydration + active meds brief
+  const brief = await clinBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_ACTIVE_MEDS_BRIEF,
+    patientName: "Elena Soto",
+  });
+  assert.equal(brief.ok, true);
+  assert.equal(brief.idUsuario, 901);
+  assert.ok(brief.activeCount >= 1);
+
+  // Direct idUsuario without name/rut backfills patientName & rutRaw from rawAttentions[0]
+  const rxBackfill = await clinBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PREVIOUS_RECIPES_FOR_PATIENT,
+    idUsuario: 901,
+  });
+  assert.equal(rxBackfill.ok, true);
+  assert.equal(rxBackfill.patientName, "Elena Soto Perez");
+  assert.equal(rxBackfill.rutRaw, "151112223");
+
+  // Resolve identity by rutRaw (success & 401 session expired)
+  const dxByRut = await clinBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT,
+    rutRaw: "15.999.888-7",
+  });
+  assert.equal(dxByRut.ok, true);
+  assert.equal(dxByRut.idUsuario, 909);
+
+  const dxByRutExp = await clinBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT,
+    rutRaw: "15.000.401-1",
+  });
+  assert.equal(dxByRutExp.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
+
+  // Name match via 30d recent encounters -> loads previous diagnoses; direct idUsuario backfills name/rut
+  const dx = await clinBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT,
+    patientName: "Maria Vega",
+  });
+  assert.equal(dx.ok, true);
+  assert.equal(dx.idUsuario, 904);
+  assert.ok(dx.diagnoses.length >= 1);
+
+  const dxBackfill = await clinBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT,
+    idUsuario: 901,
+  });
+  assert.equal(dxBackfill.ok, true);
+  assert.equal(dxBackfill.patientName, "Elena Soto Perez");
+  assert.equal(dxBackfill.rutRaw, "151112223");
+
+  // Span failure branches: 401 on first call, 401 on chunk fallback, non-400 soft-empty, detailRes 401
+  const spanExpBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async () => makeJsonResponse(401, { Message: "Expired" }),
+  });
+  const rxSpanExp = await spanExpBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PREVIOUS_RECIPES_FOR_PATIENT,
+    idUsuario: 901,
+  });
+  assert.equal(rxSpanExp.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
+
+  const detDetailExp = await spanExpBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_ATTENTION_DETAIL,
+    attentionId: 123,
+    idCita: 888,
+    idUsuario: 777,
+    skipFullHydrate: true,
+  });
+  assert.equal(detDetailExp.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
+
+  let chunkExpCount = 0;
+  const spanChunkExpBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async () => {
+      chunkExpCount += 1;
+      if (chunkExpCount === 1) return makeJsonResponse(400, { Message: "Rango supera 100 días" });
+      return makeJsonResponse(401, { Message: "Expired mid chunk" });
+    },
+  });
+  const dxChunkExp = await spanChunkExpBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT,
+    idUsuario: 901,
+  });
+  assert.equal(dxChunkExp.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
+
+  const spanSoftEmpty = await createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async () => makeJsonResponse(404, { Message: "None" }),
+  }).handleAction({
+    action: Contracts.ACTIONS.FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT,
+    idUsuario: 901,
+  });
+  assert.equal(spanSoftEmpty.ok, true);
+  assert.deepEqual(spanSoftEmpty.diagnoses, []);
+
+  // 3. FETCH_PATIENT_PROFILE_AND_ATTACHMENTS & RESOLVE_ATTACHMENT_URL
+  const profileBridge = createContentBridge({
+    contracts: Contracts,
+    storage: makeSessionStorage(true),
+    doc: null,
+    origin: "https://clinicohangaroa.eloisa.cl",
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.includes("inscripcion/usuarioAps/ids=401")) return makeJsonResponse(401, {});
+      if (u.includes("inscripcion/usuarioAps/ids=")) return makeJsonResponse(200, [{ Id: 500, Prevision: "FONASA" }]);
+      if (u.includes("GestorDocumento")) return makeJsonResponse(200, [{ Id: 1, PathAzure: "a/b.pdf" }]);
+      if (u.includes("FarmacoEnUso")) return makeJsonResponse(200, [{ Id: 2, Descripcion: "Metformina" }]);
+      if (u.includes("TokenGestorDocumento/500/")) return makeJsonResponse(200, { connection: "", sas: "" });
+      if (u.includes("FichaClinica/Atencion/")) return makeJsonResponse(200, [{ Id: 77, IdCita: 770, IdUsuarioAps: 500 }]);
+      return makeJsonResponse(200, {});
+    },
+  });
+
+  const pUnres = await profileBridge.handleAction({ action: Contracts.ACTIONS.FETCH_PATIENT_PROFILE_AND_ATTACHMENTS });
+  assert.equal(pUnres.code, Contracts.ERROR_CODES.USER_ID_NOT_FOUND);
+
+  const pExp = await profileBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PATIENT_PROFILE_AND_ATTACHMENTS,
+    idUsuario: 401,
+  });
+  assert.equal(pExp.code, Contracts.ERROR_CODES.SESSION_EXPIRED);
+
+  const pOk = await profileBridge.handleAction({
+    action: Contracts.ACTIONS.FETCH_PATIENT_PROFILE_AND_ATTACHMENTS,
+    idUsuario: 500,
+  });
+  assert.equal(pOk.ok, true);
+  assert.equal(pOk.userAps.Prevision, "FONASA");
+  assert.equal(pOk.attachments.length, 1);
+  assert.equal(pOk.farmacosEnUso.length, 1);
+
+  const rMissing = await profileBridge.handleAction({ action: Contracts.ACTIONS.RESOLVE_ATTACHMENT_URL });
+  assert.equal(rMissing.code, Contracts.ERROR_CODES.INVALID_DOC);
+
+  const rBadUrl = await profileBridge.handleAction({
+    action: Contracts.ACTIONS.RESOLVE_ATTACHMENT_URL,
+    idCita: 770,
+    pathAzure: "docs/file.pdf",
+  });
+  assert.equal(rBadUrl.code, Contracts.ERROR_CODES.INVALID_DOC);
+});

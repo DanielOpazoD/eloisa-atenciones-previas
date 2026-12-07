@@ -683,3 +683,329 @@ test("ui/syslab-modal handles onboarding config, search, details copy, 2-order c
     env.restore();
   }
 });
+
+test("lib/syslab transport handles config validation, HTTP 503/500, malformed JSON, timeouts, batch errors, and PDF guards", async () => {
+  // Base URL, origin pattern, RUT & orderKey edge cases
+  assert.equal(Syslab.normalizeSyslabBaseUrl(""), null);
+  assert.equal(Syslab.normalizeSyslabBaseUrl("not a url"), null);
+  assert.equal(
+    Syslab.normalizeSyslabBaseUrl("https://bridge.example.org/syslab/"),
+    "https://bridge.example.org/syslab"
+  );
+  assert.equal(Syslab.getSyslabOriginPattern("http://insecure.example.org"), null);
+  assert.equal(Syslab.validateSyslabToken("").ok, false);
+  assert.equal(Syslab.extractRutBodyForSyslab(""), "");
+  assert.equal(Syslab.extractRutBodyForSyslab("abc"), "");
+  assert.equal(Syslab.normalizeSyslabRutBody(""), "");
+  assert.equal(Syslab.normalizeSyslabRutBody("1234-5"), "");
+  assert.equal(Syslab.normalizeSyslabRutBody("1234K"), "");
+  assert.equal(Syslab.orderKey({ id: "ord-fallback" }), "ord-fallback");
+
+  // Preflight validation via shared validateTransportArgs
+  const noFetch = await Syslab.checkSyslabHealth({ fetchImpl: null, token: TEST_TOKEN });
+  assert.equal(noFetch.ok, false);
+  assert.equal(noFetch.code, "SYSLAB_ERROR");
+
+  const badUrl = await Syslab.searchSyslabExams({
+    fetchImpl: async () => makeJsonResponse(200, {}),
+    baseUrl: "http://evil.example.com",
+    token: TEST_TOKEN,
+    rut: "15234567",
+  });
+  assert.equal(badUrl.ok, false);
+  assert.equal(badUrl.code, "SYSLAB_INVALID_CONFIG");
+
+  const badTok = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () => makeJsonResponse(200, {}),
+    token: "short",
+    links: ["tok_1"],
+  });
+  assert.equal(badTok.ok, false);
+  assert.equal(badTok.code, "SYSLAB_INVALID_CONFIG");
+
+  // Health: 503, 500, malformed JSON, empty body (connected: false), AbortError, network throw
+  const h503 = await Syslab.checkSyslabHealth({
+    fetchImpl: async () => makeJsonResponse(503, { error: `Down ${TEST_TOKEN}` }),
+    token: TEST_TOKEN,
+  });
+  assert.equal(h503.ok, false);
+  assert.equal(h503.connected, false);
+  assert.equal(h503.error.includes(TEST_TOKEN), false);
+
+  const h500 = await Syslab.checkSyslabHealth({
+    fetchImpl: async () => makeJsonResponse(500, {}),
+    token: TEST_TOKEN,
+  });
+  assert.equal(h500.ok, false);
+  assert.equal(h500.status, 500);
+
+  const hBadJson = await Syslab.checkSyslabHealth({
+    fetchImpl: async () => makeJsonResponse(200, "{not-json"),
+    token: TEST_TOKEN,
+  });
+  assert.equal(hBadJson.ok, false);
+  assert.match(hBadJson.error, /JSON inválida/);
+
+  const hDisconnected = await Syslab.checkSyslabHealth({
+    fetchImpl: async () => makeJsonResponse(200, ""),
+    token: TEST_TOKEN,
+  });
+  assert.equal(hDisconnected.ok, false);
+  assert.equal(hDisconnected.connected, false);
+
+  const abortErr = Object.assign(new Error("aborted"), { name: "AbortError" });
+  const hAbort = await Syslab.checkSyslabHealth({
+    fetchImpl: async () => {
+      throw abortErr;
+    },
+    token: TEST_TOKEN,
+  });
+  assert.equal(hAbort.ok, false);
+  assert.match(hAbort.error, /Tiempo de espera agotado/);
+
+  const hNet = await Syslab.checkSyslabHealth({
+    fetchImpl: async () => {
+      throw new Error(`ECONNREFUSED ${TEST_TOKEN}`);
+    },
+    token: TEST_TOKEN,
+  });
+  assert.equal(hNet.ok, false);
+  assert.equal(hNet.error.includes(TEST_TOKEN), false);
+
+  // Search: invalid RUT, HTML interstitial, success: false, AbortError, network throw, bad orders filtered
+  const sBadRut = await Syslab.searchSyslabExams({
+    fetchImpl: async () => makeJsonResponse(200, {}),
+    token: TEST_TOKEN,
+    rut: "123",
+  });
+  assert.equal(sBadRut.ok, false);
+
+  const sHtml = await Syslab.searchSyslabExams({
+    fetchImpl: async () => makeJsonResponse(200, "<html>ngrok</html>", "text/html"),
+    token: TEST_TOKEN,
+    rut: "15234567",
+  });
+  assert.equal(sHtml.ok, false);
+  assert.match(sHtml.error, /HTML/);
+
+  const sFail = await Syslab.searchSyslabExams({
+    fetchImpl: async () => makeJsonResponse(200, { success: false, error: "Sin acceso" }),
+    token: TEST_TOKEN,
+    rut: "15234567",
+  });
+  assert.equal(sFail.ok, false);
+  assert.match(sFail.error, /Sin acceso/);
+
+  const sFiltered = await Syslab.searchSyslabExams({
+    fetchImpl: async () =>
+      makeJsonResponse(200, { success: true, data: [null, {}, { id: "o1", link: "l1", exams: null }] }),
+    token: TEST_TOKEN,
+    rut: "15234567",
+  });
+  assert.equal(sFiltered.ok, true);
+  assert.equal(sFiltered.data.length, 1);
+
+  const sAbort = await Syslab.searchSyslabExams({
+    fetchImpl: async () => {
+      throw abortErr;
+    },
+    token: TEST_TOKEN,
+    rut: "15234567",
+  });
+  assert.equal(sAbort.ok, false);
+  assert.match(sAbort.error, /tardó demasiado/);
+
+  const sNet = await Syslab.searchSyslabExams({
+    fetchImpl: async () => {
+      throw new Error("socket reset");
+    },
+    token: TEST_TOKEN,
+    rut: "15234567",
+  });
+  assert.equal(sNet.ok, false);
+
+  // Details: empty links, HTML, 410 expired, 500, success: false, duplicate URL, item.error, AbortError, throw
+  const dEmpty = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () => makeJsonResponse(200, {}),
+    token: TEST_TOKEN,
+    links: ["", "  "],
+  });
+  assert.equal(dEmpty.ok, false);
+
+  const dHtml = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () => makeJsonResponse(200, "<!doctype html><body>err</body>", "text/html"),
+    token: TEST_TOKEN,
+    links: ["tok_1"],
+  });
+  assert.equal(dHtml.ok, false);
+
+  const d410 = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () => makeJsonResponse(410, {}),
+    token: TEST_TOKEN,
+    links: ["tok_1"],
+  });
+  assert.equal(d410.ok, false);
+  assert.equal(d410.status, 410);
+
+  const d500 = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () => makeJsonResponse(500, { error: "Bridge 500" }),
+    token: TEST_TOKEN,
+    links: ["tok_1"],
+  });
+  assert.equal(d500.ok, false);
+  assert.equal(d500.status, 500);
+
+  const dSuccessFalse = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () => makeJsonResponse(200, { success: false }),
+    token: TEST_TOKEN,
+    links: ["tok_1"],
+  });
+  assert.equal(dSuccessFalse.ok, false);
+
+  const dDup = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () =>
+      makeJsonResponse(200, {
+        success: true,
+        data: [
+          { url: "tok_1", findings: [] },
+          { url: "tok_1", findings: [] },
+        ],
+      }),
+    token: TEST_TOKEN,
+    links: ["tok_1"],
+  });
+  assert.equal(dDup.ok, false);
+  assert.match(dDup.error, /inconsistente/);
+
+  const dItemErr = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () =>
+      makeJsonResponse(200, {
+        success: true,
+        data: [null, { url: "tok_1", error: "PDF corrupto en laboratorio" }],
+      }),
+    token: TEST_TOKEN,
+    links: ["tok_1"],
+  });
+  assert.equal(dItemErr.ok, false);
+  assert.match(dItemErr.error, /PDF corrupto/);
+
+  const dNorm = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () =>
+      makeJsonResponse(200, {
+        success: true,
+        data: [
+          {
+            url: "tok_1",
+            findings: [
+              null,
+              { analysis: "", result: "" },
+              { analysis: "VDRL", result: "No reactivo", qualitative: true },
+            ],
+          },
+        ],
+      }),
+    token: TEST_TOKEN,
+    links: ["tok_1"],
+  });
+  assert.equal(dNorm.ok, true);
+  assert.equal(dNorm.data[0].findings.length, 1);
+  assert.equal(dNorm.data[0].findings[0].qualitative, true);
+
+  const dAbort = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () => {
+      throw abortErr;
+    },
+    token: TEST_TOKEN,
+    links: ["tok_1"],
+  });
+  assert.equal(dAbort.ok, false);
+
+  const dNet = await Syslab.fetchSyslabDetails({
+    fetchImpl: async () => {
+      throw new Error("net fail");
+    },
+    token: TEST_TOKEN,
+    links: ["tok_1"],
+  });
+  assert.equal(dNet.ok, false);
+
+  // PDF: empty link, 500, header > 4MiB, body > 4MiB, empty body, non-PDF bytes, AbortError, network throw
+  const pEmptyLink = await Syslab.fetchSyslabPdf({
+    fetchImpl: async () => makePdfResponse(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
+    token: TEST_TOKEN,
+    link: "  ",
+  });
+  assert.equal(pEmptyLink.ok, false);
+
+  const p500 = await Syslab.fetchSyslabPdf({
+    fetchImpl: async () => makeJsonResponse(500, { error: "PDF error" }),
+    token: TEST_TOKEN,
+    link: "tok_1",
+  });
+  assert.equal(p500.ok, false);
+  assert.equal(p500.status, 500);
+
+  const pHeaderTooBig = await Syslab.fetchSyslabPdf({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Map([
+        ["content-type", "application/pdf"],
+        ["content-length", String(Syslab.SYSLAB_MAX_PDF_BYTES + 1)],
+      ]),
+      arrayBuffer: async () => new Uint8Array([0x25, 0x50, 0x44, 0x46]).buffer,
+    }),
+    token: TEST_TOKEN,
+    link: "tok_1",
+  });
+  assert.equal(pHeaderTooBig.ok, false);
+  assert.match(pHeaderTooBig.error, /4 MiB/);
+
+  const pBodyTooBig = await Syslab.fetchSyslabPdf({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Map([["content-type", "application/pdf"]]),
+      arrayBuffer: async () => new Uint8Array(Syslab.SYSLAB_MAX_PDF_BYTES + 1).buffer,
+    }),
+    token: TEST_TOKEN,
+    link: "tok_1",
+  });
+  assert.equal(pBodyTooBig.ok, false);
+  assert.match(pBodyTooBig.error, /4 MiB/);
+
+  const pZero = await Syslab.fetchSyslabPdf({
+    fetchImpl: async () => makePdfResponse(new Uint8Array([])),
+    token: TEST_TOKEN,
+    link: "tok_1",
+  });
+  assert.equal(pZero.ok, false);
+  assert.match(pZero.error, /vacío/);
+
+  const pNotPdf = await Syslab.fetchSyslabPdf({
+    fetchImpl: async () => makePdfResponse(new TextEncoder().encode("plain text"), 200, "text/plain"),
+    token: TEST_TOKEN,
+    link: "tok_1",
+  });
+  assert.equal(pNotPdf.ok, false);
+  assert.match(pNotPdf.error, /PDF válido/);
+
+  const pAbort = await Syslab.fetchSyslabPdf({
+    fetchImpl: async () => {
+      throw abortErr;
+    },
+    token: TEST_TOKEN,
+    link: "tok_1",
+  });
+  assert.equal(pAbort.ok, false);
+
+  const pNet = await Syslab.fetchSyslabPdf({
+    fetchImpl: async () => {
+      throw new Error(`pdf fail ${TEST_TOKEN}`);
+    },
+    token: TEST_TOKEN,
+    link: "tok_1",
+  });
+  assert.equal(pNet.ok, false);
+  assert.equal(pNet.error.includes(TEST_TOKEN), false);
+});
