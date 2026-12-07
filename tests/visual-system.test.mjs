@@ -147,8 +147,23 @@ test("secondary clinical data (date, RUN, age, sub-items, date tags) keeps >= 4.
     // Search highlight (matched RUN / diagnosis) sits on --mark-bg instead of the row surface.
     const hit = contrastRatio(vars.get("--slate-900"), vars.get("--mark-bg"));
     assert.ok(hit >= 4.5, `.search-hit text on --mark-bg (${theme}) is ${hit.toFixed(2)}:1, needs >= 4.5:1`);
+
+    // Active topbar toggle pills (Seguir / Privacidad) must stay WCAG AA in both light and dark.
+    for (const pillBg of ["--topbar-pill-active-bg", "--topbar-pill-active-hover-bg"]) {
+      const pillRatio = contrastRatio(vars.get("--topbar-pill-active-fg"), vars.get(pillBg));
+      assert.ok(
+        pillRatio >= 4.5,
+        `--topbar-pill-active-fg on ${pillBg} (${theme}) is ${pillRatio.toFixed(2)}:1, needs >= 4.5:1`
+      );
+    }
   }
   assert.equal(colorOf(".search-hit"), "var(--slate-900)", "Search highlight must not inherit a lighter text color");
+  for (const pillSelector of ['.follow-toggle-btn[aria-pressed="true"]', '.privacy-toggle-btn[aria-pressed="true"]']) {
+    const rule = rules.find((r) => r.selector.split(",").some((s) => s.trim() === pillSelector));
+    assert.ok(rule, `${pillSelector} must exist`);
+    assert.equal(declaration(rule.body, "color"), "var(--topbar-pill-active-fg)");
+    assert.equal(declaration(rule.body, "background"), "var(--topbar-pill-active-bg)");
+  }
 });
 
 test("icon set: every icon name used by the Side Panel exists in ui/icons.js", () => {

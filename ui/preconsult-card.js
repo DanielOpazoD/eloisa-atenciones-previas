@@ -13,9 +13,17 @@ import { formatDraftStamp } from "./preconsult-modal.js";
 
 /**
  * What the reader shows for an attention (no DOM).
- * @param {{ att: any, draft: any, available: boolean, clinical: any, session: any, nowTs?: number }} input
+ * @param {{ att: any, draft: any, available: boolean, accountConfigured?: boolean, clinical: any, session: any, nowTs?: number }} input
  */
-export function describePreconsultCard({ att, draft, available, clinical, session, nowTs = Date.now() }) {
+export function describePreconsultCard({
+  att,
+  draft,
+  available,
+  accountConfigured = true,
+  clinical,
+  session,
+  nowTs = Date.now(),
+}) {
   if (!att) return { kind: "hidden" };
   if (draft) {
     return {
@@ -25,6 +33,7 @@ export function describePreconsultCard({ att, draft, available, clinical, sessio
     };
   }
   if (!clinical.isPreconsultCandidate(att, nowTs)) return { kind: "hidden" };
+  if (!accountConfigured) return { kind: "hidden" };
   return { kind: "offer", available };
 }
 
@@ -37,6 +46,7 @@ export function describePreconsultCard({ att, draft, available, clinical, sessio
  *   onPrepare: (att: any) => void,
  *   onInsert: (att: any, text: string) => void,
  *   onCopy: (text: string, toast: string) => void,
+ *   isAccountConfigured?: () => boolean,
  *   checkFreshness?: (att: any, draft: any) => Promise<string[]>,
  *   now?: () => number,
  * }} deps
@@ -49,6 +59,7 @@ export function createPreconsultCard({
   onPrepare,
   onInsert,
   onCopy,
+  isAccountConfigured = () => true,
   checkFreshness = async () => [],
   now = () => Date.now(),
 }) {
@@ -80,6 +91,7 @@ export function createPreconsultCard({
       att,
       draft,
       available: drafts.isAvailable(),
+      accountConfigured: Boolean(isAccountConfigured()),
       clinical,
       session: state.session,
       nowTs: now(),

@@ -123,6 +123,20 @@ export function buildActionsMenuWrap(
     }),
   ];
 
+  if (
+    typeof clinical?.isPreconsultCandidate === "function" &&
+    clinical.isPreconsultCandidate(att)
+  ) {
+    items.push(
+      makeActionItem({
+        icon: "edit",
+        label: "Preparar preconsulta",
+        sub: "Molde previo con antecedentes y pendientes",
+        action: "preconsult",
+      })
+    );
+  }
+
   if (canEditAnamnesis) {
     items.push(
       makeActionItem({

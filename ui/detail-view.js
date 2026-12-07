@@ -192,16 +192,13 @@ function renderAnamnesisSection(att, query, { state, clinical, onCopy, onClinica
             className: "item-sub",
             text: "Atención abierta sin anamnesis guardada aún.",
           }),
-          el(
-            "button",
-            {
-              className: "primary-sm-btn",
-              type: "button",
-              dataset: { detailAction: "edit-anamnesis" },
-              onClick: () => onClinicalAction(att, "edit-anamnesis"),
-            },
-            [svgIcon("edit", 11), el("span", { text: "Redactar en Eloísa" })]
-          ),
+          el("button", {
+            className: "primary-sm-btn",
+            type: "button",
+            dataset: { detailAction: "edit-anamnesis" },
+            onClick: () => onClinicalAction(att, "edit-anamnesis"),
+            iconText: ["edit", "Redactar en Eloísa", 11],
+          }),
         ]),
       ],
       { kind: "anamnesis" }

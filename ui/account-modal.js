@@ -296,6 +296,21 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
 
     const sync = describeAccountSync(status);
     const conflicts = status.lastSync?.conflicts?.length || 0;
+    const syncDraftsCheckbox = /** @type {HTMLInputElement} */ (
+      el("input", {
+        type: "checkbox",
+        checked: Boolean(status.syncDrafts),
+        disabled: busy,
+        dataset: { accountField: "syncDrafts" },
+        onChange: (event) => {
+          const checked = Boolean(event?.target?.checked);
+          if (typeof account.setSyncDrafts === "function") {
+            account.setSyncDrafts(checked).catch(() => {});
+          }
+        },
+      })
+    );
+    syncDraftsCheckbox.checked = Boolean(status.syncDrafts);
     return [
       project,
       user,
@@ -322,6 +337,21 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
           { className: "account-items" },
           itemLabels().map((label) => el("li", { text: label }))
         ),
+      ]),
+      el("div", { className: "account-group" }, [
+        el("div", { className: "account-legend", text: "Moldes de preconsulta (dato clínico)" }),
+        el("label", { className: "account-check" }, [
+          syncDraftsCheckbox,
+          el("span", {
+            text: "Sincronizar moldes de preconsulta cifrados en Firebase (requiere autorización institucional)",
+          }),
+        ]),
+        el("p", {
+          className: "account-note",
+          text: status.syncDrafts
+            ? "Los moldes se cifran en este equipo antes de subir a tu colección drafts y caducan automáticamente."
+            : "Desactivado por defecto: tus moldes se guardan cifrados solo en este equipo y no se suben a Firebase.",
+        }),
       ]),
       el("p", {
         className: "account-note",

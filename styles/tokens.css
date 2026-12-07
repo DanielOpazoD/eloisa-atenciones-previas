@@ -79,6 +79,10 @@
   --surface-drilldown-fg: #0369a1;
   --surface-drilldown-accent: #0284c7;
   --topbar-fg: #f8fafc;
+  --topbar-pill-active-bg: #f8fafc;
+  --topbar-pill-active-fg: #00695c;
+  --topbar-pill-active-border: #ffffff;
+  --topbar-pill-active-hover-bg: #ffffff;
   --cta-fg: #ffffff;
   --mark-bg: #fef08a;
   --pdf-backdrop: #525659;
@@ -190,6 +194,10 @@
   --surface-drilldown-fg: #7dd3fc;
   --surface-drilldown-accent: #38bdf8;
   --topbar-fg: #f8fafc;
+  --topbar-pill-active-bg: #14b8a6;
+  --topbar-pill-active-fg: #071918;
+  --topbar-pill-active-border: #2dd4bf;
+  --topbar-pill-active-hover-bg: #2dd4bf;
   --cta-fg: #071918;
   --mark-bg: #6b4f12;
   --pdf-backdrop: #1e242c;
@@ -290,6 +298,10 @@
     --surface-drilldown-fg: #7dd3fc;
     --surface-drilldown-accent: #38bdf8;
     --topbar-fg: #f8fafc;
+    --topbar-pill-active-bg: #14b8a6;
+    --topbar-pill-active-fg: #071918;
+    --topbar-pill-active-border: #2dd4bf;
+    --topbar-pill-active-hover-bg: #2dd4bf;
     --cta-fg: #071918;
     --mark-bg: #6b4f12;
     --pdf-backdrop: #1e242c;

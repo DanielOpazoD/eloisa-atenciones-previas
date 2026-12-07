@@ -387,6 +387,14 @@ test("synced items are settings only and the dialog walks config → sign-in →
     await until(() => /Al día/.test(collectText(modalEl)));
     assert.match(collectText(modalEl), /Firmas, timbres y datos de documentos/);
     assert.equal(field("passphrase"), undefined, "secret inputs are gone once unlocked");
+    const syncDraftsBox = field("syncDrafts");
+    assert.ok(syncDraftsBox, "explicit opt-in checkbox for cloud preconsult drafts is shown");
+    assert.equal(syncDraftsBox.checked, false, "cloud draft sync starts disabled by default");
+    assert.equal(a.account.getStatus().syncDrafts, false);
+    syncDraftsBox.checked = true;
+    syncDraftsBox.dispatch("change", { target: syncDraftsBox });
+    await settle();
+    assert.equal(a.account.getStatus().syncDrafts, true);
 
     modal.close();
     await settle();
