@@ -5,7 +5,7 @@
  *
  * Security & privacy invariants:
  *  - Persists ONLY generic clinical templates (zero PHI/secrets) via `loadSyncedValue`/`saveSyncedValue`.
- *  - Pure DOM nodes (`el` / `textContent`), zero `innerHTML`, zero direct `chrome.*`.
+ *  - Pure DOM nodes (`el` / `textContent`), zero unsafe HTML sinks, zero direct extension APIs.
  */
 import { el, svgIcon } from "./dom.js";
 import {
