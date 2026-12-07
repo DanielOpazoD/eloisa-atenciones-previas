@@ -46,10 +46,12 @@
     /**
      * Fetches scheduled appointments (`Pacientes citados`) via Eloísa's official
      * `Citas/ListaPacientesCitados` endpoint (fail-soft: never breaks `HistorialAtencion`).
+     * With `strict`, a failed request resolves `null` so the caller can tell "no
+     * appointments" from "could not ask".
      */
-    async function fetchScheduledAppointments(session, { fromDate, toDate }) {
+    async function fetchScheduledAppointments(session, { fromDate, toDate }, { strict = false } = {}) {
       const win = buildScheduledAppointmentsWindow(fromDate, toDate, 31);
-      if (!win || !(session.nodeId > 0) || !(session.fnpId > 0)) return [];
+      if (!win || !(session.nodeId > 0) || !(session.fnpId > 0)) return strict ? null : [];
 
       const params = serializeReportParams({
         FechaHoraInicio: win.fromDate,
@@ -66,7 +68,8 @@
         `Citas/ListaPacientesCitados/${session.nodeId}/${params}`,
         14000
       );
-      if (!Array.isArray(data) || !data.length) return [];
+      if (!Array.isArray(data)) return strict ? null : [];
+      if (!data.length) return [];
 
       // Best-effort batch enrichment if ListaPacientesCitados omitted Rut/FechaDeNacimiento on UsuarioAps
       const missingUserIds = Array.from(
@@ -414,7 +417,7 @@
         return {
           ok: true,
           attentions: chunkRes.attentions,
-          appointments: [...apiAppointments, ...domAppointments],
+          appointments: [...(apiAppointments || []), ...domAppointments],
           lightweight: chunkRes.lightweight,
           hitCap: chunkRes.hitCap,
           chunked: chunkRes.chunked,
@@ -422,6 +425,27 @@
           session: sanitizeSession(session),
           activePatient: readActivePatientFromDom(),
         };
+      },
+
+      /**
+       * Own agenda for a date window (used for future days, where there is no
+       * `HistorialAtencion` yet). The window is the caller's, at most 31 days.
+       */
+      [ACTIONS.FETCH_SCHEDULED_APPOINTMENTS]: async (session, message) => {
+        const appointments = await fetchScheduledAppointments(
+          session,
+          { fromDate: message.fromDate, toDate: message.toDate },
+          { strict: true }
+        );
+        if (!appointments) {
+          return {
+            ok: false,
+            code: ERROR_CODES.API_ERROR,
+            error: "No se pudo consultar la agenda en Eloísa.",
+            session: sanitizeSession(session),
+          };
+        }
+        return { ok: true, appointments, session: sanitizeSession(session) };
       },
 
       [ACTIONS.FETCH_ATTENTION_DETAIL]: async (session, message) => {

@@ -41,6 +41,59 @@
   line-height: 1.3;
 }
 
+/* Future agenda: one quiet line above the list (ask / loading / loaded) */
+.upcoming-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 3px 6px 3px 8px;
+  background: var(--teal-50);
+  border-bottom: 1px solid var(--teal-100);
+  color: var(--teal-700);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.upcoming-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upcoming-bar-btn {
+  flex-shrink: 0;
+}
+
+.upcoming-bar-close {
+  flex-shrink: 0;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.upcoming-bar-close:hover {
+  background: var(--teal-100);
+}
+
+/* Day dividers of the future agenda (and where today begins) */
+.list-day-divider {
+  padding: 5px 8px 2px;
+  color: var(--slate-500);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.list-day-divider.is-today {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--slate-200);
+  color: var(--teal-700);
+}
+
 /* Ultra-Dense Patient List (display: block -> zero flex-shrink, smooth native scroll) */
 .attention-list {
   display: block;

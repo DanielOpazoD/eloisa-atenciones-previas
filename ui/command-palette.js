@@ -202,6 +202,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *     toggleExpand: () => void,
  *     toggleFilters: () => void,
  *     refresh: () => void,
+ *     loadUpcoming?: () => void,
  *     showHealthStatus?: () => void,
  *   },
  * }} ctx
@@ -511,6 +512,23 @@ export function buildSidePanelCommands({
       run: () => actions.refresh(),
     }
   );
+
+  if (
+    typeof actions.loadUpcoming === "function" &&
+    state.mode === "mine" &&
+    state.datePresetDays !== -1 &&
+    !state.upcomingLoading
+  ) {
+    const more = state.upcomingThroughTs > 0;
+    cmds.push({
+      id: "load-upcoming",
+      icon: "calendar",
+      title: more ? "Cargar dos semanas más de mi agenda" : "Cargar mi agenda de las próximas 2 semanas",
+      subtitle: "Citas futuras sobre la lista (también con scroll hacia arriba)",
+      keywords: "agenda proximos proximas citas futuras calendario semanas manana",
+      run: () => actions.loadUpcoming?.(),
+    });
+  }
 
   if (typeof actions.showHealthStatus === "function") {
     cmds.push({
