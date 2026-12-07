@@ -8,6 +8,7 @@ const Contracts = require("../lib/rayen-contracts.js");
 const DomHelper = require("../inpage/dom.js");
 const { createContentBridge } = require("../content.js");
 const { createClinicalAcceleratorsController } = require("../inpage/clinical-accelerators.js");
+const { createDiagnosisCopierController } = require("../inpage/diagnosis-copier.js");
 
 function makeSessionStorage() {
   const payload = JSON.stringify({
@@ -435,7 +436,7 @@ test("copy previous diagnoses unchecks 'SÃ³lo frecuentes' on miss and fills EloÃ
     dxDrawer.appendChild(body);
     env.fakeDoc.body.appendChild(dxDrawer);
 
-    const ctrl = createClinicalAcceleratorsController({
+    const ctrl = createDiagnosisCopierController({
       contracts: Contracts,
       bridge: {
         handleAction: async (msg) => {
