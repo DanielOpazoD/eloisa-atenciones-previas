@@ -21,6 +21,7 @@
     const writeInFlight = new Set();
 
     return {
+      /** @param {any} session @param {any} message */
       [ACTIONS.FETCH_OPEN_ATTENTION_FOR_EDIT]: async (session, message) => {
         const attentionId = Number(message.attentionId || 0);
         const idCita = Number(message.idCita || 0);
@@ -69,6 +70,7 @@
         return extractEditableOpenAttention(rawData, session);
       },
 
+      /** @param {any} session @param {any} message */
       [ACTIONS.SAVE_ANAMNESIS]: async (session, message) => {
         const rec = message.record;
         if (!rec || !(Number(rec.id) > 0) || !String(rec.timeStamp || "").trim()) {

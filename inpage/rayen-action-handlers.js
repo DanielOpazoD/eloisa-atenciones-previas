@@ -5,6 +5,21 @@
  * `inpage/rayen-write-handlers.js`, and is merged in here.
  */
 ((root) => {
+  /**
+   * @param {{
+   *   contracts: any,
+   *   rayenFetch: (session: any, path: string, options?: any) => Promise<any>,
+   *   fetchSilentRayenGet: (session: any, path: string, timeoutMs?: number) => Promise<any>,
+   *   fetchChunkedHistorial: (session: any, params: any) => Promise<any>,
+   *   fetchSinglePatientFullHistory: (session: any, userId: number, fromDate: string, toDate: string, timeoutMs?: number) => Promise<any>,
+   *   fetchReportPdf: (session: any, docReq: any) => Promise<any>,
+   *   resolveUserId: (session: any, ids?: any) => Promise<number>,
+   *   parseUsuarioApsRecord: (raw: any, fallbackRutRaw?: string) => any,
+   *   sanitizeSession: (session: any) => any,
+   *   domReader: any,
+   *   writeHandlersModule?: any,
+   * }} deps
+   */
   function createRayenActionHandlers({
     contracts,
     rayenFetch,
@@ -46,6 +61,7 @@
      * `Citas/ListaPacientesCitados` endpoint (fail-soft: never breaks `HistorialAtencion`).
      * With `strict`, a failed request resolves `null` so the caller can tell "no
      * appointments" from "could not ask".
+     * @param {any} session @param {{ fromDate: string, toDate: string }} range @param {{ strict?: boolean }} [opts]
      */
     async function fetchScheduledAppointments(session, { fromDate, toDate }, { strict = false } = {}) {
       const win = buildScheduledAppointmentsWindow(fromDate, toDate, 31);
@@ -126,6 +142,7 @@
     /**
      * Same name, word by word: the shorter name starts the longer one
      * ("juan perez" ~ "juan perez soto"; never "juan" ~ "juana soto").
+     * @param {string} a @param {string} b
      */
     function namesStartAlike(a, b) {
       const wa = a.split(/\s+/).filter(Boolean);
@@ -134,7 +151,7 @@
       return short.length > 0 && short.every((word, i) => long[i] === word);
     }
 
-    /** One person or nobody: a name that fits two different people resolves no one. */
+    /** One person or nobody: a name that fits two different people resolves no one. @param {any[]} candidates */
     function onlyPerson(candidates) {
       const people = new Map();
       for (const c of candidates) people.set(c.rutRaw || `id:${c.idUsuario}`, c);
@@ -145,6 +162,7 @@
      * Last resort when the page shows a name but no RUN: today's appointments,
      * then the clinician's last 30 days. Fails closed (null) when no one or more
      * than one person fits, so the copier asks for the RUN instead of guessing.
+     * @param {any} session @param {string} rawName
      */
     async function resolvePatientFromName(session, rawName) {
       const targetNorm = normalizeColHeader(rawName);
@@ -211,6 +229,7 @@
     // 5. Recetas previas y contexto clínico auxiliar
     // =========================================================================
 
+    /** @param {any} session @param {Record<string, any>} [message] */
     async function resolveActivePatientIdentity(session, message = {}) {
       const domPatient = readActivePatientFromDom();
       let idUsuario = Number(message.idUsuario || 0);
@@ -253,6 +272,7 @@
       return { idUsuario, rutRaw, patientName, errorRes: null };
     }
 
+    /** @param {any} session @param {number} idUsuario @param {number} rangeDays @param {string} abortKey */
     async function fetchPatientAttentionsSpan(session, idUsuario, rangeDays, abortKey) {
       const now = new Date();
       const clampedDays = Math.min(1825, Math.max(90, Number(rangeDays) || 540));
@@ -293,6 +313,7 @@
       return { errorRes: null, attentions: [] };
     }
 
+    /** @param {any} session @param {Record<string, any>} [message] */
     async function fetchPreviousRecipesBundle(session, message = {}) {
       const identity = await resolveActivePatientIdentity(session, message);
       if (identity.errorRes) return identity.errorRes;
@@ -332,7 +353,7 @@
       }
 
       const recipeTsById = new Map();
-      const recordRecipeId = (rid, rawDate) => {
+      const recordRecipeId = (/** @type {any} */ rid, /** @type {any} */ rawDate) => {
         const idNum = Number(rid || 0);
         if (!(idNum > 0)) return;
         const dateNum = Number(String(rawDate || "").replace(/[^0-9]/g, "").slice(0, 14) || 0);
@@ -403,6 +424,7 @@
     // =========================================================================
     // 6. Despachador de acciones (AUTH_ACTION_HANDLERS + handleAction)
     // =========================================================================
+    /** @type {Record<string, (session: any, message: any) => Promise<any>>} */
     const AUTH_ACTION_HANDLERS = {
       ...writeHandlersModule.createRayenWriteHandlers({ contracts, rayenFetch }),
       [ACTIONS.GET_ACTIVE_PATIENT]: async (session) => ({
@@ -512,9 +534,9 @@
           const targetId = Number(attentionId);
           const targetCita = Number(idCita);
           fullAttention =
-            fullRes.data.find((x) => Number(x?.Id) === targetId) ||
+            fullRes.data.find((/** @type {any} */ x) => Number(x?.Id) === targetId) ||
             (targetCita > 0
-              ? fullRes.data.find((x) => Number(x?.IdCita) === targetCita)
+              ? fullRes.data.find((/** @type {any} */ x) => Number(x?.IdCita) === targetCita)
               : null) ||
             null;
         }
@@ -534,12 +556,16 @@
       [ACTIONS.BATCH_RESOLVE_USER_IDS]: async (session, message) => {
         const items = Array.isArray(message.items) ? message.items : [];
         const uniqueCitas = Array.from(
-          new Set(items.map((it) => Number(it?.idCita || 0)).filter((n) => n > 0))
+          new Set(items.map((/** @type {any} */ it) => Number(it?.idCita || 0)).filter((/** @type {number} */ n) => n > 0))
         );
 
+        /** @type {Record<number, number>} */
         const byAttentionId = {};
+        /** @type {Record<number, number>} */
         const byCitaId = {};
+        /** @type {Record<number, number>} */
         const estadoByAttentionId = {};
+        /** @type {Record<number, number>} */
         const estadoByCitaId = {};
 
         for (let i = 0; i < uniqueCitas.length; i += 40) {
@@ -735,7 +761,7 @@
           patientName: res.patientName,
           rutRaw: res.rutRaw,
           text: formatActiveMedsBriefList(res.allDrugs),
-          activeCount: res.allDrugs.filter((d) => !d.suspendido).length,
+          activeCount: res.allDrugs.filter((/** @type {any} */ d) => !d.suspendido).length,
         };
       },
 

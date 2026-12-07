@@ -354,7 +354,15 @@ interface Window {
     };
   };
   __ELOISA_ATENCIONES_PREVIAS_BRIDGE__?: boolean;
+  __ELOISA_INPAGE_DOM_BOOTED__?: boolean;
+  __ELOISA_CONTENT_BRIDGE__?: any;
   PDFLib?: any;
+  EloisaDom?: any;
+  EloisaInPageDom?: any;
+  EloisaRayenCatalogs?: any;
+  EloisaRayenDomReader?: any;
+  EloisaRayenWriteHandlers?: any;
+  EloisaRayenActionHandlers?: any;
 }
 
 declare var EloisaContracts: EloisaContractsApi;
@@ -363,3 +371,12 @@ declare var EloisaMmrad: EloisaMmradApi;
 declare var EloisaSyslab: EloisaSyslabApi;
 declare var EloisaFirebase: EloisaFirebaseApi;
 declare var EloisaReliability: Window["EloisaReliability"];
+declare var EloisaDom: any;
+declare var EloisaInPageDom: any;
+declare var EloisaRayenCatalogs: any;
+declare var EloisaRayenDomReader: any;
+declare var EloisaRayenWriteHandlers: any;
+declare var EloisaRayenActionHandlers: any;
+declare var __ELOISA_ATENCIONES_PREVIAS_BRIDGE__: boolean | undefined;
+declare var __ELOISA_INPAGE_DOM_BOOTED__: boolean | undefined;
+declare var __ELOISA_CONTENT_BRIDGE__: any;
