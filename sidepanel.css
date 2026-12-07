@@ -3,6 +3,7 @@
 @import "./styles/layout.css";
 @import "./styles/list.css";
 @import "./styles/detail.css";
+@import "./styles/detail-header.css";
 @import "./styles/timeline.css";
 @import "./styles/modal.css";
 @import "./styles/mmrad.css";

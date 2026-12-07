@@ -93,6 +93,7 @@
   --accent-rx: #7c3aed;
   --accent-plan: #d97706;
   --accent-exams: #059669;
+  --accent-leave: #c026d3;
   --radius-sm: 5px;
   --radius-md: 7px;
   --radius-lg: 10px;
@@ -204,6 +205,7 @@
   --accent-rx: #a78bfa;
   --accent-plan: #fbbf24;
   --accent-exams: #34d399;
+  --accent-leave: #e879f9;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.48);
 }
@@ -304,6 +306,7 @@
     --accent-rx: #a78bfa;
     --accent-plan: #fbbf24;
     --accent-exams: #34d399;
+    --accent-leave: #e879f9;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
     --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.48);
   }

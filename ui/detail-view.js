@@ -1,16 +1,11 @@
 /**
  * Modular clinical content renderer for a single encounter (small, focused section builders).
  */
-import { el, svgIcon, buildHighlightedNodes, createDropdownMenu } from "./dom.js";
+import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 import { buildSectionPrintMenu } from "./section-print.js";
 import { buildTimelineNodes } from "./timeline-view.js";
 import { renderPatientBanner, buildActionsMenuWrap } from "./detail-header.js";
-import {
-  cleanDocLabel,
-  buildRxMenuItems,
-  buildDocGroupMenuItems,
-  buildAttachmentMenuItems,
-} from "./doc-menus.js";
+import { renderEmittedDocumentsSection } from "./detail-docs-bar.js";
 
 /**
  * @param {string} title
@@ -161,288 +156,6 @@ function renderScheduledAppointmentSection(
     }),
     rows.length ? el("table", { className: "kv-table" }, [el("tbody", {}, rows)]) : null,
     actionButtons.length ? el("div", { className: "scheduled-actions" }, actionButtons) : null,
-  ]);
-}
-
-/**
- * @param {any} att
- * @param {{
- *   clinical: any,
- *   mergedAttachments?: { encounter?: any[], other?: any[], all?: any[] } | null,
- *   onOpenDoc: (doc: any, mode?: string) => void,
- *   onOpenDocGroup?: ((docs: any[]) => void) | null,
- *   onOpenRxText?: ((att: any, docs?: any[]) => void) | null,
- *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
- *   registerOpenMenu?: ((next: any) => void) | null,
- * }} opts
- */
-function renderEmittedDocumentsSection(
-  att,
-  {
-    clinical,
-    mergedAttachments = null,
-    onOpenDoc,
-    onOpenDocGroup,
-    onOpenRxText = null,
-    onOpenAttachment = null,
-    registerOpenMenu = null,
-  }
-) {
-  if (att?.isScheduledOnly) return null;
-  const docs = clinical.getEmittedDocuments(att);
-  const attachList = Array.isArray(mergedAttachments?.all)
-    ? mergedAttachments.all
-    : Array.isArray(att?.archivosAdjuntos)
-      ? att.archivosAdjuntos
-      : [];
-  const encounterAttachPaths = new Set(
-    (Array.isArray(mergedAttachments?.encounter) ? mergedAttachments.encounter : attachList).map(
-      (a) => String(a?.pathAzure || "").toLowerCase()
-    )
-  );
-
-  if (docs.length === 0 && attachList.length === 0) {
-    if (att.detailLoading && !att.docsHydrated) {
-      return el("section", { className: "docs-bar is-minimal" }, [
-        el("div", { className: "doc-status-strip" }, [
-          el("span", { className: "doc-status-chip loading" }, [
-            el("span", { className: "spinner spinner-xs" }),
-            el("span", { text: "Verificando documentos emitidos…" }),
-          ]),
-        ]),
-      ]);
-    }
-    // Visual silence when no documents were emitted (saves ~55px and lifts Anamnesis)
-    return null;
-  }
-
-  const byKind = new Map();
-  for (const d of docs) {
-    if (!byKind.has(d.kind)) byKind.set(d.kind, []);
-    byKind.get(d.kind).push(d);
-  }
-
-  const kindDefs = [
-    { kind: "receta", code: "Rx", name: "Receta", cls: "doc-icon-rx" },
-    { kind: "orden", code: "OA", name: "Orden de atención", cls: "doc-icon-oa" },
-    { kind: "interconsulta", code: "IC", name: "Interconsulta", cls: "doc-icon-ic" },
-    { kind: "examen", code: "Ex", name: "Exámenes", cls: "doc-icon-ex" },
-  ];
-
-  const statusChips = [];
-  for (const def of kindDefs) {
-    const group = byKind.get(def.kind) || [];
-    if (!group.length) continue;
-
-    const singleText =
-      group.length === 1 && group[0].label
-        ? cleanDocLabel(group[0], def.name).slice(0, 26)
-        : `(${group.length})`;
-
-    if (def.kind === "receta" && (typeof onOpenRxText === "function" || group.length > 1)) {
-      const rxTriggerLabel = group.length === 1 ? singleText : `(${group.length})`;
-      const isMultiRx = group.length > 1;
-      statusChips.push(
-        createDropdownMenu({
-          wrapClass: "print-menu-wrap doc-rx-menu-wrap",
-          triggerClass: `doc-status-chip active ${def.cls} doc-rx-menu-trigger${isMultiRx ? " doc-group-menu-trigger" : ""}`,
-          menuClass: "print-menu doc-group-menu",
-          triggerTitle: isMultiRx
-            ? `Recetas (${group.length} · texto rápido o elegir PDF): ${group.map((g) => g.label).join(" | ")}`
-            : `Receta (texto rápido o PDF): ${group.map((g) => g.label).join(" | ")}`,
-          triggerAriaLabel: isMultiRx ? `Ver ${group.length} recetas` : "Opciones de receta",
-          menuAriaLabel: isMultiRx ? `Recetas (${group.length})` : "Opciones de receta",
-          triggerChildren: [
-            el("span", { className: "doc-chip-code", text: def.code }),
-            el("span", { text: rxTriggerLabel }),
-            el("span", { className: "print-caret", text: "▾" }),
-          ],
-          items: buildRxMenuItems(att, group, {
-            onOpenRxText,
-            onOpenSingleDoc: (doc) => onOpenDoc(doc, "preview"),
-            onOpenAllDocs: (docsList) =>
-              onOpenDocGroup ? onOpenDocGroup(docsList) : onOpenDoc(docsList[0], "preview"),
-          }),
-          registerOpenMenu,
-        })
-      );
-      continue;
-    }
-
-    if (group.length > 1) {
-      statusChips.push(
-        createDropdownMenu({
-          wrapClass: "print-menu-wrap doc-rx-menu-wrap",
-          triggerClass: `doc-status-chip active ${def.cls} doc-group-menu-trigger`,
-          menuClass: "print-menu doc-group-menu",
-          triggerTitle: `${def.name} (${group.length}): ${group.map((g) => g.label).join(" | ")}`,
-          triggerAriaLabel: `Ver ${group.length} ${def.name}`,
-          menuAriaLabel: `Detalle de ${def.name}`,
-          triggerChildren: [
-            el("span", { className: "doc-chip-code", text: def.code }),
-            el("span", { text: `(${group.length})` }),
-            el("span", { className: "print-caret", text: "▾" }),
-          ],
-          items: buildDocGroupMenuItems(group, {
-            kind: def.kind,
-            fallbackName: def.name,
-            onOpenSingleDoc: (doc) => onOpenDoc(doc, "preview"),
-            onOpenAllDocs: (docsList) =>
-              onOpenDocGroup ? onOpenDocGroup(docsList) : onOpenDoc(docsList[0], "preview"),
-          }),
-          registerOpenMenu,
-        })
-      );
-      continue;
-    }
-
-    statusChips.push(
-      el(
-        "button",
-        {
-          className: `doc-status-chip active ${def.cls}`,
-          type: "button",
-          title: `Imprimir ${def.name}: ${group.map((g) => g.label).join(" | ")}`,
-          onClick: (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (onOpenDocGroup) onOpenDocGroup(group);
-            else onOpenDoc(group[0], "preview");
-          },
-        },
-        [
-          el("span", { className: "doc-chip-code", text: def.code }),
-          singleText && el("span", { text: singleText }),
-          svgIcon("printer", 11),
-        ]
-      )
-    );
-  }
-
-  if (attachList.length === 1 && typeof onOpenAttachment === "function") {
-    const first = attachList[0];
-    const studyLabel = first.studyType?.isSpecific ? first.studyType.shortLabel : "Adjunto";
-    statusChips.push(
-      el(
-        "button",
-        {
-          className: "doc-status-chip active doc-icon-adj",
-          type: "button",
-          disabled: Boolean(first.restricted),
-          dataset: { detailAttachChip: first.pathAzure },
-          title: `Archivo adjunto (${first.studyType?.label || "Adjunto"}): ${first.fileName}`,
-          onClick: (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onOpenAttachment(att, first);
-          },
-        },
-        [
-          el("span", { className: "doc-chip-code", text: "Adj" }),
-          el("span", { text: studyLabel }),
-          svgIcon("external", 10),
-        ]
-      )
-    );
-  } else if (attachList.length > 1 && typeof onOpenAttachment === "function") {
-    statusChips.push(
-      createDropdownMenu({
-        wrapClass: "print-menu-wrap doc-rx-menu-wrap",
-        triggerClass: "doc-status-chip active doc-icon-adj doc-group-menu-trigger",
-        menuClass: "print-menu doc-group-menu",
-        triggerTitle: `Archivos adjuntos (${attachList.length})`,
-        triggerAriaLabel: `Ver ${attachList.length} archivos adjuntos`,
-        menuAriaLabel: "Archivos adjuntos",
-        triggerChildren: [
-          el("span", { className: "doc-chip-code", text: "Adj" }),
-          el("span", { text: `(${attachList.length})` }),
-          el("span", { className: "print-caret", text: "▾" }),
-        ],
-        items: buildAttachmentMenuItems(att, attachList, {
-          encounterPaths: encounterAttachPaths,
-          onOpenAttachment,
-        }),
-        registerOpenMenu,
-      })
-    );
-  }
-
-  const clsByKind = {
-    receta: "doc-icon-rx",
-    orden: "doc-icon-oa",
-    interconsulta: "doc-icon-ic",
-    examen: "doc-icon-ex",
-  };
-
-  const hasExpandableDetails = docs.length > 1 || docs.some((d) => d.kind !== "receta");
-
-  if (!hasExpandableDetails) {
-    return el("section", { className: "docs-bar is-minimal" }, [
-      el("div", { className: "doc-status-strip" }, statusChips),
-    ]);
-  }
-
-  const rows = docs.map((doc) =>
-    el("li", { className: "doc-row" }, [
-      el("span", {
-        className: `doc-pill ${clsByKind[doc.kind] || "doc-icon-ex"}`,
-        text: doc.code,
-      }),
-      el("div", { className: "doc-row-text" }, [
-        el("div", { className: "doc-row-label phi", text: doc.label }),
-        doc.sublabel && el("div", { className: "doc-row-sub", text: doc.sublabel }),
-      ]),
-      el("div", { className: "doc-row-actions" }, [
-        doc.kind === "receta" &&
-          typeof onOpenRxText === "function" &&
-          el(
-            "button",
-            {
-              className: "icon-act-btn",
-              type: "button",
-              title: "Ver receta en texto rápido (sin PDF)",
-              onClick: () => onOpenRxText(att, [doc]),
-            },
-            [svgIcon("fileText", 12)]
-          ),
-        el(
-          "button",
-          {
-            className: "icon-act-btn primary",
-            type: "button",
-            title: `Imprimir ${doc.label}`,
-            onClick: () => onOpenDoc(doc, "preview"),
-          },
-          [svgIcon("printer", 12)]
-        ),
-        doc.kind !== "receta" &&
-          el(
-            "button",
-            {
-              className: "icon-act-btn",
-              type: "button",
-              title: `Descargar ${doc.fileName}`,
-              onClick: () => onOpenDoc(doc, "download"),
-            },
-            [svgIcon("download", 12)]
-          ),
-      ]),
-    ])
-  );
-
-  // Collapsed native <details> keeps 1 clean line by default while preserving per-doc download/detail on ▾
-  return el("section", { className: "docs-bar is-minimal" }, [
-    el("details", { className: "doc-disclosure" }, [
-      el("summary", { className: "doc-disclosure-summary" }, [
-        el("div", { className: "doc-status-strip" }, statusChips),
-        el("span", {
-          className: "doc-disclosure-caret",
-          title: "Ver detalle y descarga individual",
-          text: "▾",
-        }),
-      ]),
-      el("ul", { className: "doc-list" }, rows),
-    ]),
   ]);
 }
 
@@ -995,6 +708,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
           clinical,
           onClinicalAction: callbacks.onClinicalAction,
           registerOpenMenu,
+          labelled: false,
         })
       : null;
 
@@ -1138,15 +852,19 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
           ])
         : null,
       att.licencias.length
-        ? makeSection("Licencias médicas", [
-            el(
-              "ul",
-              { className: "item-list" },
-              att.licencias.map((l) =>
-                el("li", { className: "item-row" }, [el("div", { className: "item-main phi", text: l })])
-              )
-            ),
-          ])
+        ? makeSection(
+            "Licencias médicas",
+            [
+              el(
+                "ul",
+                { className: "item-list" },
+                att.licencias.map((l) =>
+                  el("li", { className: "item-row" }, [el("div", { className: "item-main phi", text: l })])
+                )
+              ),
+            ],
+            { kind: "leave" }
+          )
         : null,
       renderFormsSection(att),
       renderAntecedentesSection(att, clinical),

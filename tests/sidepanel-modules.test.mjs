@@ -510,6 +510,7 @@ test("CSS dark/auto tokens stay in exact parity and Side Panel stylesheets avoid
     "../styles/layout.css",
     "../styles/list.css",
     "../styles/detail.css",
+    "../styles/detail-header.css",
     "../styles/timeline.css",
     "../styles/modal.css",
     "../styles/mmrad.css",
