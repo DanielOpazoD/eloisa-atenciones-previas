@@ -768,7 +768,14 @@
 
   // Service worker runtime registration
   if (typeof importScripts === "function") {
-    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js", "lib/mmrad.js", "lib/syslab.js", "lib/firebase.js");
+    importScripts(
+      "lib/rayen-contracts.js",
+      "lib/ai/providers.js",
+      "lib/mmrad-parser.js",
+      "lib/mmrad.js",
+      "lib/syslab.js",
+      "lib/firebase.js"
+    );
   }
 
   const controller = createBackgroundController({

@@ -102,3 +102,35 @@ test("the real Side Panel boots, connects and paints the list with no console er
     server.close();
   }
 });
+
+test("400-row Side Panel benchmark caps initial DOM via progressive rendering and keeps filters/theme responsive", { skip: !CHROME && "no Chrome/Chromium found" }, async (t) => {
+  const server = await startServer();
+  try {
+    const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+    const { log } = await dumpDom(`http://127.0.0.1:${port}/panel.html?bench=400`);
+
+    const consoleLines = log.split("\n").filter((l) => /CONSOLE/.test(l));
+    const errors = consoleLines.filter((l) => /PANEL-BOOT-ERROR|Uncaught/.test(l));
+    assert.deepEqual(errors, [], "no page error or unhandled rejection under 400-row load");
+
+    const benchLine = consoleLines.find((l) => l.includes("PANEL-BENCH-RESULT "));
+    assert.ok(benchLine, "expected PANEL-BENCH-RESULT telemetry line from 400-row benchmark");
+    const jsonText = benchLine.slice(benchLine.indexOf("PANEL-BENCH-RESULT ") + "PANEL-BENCH-RESULT ".length).replace(/", source:.*$/, "").replace(/\\"/g, '"');
+    const metrics = JSON.parse(jsonText);
+
+    t.diagnostic(
+      `400-row Chrome check: domRows=${metrics.initialDomRows}/400 groupRows=${metrics.groupDomRows} openRows=${metrics.openDomRows} darkBg=${metrics.darkBg}`
+    );
+
+    assert.equal(metrics.benchCount, 400);
+    assert.equal(metrics.initialDomRows, 80, "progressive slice must cap initial painted DOM rows to 80");
+    assert.ok(metrics.groupDomRows > 0 && metrics.groupDomRows <= 200, "patient grouping must paint grouped rows");
+    assert.match(metrics.openFilteredText, /^40 atenciones/, "status filter must isolate the 40 open rows");
+    assert.equal(metrics.openDomRows, 40, "all 40 open rows fit inside the first progressive slice");
+    assert.match(metrics.searchFilteredText, /^100 atenciones/, "search filter must match all 100 diabetes rows");
+    assert.match(metrics.restoredText, /^400 atenciones/, "clearing search must restore all 400 attentions");
+    assert.notEqual(metrics.darkBg, "rgb(255, 255, 255)", "dark theme must switch away from white background");
+  } finally {
+    server.close();
+  }
+});
