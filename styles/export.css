@@ -235,3 +235,21 @@
   opacity: 0.5;
   cursor: default;
 }
+
+/* Resumen clínico: one-page referral report button next to "Copiar" */
+.ps-referral-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  margin-right: 6px;
+  padding: 0 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.ps-referral-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

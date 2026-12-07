@@ -53,6 +53,7 @@ import { createSyslabModal } from "./syslab-modal.js";
 import { createExalabModal } from "./exalab-modal.js";
 import { createRecordExportModal } from "./record-export-modal.js";
 import { createClinicalSources } from "./clinical-sources.js";
+import { createReferralReportAction } from "./referral-report.js";
 
 /**
  * @param {{
@@ -196,6 +197,27 @@ export function createModalRegistry({
     getLatestAttention: (attId) => store.findAttentionById(attId),
   });
 
+  const clinicalSources = createClinicalSources({
+    LruCache,
+    getSyslabConfig: () => syslabModal.getExportConfig(),
+    hasSyslabPermission,
+    searchSyslabExams,
+    fetchSyslabDetails,
+    fetchSyslabPdf,
+    hasMmradPermission,
+    searchMmradExams,
+    fetchMmradReport,
+    fetchMmradPdf,
+  });
+
+  const referralReport = createReferralReportAction({
+    pdfViewer,
+    loadPdfLib,
+    clinical,
+    clinicalSources,
+    getSession: () => state.session,
+  });
+
   const patientSummaryModal = createPatientSummaryModal({
     modalEl: dom.patientSummaryModal,
     clinical,
@@ -203,6 +225,7 @@ export function createModalRegistry({
     onOpenFullHistory,
     onOpenAttachment: (doc) =>
       patientExtras.openAttachment(doc, state.patientContext?.idUsuario || 0),
+    onOpenReferral: (att, summary) => referralReport.open(att, summary),
     getLiveContext: (seedAtt) => {
       if (state.mode === "patientHistory") {
         const ctx = state.patientContext || seedAtt || state.patientAttentions[0] || null;
@@ -290,19 +313,6 @@ export function createModalRegistry({
     openExternalUrl: openUrlInNewTab,
     openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
     openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
-  });
-
-  const clinicalSources = createClinicalSources({
-    LruCache,
-    getSyslabConfig: () => syslabModal.getExportConfig(),
-    hasSyslabPermission,
-    searchSyslabExams,
-    fetchSyslabDetails,
-    fetchSyslabPdf,
-    hasMmradPermission,
-    searchMmradExams,
-    fetchMmradReport,
-    fetchMmradPdf,
   });
 
   const recordExportModal = createRecordExportModal({

@@ -14,6 +14,7 @@ const INITIAL_DX_LIMIT = 10;
  *   onCopy: (text: string, toastMsg: string) => void | Promise<void>,
  *   onOpenFullHistory?: ((att: any) => void) | null,
  *   onOpenAttachment?: ((doc: any) => void) | null,
+ *   onOpenReferral?: ((att: any, summary: any) => void) | null,
  *   getLiveContext?: ((seedAtt: any) => {
  *     attentions: any[],
  *     patientContext?: any,
@@ -33,6 +34,7 @@ export function createPatientSummaryModal({
   onCopy,
   onOpenFullHistory = null,
   onOpenAttachment = null,
+  onOpenReferral = null,
   getLiveContext = null,
 }) {
   const focusRestorer = createFocusRestorer();
@@ -490,7 +492,24 @@ export function createPatientSummaryModal({
       buildCopyPreviewSection(formattedText),
     ].filter(Boolean);
 
+    const hasClinicalContent = Boolean(
+      allergies.length || diagnoses.length || medications.active.length || followUp.latestMedical
+    );
     const footer = el("div", { className: "rx-text-footer" }, [
+      typeof onOpenReferral === "function" &&
+        el("button", {
+          className: "secondary-btn ps-referral-btn",
+          type: "button",
+          disabled: !hasClinicalContent || Boolean(ctx.loading),
+          title: "Informe de una página para imprimir o adjuntar a una interconsulta",
+          dataset: { psAction: "referral" },
+          onClick: () => {
+            const target = seedAtt || ctx.patientContext || null;
+            close();
+            onOpenReferral(target, summary);
+          },
+          iconText: ["printer", "Informe de derivación", 12],
+        }),
       el(
         "button",
         {

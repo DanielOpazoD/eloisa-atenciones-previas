@@ -246,42 +246,50 @@ export function createClinicalSources({
     return base64ToUint8Array(res.base64);
   }
 
-  /** `TAC de Abdomen (01-12-2026). Hallazgos: … Impresión: …`, or `""` when unreadable. */
+  /**
+   * `{ text: "TAC de Abdomen (01-12-2026). Hallazgos: … Impresión: …", impression }`;
+   * `text` is `""` when the report cannot be read.
+   */
   async function fetchImagingReportText(report) {
-    if (!report) return "";
+    if (!report) return { text: "", impression: "" };
     if (reportTextCache.has(report.key)) return reportTextCache.get(report.key);
     let parsed = report.preloaded || null;
     if (!parsed && report.htmlUrl) {
       const res = await fetchMmradReport({ reportUrl: report.htmlUrl });
       if (res && res.ok && res.report) parsed = res.report;
     }
-    const text = parsed
-      ? buildMMRADReportClipboardText({
-          examName: report.label,
-          examDate: report.date,
-          title: parsed.title,
-          findings: parsed.findings,
-          impression: parsed.impression,
-          rawText: parsed.rawText,
-        }) || ""
-      : "";
-    if (text) reportTextCache.set(report.key, text);
-    return text;
+    const entry = {
+      text: parsed
+        ? buildMMRADReportClipboardText({
+            examName: report.label,
+            examDate: report.date,
+            title: parsed.title,
+            findings: parsed.findings,
+            impression: parsed.impression,
+            rawText: parsed.rawText,
+          }) || ""
+        : "",
+      impression: String(parsed?.impression || "").trim(),
+    };
+    if (entry.text) reportTextCache.set(report.key, entry);
+    return entry;
   }
 
   /**
    * Latest reported imaging studies as text.
    * @param {any} att
    * @param {{ maxReports?: number }} [opts]
-   * @returns {Promise<any>} `{ ok, entries: [{ date, label, text }] }`
+   * @returns {Promise<any>} `{ ok, entries: [{ date, label, text, impression }] }`
    */
   async function getImagingReports(att, { maxReports = 3 } = {}) {
     const listed = await listImagingReports(att);
     if (!listed.ok) return listed;
     const entries = [];
     for (const report of listed.reports.slice(0, maxReports)) {
-      const text = await fetchImagingReportText(report).catch(() => "");
-      if (text) entries.push({ date: report.date, label: report.label, text });
+      const read = await fetchImagingReportText(report).catch(() => null);
+      if (read && read.text) {
+        entries.push({ date: report.date, label: report.label, text: read.text, impression: read.impression });
+      }
     }
     return { ok: true, entries };
   }
