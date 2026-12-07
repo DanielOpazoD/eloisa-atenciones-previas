@@ -394,3 +394,83 @@ test("mergeAttentionsWithScheduled deduplicates when HistorialAtencion was close
   assert.equal(merged[0].idCita, 8810);
   assert.equal(merged[0].appointmentStatus, "completado");
 });
+
+test("an appointment whose attention was saved days later is not listed twice, even without FechaCita", () => {
+  const attention = (id, fecha, extra = {}) =>
+    clinical.normalizeAttention({
+      Id: id,
+      IdCita: 0,
+      IdUsuario: 70010,
+      Fecha: fecha,
+      NombreCompleto: "PACIENTE SINTETICO DIFERIDO",
+      RutPaciente: "123456785",
+      EstadoAtencion: 2,
+      ...extra,
+    });
+  const appointment = (id, inicio, estado = { Id: 3, EsAgendado: true, Nombre: "Agendada" }, extra = {}) => ({
+    Id: id,
+    FechaHoraInicio: inicio,
+    NombreUsuarioAps: "PACIENTE SINTETICO DIFERIDO",
+    UsuarioAps: { Id: 70010, Rut: "123456785" },
+    EstadoCita: estado,
+    ...extra,
+  });
+
+  // Seen on 01-12, written and closed on 03-12: one row, the attention, untouched.
+  const late = clinical.mergeAttentionsWithScheduled(
+    [attention(9911, "20261203 154300")],
+    [appointment(8821, "20261201 160000")]
+  );
+  assert.equal(late.length, 1, "the appointment does not stay as a separate row");
+  assert.equal(late[0].id, 9911);
+  assert.equal(late[0].isScheduledOnly, false);
+  assert.equal(late[0].fechaShort, "03-12-2026", "the attention keeps its own date");
+  assert.equal(late[0].flags.abierta, false, "the stale appointment state does not reopen a closed attention");
+  assert.notEqual(late[0].appointmentStatus, "agendado");
+  assert.equal(late[0].idCita, 8821, "the attention learns which appointment it belongs to");
+
+  // Two appointments, two later attentions: each appointment takes the next free attention.
+  const pair = clinical.mergeAttentionsWithScheduled(
+    [attention(9912, "20261203 100000"), attention(9913, "20261210 100000")],
+    [appointment(8822, "20261201 090000"), appointment(8823, "20261208 090000")]
+  );
+  assert.deepEqual(pair.map((att) => [att.id, att.idCita]), [[9913, 8823], [9912, 8822]]);
+
+  // Only one later attention for two appointments: the second appointment stays visible.
+  const spare = clinical.mergeAttentionsWithScheduled(
+    [attention(9914, "20261203 100000")],
+    [appointment(8824, "20261201 090000"), appointment(8825, "20261202 090000")]
+  );
+  assert.deepEqual(spare.map((att) => att.isScheduledOnly), [false, true]);
+  assert.equal(spare[1].idCita, 8825);
+
+  // Kept apart: a no-show, an attention of another patient, one already tied to another
+  // appointment, one saved before the appointment, and one saved beyond the window.
+  const keeps = (attentions, appointments) =>
+    clinical.mergeAttentionsWithScheduled(attentions, appointments).filter((att) => att.isScheduledOnly).length;
+  assert.equal(
+    keeps([attention(9915, "20261203 100000")], [appointment(8826, "20261201 090000", { Id: 11, EsNoShow: true, Nombre: "No se presentó" })]),
+    1
+  );
+  assert.equal(
+    keeps(
+      [attention(9916, "20261203 100000", { IdUsuario: 70099, RutPaciente: "111111111", NombreCompleto: "PACIENTE SINTETICO OTRO" })],
+      [appointment(8827, "20261201 090000")]
+    ),
+    1
+  );
+  assert.equal(keeps([attention(9917, "20261203 100000", { IdCita: 7777 })], [appointment(8828, "20261201 090000")]), 1);
+  assert.equal(keeps([attention(9918, "20261130 100000")], [appointment(8829, "20261201 090000")]), 1);
+  const beyond = new Date(2026, 11, 2 + clinical.LATE_SAVED_ATTENTION_DAYS, 10, 0, 0);
+  const stamp = `${beyond.getFullYear()}${String(beyond.getMonth() + 1).padStart(2, "0")}${String(beyond.getDate()).padStart(2, "0")} 100000`;
+  assert.equal(keeps([attention(9919, stamp)], [appointment(8830, "20261201 090000")]), 1);
+
+  // A future appointment of a patient seen today is still a future appointment.
+  assert.equal(keeps([attention(9920, "20261203 100000")], [appointment(8831, "20261209 090000")]), 1);
+});
+
+test("appointment-only rows carry no colour of their own: the state icon is what tells them apart", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("../styles/list.css", import.meta.url), "utf8");
+  assert.equal(/\.att-card\.is-scheduled-only/.test(css), false);
+});

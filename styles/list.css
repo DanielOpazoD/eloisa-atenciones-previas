@@ -171,16 +171,6 @@
   border: 1px solid var(--tone-amber-border);
 }
 
-.att-card.is-scheduled-only {
-  border-left-color: var(--surface-scheduled-border);
-  background: var(--surface-scheduled);
-}
-
-.att-card.is-scheduled-only.is-pinned {
-  border-left-color: var(--teal-600);
-  background: var(--surface-active);
-}
-
 .att-status-slot {
   display: inline-flex;
   align-items: center;
