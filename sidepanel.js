@@ -355,6 +355,7 @@ const preconsultCard = createPreconsultCard({
   clinical: C,
   store,
   drafts: preconsult.drafts,
+  isAccountConfigured: () => modalRegistry.account.getStatus().phase !== "no-config",
   onPrepare: (att) => preconsult.open(att),
   onInsert: (att, text) => modalRegistry.sendDraftToAnamnesis(att, text, "Molde de preconsulta"),
   onCopy: copyWithToast,
@@ -363,6 +364,9 @@ const preconsultCard = createPreconsultCard({
 preconsult.drafts.subscribe(() => {
   preconsultCard.render();
   listView.refreshDraftMarks();
+});
+modalRegistry.account.subscribe(() => {
+  preconsultCard.render();
 });
 
 const filterBar = createFilterBar({ dom, store });

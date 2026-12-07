@@ -15,6 +15,27 @@ import {
 const CLASS_BY_KIND = Object.fromEntries(DOC_KIND_META.map((meta) => [meta.kind, meta.cls]));
 const SINGLE_LABEL_MAX = 26;
 
+/**
+ * Truncates a single-document chip label cleanly with an ellipsis (`…`), avoiding
+ * dangling unclosed parentheses like `Oftalmología (fondo de ojo`.
+ * @param {string} raw
+ * @param {number} [max]
+ * @returns {string}
+ */
+export function truncateChipLabel(raw, max = SINGLE_LABEL_MAX) {
+  const text = String(raw || "").trim();
+  if (!text || text.length <= max) return text;
+  let cut = text.slice(0, Math.max(1, max - 1)).trimEnd();
+  const lastOpen = cut.lastIndexOf("(");
+  const lastClose = cut.lastIndexOf(")");
+  if (lastOpen > lastClose) {
+    const beforeParen = cut.slice(0, lastOpen).trimEnd();
+    if (beforeParen.length >= 3) cut = beforeParen;
+  }
+  cut = cut.replace(/[\s,;:\-·/]+$/, "");
+  return `${cut || text.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+}
+
 const chipCode = (code) => el("span", { className: "doc-chip-code", text: code });
 const chipCaret = () => el("span", { className: "print-caret", text: "▾" });
 const stop = (e) => {
@@ -175,7 +196,7 @@ export function renderEmittedDocumentsSection(
     const labels = group.map((g) => g.label).join(" | ");
     const chipLabel =
       !isMulti && group[0].label
-        ? cleanDocLabel(group[0], def.name).slice(0, SINGLE_LABEL_MAX)
+        ? truncateChipLabel(cleanDocLabel(group[0], def.name), SINGLE_LABEL_MAX)
         : `(${group.length})`;
 
     if (def.kind === "receta" && (typeof onOpenRxText === "function" || isMulti)) {

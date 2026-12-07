@@ -17,6 +17,7 @@ import {
 import { createAccountSync, ACCOUNT_SYNC_STATE_KEY } from "./account-sync.js";
 
 export const ACCOUNT_META_DOC_ID = "account-meta";
+export const ACCOUNT_SYNC_DRAFTS_KEY = "eloisa_ap_account_sync_drafts_v1";
 const COLLECTION = "sync";
 const DRAFTS_COLLECTION = "drafts";
 const FULL_SYNC_EVERY_TICKS = 5;
@@ -27,6 +28,7 @@ const FULL_SYNC_EVERY_TICKS = 5;
  *   projectId: string,
  *   email: string,
  *   remember: boolean,
+ *   syncDrafts: boolean,
  *   vaultExists: boolean | null,
  *   syncing: boolean,
  *   lastSync: any,
@@ -62,6 +64,7 @@ export function createAccount({
   /** @type {ReturnType<typeof createAccountSync> | null} */
   let engine = null;
   let unlockedScope = "";
+  let syncDrafts = false;
   /** @type {boolean | null} */
   let vaultExists = null;
   let syncing = false;
@@ -79,6 +82,7 @@ export function createAccount({
       projectId: session.getProjectId(),
       email: user ? user.email : "",
       remember: user ? user.remember : false,
+      syncDrafts,
       vaultExists,
       syncing,
       lastSync,
@@ -158,6 +162,7 @@ export function createAccount({
     const uid = user.uid;
     return {
       uid,
+      cloudSync: syncDrafts,
       seal: (/** @type {string} */ id, /** @type {any} */ value) => sealJson(accountKey, uid, id, value),
       open: (/** @type {string} */ id, /** @type {string} */ payload) => openJson(accountKey, uid, id, payload),
       list: () => session.request("list", { collection: DRAFTS_COLLECTION }),
@@ -196,6 +201,7 @@ export function createAccount({
   /** Restores a previous session; on a remembered computer also the key, then syncs. */
   async function init() {
     await session.restore();
+    syncDrafts = Boolean(await Promise.resolve(loadStoredValue(ACCOUNT_SYNC_DRAFTS_KEY)).catch(() => false));
     const user = session.getUser();
     const activeScope = String(getClinicianScope() || "").trim();
     const sessionScope = typeof session.getClinicianScope === "function" ? session.getClinicianScope() : "";
@@ -353,12 +359,28 @@ export function createAccount({
     return { ok: true, error: "" };
   }
 
+  /**
+   * Explicit opt-in for uploading encrypted pre-consultation drafts to Firebase (`users/<uid>/drafts`).
+   * Off by default so clinical text stays strictly local unless the clinician authorizes cloud sync.
+   * @param {boolean} enabled
+   */
+  async function setSyncDrafts(enabled) {
+    const next = Boolean(enabled);
+    if (syncDrafts === next) return syncDrafts;
+    syncDrafts = next;
+    await Promise.resolve(saveStoredValue(ACCOUNT_SYNC_DRAFTS_KEY, syncDrafts)).catch(() => {});
+    emit();
+    return syncDrafts;
+  }
+
   async function signOut() {
     dropKey();
+    syncDrafts = false;
     vaultExists = null;
     await session.signOut();
     await keyStore.clear().catch(() => {});
     await removeStoredValue(ACCOUNT_SYNC_STATE_KEY);
+    await removeStoredValue(ACCOUNT_SYNC_DRAFTS_KEY);
     emit();
   }
 
@@ -403,6 +425,7 @@ export function createAccount({
     unlock,
     lock,
     signOut,
+    setSyncDrafts,
     handleClinicianScope,
     matchesClinicianScope,
     refreshVaultState,

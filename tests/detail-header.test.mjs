@@ -7,6 +7,7 @@ import * as clinical from "../lib/clinical/index.js";
 import { createStore } from "../ui/store.js";
 import { createDetailView } from "../ui/detail-view.js";
 import { buildActionsMenuWrap, buildBannerStatusNode } from "../ui/detail-header.js";
+import { truncateChipLabel } from "../ui/detail-docs-bar.js";
 import { DOC_KIND_META } from "../ui/doc-menus.js";
 import { collectText, createFakeElement, installFakeDom } from "./helpers/fake-dom.mjs";
 import { createRequire } from "node:module";
@@ -260,4 +261,11 @@ test("header styles: 24 px targets, outlined chips and an always legible 'Copiar
   const copyBtn = ruleBody(read("styles/detail.css"), ".section-copy-btn");
   assert.doesNotMatch(copyBtn, /opacity/, "Copiar is not dimmed at rest");
   assert.match(copyBtn, /color:\s*var\(--slate-600\)/);
+});
+
+test("truncateChipLabel uses clean ellipsis and never leaves an unclosed parenthesis", () => {
+  assert.equal(truncateChipLabel("Cardiología"), "Cardiología");
+  assert.equal(truncateChipLabel("Oftalmología (fondo de ojo y agudeza)", 26), "Oftalmología…");
+  assert.equal(truncateChipLabel("Control con exámenes de laboratorio pendientes", 26), "Control con exámenes de l…");
+  assert.equal(truncateChipLabel("Neurología (estudio)", 26), "Neurología (estudio)");
 });

@@ -442,14 +442,25 @@ export function createModalRegistry({
 
   let preconsultTicks = 0;
   let draftsOwner = "";
-  /** Drafts follow the account: readable only while it is unlocked. */
+  let draftsCloud = false;
+  /** Drafts follow the account: readable only while unlocked; cloud upload only when opted in. */
   function followAccountForDrafts() {
     const vault = account.getDraftVault();
     const owner = vault ? vault.uid : "";
-    if (owner === draftsOwner) return;
+    const cloud = Boolean(vault && vault.cloudSync !== false);
+    if (owner === draftsOwner) {
+      if (owner && cloud && !draftsCloud) {
+        draftsCloud = true;
+        preconsultDrafts.sync().catch(() => {});
+      } else {
+        draftsCloud = cloud;
+      }
+      return;
+    }
     draftsOwner = owner;
+    draftsCloud = cloud;
     if (!owner) preconsultDrafts.forget();
-    else preconsultDrafts.load().then(() => preconsultDrafts.sync()).catch(() => {});
+    else preconsultDrafts.load().then(() => (cloud ? preconsultDrafts.sync() : null)).catch(() => {});
     preconsultModal.refreshIfOpen();
   }
   account.subscribe(followAccountForDrafts);
@@ -498,6 +509,10 @@ export function createModalRegistry({
 
   function handleClinicalAction(att, action) {
     if (!att) return;
+    if (action === "preconsult") {
+      openPreconsult(att);
+      return;
+    }
     if (action === "exalab" && !state.session?.loggedIn) return;
     const target = CLINICAL_ACTION_MODALS[action];
     if (!target) return;

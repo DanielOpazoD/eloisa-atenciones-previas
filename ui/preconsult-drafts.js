@@ -23,6 +23,7 @@ const INDEX_VERSION = 1;
  * @param {{
  *   getVault: () => (null | {
  *     uid: string,
+ *     cloudSync?: boolean,
  *     seal: (id: string, value: any) => Promise<string>,
  *     open: (id: string, payload: string) => Promise<any>,
  *     list: () => Promise<any>,
@@ -242,7 +243,7 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
 
   const hasPending = async () => {
     const vault = getVault();
-    if (!vault) return false;
+    if (!vault || vault.cloudSync === false) return false;
     const docs = (await readIndex()).users[vault.uid] || {};
     return Object.values(docs).some((entry) => entry.x || !entry.s);
   };
@@ -253,6 +254,9 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
       const vault = getVault();
       if (!vault) return { ok: false, error: "La cuenta no está desbloqueada.", pushed: 0, pulled: 0, removed: 0 };
       if (loadedUid !== vault.uid) await loadNow();
+      if (vault.cloudSync === false) {
+        return { ok: true, error: "", pushed: 0, pulled: 0, removed: 0, localOnly: true };
+      }
       const listed = await vault.list();
       if (!listed || !listed.ok) {
         return { ok: false, error: (listed && listed.error) || "No se pudo conectar con Firebase.", pushed: 0, pulled: 0, removed: 0 };

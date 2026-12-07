@@ -86,11 +86,12 @@ function createMachine(server, clock) {
     now: clock,
   });
   const drafts = createPreconsultDrafts({ getVault: () => account.getDraftVault(), ...storage, clinical, now: clock });
-  const unlock = async () => {
+  const unlock = async ({ syncDrafts = true } = {}) => {
     await account.init();
     assert.equal((await account.saveConfig(server.config)).ok, true);
     assert.equal((await account.signIn(EMAIL, PASSWORD, { remember: true })).ok, true);
     assert.equal((await account.unlock(PASSPHRASE)).ok, true);
+    if (syncDrafts) await account.setSyncDrafts(true);
     assert.equal(await drafts.load(), true);
   };
   return { local, account, drafts, unlock };
@@ -246,6 +247,33 @@ test("drafts are sealed before they are stored, sync between computers and need 
   b.drafts.forget();
   assert.equal(b.drafts.find(att), null);
   assert.equal(b.drafts.isLoaded(), false);
+});
+
+test("draft cloud sync is opt-in (off by default): drafts encrypt locally without touching Firebase until authorized", async () => {
+  const world = createWorld();
+  const a = world.machine();
+  const att = appointment(7099, T0 + DAY);
+  const draft = clinical.createPreconsultDraft({ att, summary: SUMMARY, pending: "Control PA", now: T0 });
+
+  await a.unlock({ syncDrafts: false });
+  assert.equal(a.account.getStatus().syncDrafts, false);
+  assert.equal((await a.drafts.save(draft)).ok, true);
+  assert.equal(a.drafts.find(att).summary, SUMMARY);
+  assert.equal(await a.drafts.hasPending(), false, "local-only mode reports no cloud sync pending");
+
+  const localOnlySync = await a.drafts.sync();
+  assert.equal(localOnlySync.ok, true);
+  assert.equal(localOnlySync.localOnly, true);
+  assert.equal(localOnlySync.pushed, 0);
+  assert.equal([...world.server.docs.keys()].filter((p) => p.includes("/drafts/")).length, 0, "0 drafts uploaded by default");
+
+  // Explicit clinician opt-in enables encrypted upload
+  await a.account.setSyncDrafts(true);
+  assert.equal(a.account.getStatus().syncDrafts, true);
+  assert.equal(await a.drafts.hasPending(), true);
+  const uploaded = await a.drafts.sync();
+  assert.deepEqual([uploaded.ok, uploaded.pushed], [true, 1]);
+  assert.equal([...world.server.docs.keys()].filter((p) => p.includes("/drafts/")).length, 1);
 });
 
 test("draft lifecycle: deleted when the attention is completed and by the safety limit, on every computer", async () => {
@@ -824,6 +852,19 @@ test("reader card and list marks: offer, prepared, outdated, and insert only int
     });
     assert.deepEqual(view, { kind: "draft", state: "ready", canInsert: true });
     assert.equal(describePreconsultCard({ att: pastRow, draft: null, available: true, clinical, session: SESSION, nowTs: T0 }).kind, "hidden");
+    assert.equal(
+      describePreconsultCard({
+        att: ui.first,
+        draft: null,
+        available: false,
+        accountConfigured: false,
+        clinical,
+        session: SESSION,
+        nowTs: T0,
+      }).kind,
+      "hidden",
+      "no intrusive offer banner when Firebase account is not configured"
+    );
 
     assert.equal(formatDraftStamp(new Date(2026, 11, 4, 9, 5).getTime()), "04-12 09:05");
     assert.equal(describeDraftSources([{ label: "Fármacos en uso", status: "ok", count: 3 }]), "Fármacos en uso (3)");
