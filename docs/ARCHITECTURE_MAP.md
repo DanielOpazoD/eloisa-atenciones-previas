@@ -13,7 +13,7 @@ flowchart TB
   subgraph ELOISA["Pestaña Eloísa (Same-Origin · Classic IIFE)"]
     DOMBASE["inpage/dom.js\nHelpers React-safe · 1 único MutationObserver\nSelectores canónicos Eloísa · Toast compartido"]
     CS["content.js + inpage/rayen-dom-reader.js + inpage/rayen-action-handlers.js\nPuente autenticado (token confinado) · lectura DOM · 15 handlers RPC Rayen"]
-    INP["Módulos in-page (1 archivo por flujo)\ninpage/recipe-copier.js · clinical-accelerators.js\ninpage/encounter-ux.js · agenda-ux.js\n+ eloisa-compat.css · eloisa-inpage.css"]
+    INP["Módulos in-page (1 archivo por flujo)\ninpage/recipe-copier.js · diagnosis-copier.js · clinical-accelerators.js\ninpage/encounter-ux.js · agenda-ux.js\n+ eloisa-compat.css · eloisa-inpage.css"]
     DOMBASE --> CS
     DOMBASE --> INP
     CS <--> INP
@@ -55,7 +55,8 @@ flowchart TB
 │   ├── rayen-dom-reader.js  # Lector no invasivo del DOM de Eloísa (Pacientes citados, paciente activo)
 │   ├── rayen-action-handlers.js # Acciones RPC autenticadas del puente (historial, citas, catálogos previos, adjuntos, anamnesis)
 │   ├── recipe-copier.js     # Renovador rápido de recetas previas en el formulario oficial de Eloísa
-│   ├── clinical-accelerators.js # Copiar Dx previos, presets de OA y actividades favoritas
+│   ├── diagnosis-copier.js  # Copiar diagnósticos previos (CIE-10) en el formulario oficial de Eloísa
+│   ├── clinical-accelerators.js # Presets de OA y actividades favoritas
 │   ├── encounter-ux.js      # Flujo Atención: snippets/macros + fármacos activos, semáforo pre-cierre, Ctrl+S / Ctrl+K
 │   ├── agenda-ux.js         # Flujo Agenda: Pacientes citados (estados, resumen, filtro) + Copiar RUN 1-clic
 │   ├── eloisa-compat.css    # Elimina bloqueo de ancho mínimo (.rescheck-modal) en Eloísa
