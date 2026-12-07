@@ -21,7 +21,7 @@ flowchart TB
 
   subgraph SW["Service Worker MV3 (Classic · importScripts)"]
     BG["background.js\nLista única INPAGE_CSS/SCRIPT_FILES\nSelección de pestaña, auto-inyección, relay sin PHI, gateways IA / MMRAD / SYSLAB (+ keepalive MV3)"]
-    AIP["lib/ai/providers.js + lib/mmrad.js + lib/syslab.js (transporte) + lib/firebase.js (cuenta) + lib/lru.js + lib/rayen-contracts.js\nAnthropic Claude (5.5/5.2) · OpenAI · DeepSeek · MMRAD RIS · Puente SYSLAB · Firebase REST (cuenta opcional)"]
+    AIP["lib/ai/providers.js + lib/mmrad{-parser,}.js + lib/syslab.js (transporte) + lib/firebase.js (cuenta) + lib/lru.js + lib/rayen-contracts.js\nAnthropic Claude (5.5/5.2) · OpenAI · DeepSeek · MMRAD RIS · Puente SYSLAB · Firebase REST (cuenta opcional)"]
     BG --> AIP
   end
 
@@ -30,7 +30,7 @@ flowchart TB
     ST["ui/store.js\nEstado reactivo + slices sucios (privacyMode, theme, density, followActivePatient, openOnlyFilter)"]
     DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + ai-key-vault.js + hydrator.js + patient-extras.js\nSWR RAM (<50 ms) + Bóveda local AES-GCM (72h) + Bóveda nube IA PBKDF2/AES-GCM + extras RAM LRU"]
     DOM["lib/clinical/* (fachada lib/clinical/index.js)\nformatters · prescriptions · normalizer (+ record-updates) · scheduled · documents · queries · patient-summary\npatient-profile · orders-{common,lab,imaging} · document-generator · deidentify · ai-context\nai-providers · mmrad · syslab (+ syslab-clinical, syslab-format) · write-contracts · types · contracts"]
-    UI["Vistas, Menús y Registro de Modales XSS-safe (ui/modal-registry.js)\nlist-view · detail-header · detail-view · timeline-view · doc-menus · binary · filter-bar · header-bar · search-bar · follow-patient\nsession-controller · health-status · command-palette · shortcuts · pdf-viewer · print-document · print-host\norder-patient-card · lab/imaging-order-modal · document-generator (+ sheet-view, signing-assets)\nrx-text-modal · patient-summary-modal · mmrad-modal · syslab-modal (+ results-view) · exalab-{client,modal}\nai-assistant-modal (+ ai-config-store, ai-config-panel, ai-source-picker, safe-markdown) · anamnesis-editor-modal\npdf-bundle · export-actions · section-print · syslab-pdf-menu · record-export-modal · clinical-sources · referral-report\naccount (+ account-session, account-crypto, account-sync, account-sync-items, account-modal)"]
+    UI["Vistas, Menús y Registro de Modales XSS-safe (ui/modal-registry.js)\nlist-view · detail-header · detail-view · timeline-view · doc-menus · binary · filter-bar · header-bar · search-bar · follow-patient\nsession-controller · health-status · command-palette · shortcuts · pdf-viewer · print-document · print-host\norder-patient-card · lab/imaging-order-modal · document-generator (+ sheet-view, signing-assets)\nrx-text-modal · patient-summary-modal · mmrad-modal (+ results-view) · syslab-modal (+ config-store, results-view) · exalab-{client,modal}\nai-assistant-modal (+ ai-config-store, ai-config-panel, ai-source-picker, safe-markdown) · anamnesis-editor-modal\npdf-bundle · export-actions · section-print · syslab-pdf-menu · record-export-modal · clinical-sources · referral-report\naccount (+ account-session, account-crypto, account-sync, account-sync-items, account-modal)"]
     BR <--> ST
     DL <--> ST
     DOM --> ST
@@ -68,7 +68,8 @@ flowchart TB
 │   ├── lru.js               # LruCache acotado con onEvict + RequestGate anti-race-condition
 │   ├── rayen-contracts.js   # Contratos Rayen núcleo (chunking >100d, ReportePDF, estado abierto, eventos, VAULT_DB_NAME)
 │   ├── rayen-catalogs.js    # Matchers de arsenal farmacéutico, CIE-10 y esquema breve de fármacos (fuera del SW)
-│   ├── mmrad.js             # Motor de transporte/parser MMRAD RIS + Visualizador Universitas (sesión propia Chrome)
+│   ├── mmrad-parser.js      # Parser puro MMRAD RIS (HTML, URLs, RUT/DV, secciones de informe, PDF embebido; cero red)
+│   ├── mmrad.js             # Transporte HTTP/sesión MMRAD RIS + rescate secuencial de DV (reexporta API completa)
 │   ├── syslab.js            # Cliente SYSLAB Mac Mini (Bearer + ngrok-skip-browser-warning, lotes ≤3, PDF ≤4 MiB)
 │   ├── firebase.js          # Gateway REST de la cuenta opcional (Identity Toolkit + Firestore, sin SDK, rutas confinadas a users/<uid>)
 │   ├── ai/
@@ -130,7 +131,7 @@ flowchart TB
 │   ├── preconsult-drafts.js / preconsult-generator.js / preconsult-modal.js / preconsult-card.js  # Moldes de preconsulta: almacén cifrado y sincronizado, fuentes + IA desidentificada, diálogo y tarjeta del visor
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
-│   ├── mmrad-modal.js / syslab-modal.js / syslab-results-view.js / exalab-client.js / exalab-modal.js
+│   ├── mmrad-modal.js / mmrad-results-view.js / syslab-modal.js / syslab-config-store.js / syslab-results-view.js / exalab-client.js / exalab-modal.js
 │   ├── patient-extras.js    # Gestor RAM LRU de previsión, teléfonos, FarmacoEnUso y apertura SAS de adjuntos
 │   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
 │   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
@@ -141,11 +142,11 @@ flowchart TB
 ├── sidepanel.html / .css / .js
 ├── print.html               # Pestaña de impresión unificada (Chrome y Opera)
 ├── firestore.rules          # Reglas de la cuenta opcional: cada usuario solo lee y escribe users/<uid>/{sync,drafts}
-├── jsconfig.json / jsconfig.clinical.json / types/globals.d.ts # Tipado JSDoc verificado con tsc (100 % strictNullChecks + noImplicitAny en lib/clinical/, sin build) y globales compartidos
+├── jsconfig.json / jsconfig.strict.json / types/globals.d.ts # Tipado JSDoc verificado con tsc (100 % strictNullChecks + noImplicitAny en lib/, background.js y content.js, sin build) y globales compartidos
 ├── vendor/                  # pdf-lib y PDF.js incluidos tal cual (sin npm en producción)
 ├── forms/ / icons/          # Formularios PDF de imagenología y consentimiento; iconos y logos
 ├── scripts/
-│   └── check.sh             # Compuerta única canónica (manifiesto, sintaxis, higiene, tsc strictNullChecks + clinical noImplicitAny y tests con cobertura sin vendor/)
+│   └── check.sh             # Compuerta única canónica (manifiesto, sintaxis, higiene, tsc strictNullChecks + core/transport/bridge noImplicitAny y tests con cobertura sin vendor/)
 ├── docs/
 │   ├── ARCHITECTURE_MAP.md  # Este catálogo, capas, contratos de escritura (Anamnesis/Receta/OA/Cierre) e historial de versiones
 │   ├── DECISIONS.md         # ADRs: el porqué de cada decisión estructural
@@ -162,7 +163,7 @@ flowchart TB
 4. **Paridad de inyección, bóveda y CSS dark/light:** tests contractuales que verifican coincidencia exacta entre `manifest.json` y `INPAGE_CSS_FILES` / `INPAGE_SCRIPT_FILES` en `background.js`, cobertura de `optional_host_permissions`, fuente única `VAULT_DB_NAME`, paridad `:root[data-theme="dark"] ↔ @media (prefers-color-scheme: dark)` y cero hex UI sueltos en `styles/*.css`.
    - **Sistema visual (`tests/visual-system.test.mjs`):** escala tipográfica `--fs-*` (ningún texto del Panel Lateral bajo 11 px; `--fs-2xs` de 10 px solo en chips/badges con peso ≥ 600; el papel imprimible queda exento), contraste ≥ 4,5:1 de los datos secundarios (`--slate-600`) y de los pills activos de la barra superior (`--topbar-pill-active-*`) en claro y oscuro, todo nombre de icono usado existe en `ui/icons.js` (y ninguno sobra), cero emojis/glifos usados como iconos en `sidepanel.html`, `sidepanel.js` y `ui/*.js`, y `title` + `aria-label` en todo botón solo-icono.
    - **Cabecera de modales (`tests/modal-header-bar.test.mjs`):** la barra `.order-modal-bar` puede partirse en dos filas, el título nunca se encoge, la píldora junto al título es la pieza flexible (parte de ancho 0, crece hasta su texto y trunca con elipsis) y los grupos de acciones conservan su ancho; además verifica que Orden de laboratorio, Orden de imágenes, MMRAD y SYSLAB construyen la estructura `volver · título + píldora · acciones` a la que apuntan esas reglas.
-5. **Tipado estático real con 100 % `strictNullChecks: true` y `noImplicitAny: true` en dominio clínico sin build step:** `types/globals.d.ts` + `jsconfig.json` (`checkJs: true`, `strictNullChecks: true`) + `jsconfig.clinical.json` (`noImplicitAny: true` en `lib/clinical/**/*.js`), **0 errores**, **0 `@ts-ignore`** y suite Node (`tests/*.test.mjs`) 100 % verde con cobertura real sin `vendor/` (`./scripts/check.sh --coverage`) (+ checklist manual de 2 minutos en `docs/SMOKE_CHECKLIST.md`).
+5. **Tipado estático real con 100 % `strictNullChecks: true` y `noImplicitAny: true` en núcleo, transportes y puente sin build step:** `types/globals.d.ts` + `jsconfig.json` (`checkJs: true`, `strictNullChecks: true`) + `jsconfig.strict.json` (`noImplicitAny: true` en `lib/**/*.js`, `background.js` y `content.js` + puente `inpage/rayen-*` / `inpage/dom.js`) + contratos de dominio `Attention` / `SanitizedSession` / `EmittedDocument` en `lib/clinical/`, **0 errores**, **0 `@ts-ignore`** y suite Node (`tests/*.test.mjs`, incluido benchmark de 400 filas en Chrome *headless*) 100 % verde con cobertura real sin `vendor/` (`./scripts/check.sh --coverage`) (+ checklist manual de 2 minutos en `docs/SMOKE_CHECKLIST.md`).
 
 ---
 
@@ -465,3 +466,4 @@ Una línea por versión; el detalle de cada cambio vive en su PR y en `git log`.
 | `v6.11.4` | Una fila recordada de la tabla de la página o un estado previo a la atención (Agendado, En espera) ya no cambian el estado de una atención; dos citas del mismo paciente el mismo día conservan su fila; la etiqueta se actualiza con el candado. **Pendiente, no zanjado:** qué prevalece cuando atención y cita se contradicen (abierta + Completada, cerrada + Iniciada); se decide con casos reales. |
 | `v6.11.5` | Sesión perdida unificada: sin pestaña de Eloísa, sesión cerrada o vencida llevan a la pantalla de conexión desde cualquier lectura (detalle, historial, hidratación, datos del paciente, adjuntos, PDF, impresión, precontrol), no solo desde la lista. Un solo nombre para el aviso: `onSessionLost`. |
 | `v6.12.0` | Aislamiento estricto por clínico (`nodeId:fnpId`) en cuenta Firebase y moldes en boxes compartidos, cierre de los 3 últimos lectores `onSessionLost` (12/12), contraste WCAG AAA en pills activos de topbar oscuro (`7,73:1`), opt-in explícito para subir moldes cifrados a Firebase (apagado por defecto), banner de Preconsulta oculto sin Firebase, elipsis limpia en chips, cobertura sin `vendor/` en `check.sh` y `noImplicitAny: true` en el 100 % de `lib/clinical/`. |
+| `v6.13.0` | Cobertura >76 % de ramas en los 4 módulos clínicos/red críticos (`lib/syslab.js` 81,9 %, `ui/data-loader.js` 85,9 %, `ui/anamnesis-editor-modal.js` 79,0 %, `inpage/rayen-action-handlers.js` 76,9 %, global 90,50 % líneas / 71,13 % ramas); contratos de dominio reales (`Attention`, `SanitizedSession`, `EmittedDocument`) en `lib/clinical/` y `noImplicitAny: true` ampliado a 100 % de `lib/`, `background.js` y `content.js` (`jsconfig.strict.json`, 0 errores, 0 `@ts-ignore`); separación limpia de `lib/mmrad-parser.js`, `ui/mmrad-results-view.js` y `ui/syslab-config-store.js`; y benchmark real de 400 filas en Chrome *headless* (`tests/panel-boot.test.mjs`, todas las interacciones < 8 ms). |
