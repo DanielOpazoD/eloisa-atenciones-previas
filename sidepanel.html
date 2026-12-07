@@ -413,6 +413,13 @@
         aria-modal="true"
         aria-label="Resultados de laboratorio SYSLAB"
       ></div>
+      <div
+        id="recordExportModal"
+        class="order-modal hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ficha completa en un PDF"
+      ></div>
       <div id="exalabModal" class="order-modal hidden" role="dialog" aria-modal="true" aria-labelledby="exalabTitle">
         <div class="order-modal-bar">
           <button type="button" class="pdf-btn back-nav-btn" data-exalab-close aria-label="Volver">
@@ -443,6 +450,10 @@
           <div class="exalab-actions">
             <button type="button" class="pdf-btn" data-exalab-portal>Abrir Exalab</button>
             <button type="button" class="pdf-btn" data-exalab-check>Comprobar sesión</button>
+            <button type="button" class="pdf-btn hidden" data-exalab-bundle title="Unir los PDF originales de los folios listados en un solo documento">
+              <span data-icon="printer" data-icon-size="12" aria-hidden="true"></span>
+              <span class="icon-label-text" data-exalab-bundle-label>PDF unido</span>
+            </button>
           </div>
           <p id="exalabStatus" class="exalab-status" role="status"></p>
           <ul class="exalab-folios" aria-label="Folios de Exalab"></ul>
@@ -479,6 +490,9 @@
           <span>Obteniendo PDF desde Eloísa…</span>
         </div>
         <div id="pdfError" class="inline-error hidden"></div>
+        <div id="pdfImageWrap" class="pdf-image-wrap hidden">
+          <img id="pdfImage" class="pdf-image phi" alt="">
+        </div>
         <iframe id="pdfFrame" class="pdf-frame hidden" title="Vista previa PDF"></iframe>
       </div>
 

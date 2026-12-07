@@ -111,6 +111,7 @@ export const ICON_PATHS = Object.freeze({
 
   // --- Navigation & layout ---
   arrowLeft: ["M19 12H5", "M12 19l-7-7 7-7"],
+  arrowRight: ["M5 12h14", "M12 5l7 7-7 7"],
   arrowUp: ["M12 19V5", "M5 12l7-7 7 7"],
   arrowDown: ["M12 5v14", "M19 12l-7 7-7-7"],
   arrowsVertical: ["M12 3v18", "M8 7l4-4 4 4", "M8 17l4 4 4-4"],

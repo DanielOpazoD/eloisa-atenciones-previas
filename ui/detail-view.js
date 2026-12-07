@@ -2,6 +2,7 @@
  * Modular clinical content renderer for a single encounter (small, focused section builders).
  */
 import { el, svgIcon, buildHighlightedNodes, createDropdownMenu } from "./dom.js";
+import { buildSectionPrintMenu } from "./section-print.js";
 import { buildTimelineNodes } from "./timeline-view.js";
 import { renderPatientBanner, buildActionsMenuWrap } from "./detail-header.js";
 import {
@@ -556,7 +557,7 @@ function renderDiagnosesSection(att, query, { clinical, onCopy }) {
   });
 }
 
-function renderIndicationsSection(att, query, { clinical }) {
+function renderIndicationsSection(att, query, { clinical, sectionPrint = /** @type {any} */ (null) }) {
   const items = clinical.getCleanIndicationsAndControls(att);
   if (!items.length) return null;
 
@@ -572,10 +573,11 @@ function renderIndicationsSection(att, query, { clinical }) {
   );
   return makeSection("Indicaciones y controles", [el("ul", { className: "item-list" }, list)], {
     kind: "plan",
+    headerActions: [sectionPrint && buildSectionPrintMenu(att, "plan", sectionPrint)],
   });
 }
 
-function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
+function renderPrescriptionsSection(att, query, { clinical, onCopy, sectionPrint = /** @type {any} */ (null) }) {
   if (!att.prescripciones.length && !att.tratamientoPaciente.length && !att.recetas.length) {
     return null;
   }
@@ -656,6 +658,7 @@ function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
     {
       variant: "section-recetas",
       kind: "rx",
+      headerActions: [sectionPrint && buildSectionPrintMenu(att, "rx", sectionPrint)],
       onCopyAction: activeRxText
         ? () => onCopy(activeRxText, "Fármacos activos copiados")
         : null,
@@ -664,7 +667,7 @@ function renderPrescriptionsSection(att, query, { clinical, onCopy }) {
   );
 }
 
-function renderExamsSection(att, query, clinical) {
+function renderExamsSection(att, query, clinical, sectionPrint = /** @type {any} */ (null)) {
   if (!att.examenesSolicitados.length && !att.ordenesLaboratorio.length && !att.pruebasDiagnosticas.length) {
     return null;
   }
@@ -699,12 +702,17 @@ function renderExamsSection(att, query, clinical) {
   }
   return makeSection("Exámenes y pruebas diagnósticas", [el("ul", { className: "item-list" }, list)], {
     kind: "exams",
+    headerActions: [sectionPrint && buildSectionPrintMenu(att, "exams", sectionPrint)],
   });
 }
 
-function renderAttachmentsSection(att, { clinical, mergedAttachments, onOpenAttachment }) {
+function renderAttachmentsSection(
+  att,
+  { clinical, mergedAttachments, onOpenAttachment, sectionPrint = /** @type {any} */ (null) }
+) {
   const merged = mergedAttachments || { encounter: [], other: [], all: [] };
   if (!merged.all.length) return null;
+  const previewAttachments = sectionPrint?.actions?.previewAttachments || null;
 
   const buildRow = (doc) => {
     const study =
@@ -735,18 +743,32 @@ function renderAttachmentsSection(att, { clinical, mergedAttachments, onOpenAtta
       ]),
       doc.restricted
         ? el("span", { className: "badge badge-slate", text: "Restringido" })
-        : typeof onOpenAttachment === "function" &&
-          el("button", {
-            className: "attach-open-btn",
-            type: "button",
-            dataset: { openAttachment: doc.pathAzure },
-            title: `Abrir «${doc.fileName}» en pestaña nueva`,
-            iconText: ["external", "Abrir", 10, true],
-            onClick: (e) => {
-              e.stopPropagation();
-              onOpenAttachment(att, doc);
-            },
-          }),
+        : el("div", { className: "attach-row-actions" }, [
+            typeof previewAttachments === "function" &&
+              el("button", {
+                className: "attach-open-btn attach-preview-btn",
+                type: "button",
+                dataset: { previewAttachment: doc.pathAzure },
+                title: `Ver «${doc.fileName}» aquí, sin abrir otra pestaña`,
+                iconText: ["eye", "Ver", 10],
+                onClick: (e) => {
+                  e.stopPropagation();
+                  previewAttachments(att, merged.all, doc);
+                },
+              }),
+            typeof onOpenAttachment === "function" &&
+              el("button", {
+                className: "attach-open-btn",
+                type: "button",
+                dataset: { openAttachment: doc.pathAzure },
+                title: `Abrir «${doc.fileName}» en pestaña nueva`,
+                iconText: ["external", "Abrir", 10, true],
+                onClick: (e) => {
+                  e.stopPropagation();
+                  onOpenAttachment(att, doc);
+                },
+              }),
+          ]),
     ]);
   };
 
@@ -780,6 +802,10 @@ function renderAttachmentsSection(att, { clinical, mergedAttachments, onOpenAtta
   return makeSection(`Archivos adjuntos (${merged.all.length})`, content, {
     kind: "attachments",
     variant: "section-attachments",
+    headerActions: [
+      sectionPrint &&
+        buildSectionPrintMenu(att, "attachments", { ...sectionPrint, attachments: merged.all }),
+    ],
   });
 }
 
@@ -1014,11 +1040,15 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
     dom.detailContentWrap.classList.remove("hidden");
 
     const query = state.searchQuery;
+    const sectionPrint = callbacks.exportActions
+      ? { clinical, actions: callbacks.exportActions, registerOpenMenu }
+      : null;
     const copyCtx = {
       state,
       clinical,
       onCopy: callbacks.onCopy,
       onClinicalAction: callbacks.onClinicalAction,
+      sectionPrint,
     };
 
     const nodes = [
@@ -1087,11 +1117,12 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
       renderAnamnesisSection(att, query, copyCtx),
       renderPrescriptionsSection(att, query, copyCtx),
       renderIndicationsSection(att, query, copyCtx),
-      renderExamsSection(att, query, clinical),
+      renderExamsSection(att, query, clinical, sectionPrint),
       renderAttachmentsSection(att, {
         clinical,
         mergedAttachments,
         onOpenAttachment: callbacks.onOpenAttachment,
+        sectionPrint,
       }),
       renderPhysicalExamSection(att),
       renderUrgencySection(att),

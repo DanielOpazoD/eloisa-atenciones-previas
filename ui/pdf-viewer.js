@@ -1,8 +1,11 @@
 /**
  * Encapsulated PDF preview, print, download, and bounded Blob LRU cache controller.
+ * Also previews clinical attachments (PDF or image) in place, with previous/next
+ * navigation across any multi-document set.
  */
-import { el, createFocusRestorer, iconLabel } from "./dom.js";
+import { el, svgIcon, createFocusRestorer, iconLabel } from "./dom.js";
 import { openUrlInNewTab, getExtensionAssetUrl } from "./bridge.js";
+import { classifyPreviewMedia } from "./binary.js";
 import Contracts from "../lib/clinical/contracts.js";
 
 const { ACTIONS, ERROR_CODES } = Contracts;
@@ -47,6 +50,8 @@ function triggerBlobDownload(blobUrl, fileName) {
  *   openNewTab?: (url: string) => void,
  *   getAssetUrl?: (path: string) => string,
  *   isOpera?: () => boolean,
+ *   loadAttachment?: ((doc: any, context: any) => Promise<{ ok: boolean, url?: string, blob?: Blob | null, error?: string }>) | null,
+ *   detectBinaryKind?: ((bytes: Uint8Array) => string) | null,
  * }} deps
  */
 export function createPdfViewer({
@@ -61,6 +66,8 @@ export function createPdfViewer({
   openNewTab = openUrlInNewTab,
   getAssetUrl = getExtensionAssetUrl,
   isOpera: _isOpera = () => false,
+  loadAttachment = null,
+  detectBinaryKind = null,
 }) {
   const pdfGate = new RequestGate();
   const focusRestorer = createFocusRestorer();
@@ -82,10 +89,19 @@ export function createPdfViewer({
     fileName: "",
     isHtmlReport: false,
     ephemeralBlobUrl: "",
+    externalUrl: "",
   };
 
   function setDownloadLabel(label) {
     dom.btnPdfDownload.replaceChildren(...iconLabel("download", label, 12));
+  }
+
+  /** Clears the image stage and any neutral notice left by an attachment preview. */
+  function resetAttachmentStage() {
+    dom.pdfError.classList.remove("is-notice");
+    if (!dom.pdfImage) return;
+    dom.pdfImage.removeAttribute("src");
+    dom.pdfImageWrap?.classList.add("hidden");
   }
 
   function createDetachedTabUrl(blob) {
@@ -205,6 +221,7 @@ export function createPdfViewer({
     dom.pdfFrame.src = "about:blank";
     dom.pdfFrame.classList.add("hidden");
     dom.pdfFrame.classList.remove("is-html-report");
+    resetAttachmentStage();
     dom.pdfError.classList.add("hidden");
     dom.pdfLoading.classList.add("hidden");
     setDownloadLabel("PDF");
@@ -216,6 +233,7 @@ export function createPdfViewer({
       fileName: "",
       isHtmlReport: false,
       ephemeralBlobUrl: "",
+      externalUrl: "",
     };
     if (wasOpen) focusRestorer.restore();
   }
@@ -227,7 +245,45 @@ export function createPdfViewer({
     close();
   }
 
+  /**
+   * Clinical attachment (kind "adjunto"): bytes when the storage service allows a
+   * direct read, otherwise its signed link embedded as-is. Link-only entries are not
+   * cached because the signed link expires.
+   */
+  async function fetchAttachmentEntry(doc) {
+    const key = `adjunto:${doc.id}`;
+    if (pdfBlobCache.has(key)) return { ok: true, ...pdfBlobCache.get(key) };
+    const res =
+      typeof loadAttachment === "function" ? await loadAttachment(doc.source, doc.context) : null;
+    if (!res || !res.ok || !res.url) {
+      return { ok: false, error: (res && res.error) || "No se pudo abrir el documento adjunto." };
+    }
+
+    let media = classifyPreviewMedia(doc.fileName);
+    let blob = res.blob || null;
+    if (blob && typeof detectBinaryKind === "function") {
+      const sniffed = detectBinaryKind(new Uint8Array(await blob.slice(0, 1024).arrayBuffer()));
+      if (sniffed === "pdf") {
+        media = "pdf";
+        // Scanners often upload PDFs as octet-stream, which an iframe would download.
+        if (blob.type !== "application/pdf") blob = new Blob([blob], { type: "application/pdf" });
+      } else if (sniffed === "jpeg" || sniffed === "png") {
+        media = "image";
+      }
+    }
+    const entry = {
+      blob,
+      blobUrl: blob ? URL.createObjectURL(blob) : "",
+      externalUrl: blob ? "" : res.url,
+      fileName: doc.fileName || "adjunto",
+      media,
+    };
+    if (blob) pdfBlobCache.set(key, entry);
+    return { ok: true, ...entry };
+  }
+
   async function fetchEntry(doc) {
+    if (doc.kind === "adjunto") return fetchAttachmentEntry(doc);
     const key = `${doc.kind}:${doc.subkind || ""}:${doc.id}:${doc.attId || 0}`;
     if (pdfBlobCache.has(key)) {
       return { ok: true, ...pdfBlobCache.get(key) };
@@ -266,6 +322,19 @@ export function createPdfViewer({
     showToast(`PDF descargado: ${result.fileName}`);
   }
 
+  /**
+   * Raw bytes of an official Eloísa document, for joining several into one PDF.
+   * Shares the Blob LRU with the viewer, so a document already opened is not re-fetched.
+   * @param {any} doc
+   * @returns {Promise<Uint8Array>}
+   */
+  async function fetchDocBytes(doc) {
+    const result = await fetchEntry(doc);
+    if (!result.ok) throw new Error(result.error);
+    if (!result.blob) throw new Error("Solo disponible por enlace (ábrelo en una pestaña)");
+    return new Uint8Array(await result.blob.arrayBuffer());
+  }
+
   function renderTabs() {
     const { docs, index } = activePdfState;
     if (!docs || docs.length <= 1) {
@@ -279,10 +348,31 @@ export function createPdfViewer({
         className: `pdf-doc-tab ${i === index ? "active" : ""}`.trim(),
         type: "button",
         text: d.label,
+        title: d.title || d.label,
+        "aria-current": i === index ? "true" : undefined,
         onClick: () => openDocs(docs, i),
       })
     );
-    dom.pdfDocTabs.replaceChildren(...tabs);
+    const step = (delta, iconNode, label) =>
+      el(
+        "button",
+        {
+          className: "pdf-doc-nav",
+          type: "button",
+          title: label,
+          "aria-label": label,
+          disabled: index + delta < 0 || index + delta >= docs.length,
+          dataset: { pdfNav: delta < 0 ? "prev" : "next" },
+          onClick: () => openDocs(docs, index + delta),
+        },
+        [iconNode]
+      );
+    dom.pdfDocTabs.replaceChildren(
+      step(-1, svgIcon("arrowLeft", 12), "Documento anterior"),
+      el("span", { className: "pdf-doc-count", text: `${index + 1} / ${docs.length}` }),
+      step(1, svgIcon("arrowRight", 12), "Documento siguiente"),
+      ...tabs
+    );
   }
 
   async function openDocs(docs, index = 0) {
@@ -300,8 +390,11 @@ export function createPdfViewer({
       fileName: doc.fileName,
       isHtmlReport: false,
       ephemeralBlobUrl: "",
+      externalUrl: "",
     };
-    dom.pdfModalTitle.textContent = [doc.label, doc.patientName].filter(Boolean).join(" · ");
+    const isAttachment = doc.kind === "adjunto";
+    resetAttachmentStage();
+    dom.pdfModalTitle.textContent = [doc.title || doc.label, doc.patientName].filter(Boolean).join(" · ");
     setDownloadLabel("PDF");
     dom.btnPdfPrint.title = "Imprimir este PDF en pestaña completa (Chrome / Opera)";
     renderTabs();
@@ -309,7 +402,9 @@ export function createPdfViewer({
     showModalSurface();
     dom.pdfLoading.classList.remove("hidden");
     const loadingText = dom.pdfLoading.querySelector("span:last-child");
-    if (loadingText) loadingText.textContent = "Obteniendo PDF desde Eloísa…";
+    if (loadingText) {
+      loadingText.textContent = isAttachment ? "Abriendo adjunto…" : "Obteniendo PDF desde Eloísa…";
+    }
     dom.pdfError.classList.add("hidden");
     dom.pdfFrame.classList.add("hidden");
     dom.pdfFrame.classList.remove("is-html-report");
@@ -337,19 +432,51 @@ export function createPdfViewer({
 
     activePdfState.blob = result.blob || null;
     activePdfState.blobUrl = result.blobUrl;
+    activePdfState.externalUrl = result.externalUrl || "";
     activePdfState.fileName = result.fileName;
-    dom.pdfFrame.src = result.blobUrl;
-    dom.pdfFrame.classList.remove("hidden");
-    dom.btnPdfPrint.disabled = false;
-    dom.btnPdfDownload.disabled = false;
-    dom.btnPdfNewTab.disabled = false;
+
+    const src = result.blobUrl || result.externalUrl || "";
+    const media = result.media || "pdf";
+    if (media === "image" && dom.pdfImage) {
+      dom.pdfImage.src = src;
+      dom.pdfImage.alt = result.fileName || "Adjunto";
+      dom.pdfImageWrap?.classList.remove("hidden");
+    } else if (media === "pdf") {
+      dom.pdfFrame.src = src;
+      dom.pdfFrame.classList.remove("hidden");
+    } else {
+      dom.pdfError.replaceChildren(
+        el("span", { text: "Este tipo de archivo no se puede previsualizar en el panel." }),
+        el("button", {
+          className: "pdf-retry-btn",
+          type: "button",
+          text: "Abrir en pestaña nueva",
+          onClick: () => openNewTab(createDetachedTabUrl(activePdfState.blob) || src),
+        })
+      );
+      dom.pdfError.classList.add("is-notice");
+      dom.pdfError.classList.remove("hidden");
+    }
+    // Printing needs local PDF bytes; a link-only attachment can still open in a tab.
+    dom.btnPdfPrint.disabled = !(result.blobUrl && media === "pdf");
+    dom.btnPdfDownload.disabled = !result.blobUrl;
+    dom.btnPdfNewTab.disabled = !src;
   }
 
   /**
-   * Opens the print preview modal in an async loading state and resolves a custom
-   * printable HTML clinical report (e.g. all medical attentions or full record).
+   * Opens the preview modal in a loading state and resolves a generated document:
+   * a printable HTML clinical report (`html`) or generated PDF bytes (`bytes`, e.g.
+   * several official PDFs joined into one). `load` receives `setProgress(text)` to
+   * narrate long multi-document fetches and `isCurrent()` to stop when superseded.
+   *
+   * @param {{
+   *   title?: string,
+   *   loadingMessage?: string,
+   *   isHtml: boolean,
+   *   load: (ctx: { setProgress: (text: string) => void, isCurrent: () => boolean }) => Promise<any>,
+   * }} opts
    */
-  async function openAsyncHtmlReport({ title, loadingMessage, loadReport }) {
+  async function openAsyncDocument({ title, loadingMessage, isHtml, load }) {
     const token = pdfGate.next();
     revokeEphemeral();
     activePdfState = {
@@ -357,32 +484,37 @@ export function createPdfViewer({
       index: 0,
       blob: null,
       blobUrl: "",
-      fileName: "ficha_clinica.html",
-      isHtmlReport: true,
+      fileName: isHtml ? "ficha_clinica.html" : "documentos.pdf",
+      isHtmlReport: isHtml,
       ephemeralBlobUrl: "",
+      externalUrl: "",
     };
 
-    dom.pdfModalTitle.textContent = title || "Ficha clínica";
+    resetAttachmentStage();
+    dom.pdfModalTitle.textContent = title || (isHtml ? "Ficha clínica" : "Documentos PDF");
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
-    setDownloadLabel("HTML");
-    dom.btnPdfPrint.title = "Imprimir este documento";
+    setDownloadLabel(isHtml ? "HTML" : "PDF");
+    dom.btnPdfPrint.title = isHtml
+      ? "Imprimir este documento"
+      : "Imprimir este PDF en pestaña completa (Chrome / Opera)";
 
     showModalSurface();
     dom.pdfLoading.classList.remove("hidden");
     const loadingText = dom.pdfLoading.querySelector("span:last-child");
-    if (loadingText) {
-      loadingText.textContent = loadingMessage || "Preparando documento para impresión…";
-    }
+    const setProgress = (text) => {
+      if (loadingText && pdfGate.isCurrent(token)) loadingText.textContent = text;
+    };
+    setProgress(loadingMessage || "Preparando documento para impresión…");
     dom.pdfError.classList.add("hidden");
     dom.pdfFrame.classList.add("hidden");
-    dom.pdfFrame.classList.add("is-html-report");
+    dom.pdfFrame.classList.toggle("is-html-report", isHtml);
     dom.btnPdfPrint.disabled = true;
     dom.btnPdfDownload.disabled = true;
     dom.btnPdfNewTab.disabled = true;
 
     try {
-      const result = await loadReport();
+      const result = await load({ setProgress, isCurrent: () => pdfGate.isCurrent(token) });
       if (!pdfGate.isCurrent(token)) return;
       dom.pdfLoading.classList.add("hidden");
 
@@ -395,19 +527,21 @@ export function createPdfViewer({
             className: "pdf-retry-btn",
             type: "button",
             text: "Reintentar",
-            onClick: () => openAsyncHtmlReport({ title, loadingMessage, loadReport }),
+            onClick: () => openAsyncDocument({ title, loadingMessage, isHtml, load }),
           })
         );
         dom.pdfError.classList.remove("hidden");
         return;
       }
 
-      const blob = new Blob([result.html], { type: "text/html;charset=utf-8" });
+      const blob = isHtml
+        ? new Blob([result.html], { type: "text/html;charset=utf-8" })
+        : new Blob([result.bytes], { type: "application/pdf" });
       const blobUrl = URL.createObjectURL(blob);
       activePdfState.blob = blob;
       activePdfState.blobUrl = blobUrl;
       activePdfState.ephemeralBlobUrl = blobUrl;
-      activePdfState.fileName = result.fileName || "ficha_clinica.html";
+      activePdfState.fileName = result.fileName || activePdfState.fileName;
       if (result.title) dom.pdfModalTitle.textContent = result.title;
 
       dom.pdfFrame.src = blobUrl;
@@ -415,6 +549,7 @@ export function createPdfViewer({
       dom.btnPdfPrint.disabled = false;
       dom.btnPdfDownload.disabled = false;
       dom.btnPdfNewTab.disabled = false;
+      if (result.notice) showToast(result.notice);
     } catch (err) {
       if (!pdfGate.isCurrent(token)) return;
       dom.pdfLoading.classList.add("hidden");
@@ -425,6 +560,16 @@ export function createPdfViewer({
       );
       dom.pdfError.classList.remove("hidden");
     }
+  }
+
+  /** Printable HTML clinical report (e.g. all medical attentions or full record). */
+  function openAsyncHtmlReport({ title, loadingMessage, loadReport }) {
+    return openAsyncDocument({ title, loadingMessage, isHtml: true, load: loadReport });
+  }
+
+  /** Generated PDF (e.g. several official documents joined by `ui/pdf-bundle.js`). */
+  function openAsyncPdf({ title, loadingMessage, loadPdf }) {
+    return openAsyncDocument({ title, loadingMessage, isHtml: false, load: loadPdf });
   }
 
   /**
@@ -444,8 +589,10 @@ export function createPdfViewer({
       fileName: fileName || "orden_laboratorio.html",
       isHtmlReport: true,
       ephemeralBlobUrl: blobUrl,
+      externalUrl: "",
     };
 
+    resetAttachmentStage();
     dom.pdfModalTitle.textContent = title || "Orden de laboratorio";
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
@@ -480,8 +627,10 @@ export function createPdfViewer({
       fileName: fileName || "orden_imagenes.pdf",
       isHtmlReport: false,
       ephemeralBlobUrl: blobUrl,
+      externalUrl: "",
     };
 
+    resetAttachmentStage();
     dom.pdfModalTitle.textContent = title || "Orden de imágenes";
     dom.pdfDocTabs.classList.add("hidden");
     dom.pdfDocTabs.replaceChildren();
@@ -537,9 +686,10 @@ export function createPdfViewer({
     });
 
     dom.btnPdfNewTab.addEventListener("click", () => {
-      if (!activePdfState.blobUrl) return;
-      const url = createDetachedTabUrl(activePdfState.blob) || activePdfState.blobUrl;
-      openNewTab(url);
+      const url = activePdfState.blobUrl
+        ? createDetachedTabUrl(activePdfState.blob) || activePdfState.blobUrl
+        : activePdfState.externalUrl;
+      if (url) openNewTab(url);
     });
 
     window.addEventListener("pagehide", clearCache);
@@ -549,6 +699,8 @@ export function createPdfViewer({
     isOpen,
     openDocs,
     openAsyncHtmlReport,
+    openAsyncPdf,
+    fetchDocBytes,
     openHtmlString,
     openPdfBlob,
     printHtmlString,

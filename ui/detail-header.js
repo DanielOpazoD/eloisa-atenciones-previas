@@ -215,7 +215,8 @@ export function renderPatientBanner(
       text: "Imprimir todas las atenciones médicas",
       onSelect: () => onPrintOption(att, "medical"),
     },
-    { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") }
+    { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") },
+    { text: "Ficha completa en un PDF…", onSelect: () => onPrintOption(att, "record-pdf") }
   );
 
   const printMenuWrap = onPrintOption

@@ -2,7 +2,15 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.3.1`)
+## Funcionalidades principales (`v6.4.0`)
+
+- **Impresión y exportación en PDF unido (`v6.4.0`):** un único unidor (`lib/clinical/pdf-merge.js` + `ui/pdf-bundle.js`, sobre la librería PDF ya incluida en `vendor/`) junta PDF oficiales, imágenes escaneadas y texto generado, con portada, índice y numeración opcionales. Lo que no se puede leer queda listado como omitido en vez de hacer fallar el documento.
+  - **Laboratorio en un PDF:** en *Resultados Lab SYSLAB*, el botón **PDF unido `▾`** une las órdenes seleccionadas, las visibles, las de los últimos 30 días o solo las que tienen valores alterados. En *Exalab SSMO*, **PDF unido (N)** junta los folios listados conservando la verificación de identidad por folio.
+  - **Ficha completa en un PDF:** *Impresora `▾` → Ficha completa en un PDF…* (también en `Ctrl/Cmd + K`) abre un diálogo con período (último año, 3 años, toda la ficha) y casillas por fuente: evoluciones y atenciones, recetas, órdenes de atención, interconsultas, órdenes de examen, laboratorio (SYSLAB), informes de imágenes (MMRAD) y archivos adjuntos. El resultado lleva portada, índice y páginas numeradas; se unen los más recientes de cada tipo (hasta 40 documentos de Eloísa, 10 de laboratorio, 10 de imágenes y 15 adjuntos) y la portada avisa lo que quedó fuera. SYSLAB y MMRAD solo se ofrecen si ya están configurados y autorizados: el diálogo nunca pide tokens ni permisos.
+  - **Impresora por sección del visor:** *Recetas*, *Indicaciones*, *Exámenes* y *Adjuntos* tienen un botón pequeño de impresora para imprimir solo el texto de esa sección o sus documentos oficiales unidos.
+  - **Informe de derivación de una página:** desde el *Resumen clínico*, **Informe de derivación** genera una hoja con alergias, antecedentes, diagnósticos, fármacos vigentes, últimos exámenes alterados, últimos informes de imágenes y seguimiento, lista para imprimir o adjuntar a una interconsulta.
+  - **Vista previa de adjuntos dentro del panel:** los adjuntos PDF, JPG y PNG se ven en el visor del panel con *Documento anterior / siguiente*, sin abrir una pestaña nueva. La lectura del archivo es de mejor esfuerzo: si el navegador no entrega los bytes, el adjunto se muestra desde su enlace temporal y sigue pudiendo abrirse en pestaña, pero imprimir y descargar quedan desactivados para ese archivo. No se agregó ningún permiso de host.
+  - **IA con fuentes opcionales:** el Asistente IA muestra una fila **Fuentes** con casillas y contador de tokens por fuente: *Antecedentes* y *Fármacos en uso* (activas por defecto), *Laboratorio* e *Imágenes* (desactivadas por defecto, porque leen servicios externos; la elección queda guardada en el equipo). Todo pasa por el mismo desidentificador y verificador *fail-closed*: fechas relativas, texto libre depurado y, de los informes de imágenes, solo hallazgos e impresión. Los adjuntos escaneados quedan fuera porque no tienen texto extraíble.
 
 - **Legibilidad e iconos de línea unificados en el Panel Lateral (`v6.3.0`, fase 1 visual — sin cambios de layout ni de flujos):**
   - **Escala tipográfica de 4 pasos (`--fs-xs` 11 px · `--fs-sm` 12 px · `--fs-md` 13 px · `--fs-lg` 14 px) en `styles/tokens.css`:** ningún dato clínico (fecha, RUN, edad, diagnóstico) se muestra bajo 11 px; chips, badges y micro-etiquetas usan `--fs-2xs` (10 px) siempre con peso ≥ 600. La fila compacta de la lista conserva su altura.
@@ -156,7 +164,10 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │       ├── document-generator.js # Modelo de documentos clínicos HHR/neutros, plantillas y prerrelleno
 │       ├── deidentify.js    # Motor de desidentificación clínica (doble capa + verificador fail-closed)
 │       ├── ai-context.js    # Empaquetador ClinicalCaseV1, presupuesto de tokens y 5 presets clínicos
+│       ├── ai-sources.js    # Fuentes opcionales del contexto IA (antecedentes, fármacos en uso, laboratorio, imágenes) ya desidentificadas
 │       ├── ai-providers.js  # Accessor ESM de proveedores IA
+│       ├── pdf-text.js / pdf-merge.js # Flujo de texto a PDF y unidor único (portada, índice, numeración, omitidos)
+│       ├── record-export.js / referral-report.js # Modelo de la ficha completa en PDF y del informe de derivación de una página
 │       ├── mmrad.js / syslab.js # Accessors ESM de motores MMRAD y SYSLAB
 │       ├── write-contracts.js # Elegibilidad de escritura, normalización de borradores IA y contratos v4.0
 │       └── types.js         # Contratos JSDoc canónicos verificados con tsc --noEmit
@@ -166,7 +177,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── icons.js             # Set único de iconos SVG de trazo (currentColor): svgIcon, iconLabel, ranuras data-icon de sidepanel.html
 │   ├── doc-menus.js / binary.js # Menús desplegables unificados (Rx, OA, IC, Ex, Adj) y utilidades binarias
 │   ├── store.js             # Estado canónico reactivo con slices sucios
-│   ├── modal-registry.js    # Registro central de los 10 modales clínicos y enrutador de acciones
+│   ├── modal-registry.js    # Registro central de los 11 modales clínicos y enrutador de acciones
 │   ├── session-cache.js     # Caché RAM de sesión (TTL 4h, aislamiento por profesional, cero disco)
 │   ├── encrypted-vault.js   # Bóveda local cifrada AES-GCM 256 (IndexedDB) solo para atenciones cerradas (TTL 72h, purga en logout)
 │   ├── ai-key-vault.js      # Bóveda nube cifrada PBKDF2/AES-GCM para claves API IA en storage.sync (cero texto plano)
@@ -174,6 +185,11 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── filter-bar.js        # Filtros clínicos dinámicos (Estado, Telemedicina/tipo, IC, píldoras y progreso)
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
 │   ├── pdf-viewer.js / print-document.js / print-host.js
+│   ├── pdf-bundle.js / export-actions.js / section-print.js / syslab-pdf-menu.js # PDF unidos, impresora por sección y menú «PDF unido» de SYSLAB
+│   ├── record-export-modal.js / patient-history-fetch.js # Diálogo «Ficha completa en un PDF» y lectura del historial completo
+│   ├── clinical-sources.js  # Lecturas fail-closed de SYSLAB y MMRAD para exportación, derivación e IA (nunca pide token ni permiso)
+│   ├── referral-report.js   # Acción «Informe de derivación» del Resumen clínico
+│   ├── ai-source-picker.js / safe-markdown.js # Fila «Fuentes» del Asistente IA y render seguro de Markdown
 │   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
 │   ├── document-generator.js / document-sheet-view.js / document-signing-assets.js # Hoja viva editable A4/Carta + firma/timbre en IndexedDB
 │   ├── ai-assistant-modal.js / ai-config-store.js / ai-config-panel.js # Asistente IA sin ID + bóveda Sync + prompts guardados
@@ -187,7 +203,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
 │   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
 │   ├── timeline-view.js / shortcuts.js / list-view.js / detail-header.js / detail-view.js
-├── styles/                  # CSS por capas 100 % tokenizado dark/light + escala tipográfica --fs-* (tokens, layout, list, detail, timeline, modal, mmrad, syslab, orders, document-generator, ai)
+├── styles/                  # CSS por capas 100 % tokenizado dark/light + escala tipográfica --fs-* (tokens, layout, list, detail, timeline, modal, mmrad, syslab, orders, document-generator, ai, export)
 ├── sidepanel.html / .css / .js
 ├── scripts/
 │   └── check.sh             # Compuerta única canónica (manifiesto, sintaxis, higiene, tsc 100 % strictNullChecks y tests)

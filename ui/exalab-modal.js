@@ -1,5 +1,6 @@
 import { formatInputDate, formatRut } from "../lib/clinical/formatters.js";
 import { createFocusRestorer, el } from "./dom.js";
+import { PDF_BUNDLE_MAX_DOCS } from "./pdf-bundle.js";
 import {
   EXALAB_HOME_URL,
   checkExalabSession,
@@ -15,6 +16,7 @@ export function createExalabModal({
   requestPermission,
   openExternalUrl,
   openPdfBytes,
+  openMergedPdf = /** @type {((opts: any) => any) | null} */ (null),
   client = null,
 }) {
   const exalabClient = {
@@ -27,6 +29,8 @@ export function createExalabModal({
   const closeButton = modalEl.querySelector("button[data-exalab-close]");
   const portalButton = modalEl.querySelector("button[data-exalab-portal]");
   const checkButton = modalEl.querySelector("button[data-exalab-check]");
+  const bundleButton = modalEl.querySelector("button[data-exalab-bundle]");
+  const bundleLabel = modalEl.querySelector("[data-exalab-bundle-label]");
   const patientLabel = modalEl.querySelector("[data-exalab-patient]");
   const form = modalEl.querySelector("form");
   const fromInput = form.querySelector("input[name=from]");
@@ -37,6 +41,8 @@ export function createExalabModal({
   /** @type {{ id: unknown, rut: string, lifetime: AbortController } | null} */
   let selection = null;
   let busy = false;
+  /** @type {any[]} */
+  let listedFolios = [];
 
   const patientRut = (att) => exalabRut(att?.rutRaw || att?.rutFormatted);
   const say = (text, isError = false) => {
@@ -49,6 +55,14 @@ export function createExalabModal({
     toInput.disabled = busy;
     submit.disabled = busy || !selection?.rut;
     checkButton.disabled = busy;
+    if (bundleButton) {
+      const joinable = typeof openMergedPdf === "function" && listedFolios.length >= 2;
+      bundleButton.classList.toggle("hidden", !joinable);
+      bundleButton.disabled = busy;
+      if (bundleLabel) {
+        bundleLabel.textContent = `PDF unido (${Math.min(listedFolios.length, PDF_BUNDLE_MAX_DOCS)})`;
+      }
+    }
     for (const button of results.querySelectorAll("button")) {
       button.setAttribute("aria-disabled", String(busy));
     }
@@ -62,6 +76,8 @@ export function createExalabModal({
     modalEl.classList.add("hidden");
     patientLabel.textContent = "";
     results.replaceChildren();
+    listedFolios = [];
+    syncControls();
     toInput.removeAttribute("aria-invalid");
     say("");
     focus.restore();
@@ -118,7 +134,37 @@ export function createExalabModal({
     }
   }
 
+  /**
+   * Joins the original PDFs of the listed folios into one document. Each folio goes
+   * through the same `fetchExalabPdf` as "Ver PDF", so its patient-identity check
+   * still runs per report; a folio that fails it is left out and named in the index.
+   */
+  function openJoinedReports() {
+    if (busy || !selection || typeof openMergedPdf !== "function") return;
+    const active = selection;
+    const folios = listedFolios.slice(0, PDF_BUNDLE_MAX_DOCS);
+    if (folios.length < 2) return;
+    openMergedPdf({
+      title: `Exalab · ${folios.length} folios`,
+      fileName: `Exalab_${folios.length}_folios.pdf`,
+      loadingMessage: "Preparando los PDF originales de Exalab…",
+      emptyMessage: "No hay folios de Exalab para unir.",
+      items: folios.map((exam) => ({
+        label: `Folio ${exam.id}`,
+        detail: [exam.date.split("-").reverse().join("-"), exam.laboratory].filter(Boolean).join(" · "),
+        load: async () => {
+          try {
+            return await exalabClient.fetchExalabPdf({ exam, rut: active.rut, signal: active.lifetime.signal });
+          } catch (error) {
+            throw new Error(exalabErrorMessage(error));
+          }
+        },
+      })),
+    });
+  }
+
   function showFolios(folios) {
+    listedFolios = Array.isArray(folios) ? folios : [];
     const rows = document.createDocumentFragment();
     for (const exam of folios) {
       const date = exam.date.split("-").reverse().join("-");
@@ -148,6 +194,7 @@ export function createExalabModal({
     const from = fromInput.value;
     const to = toInput.value;
     results.replaceChildren();
+    listedFolios = [];
     if (!validExalabDate(from) || !validExalabDate(to) || from > to) {
       say("La fecha Hasta debe ser igual o posterior a Desde.", true);
       toInput.setAttribute("aria-invalid", "true");
@@ -187,12 +234,15 @@ export function createExalabModal({
 
   form.addEventListener("input", () => {
     results.replaceChildren();
+    listedFolios = [];
+    syncControls();
     toInput.removeAttribute("aria-invalid");
     say("");
   });
   form.addEventListener("submit", runSearch);
   closeButton.addEventListener("click", close);
   portalButton.addEventListener("click", () => openExternalUrl(EXALAB_HOME_URL));
+  if (bundleButton) bundleButton.addEventListener("click", openJoinedReports);
   checkButton.addEventListener("click", () => runPortalOperation("Comprobando sesión en Exalab…", async (active) => {
     await exalabClient.checkExalabSession();
     if (selection === active) say("Sesión de Exalab activa en este perfil de Chrome.");

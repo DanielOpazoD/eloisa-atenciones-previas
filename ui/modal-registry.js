@@ -1,9 +1,10 @@
 /**
  * Central clinical modal registry for the Side Panel.
- * Instantiates and wires the 10 clinical/utility modals (`labOrderModal`,
+ * Instantiates and wires the 11 clinical/utility modals (`labOrderModal`,
  * `imagingOrderModal`, `documentGenerator`, `anamnesisEditorModal`,
  * `aiAssistantModal`, `rxTextModal`, `patientSummaryModal`, `mmradModal`,
- * `syslabModal`, `exalabModal`) and exposes unified routing (`handleClinicalAction`,
+ * `syslabModal`, `exalabModal`, `recordExportModal`) plus the headless external
+ * sources (`clinicalSources`) and exposes unified routing (`handleClinicalAction`,
  * `closeAllModals`, `hasBlockingModalOpen`, `clearExternalCaches`), keeping
  * `sidepanel.js` lean with low import fan-out.
  */
@@ -50,6 +51,9 @@ import { createPatientSummaryModal } from "./patient-summary-modal.js";
 import { createMmradModal } from "./mmrad-modal.js";
 import { createSyslabModal } from "./syslab-modal.js";
 import { createExalabModal } from "./exalab-modal.js";
+import { createRecordExportModal } from "./record-export-modal.js";
+import { createClinicalSources } from "./clinical-sources.js";
+import { createReferralReportAction } from "./referral-report.js";
 
 /**
  * @param {{
@@ -58,6 +62,7 @@ import { createExalabModal } from "./exalab-modal.js";
  *   clinical: any,
  *   LruCache: any,
  *   pdfViewer: any,
+ *   pdfBundler?: { openMerged: (opts: any) => any } | null,
  *   patientExtras: any,
  *   computeClinicianScope: (session: any) => string,
  *   callEloisaBridge: (payload: any) => Promise<any>,
@@ -76,6 +81,7 @@ export function createModalRegistry({
   clinical,
   LruCache,
   pdfViewer,
+  pdfBundler = null,
   patientExtras,
   computeClinicianScope,
   callEloisaBridge,
@@ -151,6 +157,19 @@ export function createModalRegistry({
     anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
   };
 
+  const clinicalSources = createClinicalSources({
+    LruCache,
+    getSyslabConfig: () => syslabModal.getExportConfig(),
+    hasSyslabPermission,
+    searchSyslabExams,
+    fetchSyslabDetails,
+    fetchSyslabPdf,
+    hasMmradPermission,
+    searchMmradExams,
+    fetchMmradReport,
+    fetchMmradPdf,
+  });
+
   const aiAssistantModal = createAiAssistantModal({
     modalEl: dom.aiAssistantModal,
     clinical,
@@ -179,6 +198,8 @@ export function createModalRegistry({
           (att.rutRaw && a.rutRaw === att.rutRaw)
       );
     },
+    loadPatientExtras: (att) => patientExtras.load(att),
+    clinicalSources,
     onSendToAnamnesisEditor: sendDraftToAnamnesis,
     showToast,
   });
@@ -191,6 +212,14 @@ export function createModalRegistry({
     getLatestAttention: (attId) => store.findAttentionById(attId),
   });
 
+  const referralReport = createReferralReportAction({
+    pdfViewer,
+    loadPdfLib,
+    clinical,
+    clinicalSources,
+    getSession: () => state.session,
+  });
+
   const patientSummaryModal = createPatientSummaryModal({
     modalEl: dom.patientSummaryModal,
     clinical,
@@ -198,6 +227,7 @@ export function createModalRegistry({
     onOpenFullHistory,
     onOpenAttachment: (doc) =>
       patientExtras.openAttachment(doc, state.patientContext?.idUsuario || 0),
+    onOpenReferral: (att, summary) => referralReport.open(att, summary),
     getLiveContext: (seedAtt) => {
       if (state.mode === "patientHistory") {
         const ctx = state.patientContext || seedAtt || state.patientAttentions[0] || null;
@@ -273,6 +303,7 @@ export function createModalRegistry({
     removeSessionValue,
     openPdfBytes: ({ bytes, title, fileName }) =>
       pdfViewer.openPdfBlob({ bytes, title, fileName }),
+    openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
     onSendToAnamnesisEditor: sendDraftToAnamnesis,
     onCopy: copyWithToast,
     showToast,
@@ -283,6 +314,19 @@ export function createModalRegistry({
     requestPermission: requestExalabPermission,
     openExternalUrl: openUrlInNewTab,
     openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
+    openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
+  });
+
+  const recordExportModal = createRecordExportModal({
+    modalEl: dom.recordExportModal,
+    clinical,
+    store,
+    callBridge: callEloisaBridge,
+    pdfViewer,
+    pdfBundler,
+    patientExtras,
+    clinicalSources,
+    onSessionExpired,
   });
 
   const clinicalModals = [
@@ -296,6 +340,7 @@ export function createModalRegistry({
     mmradModal,
     syslabModal,
     exalabModal,
+    recordExportModal,
   ];
 
   /** @param {{ except?: any, includePdf?: boolean }} [opts] */
@@ -321,6 +366,7 @@ export function createModalRegistry({
     exalab: exalabModal,
     ai: aiAssistantModal,
     "edit-anamnesis": anamnesisEditorModal,
+    "record-export": recordExportModal,
   };
 
   function handleClinicalAction(att, action) {
@@ -335,6 +381,7 @@ export function createModalRegistry({
   function clearExternalCaches() {
     mmradModal.clearCache();
     syslabModal.clearCache();
+    clinicalSources.clear();
   }
 
   return {
@@ -349,7 +396,9 @@ export function createModalRegistry({
       mmradModal,
       syslabModal,
       exalabModal,
+      recordExportModal,
     },
+    clinicalSources,
     clinicalModals,
     closeAllModals,
     hasBlockingModalOpen,

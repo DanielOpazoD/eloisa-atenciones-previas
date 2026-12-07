@@ -8,8 +8,14 @@
  * - Bounded in-memory RAM cache purged on logout/clinician switch.
  */
 import { createFocusRestorer } from "./dom.js";
-import { base64ToUint8Array, sanitizeDownloadFileName } from "./binary.js";
-import { buildSyslabHeader, buildSyslabBody } from "./syslab-results-view.js";
+import { sanitizeDownloadFileName } from "./binary.js";
+import { buildSyslabHeader, buildSyslabBody, getVisibleSyslabOrders } from "./syslab-results-view.js";
+import {
+  buildSyslabPdfBundleRequest,
+  describeSyslabOrder,
+  fetchSyslabOrderPdf,
+  isSyslabAuthError,
+} from "./syslab-pdf-menu.js";
 import {
   DEFAULT_SYSLAB_BASE_URL,
   SYSLAB_DETAILS_MAX_BATCH,
@@ -18,7 +24,6 @@ import {
   validateSyslabToken,
   extractRutBodyForSyslab,
   orderKey,
-  formatSyslabOrigin,
   buildSyslabUltraCompactText,
   buildSyslabMultiOrderUltraCompactText,
   buildSyslabOrderClipboardText,
@@ -52,6 +57,7 @@ function sanitizeFileName(raw) {
  *   saveSessionValue?: (key: string, val: any) => Promise<any>,
  *   removeSessionValue?: (key: string) => Promise<any>,
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
+ *   openMergedPdf?: ((opts: any) => any) | null,
  *   onSendToAnamnesisEditor?: ((att: any, draftText: string, sourceLabel?: string) => void) | null,
  *   onCopy: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
@@ -74,6 +80,7 @@ export function createSyslabModal({
   saveSessionValue = async () => true,
   removeSessionValue = async () => {},
   openPdfBytes,
+  openMergedPdf = null,
   onSendToAnamnesisEditor = null,
   onCopy,
   showToast,
@@ -671,46 +678,43 @@ export function createSyslabModal({
     render();
 
     const seq = requestSeq;
-    const label = [order.date, order.origin || "SYSLAB"].filter(Boolean).join("_");
-    const fileName = `${sanitizeFileName(`syslab_${label}`)}.pdf`;
-
     try {
-      const res = await fetchPdf({
-        baseUrl,
-        token: tokenValue,
-        link: order.link,
-        fileName,
-      });
+      const file = await fetchSyslabOrderPdf({ fetchPdf, baseUrl, token: tokenValue, order });
       if (seq !== requestSeq) return;
       loadingPdfKeys.delete(k);
       render();
-
-      if (!res || !res.ok || !res.base64) {
-        if (res?.code === ERROR_CODES.SYSLAB_AUTH_ERROR) {
-          configExpanded = true;
-          healthTone = "error";
-          healthMsg = res.error || "Token SYSLAB rechazado.";
-          render();
-          return;
-        }
-        showToast((res && res.error) || "No se pudo descargar el PDF de SYSLAB");
-        return;
-      }
-
-      const bytes = base64ToUint8Array(res.base64);
-      openPdfBytes({
-        bytes,
-        title:
-          [order.date, formatSyslabOrigin(order.origin), "SYSLAB"].filter(Boolean).join(" · ") ||
-          "Laboratorio SYSLAB",
-        fileName: res.fileName || fileName,
-      });
+      openPdfBytes({ bytes: file.bytes, title: describeSyslabOrder(order), fileName: file.fileName });
     } catch (err) {
       if (seq !== requestSeq) return;
       loadingPdfKeys.delete(k);
+      if (isSyslabAuthError(err)) {
+        configExpanded = true;
+        healthTone = "error";
+        healthMsg = err.message || "Token SYSLAB rechazado.";
+        render();
+        return;
+      }
       render();
-      showToast(`Error al descargar PDF SYSLAB: ${err && err.message ? err.message : err}`);
+      showToast(err && err.message ? err.message : "No se pudo descargar el PDF de SYSLAB");
     }
+  }
+
+  /** @param {"selected" | "visible" | "recent" | "abnormal"} mode */
+  function handleOpenPdfBundle(mode) {
+    if (typeof openMergedPdf !== "function") return;
+    openMergedPdf(
+      buildSyslabPdfBundleRequest({
+        mode,
+        orders,
+        selectedKeys,
+        visibleOrders: getVisibleSyslabOrders(buildViewSnapshot()),
+        patientName: currentPatientName,
+        getDetail: (o) => detailsCache.get(orderKey(o)),
+        ensureDetails: (links) => fetchMissingDetails(links),
+        fetchOrderBytes: async (order) =>
+          (await fetchSyslabOrderPdf({ fetchPdf, baseUrl, token: tokenValue, order })).bytes,
+      })
+    );
   }
 
   function focusTokenInput() {
@@ -814,6 +818,7 @@ export function createSyslabModal({
     onQuickCopy: (order) => handleQuickCopyCompact(order),
     onToggleOrderDetails: (order) => handleToggleOrderDetails(order),
     onOpenPdf: (order) => handleOpenPdf(order),
+    onOpenPdfBundle: typeof openMergedPdf === "function" ? handleOpenPdfBundle : null,
     onToggleTable: (k) => {
       if (expandedTableKeys.has(k)) expandedTableKeys.delete(k);
       else expandedTableKeys.add(k);
@@ -912,10 +917,17 @@ export function createSyslabModal({
     await runSearch({ forceRefresh: false });
   }
 
+  /** Saved bridge config for headless exports (never prompts; token may be empty). */
+  async function getExportConfig() {
+    if (!configLoaded) await loadSavedConfig();
+    return { baseUrl, token: tokenValue, originPattern: getActiveOriginPattern() };
+  }
+
   return {
     open,
     close,
     isOpen,
     clearCache,
+    getExportConfig,
   };
 }

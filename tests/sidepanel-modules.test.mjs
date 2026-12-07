@@ -514,6 +514,7 @@ test("CSS dark/auto tokens stay in exact parity and Side Panel stylesheets avoid
     "../styles/mmrad.css",
     "../styles/syslab.css",
     "../styles/ai.css",
+    "../styles/export.css",
   ];
   for (const rel of strictZeroHexSheets) {
     const css = fs.readFileSync(new URL(rel, import.meta.url), "utf8");

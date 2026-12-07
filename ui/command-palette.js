@@ -348,6 +348,14 @@ export function buildSidePanelCommands({
         subtitle: "Todas las atenciones del paciente",
         keywords: "imprimir completa ficha",
         run: () => actions.printOption(att, "full"),
+      },
+      {
+        id: "print-record-pdf",
+        icon: "printer",
+        title: "Ficha completa en un PDF",
+        subtitle: "Texto clínico y documentos oficiales unidos, con portada e índice",
+        keywords: "imprimir exportar pdf unido ficha completa recetas laboratorio adjuntos",
+        run: () => actions.printOption(att, "record-pdf"),
       }
     );
 
