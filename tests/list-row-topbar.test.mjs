@@ -217,13 +217,14 @@ test("describeTopbarMenu: expand entry follows the reader, theme and density are
   const split = describeTopbarMenu({ theme: "light", density: "compact", readerExpanded: false, canExpand: true });
   assert.deepEqual(
     split.map((e) => e.id),
-    ["expand", "theme:light", "theme:dark", "theme:auto", "density:compact", "density:comfortable"]
+    ["expand", "theme:light", "theme:dark", "theme:auto", "density:compact", "density:comfortable", "account"]
   );
   assert.equal(split[0].label, "Ampliar visor clínico");
   assert.equal(split[0].icon, "expand");
   assert.deepEqual(split.filter((e) => e.checked).map((e) => e.id), ["theme:light", "density:compact"]);
-  assert.deepEqual(split.filter((e) => e.groupStart).map((e) => e.id), ["theme:light", "density:compact"]);
-  assert.ok(split.slice(1).every((e) => e.radio) && !split[0].radio);
+  assert.deepEqual(split.filter((e) => e.groupStart).map((e) => e.id), ["theme:light", "density:compact", "account"]);
+  assert.ok(split.slice(1, -1).every((e) => e.radio) && !split[0].radio && !split.at(-1).radio);
+  assert.equal(split.at(-1).label, "Cuenta y sincronización");
 
   const expanded = describeTopbarMenu({ theme: "dark", density: "comfortable", readerExpanded: true, canExpand: true });
   assert.equal(expanded[0].label, "Volver a vista dividida");

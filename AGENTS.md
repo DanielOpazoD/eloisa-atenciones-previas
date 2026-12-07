@@ -22,7 +22,7 @@ Principio rector: **máxima fidelidad clínica, seguridad fail-closed y simplici
 | Capa | Ubicación | Sistema de módulos | Responsabilidad |
 | :--- | :--- | :---: | :--- |
 | **Pestaña Eloísa** | `content.js`, `inpage/*.js`, `lib/rayen-catalogs.js` | Classic IIFE | Token Rayen confinado, puente same-origin, catálogos de fármacos/CIE-10 y aceleradores in-page (1 `MutationObserver` en `inpage/dom.js`). |
-| **Service Worker MV3** | `background.js`, `lib/{lru,rayen-contracts,mmrad,syslab}.js`, `lib/ai/providers.js` | Classic (`importScripts`) | Selección de pestaña, auto-inyección, keepalive MV3 y gateways HTTPS opcionales (IA, MMRAD, SYSLAB) con guard PHI independiente. |
+| **Service Worker MV3** | `background.js`, `lib/{lru,rayen-contracts,mmrad,syslab,firebase}.js`, `lib/ai/providers.js` | Classic (`importScripts`) | Selección de pestaña, auto-inyección, keepalive MV3 y gateways HTTPS opcionales (IA, MMRAD, SYSLAB, cuenta Firebase) con guard PHI independiente. |
 | **Dominio Clínico Puro** | `lib/clinical/*.js` (fachada: `lib/clinical/index.js`) | Native ESM | Normalización, recetas, citas, documentos, filtros, resúmenes, desidentificación, `ClinicalCaseV1`, órdenes y generador de documentos. Cero DOM, cero red. |
 | **Side Panel UI** | `sidepanel.js`, `ui/*.js`, `styles/*.css` | Native ESM | `bridge.js` (MV3), `store.js` (estado), `dom.js` (render), `doc-menus.js`, bóvedas cifradas (`encrypted-vault.js`, `ai-key-vault.js`), vistas y modales clínicos. |
 | **Pruebas** | `tests/*.test.mjs`, `tests/helpers/fake-dom.mjs` | Native ESM (`node:test`) | Suite completa sin frameworks externos (~1,6 s, incluye Web Crypto real en Node 22). |

@@ -340,6 +340,34 @@ export async function fetchSyslabPdf(payload) {
   });
 }
 
+/** @param {string[]} origins */
+export async function hasHostPermissions(origins) {
+  try {
+    if (!chrome.permissions?.contains) return true;
+    return Boolean(await chrome.permissions.contains({ origins: [...origins] }));
+  } catch {
+    return false;
+  }
+}
+
+/** Must run inside a user gesture. @param {string[]} origins */
+export async function requestHostPermissions(origins) {
+  try {
+    if (!chrome.permissions?.request) return true;
+    return Boolean(await chrome.permissions.request({ origins: [...origins] }));
+  } catch {
+    return false;
+  }
+}
+
+/** Optional extension account: one operation against the Firebase REST gateway. */
+export async function callFirebase(payload) {
+  return await chrome.runtime.sendMessage({
+    type: RUNTIME_EVENTS.FIREBASE_CALL,
+    payload,
+  });
+}
+
 export function subscribeSessionBroadcast(handler) {
   const listener = (message) => {
     if (!message || message.type !== RUNTIME_EVENTS.SESSION_BROADCAST) return;

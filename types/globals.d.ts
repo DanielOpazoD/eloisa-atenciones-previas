@@ -156,6 +156,9 @@ interface EloisaContractsApi {
     SYSLAB_AUTH_ERROR: "SYSLAB_AUTH_ERROR";
     SYSLAB_INVALID_CONFIG: "SYSLAB_INVALID_CONFIG";
     SYSLAB_ERROR: "SYSLAB_ERROR";
+    FIREBASE_PERMISSION_DENIED: "FIREBASE_PERMISSION_DENIED";
+    FIREBASE_AUTH_ERROR: "FIREBASE_AUTH_ERROR";
+    FIREBASE_ERROR: "FIREBASE_ERROR";
   }>;
   readonly RUNTIME_EVENTS: Readonly<{
     BRIDGE_CALL: "ELOISA_BRIDGE_CALL";
@@ -173,6 +176,7 @@ interface EloisaContractsApi {
     SYSLAB_SEARCH: "ELOISA_SYSLAB_SEARCH";
     SYSLAB_DETAILS: "ELOISA_SYSLAB_DETAILS";
     SYSLAB_PDF: "ELOISA_SYSLAB_PDF";
+    FIREBASE_CALL: "ELOISA_FIREBASE_CALL";
   }>;
   readonly VAULT_DB_NAME: string;
   readonly APPOINTMENT_STATUSES: ReadonlyArray<{
@@ -306,11 +310,32 @@ interface EloisaSyslabApi {
   fetchSyslabPdf(opts: Record<string, any>): Promise<any>;
 }
 
+interface EloisaFirebaseApi {
+  readonly FIREBASE_ORIGIN_PATTERNS: readonly string[];
+  readonly FIREBASE_COLLECTIONS: readonly string[];
+  readonly FIREBASE_MAX_PAYLOAD_CHARS: number;
+  normalizeFirebaseConfig(raw: any): {
+    ok: boolean;
+    config?: { apiKey: string; projectId: string; databaseId: string };
+    error?: string;
+  };
+  sanitizeFirebaseError(message: any, secrets?: any[] | string): string;
+  buildDocumentUrl(config: any, uid: string, collection: string, docId?: string): { ok: boolean; url: string; error: string };
+  signInWithPassword(opts: Record<string, any>): Promise<any>;
+  refreshIdToken(opts: Record<string, any>): Promise<any>;
+  listDocuments(opts: Record<string, any>): Promise<any>;
+  getDocument(opts: Record<string, any>): Promise<any>;
+  putDocument(opts: Record<string, any>): Promise<any>;
+  deleteDocument(opts: Record<string, any>): Promise<any>;
+  executeFirebaseOperation(opts: { fetchImpl: any; payload: any }): Promise<any>;
+}
+
 interface Window {
   EloisaContracts: EloisaContractsApi;
   EloisaAiProviders: EloisaAiProvidersApi;
   EloisaMmrad: EloisaMmradApi;
   EloisaSyslab: EloisaSyslabApi;
+  EloisaFirebase: EloisaFirebaseApi;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
     RequestGate: new () => {
@@ -327,4 +352,5 @@ declare var EloisaContracts: EloisaContractsApi;
 declare var EloisaAiProviders: EloisaAiProvidersApi;
 declare var EloisaMmrad: EloisaMmradApi;
 declare var EloisaSyslab: EloisaSyslabApi;
+declare var EloisaFirebase: EloisaFirebaseApi;
 declare var EloisaReliability: Window["EloisaReliability"];

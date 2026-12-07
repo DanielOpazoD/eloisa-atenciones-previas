@@ -2,7 +2,7 @@
 /**
  * "More" menu of the top bar. The bar keeps the three things used all day
  * (follow patient, privacy, refresh); view preferences that are set once in a
- * while — expanded reader, theme, density — live here so the clinician name
+ * while — expanded reader, theme, density, the optional account — live here so the clinician name
  * keeps its room at 400 px.
  */
 import { el, svgIcon, createStandaloneDropdownMenu } from "./dom.js";
@@ -81,6 +81,14 @@ export function describeTopbarMenu({ theme, density, readerExpanded, canExpand }
       checked: (density || "compact") === opt.value,
     });
   });
+  entries.push({
+    id: "account",
+    label: "Cuenta y sincronización",
+    icon: "shield",
+    groupStart: true,
+    radio: false,
+    checked: false,
+  });
   return entries;
 }
 
@@ -92,6 +100,7 @@ export function describeTopbarMenu({ theme, density, readerExpanded, canExpand }
  *     toggleExpand: () => void,
  *     setTheme: (theme: string) => void,
  *     setDensity: (density: string) => void,
+ *     openAccount?: () => void,
  *   },
  * }} deps
  */
@@ -101,6 +110,7 @@ export function createTopbarMenu({ mount, getState, actions }) {
   /** @param {string} id */
   function run(id) {
     if (id === "expand") actions.toggleExpand();
+    else if (id === "account") actions.openAccount?.();
     else if (id.startsWith("theme:")) actions.setTheme(id.slice("theme:".length));
     else if (id.startsWith("density:")) actions.setDensity(id.slice("density:".length));
   }
@@ -118,7 +128,7 @@ export function createTopbarMenu({ mount, getState, actions }) {
         wrapClass: "print-menu-wrap topbar-menu-wrap",
         triggerClass: "icon-btn topbar-menu-trigger",
         menuClass: "print-menu topbar-menu",
-        triggerTitle: "Más opciones: ampliar visor, tema y densidad",
+        triggerTitle: "Más opciones: ampliar visor, tema, densidad y cuenta",
         triggerAriaLabel: "Más opciones de vista",
         menuAriaLabel: "Opciones de vista",
         triggerChildren: [el("span", { className: "btn-glyph" }, [svgIcon("more", 13)])],

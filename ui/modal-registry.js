@@ -1,9 +1,9 @@
 /**
  * Central clinical modal registry for the Side Panel.
- * Instantiates and wires the 11 clinical/utility modals (`labOrderModal`,
+ * Instantiates and wires the 12 clinical/utility modals (`labOrderModal`,
  * `imagingOrderModal`, `documentGenerator`, `anamnesisEditorModal`,
  * `aiAssistantModal`, `rxTextModal`, `patientSummaryModal`, `mmradModal`,
- * `syslabModal`, `exalabModal`, `recordExportModal`) plus the headless external
+ * `syslabModal`, `exalabModal`, `recordExportModal`, `accountModal`) plus the headless external
  * sources (`clinicalSources`) and exposes unified routing (`handleClinicalAction`,
  * `closeAllModals`, `hasBlockingModalOpen`, `clearExternalCaches`), keeping
  * `sidepanel.js` lean with low import fan-out.
@@ -39,7 +39,14 @@ import {
   loadPdfLib,
   loadHhrLogoDataUrl,
   loadNeutralLogoDataUrl,
+  callFirebase,
+  requestHostPermissions,
 } from "./bridge.js";
+import { createAccountSession } from "./account-session.js";
+import { createAccountKeyStore } from "./account-crypto.js";
+import { createAccountSyncItems } from "./account-sync-items.js";
+import { createAccount } from "./account.js";
+import { createAccountModal } from "./account-modal.js";
 import { createLabOrderModal } from "./lab-order-modal.js";
 import { createImagingOrderModal } from "./imaging-order-modal.js";
 import { createDocumentGenerator } from "./document-generator.js";
@@ -73,6 +80,7 @@ import { createReferralReportAction } from "./referral-report.js";
  *   onScheduleSessionCacheSync: () => void,
  *   onOpenFullHistory: (att: any) => void,
  *   getCommandPalette: () => { close: () => void } | null,
+ *   onAccountApplied?: (itemIds: string[]) => void,
  * }} deps
  */
 export function createModalRegistry({
@@ -92,8 +100,10 @@ export function createModalRegistry({
   onScheduleSessionCacheSync,
   onOpenFullHistory,
   getCommandPalette,
+  onAccountApplied = () => {},
 }) {
   const { state } = store;
+  const signingStore = createDocumentSigningStore();
 
   const labOrderModal = createLabOrderModal({
     modalEl: dom.labOrderModal,
@@ -127,7 +137,7 @@ export function createModalRegistry({
       scope: computeClinicianScope(state.session),
       screenPatient: state.activePatientOnScreen,
     }),
-    signingStore: createDocumentSigningStore(),
+    signingStore,
     loadLogo: (variant) => (variant === "hhr" ? loadHhrLogoDataUrl() : loadNeutralLogoDataUrl()),
     printHtml: pdfViewer.printHtmlString,
     showToast,
@@ -329,6 +339,41 @@ export function createModalRegistry({
     onSessionExpired,
   });
 
+  // Optional extension account: settings only, encrypted before leaving this computer.
+  const accountItems = createAccountSyncItems({
+    loadStoredValue,
+    saveStoredValue,
+    loadSyncedValue,
+    saveSyncedValue,
+    signingStore,
+    getScope: () => computeClinicianScope(state.session),
+  });
+  const account = createAccount({
+    session: createAccountSession({
+      callFirebase,
+      loadStoredValue,
+      saveStoredValue,
+      removeStoredValue,
+      loadSessionValue,
+      saveSessionValue,
+      removeSessionValue,
+    }),
+    keyStore: createAccountKeyStore(),
+    getItems: accountItems,
+    loadStoredValue,
+    saveStoredValue,
+    removeStoredValue,
+    onApplied: onAccountApplied,
+    onConflict: () => showToast("Sincronización: se conservó la versión más reciente"),
+  });
+  const accountModal = createAccountModal({
+    modalEl: dom.accountModal,
+    account,
+    itemLabels: () => accountItems().map((item) => item.label),
+    requestHostPermissions,
+    showToast,
+  });
+
   const clinicalModals = [
     labOrderModal,
     imagingOrderModal,
@@ -341,6 +386,7 @@ export function createModalRegistry({
     syslabModal,
     exalabModal,
     recordExportModal,
+    accountModal,
   ];
 
   /** @param {{ except?: any, includePdf?: boolean }} [opts] */
@@ -378,6 +424,11 @@ export function createModalRegistry({
     target.open(att, state.session);
   }
 
+  function openAccount() {
+    closeAllModals({ except: accountModal });
+    accountModal.open();
+  }
+
   function clearExternalCaches() {
     mmradModal.clearCache();
     syslabModal.clearCache();
@@ -397,12 +448,15 @@ export function createModalRegistry({
       syslabModal,
       exalabModal,
       recordExportModal,
+      accountModal,
     },
+    account,
     clinicalSources,
     clinicalModals,
     closeAllModals,
     hasBlockingModalOpen,
     handleClinicalAction,
+    openAccount,
     clearExternalCaches,
   };
 }
