@@ -1,7 +1,7 @@
 # Checklist de humo en Eloísa real (2 minutos)
 
 > Los tests unitarios protegen los contratos internos, pero **Eloísa en producción tiene la última palabra**.
-> Recorre estos 7 puntos tras recargar (`↻`) la extensión en Chrome/Opera antes de etiquetar una versión.
+> Recorre estos 8 puntos tras recargar (`↻`) la extensión en Chrome/Opera antes de etiquetar una versión.
 
 1. **Sesión y lista del día**
    - [ ] Abre `https://clinicohangaroa.eloisa.cl/main` y el Panel Lateral (`Alt + Shift + E`).
@@ -33,3 +33,10 @@
    - [ ] Abre **`📋+ ▾` → Imágenes e informes MMRAD**: autoriza `ris.mmrad.cl`, confirma lista de estudios con sesión activa, expande/copia un informe, abre PDF oficial y abre **Universitas ↗**.
    - [ ] Abre **`📋+ ▾` → Resultados Lab SYSLAB**: pega `SYSLAB_EXTENSION_TOKEN` en `Config`, autoriza el túnel HTTPS del Mac Mini, prueba `Probar /health`, despliega resultados, compara 2–3 órdenes y abre un PDF oficial.
    - [ ] Si la pestaña pasa brevemente a *Offline* (DevTools → Network → Offline) y vuelve a *Online*, el panel avisa sin congelarse y reconecta automáticamente al volver la red.
+
+8. **Impresión, exportación y fuentes de IA (`v6.4.0`)**
+   - [ ] **Impresora `▾` → Ficha completa en un PDF…**: genera con *Último año* y confirma portada, índice, páginas numeradas y que los documentos oficiales de Eloísa se leen completos. Si SYSLAB o MMRAD no están autorizados, sus casillas deben aparecer desactivadas con el motivo.
+   - [ ] En el visor, usa la impresora pequeña de *Recetas* o *Exámenes* (texto de la sección y documentos unidos) y la de *Adjuntos*: la **vista previa en el panel** debe mostrar el PDF o la imagen con anterior/siguiente; anota si algún adjunto solo abre por enlace (sin imprimir ni descargar).
+   - [ ] En *Resultados Lab SYSLAB* prueba **PDF unido `▾`** (visibles y solo alteradas) y, en *Exalab SSMO*, **PDF unido (N)**.
+   - [ ] En **Resumen clínico**, pulsa **Informe de derivación** y confirma que cabe en una página y que los datos coinciden con el resumen.
+   - [ ] En **Asistente IA**, marca *Laboratorio* e *Imágenes* en **Fuentes**, revisa el contador de tokens y, con *Copiar para IA*, confirma que el texto copiado no contiene nombre, RUN ni fechas absolutas.

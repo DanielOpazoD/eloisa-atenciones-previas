@@ -119,7 +119,7 @@ test("pdf-viewer revokes ephemeral HTML blob URLs on close and retries failed PD
   }
 });
 
-test("detail-view copies pure RUTCONDV on RUT click, opens 3-option print menu, and defers hydration re-render while menu is open", () => {
+test("detail-view copies pure RUTCONDV on RUT click, opens 4-option print menu, and defers hydration re-render while menu is open", () => {
   const env = installUiEnv();
   try {
     const store = createStore({ LruCache, RequestGate, clinical });

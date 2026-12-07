@@ -225,13 +225,13 @@
   gap: 8px;
 }
 
-.record-export-actions .pdf-btn {
+.record-export-generate {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
 
-.record-export-actions .pdf-btn:disabled {
+.record-export-generate:disabled {
   opacity: 0.5;
   cursor: default;
 }

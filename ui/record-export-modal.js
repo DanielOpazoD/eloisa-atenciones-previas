@@ -310,7 +310,7 @@ export function createRecordExportModal({
       }),
       el("div", { className: "record-export-actions" }, [
         el("button", {
-          className: "pdf-btn primary",
+          className: "primary-btn record-export-generate",
           type: "button",
           disabled: !chosen.length || !pdfBundler,
           dataset: { recordExport: "generate" },
