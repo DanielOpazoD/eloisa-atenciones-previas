@@ -42,6 +42,8 @@
       (typeof require === "function" ? require("./dom.js") : null),
     formDriverModule = root.EloisaRecipeFormDriver ||
       (typeof require === "function" ? require("./recipe-form-driver.js") : null),
+    viewModule = root.EloisaRecipeCopierView ||
+      (typeof require === "function" ? require("./recipe-copier-view.js") : null),
     doc = typeof document !== "undefined" ? document : null,
     win = typeof window !== "undefined" ? window : null,
     timing = {},
@@ -312,447 +314,8 @@
       fetchCatalog();
     }
 
-    function buildModalHeader() {
-      const subParts = [patientName, patientRutRaw ? `RUN ${patientRutRaw}` : ""].filter(Boolean);
-      return makeEl(doc, "div", { className: "eap-rc-header" }, [
-        makeEl(doc, "div", { className: "eap-rc-header-main" }, [
-          makeEl(doc, "div", {
-            className: "eap-rc-title",
-            text: "📋 Copiar fármacos de recetas previas",
-          }),
-          makeEl(doc, "div", {
-            className: "eap-rc-subtitle",
-            text: subParts.length
-              ? subParts.join(" · ")
-              : "Selecciona los fármacos para cargarlos directo en esta receta",
-          }),
-        ]),
-        makeEl(doc, "div", { className: "eap-rc-header-actions" }, [
-          makeEl(doc, "button", {
-            className: "eap-rc-icon-btn",
-            type: "button",
-            disabled: loading || running,
-            title: "Actualizar recetas previas",
-            text: "↻",
-            dataset: { eapRc: "refresh" },
-            onClick: () => fetchCatalog({ rutOverride: manualRutInput }),
-          }),
-          makeEl(doc, "button", {
-            className: "eap-rc-icon-btn",
-            type: "button",
-            disabled: running,
-            title: "Volver a la receta (Esc)",
-            text: "← Volver",
-            dataset: { eapRc: "close" },
-            onClick: () => closeModal(),
-          }),
-        ]),
-      ]);
-    }
-
-    function buildModalControls() {
-      if (loading || (recipes.length === 0 && allDrugs.length === 0)) return null;
-
-      const activeAllCount = allDrugs.filter((d) => !d.suspendido).length;
-      const recipeSelect = makeEl(
-        doc,
-        "select",
-        {
-          className: "eap-rc-select",
-          disabled: running,
-          dataset: { eapRc: "recipeSelect" },
-          onChange: (e) => {
-            selectedSource = e.target.value;
-            selectAllActiveInCurrentSource();
-            renderModal();
-          },
-        },
-        [
-          makeEl(doc, "option", {
-            value: "__all__",
-            text: `★ Todas las recetas previas (${activeAllCount} fármacos activos únicos)`,
-            selected: selectedSource === "__all__" || undefined,
-          }),
-          ...recipes.map((rec) => {
-            const labelParts = [
-              rec.fechaDisplay || "Sin fecha",
-              rec.tipoLabel,
-              `(${rec.activeCount} activos${rec.totalCount > rec.activeCount ? ` / ${rec.totalCount}` : ""})`,
-              rec.doctorName,
-            ].filter(Boolean);
-            return makeEl(doc, "option", {
-              value: String(rec.idReceta),
-              text: labelParts.join(" · "),
-              selected: String(selectedSource) === String(rec.idReceta) || undefined,
-            });
-          }),
-        ]
-      );
-      recipeSelect.value = selectedSource;
-
-      const searchInput = makeEl(doc, "input", {
-        className: "eap-rc-input",
-        type: "search",
-        placeholder: "Filtrar fármaco o indicación…",
-        disabled: running,
-        dataset: { eapRc: "search" },
-        value: searchFilter,
-        onFocus: () => {
-          focusedControlKey = "search";
-        },
-        onBlur: () => {
-          if (focusedControlKey === "search") focusedControlKey = "";
-        },
-        onInput: (e) => {
-          focusedControlKey = "search";
-          searchFilter = e.target.value;
-          renderModal();
-        },
-      });
-      searchInput.value = searchFilter;
-
-      const suspCheckbox = makeEl(doc, "input", {
-        type: "checkbox",
-        checked: showSuspended,
-        disabled: running,
-        dataset: { eapRc: "showSuspended" },
-        onChange: (e) => {
-          showSuspended = Boolean(e.target.checked);
-          renderModal();
-        },
-      });
-
-      return makeEl(doc, "div", { className: "eap-rc-controls" }, [
-        makeEl(doc, "div", { className: "eap-rc-row" }, [
-          makeEl(doc, "label", { className: "eap-rc-field" }, [
-            makeEl(doc, "span", { className: "eap-rc-label", text: "Receta de origen" }),
-            recipeSelect,
-          ]),
-        ]),
-        makeEl(doc, "div", { className: "eap-rc-toolbar" }, [
-          makeEl(doc, "div", { className: "eap-rc-search-wrap" }, [searchInput]),
-          makeEl(doc, "button", {
-            className: "eap-rc-btn",
-            type: "button",
-            disabled: running,
-            dataset: { eapRc: "selectAll" },
-            text: "✓ Todos activos",
-            onClick: () => {
-              selectAllActiveInCurrentSource();
-              renderModal();
-            },
-          }),
-          makeEl(doc, "button", {
-            className: "eap-rc-btn",
-            type: "button",
-            disabled: running,
-            dataset: { eapRc: "selectNone" },
-            text: "Ninguno",
-            onClick: () => {
-              selectedKeys = new Set();
-              renderModal();
-            },
-          }),
-          makeEl(doc, "label", { className: "eap-rc-check-inline" }, [
-            suspCheckbox,
-            makeEl(doc, "span", { text: "Ver suspendidos" }),
-          ]),
-        ]),
-      ]);
-    }
-
-    function buildDrugRow(drug) {
-      const key = drugKey(drug);
-      const alreadyIn = isAlreadyInOpenRecipe(drug);
-      const isChecked = selectedKeys.has(key);
-      const isVariable = Number(drug.idTipoPrescripcion || 0) === 1;
-
-      const badges = [];
-      if (selectedSource === "__all__") {
-        const srcLabel = [drug.sourceTipoLabel, drug.sourceFechaDisplay].filter(Boolean).join(" · ");
-        if (srcLabel) {
-          badges.push(
-            makeEl(doc, "span", {
-              className: `eap-rc-badge ${drug.sourceEsExterna ? "blue" : "teal"}`,
-              text: srcLabel,
-            })
-          );
-        }
-      }
-      if (alreadyIn) {
-        badges.push(makeEl(doc, "span", { className: "eap-rc-badge amber", text: "Ya en receta" }));
-      }
-      if (drug.suspendido) {
-        badges.push(makeEl(doc, "span", { className: "eap-rc-badge red", text: "Suspendido" }));
-      }
-      if (isVariable) {
-        badges.push(
-          makeEl(doc, "span", { className: "eap-rc-badge amber", text: "Posología variable" })
-        );
-      }
-
-      const checkbox = makeEl(doc, "input", {
-        className: "eap-rc-checkbox",
-        type: "checkbox",
-        checked: isChecked,
-        disabled: running,
-        dataset: { eapRcDrug: key },
-        onChange: (e) => {
-          if (e.target.checked) selectedKeys.add(key);
-          else selectedKeys.delete(key);
-          renderModal();
-        },
-      });
-
-      return makeEl(
-        doc,
-        "label",
-        {
-          className: [
-            "eap-rc-item",
-            isChecked ? "is-selected" : "",
-            alreadyIn || drug.suspendido ? "is-muted" : "",
-          ]
-            .filter(Boolean)
-            .join(" "),
-        },
-        [
-          checkbox,
-          makeEl(doc, "div", { className: "eap-rc-item-main" }, [
-            makeEl(doc, "div", { className: "eap-rc-item-top" }, [
-              makeEl(doc, "span", {
-                className: `eap-rc-drug-name${drug.suspendido ? " is-suspended" : ""}`,
-                text: drug.descripcionArticulo,
-              }),
-              badges.length ? makeEl(doc, "span", { className: "eap-rc-badges" }, badges) : null,
-            ]),
-            makeEl(doc, "div", {
-              className: "eap-rc-posology",
-              text: drug.posologySummary || drug.descripcion || "Sin posología registrada",
-            }),
-          ]),
-        ]
-      );
-    }
-
-    function buildModalBody(filteredDrugs) {
-      const bodyNodes = [];
-
-      if (loading) {
-        bodyNodes.push(
-          makeEl(doc, "div", {
-            className: "eap-rc-status info",
-            text: "Buscando recetas previas y posologías del paciente en Eloísa…",
-          })
-        );
-      }
-
-      if (errorMsg) {
-        const rutInput = makeEl(doc, "input", {
-          className: "eap-rc-input",
-          type: "text",
-          placeholder: "Ej: 12.345.678-9",
-          dataset: { eapRc: "manualRut" },
-          value: manualRutInput,
-          onInput: (e) => {
-            manualRutInput = e.target.value;
-          },
-        });
-        rutInput.value = manualRutInput;
-
-        bodyNodes.push(
-          makeEl(doc, "div", { className: "eap-rc-status error", dataset: { eapRc: "error" } }, [
-            makeEl(doc, "div", { text: errorMsg }),
-            makeEl(doc, "div", { className: "eap-rc-rut-row", style: "margin-top:8px" }, [
-              rutInput,
-              makeEl(doc, "button", {
-                className: "eap-rc-btn",
-                type: "button",
-                dataset: { eapRc: "manualRutSearch" },
-                text: "Buscar por RUN",
-                onClick: () => fetchCatalog({ rutOverride: manualRutInput }),
-              }),
-            ]),
-          ])
-        );
-      }
-
-      if (running) {
-        const pct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
-        const fill = makeEl(doc, "div", { className: "eap-rc-progress-fill" });
-        fill.style.width = `${pct}%`;
-        bodyNodes.push(
-          makeEl(doc, "div", { className: "eap-rc-progress-wrap", dataset: { eapRc: "progress" } }, [
-            makeEl(doc, "div", {
-              text: `Agregando ${Math.min(progress.done + 1, progress.total)} de ${progress.total}: ${progress.currentName}`,
-            }),
-            makeEl(doc, "div", { className: "eap-rc-progress-track" }, [fill]),
-          ])
-        );
-      }
-
-      if (runResults && runResults.length > 0) {
-        const added = runResults.filter((r) => r.status === "added");
-        const skipped = runResults.filter((r) => r.status !== "added");
-        const tone = skipped.length === 0 ? "ok" : added.length > 0 ? "warn" : "error";
-        const summaryTitle =
-          skipped.length === 0
-            ? `✓ ${added.length} de ${runResults.length} fármaco(s) cargados en tu receta. Revisa y pulsa «Agregar / Guardar» en Eloísa.`
-            : `✓ ${added.length} cargado(s) · ${skipped.length} omitido(s) (revisa el detalle abajo):`;
-
-        bodyNodes.push(
-          makeEl(doc, "div", { className: `eap-rc-status ${tone}`, dataset: { eapRc: "summary" } }, [
-            makeEl(doc, "div", { text: summaryTitle }),
-            skipped.length > 0 &&
-              makeEl(
-                doc,
-                "ul",
-                { className: "eap-rc-result-list" },
-                skipped.map((s) =>
-                  makeEl(doc, "li", {
-                    text: `${s.drug.descripcionArticulo}: ${s.reason || "Omitido"}`,
-                  })
-                )
-              ),
-          ])
-        );
-      }
-
-      if (!loading && !errorMsg && filteredDrugs.length === 0) {
-        bodyNodes.push(
-          makeEl(doc, "div", {
-            className: "eap-rc-status info",
-            text:
-              recipes.length === 0
-                ? "No se encontraron recetas previas registradas para este paciente en los últimos 18 meses."
-                : "No hay fármacos que coincidan con el filtro actual.",
-          })
-        );
-      }
-
-      if (!loading && filteredDrugs.length > 0) {
-        for (const drug of filteredDrugs) {
-          bodyNodes.push(buildDrugRow(drug));
-        }
-      }
-
-      return makeEl(doc, "div", { className: "eap-rc-body" }, bodyNodes);
-    }
-
-    function buildModalFooter({ needsRecipeType, recipeTypeOpts, selectedInSource }) {
-      const footerRows = [];
-      const overrideFields = [];
-
-      if (needsRecipeType && recipeTypeOpts.length > 0) {
-        const typeSel = makeEl(
-          doc,
-          "select",
-          {
-            className: "eap-rc-select",
-            disabled: running,
-            dataset: { eapRc: "recipeTypeSelect" },
-            onChange: (e) => {
-              selectedRecipeTypeValue = e.target.value;
-            },
-          },
-          recipeTypeOpts.map((o) =>
-            makeEl(doc, "option", {
-              value: o.value,
-              text: o.label,
-              selected: o.value === selectedRecipeTypeValue || undefined,
-            })
-          )
-        );
-        typeSel.value = selectedRecipeTypeValue;
-        overrideFields.push(
-          makeEl(doc, "label", { className: "eap-rc-field" }, [
-            makeEl(doc, "span", { className: "eap-rc-label", text: "Tipo de receta (destino)" }),
-            typeSel,
-          ])
-        );
-      }
-
-      if (!loading && allDrugs.length > 0) {
-        const durSel = makeEl(
-          doc,
-          "select",
-          {
-            className: "eap-rc-select",
-            disabled: running,
-            dataset: { eapRc: "durationOverride" },
-            onChange: (e) => {
-              durationOverrideValue = e.target.value;
-            },
-          },
-          DURATION_OVERRIDES.map((d) =>
-            makeEl(doc, "option", {
-              value: d.value,
-              text: d.label,
-              selected: d.value === durationOverrideValue || undefined,
-            })
-          )
-        );
-        durSel.value = durationOverrideValue;
-        overrideFields.push(
-          makeEl(doc, "label", { className: "eap-rc-field" }, [
-            makeEl(doc, "span", { className: "eap-rc-label", text: "Duración al renovar" }),
-            durSel,
-          ])
-        );
-      }
-
-      if (overrideFields.length > 0) {
-        footerRows.push(makeEl(doc, "div", { className: "eap-rc-row" }, overrideFields));
-      }
-
-      const footerButtons = running
-        ? [
-            makeEl(doc, "button", {
-              className: "eap-rc-btn danger",
-              type: "button",
-              dataset: { eapRc: "cancelRun" },
-              text: "Detener",
-              onClick: () => {
-                cancelRequested = true;
-              },
-            }),
-          ]
-        : [
-            makeEl(doc, "button", {
-              className: "eap-rc-btn",
-              type: "button",
-              dataset: { eapRc: "cancel" },
-              text: runResults ? "Listo — volver a la receta" : "← Volver",
-              onClick: () => closeModal(),
-            }),
-            makeEl(doc, "button", {
-              className: "eap-rc-btn primary",
-              type: "button",
-              disabled: loading || selectedInSource.length === 0,
-              dataset: { eapRc: "confirmCopy" },
-              text:
-                selectedInSource.length > 0
-                  ? `Copiar ${selectedInSource.length} fármaco${selectedInSource.length === 1 ? "" : "s"} a esta receta`
-                  : "Selecciona al menos 1 fármaco",
-              onClick: () => handleExecuteCopy(),
-            }),
-          ];
-
-      footerRows.push(
-        makeEl(doc, "div", { className: "eap-rc-footer-actions" }, [
-          makeEl(doc, "span", {
-            className: "eap-rc-footer-hint",
-            text: "Carga cada fármaco usando el formulario oficial de Eloísa sin guardar la receta automáticamente.",
-          }),
-          makeEl(doc, "div", { className: "eap-rc-footer-btns" }, footerButtons),
-        ])
-      );
-
-      return makeEl(doc, "div", { className: "eap-rc-footer" }, footerRows);
-    }
-
     function renderModal() {
-      if (!isModalOpen || !overlayEl || !doc) return;
+      if (!isModalOpen || !overlayEl || !doc || !viewModule) return;
 
       const recipeCtx = findOpenRecipeDrawer();
       const needsRecipeType = Boolean(
@@ -769,12 +332,85 @@
         selectedKeys.has(drugKey(d))
       );
 
-      const modal = makeEl(doc, "div", { className: "eap-rc-modal" }, [
-        buildModalHeader(),
-        buildModalControls(),
-        buildModalBody(filteredDrugs),
-        buildModalFooter({ needsRecipeType, recipeTypeOpts, selectedInSource }),
-      ]);
+      const modal = viewModule.buildRecipeCopierModal({
+        doc,
+        makeEl,
+        durationOverrides: DURATION_OVERRIDES,
+        state: {
+          loading,
+          running,
+          errorMsg,
+          manualRutInput,
+          patientName,
+          patientRutRaw,
+          recipes,
+          allDrugs,
+          selectedSource,
+          searchFilter,
+          showSuspended,
+          durationOverrideValue,
+          selectedRecipeTypeValue,
+          selectedKeys,
+          progress,
+          runResults,
+          filteredDrugs,
+          selectedInSource,
+          needsRecipeType,
+          recipeTypeOpts,
+        },
+        helpers: { drugKey, isAlreadyInOpenRecipe },
+        actions: {
+          onRefresh: () => fetchCatalog({ rutOverride: manualRutInput }),
+          onClose: () => closeModal(),
+          onSourceChange: (val) => {
+            selectedSource = val;
+            selectAllActiveInCurrentSource();
+            renderModal();
+          },
+          onSearchFocus: () => {
+            focusedControlKey = "search";
+          },
+          onSearchBlur: () => {
+            if (focusedControlKey === "search") focusedControlKey = "";
+          },
+          onSearchInput: (val) => {
+            focusedControlKey = "search";
+            searchFilter = val;
+            renderModal();
+          },
+          onSelectAll: () => {
+            selectAllActiveInCurrentSource();
+            renderModal();
+          },
+          onSelectNone: () => {
+            selectedKeys = new Set();
+            renderModal();
+          },
+          onToggleShowSuspended: (checked) => {
+            showSuspended = checked;
+            renderModal();
+          },
+          onToggleDrug: (key, checked) => {
+            if (checked) selectedKeys.add(key);
+            else selectedKeys.delete(key);
+            renderModal();
+          },
+          onManualRutInput: (val) => {
+            manualRutInput = val;
+          },
+          onManualRutSearch: () => fetchCatalog({ rutOverride: manualRutInput }),
+          onRecipeTypeChange: (val) => {
+            selectedRecipeTypeValue = val;
+          },
+          onDurationOverrideChange: (val) => {
+            durationOverrideValue = val;
+          },
+          onCancelRun: () => {
+            cancelRequested = true;
+          },
+          onExecuteCopy: () => handleExecuteCopy(),
+        },
+      });
       overlayEl.replaceChildren(modal);
 
       if (focusedControlKey) {

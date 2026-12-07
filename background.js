@@ -38,6 +38,7 @@
     "inpage/rayen-action-handlers.js",
     "content.js",
     "inpage/recipe-form-driver.js",
+    "inpage/recipe-copier-view.js",
     "inpage/recipe-copier.js",
     "inpage/clinical-accelerators.js",
     "inpage/diagnosis-copier.js",

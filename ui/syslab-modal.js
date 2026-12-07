@@ -1,11 +1,8 @@
 /**
- * SYSLAB Laboratory Results Modal (connected via Mac Mini Express bridge + ngrok HTTPS tunnel).
- * - Uses optional_host_permissions + Bearer SYSLAB_EXTENSION_TOKEN (never mirrored to browser sync storage).
- * - Minimalist clinical presentation: compact scannable order cards, 1-click ultra-compact paragraph
- *   copy (`HTO 44% RGB 8900 PMN 70% BUN 30 Creat 1.2 ... PCR 50 mg/L Troponina US ...`), optional
- *   1-click send to open Eloísa Anamnesis editor, deduplicated Esenciales/Alterados/Todos table,
- *   chronological 2–3 order comparison, and official PDF viewer integration.
- * - Bounded in-memory RAM cache purged on logout/clinician switch.
+ * SYSLAB Laboratory Results Modal Controller (connected via Mac Mini Express bridge).
+ * - Thin UI state & interaction coordinator delegating persistence to `ui/syslab-config-store.js`,
+ *   bounded RAM caches + network calls to `ui/syslab-data-controller.js`, and stateless rendering
+ *   to `ui/syslab-results-view.js`, `ui/syslab-panels-view.js`, and `ui/lab-trends-view.js`.
  */
 import { createFocusRestorer } from "./dom.js";
 import { buildSyslabHeader, buildSyslabBody, getVisibleSyslabOrders } from "./syslab-results-view.js";
@@ -14,24 +11,15 @@ import {
   SYSLAB_CONFIG_META_KEY,
   SYSLAB_TOKEN_KEY,
 } from "./syslab-config-store.js";
-import {
-  buildSyslabPdfBundleRequest,
-  describeSyslabOrder,
-  fetchSyslabOrderPdf,
-  isSyslabAuthError,
-} from "./syslab-pdf-menu.js";
+import { createSyslabDataController } from "./syslab-data-controller.js";
 import {
   SYSLAB_DETAILS_MAX_BATCH,
-  normalizeSyslabBaseUrl,
   validateSyslabToken,
   extractRutBodyForSyslab,
   orderKey,
   buildSyslabUltraCompactText,
   buildSyslabMultiOrderUltraCompactText,
 } from "../lib/clinical/syslab.js";
-import Contracts from "../lib/clinical/contracts.js";
-
-const { ERROR_CODES } = Contracts;
 
 export { SYSLAB_CONFIG_META_KEY, SYSLAB_TOKEN_KEY };
 
@@ -82,8 +70,6 @@ export function createSyslabModal({
   showToast,
 }) {
   const focusRestorer = createFocusRestorer();
-  const ordersCache = new LruCache(30);
-  const detailsCache = new LruCache(60);
   const configStore = createSyslabConfigStore({
     hasPermission,
     requestPermission,
@@ -95,11 +81,18 @@ export function createSyslabModal({
     removeSessionValue,
     showToast,
   });
+  const data = createSyslabDataController({
+    LruCache,
+    configStore,
+    checkHealth,
+    searchExams,
+    fetchDetails,
+    fetchPdf,
+    openPdfBytes,
+    openMergedPdf,
+  });
 
   let openFlag = false;
-  let requestSeq = 0;
-
-  // Active patient & session context (enables direct send-to-Anamnesis on own open encounters)
   /** @type {any} */
   let currentAtt = null;
   /** @type {any} */
@@ -115,7 +108,7 @@ export function createSyslabModal({
   /** @type {"info"|"ok"|"error"} */
   let healthTone = "info";
 
-  // Search & detail view state
+  // Search, selection, comparison & trends UI state
   let loading = false;
   let needsPermission = false;
   let needsConfig = false;
@@ -136,12 +129,6 @@ export function createSyslabModal({
   /** @type {Set<string>} */
   let loadingPdfKeys = new Set();
   /** @type {Set<string>} */
-  let omittedLinks = new Set();
-  /** @type {Map<string, string>} */
-  let detailErrors = new Map();
-
-  // Multi-order comparison state (max 3 selected = 1 server batch)
-  /** @type {Set<string>} */
   let selectedKeys = new Set();
   let comparisonOpen = false;
   let comparisonLoading = false;
@@ -150,7 +137,6 @@ export function createSyslabModal({
   /** @type {"essential"|"abnormal"|"all"} */
   let compareViewFilter = "essential";
 
-  // Longitudinal trends + CKD-EPI 2021 panel state
   let trendsOpen = false;
   let trendsLoading = false;
   let trendsError = "";
@@ -170,18 +156,13 @@ export function createSyslabModal({
     );
   }
 
-  function clearCache() {
-    requestSeq += 1;
-    ordersCache.clear();
-    detailsCache.clear();
+  function resetPatientViewState() {
     orders = [];
     expandedOrderKeys = new Set();
     expandedTableKeys = new Set();
     loadingDetailKeys = new Set();
     loadingQuickCopyKeys = new Set();
     loadingPdfKeys = new Set();
-    omittedLinks = new Set();
-    detailErrors = new Map();
     selectedKeys = new Set();
     comparisonOpen = false;
     comparisonLoading = false;
@@ -193,13 +174,19 @@ export function createSyslabModal({
     trendsSexOverride = "";
     filterText = "";
     errorMsg = "";
+    data.resetTransientState();
+  }
+
+  function clearCache() {
+    data.clearCaches();
+    resetPatientViewState();
     healthMsg = "";
     configStore.clearSessionTokenIfVolatile();
   }
 
   function close() {
     if (!openFlag) return;
-    requestSeq += 1;
+    data.cancelPending();
     openFlag = false;
     loading = false;
     comparisonLoading = false;
@@ -212,19 +199,18 @@ export function createSyslabModal({
     focusRestorer.restore();
   }
 
+  function flagAuthError(msg) {
+    configExpanded = true;
+    healthTone = "error";
+    healthMsg = msg || "Token SYSLAB rechazado.";
+  }
+
   async function handleClearToken() {
     await configStore.clearToken();
-    ordersCache.clear();
-    detailsCache.clear();
-    orders = [];
-    selectedKeys = new Set();
-    comparisonOpen = false;
-    trendsOpen = false;
-    trendsLoading = false;
-    trendsError = "";
+    data.clearCaches();
+    resetPatientViewState();
     needsConfig = true;
     configExpanded = true;
-    errorMsg = "";
     healthTone = "info";
     healthMsg = "Token SYSLAB eliminado.";
     showToast("Token SYSLAB eliminado");
@@ -239,7 +225,6 @@ export function createSyslabModal({
       render();
       return;
     }
-
     const granted = await configStore.ensureHostPermission({ interactive: true });
     if (!granted) {
       healthTone = "error";
@@ -247,34 +232,17 @@ export function createSyslabModal({
       render();
       return;
     }
-
     healthBusy = true;
     healthTone = "info";
     healthMsg = "Probando GET /health en el Mac Mini…";
     render();
 
-    const seq = requestSeq;
-    const cfg = configStore.getSnapshot();
-    try {
-      const res = await checkHealth({ baseUrl: cfg.baseUrl, token: cfg.tokenValue });
-      if (seq !== requestSeq) return;
-      healthBusy = false;
-      if (res && res.ok && res.connected) {
-        healthTone = "ok";
-        const label = [res.service, res.version].filter(Boolean).join(" v");
-        healthMsg = `Conectado (${label || "puente SYSLAB activo"}).`;
-      } else {
-        healthTone = "error";
-        healthMsg = (res && res.error) || "El puente SYSLAB no respondió connected: true.";
-      }
-      render();
-    } catch (err) {
-      if (seq !== requestSeq) return;
-      healthBusy = false;
-      healthTone = "error";
-      healthMsg = `Error de red: ${err && err.message ? err.message : err}`;
-      render();
-    }
+    const res = await data.runHealthCheck();
+    if (res.stale) return;
+    healthBusy = false;
+    healthTone = res.ok ? "ok" : "error";
+    healthMsg = res.message;
+    render();
   }
 
   async function handleSaveAndConnect() {
@@ -301,18 +269,17 @@ export function createSyslabModal({
   }
 
   async function runSearch({ forceRefresh = false } = {}) {
-    if (!currentRutBody) {
-      errorMsg = "Este paciente no tiene un RUT válido (5–9 dígitos) para consultar SYSLAB.";
+    const plan = await data.queryOrders({ rutBody: currentRutBody, forceRefresh });
+    if (plan.kind === "stale") return;
+    if (plan.kind === "error") {
+      errorMsg = plan.error || "";
       needsConfig = false;
       needsPermission = false;
       loading = false;
       render();
       return;
     }
-
-    const cfg = configStore.getSnapshot();
-    const tokCheck = validateSyslabToken(cfg.tokenValue);
-    if (!tokCheck.ok || !normalizeSyslabBaseUrl(cfg.baseUrl)) {
+    if (plan.kind === "needsConfig") {
       needsConfig = true;
       configExpanded = true;
       needsPermission = false;
@@ -322,26 +289,20 @@ export function createSyslabModal({
       focusTokenInput();
       return;
     }
-
-    const seq = ++requestSeq;
-    const cacheKey = `${cfg.baseUrl}|${currentRutBody}`;
-    if (!forceRefresh && ordersCache.has(cacheKey)) {
-      orders = ordersCache.get(cacheKey) || [];
-      needsConfig = false;
-      needsPermission = false;
-      errorMsg = "";
-      loading = false;
-      render();
-      return;
-    }
-
-    const granted = await configStore.ensureHostPermission({ interactive: false });
-    if (seq !== requestSeq) return;
-    if (!granted) {
+    if (plan.kind === "needsPermission") {
       needsPermission = true;
       needsConfig = false;
       loading = false;
       errorMsg = "";
+      render();
+      return;
+    }
+    if (plan.kind === "ok") {
+      orders = plan.orders || [];
+      needsConfig = false;
+      needsPermission = false;
+      errorMsg = "";
+      loading = false;
       render();
       return;
     }
@@ -352,49 +313,29 @@ export function createSyslabModal({
     loading = true;
     render();
 
-    try {
-      const res = await searchExams({
-        baseUrl: cfg.baseUrl,
-        token: cfg.tokenValue,
-        rut: currentRutBody,
-      });
-      if (seq !== requestSeq) return;
-      loading = false;
+    const res = await data.executeOrdersFetch({
+      seq: /** @type {number} */ (plan.seq),
+      cacheKey: /** @type {string} */ (plan.cacheKey),
+      cfg: plan.cfg,
+      rutBody: currentRutBody,
+    });
+    if (res.kind === "stale") return;
+    loading = false;
 
-      if (!res || !res.ok) {
-        if (res?.code === ERROR_CODES.SYSLAB_PERMISSION_DENIED) {
-          needsPermission = true;
-        } else if (
-          res?.code === ERROR_CODES.SYSLAB_AUTH_ERROR ||
-          res?.code === ERROR_CODES.SYSLAB_INVALID_CONFIG
-        ) {
-          configExpanded = true;
-          healthTone = "error";
-          const doubleHint =
-            cfg.tokenValue.length > 100
-              ? ` (${cfg.tokenValue.length} caracteres: revisa si se pegó dos veces).`
-              : "";
-          healthMsg = `${res.error || "Credencial SYSLAB rechazada."}${doubleHint}`;
-          errorMsg = "";
-        } else {
-          errorMsg = (res && res.error) || "No se pudieron consultar los exámenes en SYSLAB.";
-        }
-        render();
-        return;
-      }
-
-      orders = Array.isArray(res.data) ? res.data : [];
-      ordersCache.set(cacheKey, orders);
+    if (res.kind === "needsPermission") {
+      needsPermission = true;
+    } else if (res.kind === "authError") {
+      flagAuthError(res.message);
+      errorMsg = "";
+    } else if (res.kind === "error") {
+      errorMsg = res.error || "No se pudieron consultar los exámenes en SYSLAB.";
+    } else {
+      orders = res.orders || [];
       const liveKeys = new Set(orders.map(orderKey));
       selectedKeys = new Set([...selectedKeys].filter((k) => liveKeys.has(k)));
       if (selectedKeys.size < 2) comparisonOpen = false;
-      render();
-    } catch (err) {
-      if (seq !== requestSeq) return;
-      loading = false;
-      errorMsg = `Error al consultar SYSLAB: ${err && err.message ? err.message : err}`;
-      render();
     }
+    render();
   }
 
   async function handleGrantPermission() {
@@ -404,42 +345,10 @@ export function createSyslabModal({
     await runSearch({ forceRefresh: true });
   }
 
-  async function fetchMissingDetails(linksToLoad) {
-    const unique = [...new Set(linksToLoad.filter(Boolean))];
-    const missing = unique.filter((l) => !detailsCache.has(l) && !omittedLinks.has(l));
-    if (!missing.length) return { ok: true };
-
-    const seq = requestSeq;
-    const cfg = configStore.getSnapshot();
-    const res = await fetchDetails({
-      baseUrl: cfg.baseUrl,
-      token: cfg.tokenValue,
-      links: missing,
-    });
-    if (seq !== requestSeq) return { ok: false, stale: true };
-
-    if (!res || !res.ok) {
-      if (res?.code === ERROR_CODES.SYSLAB_AUTH_ERROR) {
-        configExpanded = true;
-        healthTone = "error";
-        healthMsg = res.error || "Token SYSLAB rechazado.";
-      }
-      return {
-        ok: false,
-        error: (res && res.error) || "No se pudieron leer los resultados de laboratorio.",
-      };
-    }
-
-    for (const item of res.data || []) {
-      if (item && item.url) {
-        detailsCache.set(item.url, item);
-        omittedLinks.delete(item.url);
-      }
-    }
-    for (const omitted of res.omittedUrls || []) {
-      if (omitted) omittedLinks.add(omitted);
-    }
-    return { ok: true };
+  async function ensureLinksLoaded(links) {
+    const outcome = await data.fetchMissingDetails(links);
+    if (outcome.authError) flagAuthError(outcome.error);
+    return outcome;
   }
 
   async function handleToggleOrderDetails(order) {
@@ -450,45 +359,39 @@ export function createSyslabModal({
       render();
       return;
     }
-
     expandedOrderKeys.add(k);
-    if (detailsCache.has(k) || omittedLinks.has(k) || !order.link) {
+    if (data.detailsCache.has(k) || data.getOmittedLinks().has(k) || !order.link) {
       render();
       return;
     }
-
     loadingDetailKeys.add(k);
-    detailErrors.delete(k);
+    data.getDetailErrors().delete(k);
     render();
 
     try {
-      const outcome = await fetchMissingDetails([order.link]);
+      const outcome = await ensureLinksLoaded([order.link]);
       if (outcome.stale) return;
       loadingDetailKeys.delete(k);
       if (!outcome.ok) {
-        detailErrors.set(k, outcome.error || "No se pudieron cargar los resultados.");
+        data.getDetailErrors().set(k, outcome.error || "No se pudieron cargar los resultados.");
       }
       render();
     } catch (err) {
       loadingDetailKeys.delete(k);
-      detailErrors.set(k, `Error al leer resultados: ${err && err.message ? err.message : err}`);
+      data.getDetailErrors().set(k, `Error al leer resultados: ${err && err.message ? err.message : err}`);
       render();
     }
   }
 
-  /**
-   * 1-click fast path: fetches order details if needed and immediately copies the
-   * ultra-compact clinical paragraph without even having to expand the card.
-   */
   async function handleQuickCopyCompact(order) {
     const k = orderKey(order);
     if (!k || !order.link || loadingQuickCopyKeys.has(k)) return;
 
-    if (!detailsCache.has(k) && !omittedLinks.has(k)) {
+    if (!data.detailsCache.has(k) && !data.getOmittedLinks().has(k)) {
       loadingQuickCopyKeys.add(k);
       render();
       try {
-        const outcome = await fetchMissingDetails([order.link]);
+        const outcome = await ensureLinksLoaded([order.link]);
         if (outcome.stale) return;
         loadingQuickCopyKeys.delete(k);
         render();
@@ -504,13 +407,11 @@ export function createSyslabModal({
       }
     }
 
-    if (omittedLinks.has(k)) {
+    if (data.getOmittedLinks().has(k)) {
       showToast("Orden pendiente de validación en SYSLAB");
       return;
     }
-
-    const detail = detailsCache.get(k);
-    const compactText = buildSyslabUltraCompactText(order, detail);
+    const compactText = buildSyslabUltraCompactText(order, data.detailsCache.get(k));
     if (!compactText) {
       showToast("Sin resultados resumibles en esta orden");
       return;
@@ -544,7 +445,7 @@ export function createSyslabModal({
     render();
 
     try {
-      const outcome = await fetchMissingDetails(chosen.map((o) => o.link));
+      const outcome = await ensureLinksLoaded(chosen.map((o) => o.link));
       if (outcome.stale) return;
       comparisonLoading = false;
       if (!outcome.ok) {
@@ -558,10 +459,6 @@ export function createSyslabModal({
     }
   }
 
-  /**
-   * 1-click longitudinal trends + CKD-EPI 2021 panel: loads structured details for up
-   * to the 6 most recent orders (2 batches of 3 max, reusing detailsCache for instant opens).
-   */
   async function handleToggleTrends() {
     if (trendsOpen) {
       trendsOpen = false;
@@ -577,8 +474,7 @@ export function createSyslabModal({
 
     const missing = candidates
       .map((o) => o.link)
-      .filter((link) => !detailsCache.has(link) && !omittedLinks.has(link));
-
+      .filter((link) => !data.detailsCache.has(link) && !data.getOmittedLinks().has(link));
     if (!missing.length) {
       trendsLoading = false;
       render();
@@ -588,7 +484,7 @@ export function createSyslabModal({
     trendsLoading = true;
     render();
     try {
-      const outcome = await fetchMissingDetails(missing);
+      const outcome = await ensureLinksLoaded(missing);
       if (outcome.stale) return;
       trendsLoading = false;
       if (!outcome.ok) {
@@ -602,22 +498,18 @@ export function createSyslabModal({
     }
   }
 
-  /**
-   * 1-click multi-order ultra-compact copy: fetches any uncached selected orders (max 3)
-   * and copies consecutive `Lab HHR (DD-MM-YYYY): ...` paragraphs separated by blank lines.
-   */
   async function handleCopySelectedParagraphs({ sendToAnamnesis = false } = {}) {
     const chosen = orders.filter((o) => selectedKeys.has(orderKey(o)) && o.link);
     if (chosen.length < 2 || multiCopyLoading) return;
 
     const needsFetch = chosen.some(
-      (o) => !detailsCache.has(orderKey(o)) && !omittedLinks.has(orderKey(o))
+      (o) => !data.detailsCache.has(orderKey(o)) && !data.getOmittedLinks().has(orderKey(o))
     );
     if (needsFetch) {
       multiCopyLoading = true;
       render();
       try {
-        const outcome = await fetchMissingDetails(chosen.map((o) => o.link));
+        const outcome = await ensureLinksLoaded(chosen.map((o) => o.link));
         if (outcome.stale) return;
         multiCopyLoading = false;
         render();
@@ -633,7 +525,7 @@ export function createSyslabModal({
       }
     }
 
-    const text = buildSyslabMultiOrderUltraCompactText(chosen, detailsCache);
+    const text = buildSyslabMultiOrderUltraCompactText(chosen, data.detailsCache);
     if (!text) {
       showToast("Sin resultados validados para resumir en las órdenes seleccionadas");
       return;
@@ -652,46 +544,28 @@ export function createSyslabModal({
     loadingPdfKeys.add(k);
     render();
 
-    const seq = requestSeq;
-    const cfg = configStore.getSnapshot();
-    try {
-      const file = await fetchSyslabOrderPdf({ fetchPdf, baseUrl: cfg.baseUrl, token: cfg.tokenValue, order });
-      if (seq !== requestSeq) return;
-      loadingPdfKeys.delete(k);
-      render();
-      openPdfBytes({ bytes: file.bytes, title: describeSyslabOrder(order), fileName: file.fileName });
-    } catch (err) {
-      if (seq !== requestSeq) return;
-      loadingPdfKeys.delete(k);
-      if (isSyslabAuthError(err)) {
-        configExpanded = true;
-        healthTone = "error";
-        healthMsg = err.message || "Token SYSLAB rechazado.";
-        render();
-        return;
+    const outcome = await data.fetchAndOpenPdf(order);
+    if (outcome.stale) return;
+    loadingPdfKeys.delete(k);
+    if (!outcome.ok) {
+      if (outcome.authError) {
+        flagAuthError(outcome.error);
+      } else {
+        showToast(outcome.error || "No se pudo descargar el PDF de SYSLAB");
       }
-      render();
-      showToast(err && err.message ? err.message : "No se pudo descargar el PDF de SYSLAB");
     }
+    render();
   }
 
   /** @param {"selected" | "visible" | "recent" | "abnormal"} mode */
   function handleOpenPdfBundle(mode) {
-    if (typeof openMergedPdf !== "function") return;
-    const cfg = configStore.getSnapshot();
-    openMergedPdf(
-      buildSyslabPdfBundleRequest({
-        mode,
-        orders,
-        selectedKeys,
-        visibleOrders: getVisibleSyslabOrders(buildViewSnapshot()),
-        patientName: currentPatientName,
-        getDetail: (o) => detailsCache.get(orderKey(o)),
-        ensureDetails: (links) => fetchMissingDetails(links),
-        fetchOrderBytes: async (order) =>
-          (await fetchSyslabOrderPdf({ fetchPdf, baseUrl: cfg.baseUrl, token: cfg.tokenValue, order })).bytes,
-      })
-    );
+    data.openPdfBundle({
+      mode,
+      orders,
+      selectedKeys,
+      visibleOrders: getVisibleSyslabOrders(buildViewSnapshot()),
+      patientName: currentPatientName,
+    });
   }
 
   function focusTokenInput() {
@@ -728,9 +602,9 @@ export function createSyslabModal({
       loadingDetailKeys,
       loadingQuickCopyKeys,
       loadingPdfKeys,
-      omittedLinks,
-      detailErrors,
-      detailsCache,
+      omittedLinks: data.getOmittedLinks(),
+      detailErrors: data.getDetailErrors(),
+      detailsCache: data.detailsCache,
       selectedKeys,
       comparisonOpen,
       comparisonLoading,
@@ -758,15 +632,9 @@ export function createSyslabModal({
         focusTokenInput();
       }
     },
-    onTokenChange: (val) => {
-      configStore.setTokenValue(val);
-    },
-    onBaseUrlChange: (val) => {
-      configStore.setBaseUrl(val);
-    },
-    onStorageModeChange: (mode) => {
-      configStore.setStorageMode(mode);
-    },
+    onTokenChange: (val) => configStore.setTokenValue(val),
+    onBaseUrlChange: (val) => configStore.setBaseUrl(val),
+    onStorageModeChange: (mode) => configStore.setStorageMode(mode),
     onRestoreDefaultUrl: () => {
       configStore.restoreDefaultUrl();
       render();
@@ -881,27 +749,7 @@ export function createSyslabModal({
     currentRutDisplay = formatted;
     currentPatientName = att.patientName || "";
 
-    if (rutChanged) {
-      orders = [];
-      expandedOrderKeys = new Set();
-      expandedTableKeys = new Set();
-      loadingDetailKeys = new Set();
-      loadingQuickCopyKeys = new Set();
-      loadingPdfKeys = new Set();
-      omittedLinks = new Set();
-      detailErrors = new Map();
-      selectedKeys = new Set();
-      comparisonOpen = false;
-      comparisonLoading = false;
-      comparisonError = "";
-      trendsOpen = false;
-      trendsLoading = false;
-      trendsError = "";
-      trendsAgeOverride = "";
-      trendsSexOverride = "";
-      filterText = "";
-      errorMsg = "";
-    }
+    if (rutChanged) resetPatientViewState();
 
     openFlag = true;
     modalEl.classList.remove("hidden");
@@ -922,18 +770,11 @@ export function createSyslabModal({
     await runSearch({ forceRefresh: false });
   }
 
-  /** Saved bridge config for headless exports (never prompts; token may be empty). */
   async function getExportConfig() {
     if (!configStore.getSnapshot().loaded) await configStore.load();
     const cfg = configStore.getSnapshot();
     return { baseUrl: cfg.baseUrl, token: cfg.tokenValue, originPattern: cfg.originPattern };
   }
 
-  return {
-    open,
-    close,
-    isOpen,
-    clearCache,
-    getExportConfig,
-  };
+  return { open, close, isOpen, clearCache, getExportConfig };
 }

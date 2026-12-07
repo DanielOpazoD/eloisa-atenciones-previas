@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Atenciones Previas",
   "short_name": "Atenciones Previas",
-  "version": "6.13.1",
+  "version": "6.14.0",
   "description": "Panel lateral para revisar rápidamente las atenciones previas y el contenido clínico de los pacientes que has atendido en Eloísa.",
   "permissions": [
     "sidePanel",
@@ -80,6 +80,7 @@
         "inpage/rayen-action-handlers.js",
         "content.js",
         "inpage/recipe-form-driver.js",
+        "inpage/recipe-copier-view.js",
         "inpage/recipe-copier.js",
         "inpage/clinical-accelerators.js",
         "inpage/diagnosis-copier.js",
