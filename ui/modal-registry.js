@@ -67,6 +67,7 @@ import * as exalabClient from "./exalab-client.js";
 import { createRecordExportModal } from "./record-export-modal.js";
 import { createClinicalSources } from "./clinical-sources.js";
 import { createReferralReportAction } from "./referral-report.js";
+import { createClinicalSnippetsStore } from "./snippet-picker.js";
 
 /**
  * @param {{
@@ -112,6 +113,7 @@ export function createModalRegistry({
 }) {
   const { state } = store;
   const signingStore = createDocumentSigningStore();
+  const snippetsStore = createClinicalSnippetsStore({ loadSyncedValue, saveSyncedValue });
 
   const labOrderModal = createLabOrderModal({
     modalEl: dom.labOrderModal,
@@ -148,6 +150,7 @@ export function createModalRegistry({
     signingStore,
     loadLogo: (variant) => (variant === "hhr" ? loadHhrLogoDataUrl() : loadNeutralLogoDataUrl()),
     printHtml: pdfViewer.printHtmlString,
+    snippetsStore,
     showToast,
   });
 
@@ -155,6 +158,7 @@ export function createModalRegistry({
     modalEl: dom.anamnesisEditorModal,
     clinical,
     callBridge: callEloisaBridge,
+    snippetsStore,
     onSessionLost,
     onSaved: ({ att, record, motivo, historia }) => {
       store.applySavedAnamnesis({
@@ -380,7 +384,12 @@ export function createModalRegistry({
     saveStoredValue,
     removeStoredValue,
     getClinicianScope: () => computeClinicianScope(state.session),
-    onApplied: onAccountApplied,
+    onApplied: (itemIds) => {
+      if (Array.isArray(itemIds) && itemIds.includes("clinical-snippets")) {
+        void snippetsStore.load({ force: true });
+      }
+      onAccountApplied(itemIds);
+    },
     onConflict: () => showToast("Sincronización: se conservó la versión más reciente"),
   });
   accountRef = account;

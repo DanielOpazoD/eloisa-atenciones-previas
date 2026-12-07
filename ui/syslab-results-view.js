@@ -7,6 +7,7 @@
  */
 import { el, svgIcon } from "./dom.js";
 import { buildSyslabPdfMenu } from "./syslab-pdf-menu.js";
+import { buildLabTrendsPanel } from "./lab-trends-view.js";
 import {
   DEFAULT_SYSLAB_BASE_URL,
   SYSLAB_MIN_TOKEN_LENGTH,
@@ -793,6 +794,18 @@ export function buildSyslabBody(view, actions) {
         className: "mmrad-count-label",
         text: `${view.orders.length} ${view.orders.length === 1 ? "orden" : "órdenes"} en SYSLAB`,
       }),
+      view.orders.length >= 1 &&
+        typeof actions.onToggleTrends === "function" &&
+        el("button", {
+          className: `chip-btn syslab-trends-btn${view.trendsOpen ? " active" : ""}`,
+          type: "button",
+          disabled: view.trendsLoading,
+          "aria-pressed": String(Boolean(view.trendsOpen)),
+          dataset: { syslabAction: "toggle-trends" },
+          title: "Ver curvas longitudinales automáticas de laboratorio y VFG (CKD-EPI 2021)",
+          iconText: ["trendingUp", view.trendsLoading ? "Calculando…" : "Tendencias", 11],
+          onClick: actions.onToggleTrends,
+        }),
       pdfMenu,
     ]),
   ];
@@ -837,6 +850,9 @@ export function buildSyslabBody(view, actions) {
     );
   }
   nodes.push(el("div", { className: "mmrad-toolbar" }, toolbarItems));
+
+  const trendsNode = buildLabTrendsPanel(view, actions);
+  if (trendsNode) nodes.push(trendsNode);
 
   const compareNode = buildComparisonPanel(view, actions);
   if (compareNode) nodes.push(compareNode);

@@ -331,7 +331,7 @@ test("sync engine: large images are split across documents and a half-uploaded i
 test("synced items are settings only and the dialog walks config → sign-in → passphrase → status", async () => {
   assert.deepEqual(
     ACCOUNT_KV_ITEMS.map((item) => item.id),
-    ["view-prefs", "lab-groups", "ai-prompts", "ai-sources", "ai-key-vault"]
+    ["view-prefs", "lab-groups", "clinical-snippets", "ai-prompts", "ai-sources", "ai-key-vault"]
   );
   const { server, machine } = createWorld();
   const a = machine();
