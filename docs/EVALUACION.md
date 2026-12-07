@@ -31,13 +31,30 @@ Regla de medida para decidir qué mejorar, con la lente *zen-tao-craft*: **hueso
 
 **Lectura:** el hueso es sólido y casi no hay grasa clásica (código muerto, duplicación, scripts que vigilan scripts). La brecha está en el **tamaño y la responsabilidad de unos pocos módulos**: ahí se concentra el costo de entender y cambiar el código, y ahí está la raíz de composición que ninguna prueba toca.
 
-## Plan para llegar a 6,8 (PR pequeños, cada uno en verde)
+## Estado actual — `v6.11.3` (2026-12-07)
 
-1. Raíz de composición delgada: sacar de `sidepanel.js` la barra de cabecera y la búsqueda por RUN a módulos con pruebas.
-2. `ui/store.js`: las derivaciones puras (fusión de listas, filtros visibles) a funciones puras probadas; el *store* conserva solo el estado y sus acciones.
-3. Monolitos en la página (`recipe-copier`, `clinical-accelerators`, `rayen-action-handlers`, `encounter-ux`) y `content.js`: partir por responsabilidad, manteniendo la paridad manifiesto ↔ `background.js`.
-4. Tipado: `noImplicitAny` por zonas, empezando por `lib/clinical/`.
-5. Documentación: la tabla de versiones de `ARCHITECTURE_MAP.md` se reduce a una línea por versión (el detalle vive en git y en los PR).
+| # | Variable | Línea base | Hoy | Qué lo movió |
+| :-: | --- | :-: | :-: | --- |
+| 1 | Hueso | 6,5 | **6,85** | Un solo transporte Rayen (410, recuperación de token, reintento); identidad por nombre a palabra completa y sin adivinar; nombre leído sin RUN; dato desactualizado de anamnesis corregido. |
+| 2 | Seguridad | 6,5 | **6,6** | Toda escritura clínica en un archivo, con cada rechazo probado sin `PUT`. |
+| 3 | Ergonomía | 6,0 | **6,0** | Sin medición en uso real: no sube. |
+| 4 | Eficiencia | 6,2 | **6,2** | Sin medición nueva: no sube. |
+| 5 | Arquitectura | 5,2 | **6,4** | Ningún archivo sobre 1.150 líneas (eran 4; el mayor bajó de 1.306 a 1.076). Sobre 800 siguen **21 de 22**: los cortes dejaron mitades de ~800–900. 9 archivos JS sobre 900. |
+| 6 | Pruebas | 6,0 | **6,8** | 332 → 359 pruebas; el panel real arranca en Chrome *headless*; escritura en Eloísa 100/90 %; lectura del paciente abierto 94 % de líneas. |
+| 7 | Simplicidad operativa | 6,4 | **6,7** | Documentación sin duplicados y con historial de una línea por versión. |
+| 8 | Tipado | 5,3 | **5,3** | Sin cambio (725 `any`; `noImplicitAny` sigue apagado). |
+| | **Total ponderado** | **6,1** (6,05) | **6,5** (6,48) | |
+
+**Verificación en Opera real (v6.11.3):** la extensión recargó en 6.11.3 y, con la sesión guardada en la pestaña de Eloísa, el panel cargó la lista real por el transporte nuevo sin aviso de error. No se probó en vivo la descarga de un PDF ni el guardado de anamnesis (exigen abrir datos de pacientes); los cubren las pruebas.
+
+## Qué falta para 6,8
+
+El 6,8 no se alcanzó. Lo que queda no es más corte de archivos, sino evidencia que hoy no existe:
+
+1. **Ergonomía (12 %)**: medirla en consulta real con `docs/SMOKE_CHECKLIST.md`, y decidir si «sin pestaña de Eloísa» o «sin sesión» en el historial de un paciente, la hidratación, el visor PDF y los extras deben volver a la pantalla de conexión como ya lo hace la lista (hoy muestran un error en su sección).
+2. **Tipado (5 %)**: `noImplicitAny` empezando por `lib/clinical/` con un `jsconfig` propio en `scripts/check.sh`.
+3. **Arquitectura (18 %)**: `ui/store.js` (1.076) queda sobre el presupuesto por la invariante 5 (toda mutación en el *store*); `lib/clinical/deidentify.js` (1.051) es un motor cohesivo de hueso. Los candidatos sanos son `lib/mmrad.js` (999), `ui/syslab-modal.js` (933) y `ui/mmrad-modal.js` (903).
+4. **Eficiencia (8 %)**: medir trabajo por interacción con la lista larga en el arnés de `panel-boot` antes de optimizar nada.
 
 ## Historial
 
