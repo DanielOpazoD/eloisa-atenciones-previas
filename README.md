@@ -2,8 +2,9 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.10.1`)
+## Funcionalidades principales (`v6.11.0`)
 
+- **Acceso con Google en la cuenta (`v6.11.0`):** en **⋯ → Cuenta y sincronización**, **Continuar con Google** abre una pestaña de Google; al elegir la cuenta, la pestaña se cierra sola y el panel sigue con la frase de cifrado. Solo entran correos que ya tienen usuario en tu proyecto Firebase (registro cerrado). Pasos en `docs/FIREBASE_SETUP.md` (4 b).
 - **Citas y atenciones guardadas después (`v6.10.1`):** si atiendes a un paciente un día y guardas o cierras la atención días más tarde, la lista ya no muestra la cita como una fila aparte sin evoluciones: la atención guardada (hasta 14 días después, mismo paciente) representa a ambas. Una cita marcada como inasistente o cancelada sigue apareciendo por separado. Además, las filas de citas sin atención ya no llevan borde ni fondo azul: se distinguen solo por el ícono de estado (agendado, en espera, iniciado, inasistente, cancelado).
 - **Exalab en la ficha completa (`v6.10.0`):** *Impresora `▾` → Ficha completa en un PDF…* ofrece la casilla **Laboratorio Exalab**. Une los PDF originales de hasta 10 folios del período elegido (los más recientes), cada uno tras la verificación de RUT de siempre; un folio que no la pasa queda fuera y se nombra en el índice. La casilla se activa sola cuando Exalab ya está autorizado en Chrome y la sesión de ClaveÚnica está abierta en este perfil; si no, aparece desactivada con el motivo y el PDF se genera sin Exalab. El diálogo nunca abre el portal ni pide ClaveÚnica.
 - **Moldes de preconsulta cifrados (`v6.9.0`):**
@@ -18,7 +19,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 
 - **Cuenta y sincronización opcional (`v6.7.0`, solo configuración — sin datos de pacientes):**
   - **Tu configuración te sigue a cualquier equipo:** preferencias de vista, grupos de exámenes, indicaciones y fuentes del Asistente IA, bóveda de claves API (ya cifrada) y firmas, timbres y datos del generador de documentos.
-  - **Proyecto Firebase propio, sin SDK:** pegas tu `firebaseConfig` en **⋯ → Cuenta y sincronización**; el *service worker* llama a las API REST (Identity Toolkit + Firestore) como un gateway HTTPS opcional más. Acceso con correo y contraseña.
+  - **Proyecto Firebase propio, sin SDK:** pegas tu `firebaseConfig` en **⋯ → Cuenta y sincronización**; el *service worker* llama a las API REST (Identity Toolkit + Firestore) como un gateway HTTPS opcional más. Acceso con correo y contraseña o con Google (pestaña normal del navegador, sin credenciales OAuth propias).
   - **Cifrado en el equipo antes de subir:** frase que solo tú conoces → PBKDF2-SHA256 (310.000 iteraciones) → AES-256-GCM por documento, ligado a tu usuario y al documento. Firebase guarda únicamente texto cifrado.
   - **Primero lo local:** el panel trabaja siempre con la copia del equipo; si Firebase no responde, nada se bloquea y se reintenta solo. Un equipo nuevo recibe la configuración de la cuenta; ante cambios en dos equipos gana el más reciente y el panel avisa.
   - **Equipos compartidos:** sin «Recordar en este equipo», la sesión vive solo en memoria de sesión y la frase se pide al abrir el panel.

@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * "Cuenta y sincronización" dialog: paste the Firebase web config, sign in with
- * email + password, unlock with the encryption passphrase and see the sync status.
+ * email + password or Google, unlock with the encryption passphrase and see the sync status.
  *
  * Strictly XSS-safe (`el`, `textContent`); zero direct extension API calls. The
  * password and the passphrase are read from the inputs once and never kept here.
@@ -55,6 +55,8 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
   let busy = false;
+  /** Shown while an action waits on the clinician elsewhere (the Google tab). */
+  let busyNote = "";
   let message = "";
   let editingConfig = false;
   /** @type {(() => void) | null} */
@@ -66,6 +68,7 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
     const wasOpen = openFlag;
     openFlag = false;
     busy = false;
+    busyNote = "";
     message = "";
     editingConfig = false;
     if (unsubscribe) unsubscribe();
@@ -88,10 +91,14 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
     return Boolean(input && input.checked);
   };
 
-  /** Runs one account action with the buttons disabled and its error shown inline. */
-  async function run(action) {
+  /**
+   * Runs one account action with the buttons disabled and its error shown inline.
+   * @param {() => Promise<any>} action @param {string} [note]
+   */
+  async function run(action, note = "") {
     if (busy) return;
     busy = true;
+    busyNote = note;
     message = "";
     render();
     /** @type {any} */
@@ -103,6 +110,7 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
     }
     if (!openFlag) return;
     busy = false;
+    busyNote = "";
     message = res && !res.ok ? res.error || "No se pudo completar." : "";
     render();
   }
@@ -132,6 +140,15 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
       if (!granted.ok) return granted;
       return await account.signIn(email, password, { remember });
     });
+  }
+
+  function signInWithGoogle() {
+    const remember = fieldChecked("remember");
+    return run(async () => {
+      const granted = await grantAccess();
+      if (!granted.ok) return granted;
+      return await account.signInWithGoogle({ remember });
+    }, "Completa el acceso en la pestaña de Google que se abrió. Si la cierras, se cancela.");
   }
 
   function unlock(isNewVault) {
@@ -226,7 +243,17 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
           el("input", { type: "checkbox", disabled: busy, dataset: { accountField: "remember" } }),
           el("span", { text: "Recordar en este equipo (solo equipos personales)" }),
         ]),
-        el("div", { className: "account-actions" }, [primary("Iniciar sesión", signIn, "sign-in")]),
+        el("div", { className: "account-actions" }, [
+          primary("Iniciar sesión", signIn, "sign-in"),
+          el("button", {
+            className: "secondary-btn account-google-btn",
+            type: "button",
+            text: "Continuar con Google",
+            disabled: busy,
+            dataset: { accountAction: "google-sign-in" },
+            onClick: signInWithGoogle,
+          }),
+        ]),
       ];
     }
 
@@ -326,6 +353,7 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
     ]);
     const body = el("div", { className: "order-modal-body account-body" }, [
       ...renderBody(status).filter(Boolean),
+      busy && busyNote && el("p", { className: "account-note", role: "status", text: busyNote }),
       message && el("div", { className: "inline-error account-error", role: "alert", text: message }),
     ]);
     modalEl.replaceChildren(bar, body);

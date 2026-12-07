@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { createFakeFirebase } from "./helpers/fake-firebase.mjs";
+import { createFakeFirebase, createFakeGoogleTabs, googleRedirectFor } from "./helpers/fake-firebase.mjs";
 import { installFakeDom, createFakeElement, collectText } from "./helpers/fake-dom.mjs";
 import {
   deriveAccountKey,
@@ -32,14 +32,14 @@ const SCOPE = "101:202";
 const PNG = `data:image/png;base64,${Buffer.from("imagen-sintetica-de-firma").toString("base64")}`;
 
 /** One simulated computer: its own storage, key store, clock and signing profile. */
-function createMachine(server, clock) {
+function createMachine(server, clock, tabs = null) {
   const local = new Map();
   const sessionArea = new Map();
   const signing = new Map();
   const keys = new Map();
   const applied = [];
   const conflicts = [];
-  const callFirebase = (payload) => Firebase.executeFirebaseOperation({ fetchImpl: server.fetchImpl, payload });
+  const callFirebase = (payload) => Firebase.executeFirebaseOperation({ fetchImpl: server.fetchImpl, tabsApi: tabs, payload });
   const storage = {
     loadStoredValue: async (key) => structuredClone(local.get(key)),
     saveStoredValue: async (key, value) => void local.set(key, structuredClone(value)),
@@ -77,7 +77,7 @@ function createWorld() {
   server.addUser(EMAIL, PASSWORD, UID);
   let t = 1_800_000_000_000;
   const clock = () => (t += 1000);
-  return { server, clock, machine: () => createMachine(server, clock) };
+  return { server, clock, machine: (tabs = null) => createMachine(server, clock, tabs) };
 }
 
 test("account crypto: round trip, binding to user and document, wrong passphrase detected", async () => {
@@ -392,6 +392,54 @@ test("synced items are settings only and the dialog walks config → sign-in →
     await settle();
     assert.equal(modalEl.children.length, 0);
     assert.equal(modal.isOpen(), false);
+  } finally {
+    env.restore();
+  }
+});
+
+test("the dialog signs in with Google, keeps the remember choice and goes on to the passphrase", async () => {
+  const { server, machine } = createWorld();
+  let userClosesTab = true;
+  const tabs = createFakeGoogleTabs({
+    onOpen: (tab, t) => (userClosesTab ? t.remove(tab.id) : t.navigate(tab.id, googleRedirectFor(tab.url, EMAIL))),
+  });
+  const a = machine(tabs);
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    const modal = createAccountModal({
+      modalEl,
+      account: a.account,
+      itemLabels: () => [],
+      requestHostPermissions: async () => true,
+    });
+    const field = (name) => modalEl.querySelectorAll("[data-account-field]").find((n) => n.dataset.accountField === name);
+    const action = (name) => modalEl.querySelectorAll("[data-account-action]").find((n) => n.dataset.accountAction === name);
+    const until = async (check) => {
+      for (let i = 0; i < 400 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.ok(check(), "dialog did not reach the expected state");
+    };
+
+    modal.open();
+    field("config").value = JSON.stringify(server.config);
+    action("save-config").click();
+    await until(() => Boolean(action("google-sign-in")));
+    assert.match(collectText(modalEl), /Continuar con Google/);
+
+    action("google-sign-in").click();
+    assert.match(collectText(modalEl), /pestaña de Google/, "the dialog says where to finish");
+    await until(() => /sin iniciar sesión/.test(collectText(modalEl)));
+    assert.equal(a.session.getUser(), null);
+
+    userClosesTab = false;
+    field("remember").checked = true;
+    action("google-sign-in").click();
+    await until(() => Boolean(field("passphraseConfirm")));
+    assert.deepEqual(a.session.getUser(), { uid: UID, email: EMAIL, remember: true });
+    assert.ok(a.local.has(ACCOUNT_SESSION_KEY), "remembered computer keeps the Google session");
+    assert.equal(tabs.opened.length, 2);
+    assert.equal(tabs.listenerCount(), 0);
+    modal.close();
   } finally {
     env.restore();
   }

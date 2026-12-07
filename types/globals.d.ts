@@ -323,12 +323,18 @@ interface EloisaFirebaseApi {
   sanitizeFirebaseError(message: any, secrets?: any[] | string): string;
   buildDocumentUrl(config: any, uid: string, collection: string, docId?: string): { ok: boolean; url: string; error: string };
   signInWithPassword(opts: Record<string, any>): Promise<any>;
+  googleRedirectUri(projectId: string): string;
+  isGoogleRedirect(url: any, redirectUri: string): boolean;
+  createGoogleAuthUri(opts: Record<string, any>): Promise<any>;
+  waitForGoogleRedirect(opts: Record<string, any>): Promise<any>;
+  signInWithGoogleRedirect(opts: Record<string, any>): Promise<any>;
+  signInWithGoogle(opts: Record<string, any>): Promise<any>;
   refreshIdToken(opts: Record<string, any>): Promise<any>;
   listDocuments(opts: Record<string, any>): Promise<any>;
   getDocument(opts: Record<string, any>): Promise<any>;
   putDocument(opts: Record<string, any>): Promise<any>;
   deleteDocument(opts: Record<string, any>): Promise<any>;
-  executeFirebaseOperation(opts: { fetchImpl: any; payload: any }): Promise<any>;
+  executeFirebaseOperation(opts: { fetchImpl: any; tabsApi?: any; payload: any }): Promise<any>;
 }
 
 interface Window {

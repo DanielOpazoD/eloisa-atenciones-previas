@@ -76,6 +76,7 @@
 }
 
 .account-primary:disabled,
+.account-google-btn:disabled,
 .account-sync-btn:disabled {
   opacity: 0.55;
   cursor: default;
