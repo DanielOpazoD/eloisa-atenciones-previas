@@ -320,20 +320,20 @@ test("filter-bar, list-view, and detail-view support Estado filter and scheduled
     assert.equal(store.state.statusFilter, "");
     assert.equal(store.getVisibleAttentions().length, 3);
 
-    // Re-render all 3 patients -> ALL rows show status indicators (subtle SVG icons for Completado/Inasistente/Iniciado, text badge for Agendado)
+    // Re-render all 3 patients -> only the exceptions carry a status icon (Agendado, Inasistente);
+    // Completado is the default state of the list and stays silent, with its slot kept for updates.
     listView.render();
     const statusBadges = dom.attentionList.querySelectorAll(".att-status-badge");
-    assert.equal(statusBadges.length, 3);
+    assert.equal(statusBadges.length, 2);
     assert.deepEqual(
       statusBadges.map((b) => b.dataset.status).sort(),
-      ["agendado", "completado", "inasistente"]
+      ["agendado", "inasistente"]
     );
-    const completedBadge = statusBadges.find((b) => b.dataset.status === "completado");
+    const completedSlot = dom.attentionList.querySelector('[data-status-slot="1001"]');
+    assert.ok(completedSlot, "the completed row keeps its status slot");
+    assert.equal(completedSlot.children.length, 0);
     const noshowBadge = statusBadges.find((b) => b.dataset.status === "inasistente");
     const scheduledBadge = statusBadges.find((b) => b.dataset.status === "agendado");
-    assert.ok(completedBadge.classList.contains("is-icon"));
-    assert.equal(completedBadge.attributes["aria-label"], "Completado");
-    assert.ok(completedBadge.querySelector("svg"));
     assert.ok(noshowBadge.classList.contains("is-icon"));
     assert.equal(noshowBadge.attributes["aria-label"], "Inasistente");
     assert.ok(noshowBadge.querySelector("svg"));

@@ -176,6 +176,8 @@ export function buildHighlightedNodes(text, query) {
  *     children?: any[],
  *     dataset?: Record<string, any>,
  *     disabled?: boolean,
+ *     role?: "menuitem" | "menuitemradio",
+ *     checked?: boolean,
  *     onSelect: () => void,
  *   }>,
  *   registerOpenMenu?: ((entry: { wrap: HTMLElement, close: () => void } | null) => void) | null,
@@ -210,7 +212,8 @@ export function createDropdownMenu({
       {
         className: item.className || "print-menu-item",
         type: "button",
-        role: "menuitem",
+        role: item.role || "menuitem",
+        "aria-checked": item.role === "menuitemradio" ? String(Boolean(item.checked)) : undefined,
         disabled: item.disabled ? true : undefined,
         text: item.children ? undefined : item.text,
         dataset: item.dataset,

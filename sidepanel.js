@@ -25,6 +25,7 @@ import {
 } from "./ui/bridge.js";
 import { createStore, PREFS_KEY } from "./ui/store.js";
 import { createListView } from "./ui/list-view.js";
+import { createTopbarMenu, themeToast, densityToast } from "./ui/topbar-menu.js";
 import { createDetailView } from "./ui/detail-view.js";
 import { createFilterBar } from "./ui/filter-bar.js";
 import { createPdfViewer } from "./ui/pdf-viewer.js";
@@ -64,12 +65,12 @@ const $ = (id) => document.getElementById(id);
 const dom = {
   app: $("app"),
   sessionSubtitle: $("sessionSubtitle"),
+  sessionDoctor: $("sessionDoctor"),
+  sessionNode: $("sessionNode"),
   btnFollowPatient: $("btnFollowPatient"),
   btnPrivacyMode: $("btnPrivacyMode"),
-  btnThemeToggle: $("btnThemeToggle"),
-  btnToggleExpand: $("btnToggleExpand"),
-  expandGlyph: $("expandGlyph"),
   btnRefresh: $("btnRefresh"),
+  topbarMenuSlot: $("topbarMenuSlot"),
 
   activePatientBar: $("activePatientBar"),
   activePatientText: $("activePatientText"),
@@ -191,25 +192,37 @@ function syncVisualPrefsUI() {
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.density = density;
   }
-  if (!dom.btnThemeToggle) return;
-  const iconName = theme === "dark" ? "moon" : theme === "auto" ? "contrast" : "sun";
-  const label = theme === "dark" ? "Oscuro" : theme === "auto" ? "Automático" : "Claro";
-  dom.btnThemeToggle.setAttribute("aria-pressed", String(theme !== "light"));
-  dom.btnThemeToggle.title = `Tema visual: ${label} (clic para cambiar)`;
-  dom.btnThemeToggle.replaceChildren(svgIcon(iconName, 12));
 }
 
 function cycleThemeMode() {
-  const next = store.cycleTheme();
-  const label =
-    next === "dark" ? "Tema oscuro clínico" : next === "auto" ? "Tema automático (sistema)" : "Tema claro";
-  showToast(label);
+  showToast(themeToast(store.cycleTheme()));
 }
 
 function toggleDensityMode() {
-  const next = store.toggleDensity();
-  showToast(next === "comfortable" ? "Densidad cómoda activada" : "Densidad compacta activada");
+  showToast(densityToast(store.toggleDensity()));
 }
+
+// Top bar "more" menu: expanded reader, theme and density (rarely changed view preferences).
+const topbarMenu = createTopbarMenu({
+  mount: dom.topbarMenuSlot,
+  getState: () => ({
+    theme: state.theme || "light",
+    density: state.density || "compact",
+    readerExpanded: Boolean(state.readerExpanded),
+    canExpand: !(state.mode === "patientHistory" && state.patientHistoryView === "timeline"),
+  }),
+  actions: {
+    toggleExpand: () => store.toggleReaderExpanded(),
+    setTheme: (theme) => {
+      store.setTheme(theme);
+      showToast(themeToast(state.theme));
+    },
+    setDensity: (density) => {
+      store.setDensity(density);
+      showToast(densityToast(state.density));
+    },
+  },
+});
 
 function showToast(msg) {
   dom.toast.textContent = msg;
@@ -635,10 +648,13 @@ function applySplitRatio() {
 }
 
 function updateHeaderUI() {
-  dom.sessionSubtitle.textContent =
-    state.session && state.session.loggedIn
-      ? `${state.session.doctorName} · ${state.session.nodeName}`
-      : "Sin sesión activa en Eloísa";
+  // Two parts so a narrow panel truncates the hospital before the clinician name.
+  const loggedIn = Boolean(state.session && state.session.loggedIn);
+  const doctorLabel = loggedIn ? state.session.doctorName || "" : "Sin sesión activa en Eloísa";
+  const nodeLabel = loggedIn ? state.session.nodeName || "" : "";
+  dom.sessionDoctor.textContent = doctorLabel;
+  dom.sessionNode.textContent = nodeLabel ? `· ${nodeLabel}` : "";
+  dom.sessionSubtitle.title = [doctorLabel, nodeLabel].filter(Boolean).join(" · ");
 
   syncFollowButtonUI();
   syncPrivacyModeUI();
@@ -655,18 +671,7 @@ function updateHeaderUI() {
 
   const expandReader = state.readerExpanded || isTimeline;
   dom.workspace.classList.toggle("reader-expanded", expandReader);
-  dom.btnToggleExpand.classList.toggle("hidden", isTimeline);
-  dom.btnToggleExpand.setAttribute("aria-pressed", String(state.readerExpanded));
-  if (dom.expandGlyph) {
-    dom.expandGlyph.replaceChildren(svgIcon(state.readerExpanded ? "collapse" : "expand", 12));
-  }
-  dom.btnToggleExpand.title = state.readerExpanded
-    ? "Volver a vista dividida"
-    : "Ampliar visor clínico a pantalla completa";
-  dom.btnToggleExpand.setAttribute(
-    "aria-label",
-    state.readerExpanded ? "Volver a vista dividida" : "Ampliar visor clínico"
-  );
+  topbarMenu.sync();
 
   const ap = state.activePatientOnScreen;
   const pinnedAtt = state.pinnedId ? store.findAttentionById(state.pinnedId) : null;
@@ -720,7 +725,8 @@ function updateHeaderUI() {
   dom.filterActiveDot.classList.toggle("hidden", !hasActiveFilter);
 
   if (isHistory && state.patientContext) {
-    const shortHistoryName = C.formatShortPatientName(state.patientContext.patientName);
+    // Same name format as the list rows and the detail banner right below.
+    const shortHistoryName = C.formatOrderPatientName(state.patientContext.patientName);
     const subMeta = [
       state.patientContext.rutFormatted ? `RUN ${state.patientContext.rutFormatted}` : "",
       state.patientContext.ageText,
@@ -1019,12 +1025,8 @@ function bindEvents() {
     store.clearClinicalFilters();
     hydrator.hydrateVisible(20);
   });
-  dom.btnToggleExpand.addEventListener("click", () => store.toggleReaderExpanded());
   if (dom.btnPrivacyMode) {
     dom.btnPrivacyMode.addEventListener("click", () => togglePrivacyMode());
-  }
-  if (dom.btnThemeToggle) {
-    dom.btnThemeToggle.addEventListener("click", () => cycleThemeMode());
   }
   syncPrivacyModeUI();
   syncVisualPrefsUI();

@@ -2,7 +2,15 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.4.0`)
+## Funcionalidades principales (`v6.5.0`)
+
+- **Fila de la lista y barra superior más claras (`v6.5.0`, fase 2 visual — misma densidad, sin flujos nuevos):**
+  - **La fila solo marca las excepciones:** *Completado* ya no lleva `✓` (era el estado de casi todas las filas); atención abierta, inasistente, agendada, en espera o cancelada conservan su icono, ahora junto al nombre.
+  - **Segunda línea de identidad:** en la lista principal es siempre `RUN · edad` (sin diagnóstico: la lista es para ubicar al paciente). En el historial de un paciente y en la agrupación por paciente, donde nombre y RUN no se repiten, sigue siendo `profesional · diagnóstico principal` (se trunca con elipsis; el texto completo queda en el `title`).
+  - **Etiqueta `Enmendada`** en lugar de tachar y atenuar el nombre del paciente.
+  - **Un solo formato de nombre** en lista, agrupación por paciente, barra de historial y visor: nombre + apellido paterno + materno (el de las órdenes impresas).
+  - **Contador legible** (`10 atenciones · 6 pacientes`) en la misma línea que las píldoras de filtros; el buscador recupera ese ancho.
+  - **Barra superior:** quedan *Seguir*, *Privacidad* (ahora siempre visible) y *Actualizar*; *Ampliar visor*, tema y densidad pasan al menú **Más opciones** (`ui/topbar-menu.js`). A 400 px el nombre del profesional ya no se corta: el hospital cede primero.
 
 - **Impresión y exportación en PDF unido (`v6.4.0`):** un único unidor (`lib/clinical/pdf-merge.js` + `ui/pdf-bundle.js`, sobre la librería PDF ya incluida en `vendor/`) junta PDF oficiales, imágenes escaneadas y texto generado, con portada, índice y numeración opcionales. Lo que no se puede leer queda listado como omitido en vez de hacer fallar el documento.
   - **Laboratorio en un PDF:** en *Resultados Lab SYSLAB*, el botón **PDF unido `▾`** une las órdenes seleccionadas, las visibles, las de los últimos 30 días o solo las que tienen valores alterados. En *Exalab SSMO*, **PDF unido (N)** junta los folios listados conservando la verificación de identidad por folio.
@@ -38,7 +46,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
   - **Presentación minimalista y Párrafo ultra-resumido en 1 clic (`⚡ Párrafo` / `📋 Copiar párrafo` / `✎ A Anamnesis`):** tarjetas compactas sin ruido crudo de firmas de validación, normalización real de SYSLAB HHR (`o/o` → `%`, `10^3/ul`, separación sangre/orina para `RAC`/`RPC` y separador de miles chileno), filtros **`Esenciales | Alterados | Todos`**, generador de párrafo clínico ultra-resumido (`HTO 44% RGB 8900 PMN 70% BUN 30 Creat 1.2 ... PCR 50 mg/L Troponina US ...`) con botón directo **`✎ A Anamnesis`** en atenciones abiertas, comparador cronológico deduplicado de **2 a 3 órdenes** y **PDF oficial** (≤ 4 MiB) en visor integrado con protección keepalive MV3.
 
 - **Estética clínica serena + Integración Imágenes e Informes MMRAD (`v5.0.0`):**
-  - **Tema oscuro clínico (`light` / `dark` / `auto`) + densidad `Compacto`/`Cómodo` (sincronizado sin PHI):** botón discreto en la barra superior (`btnThemeToggle`) y comandos en `Ctrl/Cmd + K` para elegir tema y densidad, manteniendo hojas de impresión/PDF en blanco puro, números alineados con `tabular-nums`, filetes laterales semánticos en las secciones clínicas y *skeleton* de carga respetuoso de `prefers-reduced-motion`.
+  - **Tema oscuro clínico (`light` / `dark` / `auto`) + densidad `Compacto`/`Cómodo` (sincronizado sin PHI):** menú **Más opciones** de la barra superior y comandos en `Ctrl/Cmd + K` para elegir tema y densidad, manteniendo hojas de impresión/PDF en blanco puro, números alineados con `tabular-nums`, filetes laterales semánticos en las secciones clínicas y *skeleton* de carga respetuoso de `prefers-reduced-motion`.
   - **🩻 Imágenes e Informes MMRAD + Visualizador Universitas (`📋+ ▾` → *Imágenes e informes MMRAD* o `Ctrl/Cmd + K`):** usa `optional_host_permissions` para `https://ris.mmrad.cl/*` y reutiliza tu propia sesión activa de Chrome en MMRAD (**cero contraseñas almacenadas**). Lista los estudios radiológicos del paciente por RUT, ofrece rescate secuencial de **dígito verificador mal digitado** verificado por coincidencia de nombre, despliega informes estructurados (*Técnica*, *Hallazgos*, *Impresión*) con copia en 1 clic en formato ficha HHR, abre el **PDF oficial** dentro del visor integrado y abre **Visualizador Universitas** en pestaña completa con 1 clic.
 
 - **Estabilidad de red hospitalaria, fluidez silenciosa, contratos tipados y accesibilidad (`v4.9.0`–`v4.9.2`):**
