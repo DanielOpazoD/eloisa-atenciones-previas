@@ -6,7 +6,9 @@
   },
   "include": [
     "types/**/*.d.ts",
-    "lib/clinical/**/*.js"
+    "lib/**/*.js",
+    "background.js",
+    "content.js"
   ],
   "exclude": [
     "node_modules"

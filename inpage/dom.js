@@ -5,6 +5,7 @@
  * Zero `innerHTML`, zero Chrome storage of PHI, 100% testable in Node fake-DOM.
  */
 ((root) => {
+  /** @param {any} str */
   function normalizeText(str) {
     return String(str || "")
       .trim()
@@ -14,6 +15,7 @@
       .replace(/\s+/g, " ");
   }
 
+  /** @param {any} doc @param {string} tag @param {Record<string, any>} [attrs] @param {any} [children] */
   function makeEl(doc, tag, attrs = {}, children = []) {
     const node = doc.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -41,10 +43,12 @@
     return node;
   }
 
+  /** @param {number} ms */
   function sleep(ms) {
     return ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve();
   }
 
+  /** @param {() => any} predicate @param {number} timeoutMs @param {number} [pollMs] */
   async function waitFor(predicate, timeoutMs, pollMs = 70) {
     const start = Date.now();
     while (true) {
@@ -66,7 +70,7 @@
     if (!target) return;
     const hostWin = win || (typeof window !== "undefined" ? window : null);
     if (typeof target.dispatchEvent === "function") {
-      const Ctor = (hostWin && hostWin[CtorName]) || globalThis[CtorName] || globalThis.Event;
+      const Ctor = (hostWin && hostWin[CtorName]) || /** @type {any} */ (globalThis)[CtorName] || globalThis.Event;
       if (typeof Ctor === "function") {
         target.dispatchEvent(new Ctor(type, { bubbles: true, cancelable: true, ...init }));
         return;
@@ -79,6 +83,7 @@
 
   /**
    * Updates React controlled inputs / textareas / selects reliably using native prototype setters.
+   * @param {any} el @param {any} rawVal @param {any} [win]
    */
   function setReactValue(el, rawVal, win = null) {
     if (!el) return;
@@ -107,6 +112,7 @@
 
   /**
    * Inserts text at the current caret position (or appends with separator) inside a React textarea.
+   * @param {any} textarea @param {string} snippet @param {{ win?: any, separator?: string }} [opts]
    */
   function insertTextIntoReactTextarea(textarea, snippet, { win = null, separator = "\n" } = {}) {
     if (!textarea || !snippet) return "";
@@ -142,6 +148,7 @@
     return next;
   }
 
+  /** @param {any} el */
   function isVisibleElement(el) {
     if (!el) return false;
     if (
@@ -162,6 +169,7 @@
 
   /**
    * Returns all currently open Eloísa `.attention-forms` slide-over drawers (topmost last).
+   * @param {any} doc
    */
   function findOpenAttentionDrawers(doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return [];
@@ -171,6 +179,7 @@
 
   /**
    * Finds an open `.attention-forms` drawer whose `.attention-form-header label` matches `headerRe`.
+   * @param {any} doc @param {RegExp} headerRe
    */
   function findOpenDrawerByHeader(doc, headerRe) {
     const drawers = findOpenAttentionDrawers(doc);
@@ -183,6 +192,7 @@
     return null;
   }
 
+  /** @param {any} doc @param {RegExp} pattern @param {string[]} [ignoreIds] */
   function findModalByText(doc, pattern, ignoreIds = []) {
     if (!doc || typeof doc.querySelectorAll !== "function") return null;
     const modals = doc.querySelectorAll(".modal.show, .modal[role='dialog'], [role='dialog']");
@@ -193,6 +203,7 @@
     return null;
   }
 
+  /** @param {any} container @param {RegExp} labelRe */
   function clickButtonByLabel(container, labelRe) {
     if (!container || typeof container.querySelectorAll !== "function") return false;
     const buttons = container.querySelectorAll("button");
@@ -223,12 +234,14 @@
     return () => ({ ok: false, reason: "unavailable", bytes: 0 });
   }
 
+  /** @param {any} override */
   function resolveChromeStorageApi(override) {
     if (override) return override;
     if (typeof chrome !== "undefined" && chrome?.storage) return chrome;
     return null;
   }
 
+  /** @param {any} chromeApi */
   function isSyncRuntimeUsable(chromeApi) {
     if (!chromeApi?.storage?.sync) return false;
     // In real Chrome MV3 isolated worlds, runtime.id becomes undefined after extension reload
@@ -238,6 +251,7 @@
     return true;
   }
 
+  /** @param {any} storage @param {string} key @param {any} fallback */
   function readLocalPrefs(storage, key, fallback) {
     if (!storage || typeof storage.getItem !== "function") return fallback;
     try {
@@ -250,6 +264,7 @@
     }
   }
 
+  /** @param {any} storage @param {string} key @param {any} value */
   function writeLocalPrefs(storage, key, value) {
     if (!storage || typeof storage.setItem !== "function") return false;
     try {
@@ -264,6 +279,7 @@
    * Saves zero-PHI personal clinician preferences immediately to `localStorage` (for synchronous,
    * flicker-free rendering) and mirrors them asynchronously to `chrome.storage.sync` so macros
    * and favorite activities follow the clinician across computers automatically.
+   * @param {any} storage @param {string} key @param {any} value @param {{ chromeApi?: any }} [opts]
    */
   function writeSyncedPrefs(storage, key, value, { chromeApi = null } = {}) {
     const localSaved = writeLocalPrefs(storage, key, value);
@@ -290,6 +306,7 @@
    * Hydrates zero-PHI preferences from `chrome.storage.sync` into `localStorage` on startup
    * (or seeds `sync` once from existing `localStorage` data on first run) and listens for live
    * updates from other devices/tabs. Returns an idempotent `unsubscribe()` function.
+   * @param {any} storage @param {string} key @param {(val: any) => void} onChange @param {{ chromeApi?: any }} [opts]
    */
   function hydrateSyncedPrefs(storage, key, onChange, { chromeApi = null } = {}) {
     const api = resolveChromeStorageApi(chromeApi);
@@ -352,6 +369,7 @@
     };
   }
 
+  /** @param {any} text @param {any} [win] @param {any} [doc] */
   async function copyTextSafe(text, win = null, doc = null) {
     const str = String(text || "");
     if (!str) return false;
@@ -407,6 +425,7 @@
   /**
    * Registers an idempotent teardown callback (e.g. `() => ctrl.stop()`) to run
    * automatically if the MV3 extension context is invalidated on reload.
+   * @param {Function} fn
    */
   function registerContextTeardown(fn) {
     if (typeof fn !== "function") return () => {};
@@ -417,6 +436,7 @@
   /**
    * Tears down all registered in-page controllers and disconnects the shared
    * MutationObserver for `doc` so orphaned isolated worlds leave zero zombie listeners.
+   * @param {any} doc
    */
   function teardownInvalidatedContext(doc) {
     const disposers = Array.from(contextTeardowns);
@@ -448,6 +468,7 @@
    * Registers a sync callback against a single shared debounced MutationObserver per document.
    * Returns an idempotent `unsubscribe()` function; disconnects automatically when empty
    * or when the MV3 extension context is invalidated.
+   * @param {any} doc @param {any} win @param {Function} callback @param {{ debounceMs?: number, chromeApi?: any }} [opts]
    */
   function registerDomSync(doc, win, callback, { debounceMs = 180, chromeApi = null } = {}) {
     if (!doc || typeof callback !== "function") return () => {};
@@ -514,6 +535,7 @@
     };
   }
 
+  /** @param {any} doc */
   function getActiveDomObserverCount(doc) {
     if (!doc) return 0;
     const entry = domSyncRegistries.get(doc);
@@ -526,6 +548,7 @@
 
   /**
    * Locates Eloísa's visible "Pacientes citados" table and maps its column indexes.
+   * @param {any} doc
    */
   function findPacientesCitadosTable(doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return null;
@@ -564,6 +587,7 @@
 
   /**
    * Locates Eloísa's blue selected-patient info banner ("... y su run es <RUN>").
+   * @param {any} doc
    */
   function findSelectedPatientBanner(doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return null;
@@ -595,6 +619,7 @@
   /** @type {WeakMap<object, { el: HTMLElement|null, timer: any }>} */
   const toastRegistry = new WeakMap();
 
+  /** @param {any} doc @param {any} message @param {number} [durationMs] */
   function showToast(doc, message, durationMs = 1800) {
     if (!doc || !doc.body || !message) return;
     let state = toastRegistry.get(doc);
@@ -623,6 +648,7 @@
     }, Math.max(0, Number(durationMs) || 0));
   }
 
+  /** @param {any} doc */
   function clearToast(doc) {
     if (!doc) return;
     const state = toastRegistry.get(doc);
@@ -654,6 +680,7 @@
     "#eapUxToast",
   ].join(", ");
 
+  /** @param {any} doc */
   function purgeStaleInPageNodes(doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return 0;
     const stale = doc.querySelectorAll(INPAGE_OWNED_SELECTORS);

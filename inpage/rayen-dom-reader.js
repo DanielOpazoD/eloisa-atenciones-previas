@@ -12,6 +12,7 @@
     /** In-memory patient RUT/age enrichment learned when clinician selects a row in "Pacientes citados". */
     const domPatientMetaByName = new Map();
 
+    /** @param {any} text */
     function normalizeColHeader(text) {
       return String(text || "")
         .trim()
@@ -22,7 +23,7 @@
 
     function extractDateKeyFromPacientesCitadosDom() {
       const now = new Date();
-      const pad2 = (n) => String(n).padStart(2, "0");
+      const pad2 = (/** @type {number} */ n) => String(n).padStart(2, "0");
       const fallback = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
       if (!doc) return fallback;
       try {
@@ -55,6 +56,7 @@
      * Reads visible rows from Eloísa's "Pacientes citados" table (same non-invasive pattern
      * as `readActivePatientFromDom`), capturing every appointment state (Agendado, Iniciado,
      * Completado, Inasistente, etc.) and caching by day in RAM.
+     * @param {any} [session]
      */
     function readScheduledAppointmentsFromDom(session) {
       if (!doc || !domHelper?.findPacientesCitadosTable) return null;
@@ -120,6 +122,7 @@
       }
     }
 
+    /** @param {string} fromDate @param {string} toDate @param {any} [session] */
     function collectDomAppointmentsForRange(fromDate, toDate, session) {
       readScheduledAppointmentsFromDom(session);
       const fromKey = String(fromDate || "").replace(/[^0-9]/g, "").slice(0, 8);

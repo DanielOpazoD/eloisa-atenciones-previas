@@ -8,6 +8,7 @@
   const ELOISA_ORIGIN_PATTERN = `${ELOISA_ORIGIN}/*`;
   const ELOISA_MAIN_URL = `${ELOISA_ORIGIN}/main`;
 
+  /** @param {string} dbName */
   function defaultDeleteVaultDb(dbName) {
     if (!dbName) return;
     try {
@@ -45,8 +46,10 @@
     "inpage/agenda-ux.js",
   ]);
 
+  /** @param {any[]} tabs @param {number | null | undefined} focusedWindowId */
   function rankCandidateTabs(tabs, focusedWindowId) {
     return [...(Array.isArray(tabs) ? tabs : [])].sort((a, b) => {
+      /** @param {any} tab */
       const score = (tab) => {
         let s = 0;
         const url = String(tab.url || "").toLowerCase();
@@ -102,6 +105,7 @@
       }
     }
 
+    /** @param {number} tabId */
     async function injectInPageSuite(tabId) {
       await chromeApi.scripting
         .insertCSS({ target: { tabId }, files: [...INPAGE_CSS_FILES] })
@@ -132,6 +136,7 @@
       return rankCandidateTabs(tabs, focusedWindowId);
     }
 
+    /** @param {number} tabId @param {any} payload */
     async function sendToTabWithAutoInject(tabId, payload) {
       try {
         return await chromeApi.tabs.sendMessage(tabId, payload);
@@ -170,6 +175,7 @@
       }
     }
 
+    /** @param {any} payload */
     async function handleBridgeCall(payload) {
       const tabs = await getCandidateEloisaTabs();
       if (!tabs.length) {
@@ -238,6 +244,7 @@
       return { ok: true, tabId: created.id, created: true };
     }
 
+    /** @param {any} payload @param {{ isTest?: boolean }} [opts] */
     async function handleAiRequest(payload, { isTest = false } = {}) {
       if (!aiProviders) {
         return {
@@ -302,6 +309,7 @@
     /**
      * Executes MMRAD RIS queries/reports/PDFs directly from the service worker using the
      * clinician's own live Chrome session on `https://ris.mmrad.cl` (zero stored passwords).
+     * @param {string} type @param {any} reqPayload
      */
     async function handleMmradRequest(type, reqPayload) {
       if (!mmradApi) {
@@ -374,6 +382,9 @@
     /**
      * Prevents Chrome MV3 service-worker idle termination (~30 s) during slower
      * upstream SYSLAB scrapes (up to 4 sequential 20 s hops for PDF/details).
+     * @template T
+     * @param {() => Promise<T>} fn
+     * @returns {Promise<T>}
      */
     async function withWorkerKeepalive(fn) {
       const intervalMs = Number(keepaliveIntervalMs);
@@ -402,6 +413,7 @@
     /**
      * Routes SYSLAB Mac Mini bridge requests through the MV3 Service Worker with
      * least-privilege optional_host_permissions enforcement and Bearer token hygiene.
+     * @param {string} type @param {any} reqPayload
      */
     async function handleSyslabRequest(type, reqPayload) {
       if (!syslabApi) {
@@ -499,6 +511,7 @@
     /**
      * Optional extension account (Firebase REST). The payload the panel sends is already
      * encrypted client-side; this hop only enforces the optional host permissions.
+     * @param {any} reqPayload
      */
     async function handleFirebaseRequest(reqPayload) {
       if (!firebaseApi) {
@@ -530,6 +543,7 @@
       );
     }
 
+    /** @param {any} sender */
     function isExtensionPageSender(sender) {
       if (!sender || typeof sender !== "object") return false;
       if (sender.tab) return false;
@@ -537,6 +551,7 @@
       return true;
     }
 
+    /** @param {any} sender */
     function isEloisaTabSender(sender) {
       if (!sender || typeof sender !== "object" || !sender.tab) return false;
       if (sender.id && chromeApi.runtime?.id && sender.id !== chromeApi.runtime.id) return false;
@@ -552,6 +567,7 @@
       }
     }
 
+    /** @param {(res?: any) => void} sendResponse @param {string} [code] */
     function rejectUnauthorizedSender(sendResponse, code = ERROR_CODES.BACKGROUND_ERROR) {
       try {
         sendResponse({
@@ -565,6 +581,7 @@
       return false;
     }
 
+    /** @param {any} message @param {any} sender @param {(res?: any) => void} sendResponse */
     function onMessage(message, sender, sendResponse) {
       if (!message || !message.type) return false;
 

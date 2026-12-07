@@ -20,6 +20,7 @@
   /**
    * Abort-aware brief delay used strictly before retrying idempotent read requests
    * on transient gateway/network blips. Resolves `false` if aborted while waiting.
+   * @param {number} ms @param {AbortSignal | null | undefined} [signal]
    */
   function waitRetryDelay(ms, signal) {
     if (signal && signal.aborted) return Promise.resolve(false);
@@ -38,6 +39,7 @@
     });
   }
 
+  /** @param {any} value */
   function safeJsonParse(value) {
     if (value == null) return null;
     if (typeof value === "object") return value;
@@ -49,6 +51,7 @@
     }
   }
 
+  /** @param {Uint8Array} bytes */
   function uint8ToBase64(bytes) {
     if (typeof btoa !== "function" && typeof Buffer === "function") {
       return Buffer.from(bytes).toString("base64");
@@ -56,11 +59,26 @@
     const CHUNK = 0x8000;
     let binary = "";
     for (let i = 0; i < bytes.length; i += CHUNK) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+      binary += String.fromCharCode.apply(null, /** @type {any} */ (bytes.subarray(i, i + CHUNK)));
     }
     return btoa(binary);
   }
 
+  /**
+   * @param {{
+   *   contracts: any,
+   *   domHelper?: any,
+   *   domReaderModule?: any,
+   *   actionHandlersModule?: any,
+   *   fetchImpl?: any,
+   *   storage?: any,
+   *   sessionStore?: any,
+   *   doc?: any,
+   *   origin?: string,
+   *   getHref?: () => string,
+   *   retryDelayMs?: number,
+   * }} deps
+   */
   function createContentBridge({
     contracts,
     domHelper = root.EloisaInPageDom ||
@@ -99,6 +117,7 @@
     // 1. Sesión, autenticación y transporte HTTP (rayenFetch)
     // =========================================================================
 
+    /** @param {string} key */
     function abortInFlight(key) {
       const prev = activeControllers.get(key);
       if (prev) {
@@ -156,7 +175,7 @@
 
       const instruments = Array.isArray(fnp?.instrumentos || fnp?.Instrumentos)
         ? (fnp.instrumentos || fnp.Instrumentos)
-            .map((item) => item?.Nombre || item?.nombre || "")
+            .map((/** @type {any} */ item) => item?.Nombre || item?.nombre || "")
             .filter(Boolean)
         : [];
 
@@ -173,6 +192,7 @@
       };
     }
 
+    /** @param {string} refreshToken */
     async function performTokenRefresh(refreshToken) {
       const body = `grant_type=refresh_token&refresh_token=${encodeURIComponent(refreshToken)}`;
       const endpoints = [`${origin}/API/tokenAcceso`, `${origin}/API/token`];
@@ -232,6 +252,7 @@
      * Recovers from Eloísa HTTP 412 (token expired) or stale-token 401 by first
      * re-reading localStorage (in case Eloísa already rotated it) and otherwise
      * running a single-flight refresh_token request identical to Eloísa's own client.
+     * @param {any} failedSession
      */
     async function tryRecoverSessionToken(failedSession) {
       const latest = readRayenSession();
@@ -249,6 +270,7 @@
       return await refreshInFlight;
     }
 
+    /** @param {any} session */
     function sanitizeSession(session) {
       if (!session) return { loggedIn: false, url: getHref() };
       return {
@@ -262,6 +284,7 @@
       };
     }
 
+    /** @param {any} session */
     function buildHeaders(session) {
       return {
         Accept: "application/json",
@@ -302,6 +325,8 @@
      * one retry on transient failures for safe requests (GET or `retrySafe`).
      * `read(response)` turns any other HTTP answer into the caller's result; it
      * runs under the same timeout, so a stalled body also times out.
+     * @param {any} session @param {string} url @param {Record<string, any>} options @param {(response: any) => Promise<any>} read
+     * @returns {Promise<any>}
      */
     async function sendRayen(session, url, options, read) {
       const method = String(options.method || "GET").toUpperCase();
@@ -330,14 +355,14 @@
         controller.abort();
       }, options.timeoutMs || REQUEST_TIMEOUT_MS);
 
-      const expired = (status) => ({
+      const expired = (/** @type {number} */ status) => ({
         ok: false,
         code: ERROR_CODES.SESSION_EXPIRED,
         status,
         error: text.expired,
       });
 
-      /** Waits briefly, then repeats the request once unless the caller aborted meanwhile. */
+      /** Waits briefly, then repeats the request once unless the caller aborted meanwhile. @returns {Promise<any>} */
       const retryOnce = async () => {
         clearTimeout(timer);
         if (options.abortKey && activeControllers.get(options.abortKey) === controller) {
@@ -396,9 +421,9 @@
       }
     }
 
-    /** JSON request to the Rayen API: `{ ok, status, data }` or a classified error. */
+    /** JSON request to the Rayen API: `{ ok, status, data }` or a classified error. @param {any} session @param {string} path @param {Record<string, any>} [options] */
     async function rayenFetch(session, path, options = {}) {
-      return sendRayen(session, `${API_BASE}/${path}`, options, async (response) => {
+      return sendRayen(session, `${API_BASE}/${path}`, options, async (/** @type {any} */ response) => {
         const rawText = await response.text();
         const parsed = rawText ? safeJsonParse(rawText) : null;
 
@@ -434,6 +459,10 @@
     // 2. Historial clínico por tramos y agenda (Pacientes citados)
     // =========================================================================
 
+    /**
+     * @param {any} session
+     * @param {{ nodeId: number, fnpId: number | null, userId: number | null, fromDate: string, toDate: string, signal?: AbortSignal, allowLightweightFallback?: boolean }} params
+     */
     async function fetchHistorialChunk(
       session,
       { nodeId, fnpId, userId, fromDate, toDate, signal, allowLightweightFallback }
@@ -485,6 +514,10 @@
       return { res, usedLightweightFallback };
     }
 
+    /**
+     * @param {any} session
+     * @param {{ nodeId: number, fnpId: number | null, userId: number | null, fromDate: string, toDate: string, abortKey: string, allowLightweightFallback?: boolean }} params
+     */
     async function fetchChunkedHistorial(
       session,
       { nodeId, fnpId, userId, fromDate, toDate, abortKey, allowLightweightFallback = true }
@@ -514,7 +547,7 @@
 
           const batch = chunks.slice(i, i + 2);
           const results = await Promise.all(
-            batch.map((ch) =>
+            batch.map((/** @type {any} */ ch) =>
               fetchHistorialChunk(session, {
                 nodeId,
                 fnpId,
@@ -575,6 +608,7 @@
       }
     }
 
+    /** @param {any} session @param {number} userId @param {string} fromDate @param {string} toDate @param {number} [timeoutMs] */
     async function fetchSinglePatientFullHistory(
       session,
       userId,
@@ -602,6 +636,7 @@
      * Fail-soft GET helper backed by `rayenFetch` so auxiliary clinical reads
      * (`Pacientes citados`, `UsuarioAps`, `FarmacoEnUso`, recetas previas) inherit
      * token refresh and single transient retry while never breaking primary loads.
+     * @param {any} session @param {string} path @param {number} [timeoutMs]
      */
     async function fetchSilentRayenGet(session, path, timeoutMs = 12000) {
       const res = await rayenFetch(session, path, { method: "GET", timeoutMs });
@@ -614,6 +649,7 @@
     // 3. Resolución de usuario APS y reportes PDF (ReportePDF)
     // =========================================================================
 
+    /** @param {any} raw @param {string} [fallbackRutRaw] */
     function parseUsuarioApsRecord(raw, fallbackRutRaw = "") {
       const item = Array.isArray(raw) ? raw[0] : raw;
       if (!item || typeof item !== "object") return null;
@@ -658,6 +694,7 @@
       };
     }
 
+    /** @param {any} session @param {{ idUsuario?: number, attentionId?: number, idCita?: number, rutRaw?: string }} [ids] */
     async function resolveUserId(session, { idUsuario = 0, attentionId = 0, idCita = 0, rutRaw = "" } = {}) {
       if (Number(idUsuario) > 0) return Number(idUsuario);
 
@@ -704,6 +741,7 @@
       return 0;
     }
 
+    /** @param {any} session @param {any} docReq */
     async function fetchReportPdf(session, docReq) {
       let resolvedUserId = Number(docReq?.idUsuario || 0);
       if (
@@ -736,7 +774,7 @@
         headers: { Accept: "application/pdf, application/json, */*" },
         text: PDF_TEXT,
       };
-      return sendRayen(session, url, options, async (response) => {
+      return sendRayen(session, url, options, async (/** @type {any} */ response) => {
         if (!response.ok) {
           const parsed = safeJsonParse(await response.text().catch(() => ""));
           const msg =
@@ -802,6 +840,7 @@
       domReader,
     });
 
+    /** @param {any} message */
     async function handleAction(message) {
       if (!message || !message.action) {
         return { ok: false, error: "Acción inválida." };
@@ -956,6 +995,7 @@
     }
   }
 
+  /** @param {StorageEvent} event */
   function onStorageChange(event) {
     if (!event.key || event.key === "userSession") checkSessionChange();
   }
