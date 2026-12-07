@@ -17,11 +17,20 @@ import {
   updateRowIndicators,
   syncListSelectionClasses,
 } from "./list-row.js";
+import { formatUpcomingDayLabel } from "./upcoming-agenda.js";
 
 export const INITIAL_RENDER_LIMIT = 80;
 export const RENDER_INCREMENT = 80;
 
+/** Where the first loaded future agenda leaves "today" inside the list viewport (0–1). */
+const UPCOMING_REVEAL_RATIO = 0.6;
+
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+const dayKeyOf = (ts) => {
+  const d = new Date(ts);
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+};
 
 /**
  * Readable list counter ("10 atenciones · 6 pacientes"). A patient's own history
@@ -37,13 +46,63 @@ export function formatResultCount(attentionCount, patientCount, isHistory) {
 }
 
 export function createListView({ dom, store, clinical, callbacks }) {
-  /** @type {{items: any[], renderedCount: number, rowBase: any, compactPatient: boolean}} */
+  /** @type {{items: any[], renderedCount: number, rowBase: any, compactPatient: boolean, dayKey: number, sawUpcoming: boolean, todayMarked: boolean}} */
   let progressive = {
     items: [],
     renderedCount: 0,
     rowBase: null,
     compactPatient: false,
+    dayKey: 0,
+    sawUpcoming: false,
+    todayMarked: false,
   };
+  /** Future appointments held by the store at the previous render. */
+  let lastUpcomingCount = 0;
+
+  const findTodayDivider = () =>
+    typeof dom.attentionList.querySelector === "function"
+      ? dom.attentionList.querySelector(".list-day-divider.is-today")
+      : null;
+
+  /** Distance from the top of the list viewport to the "today" divider, or null. */
+  function measureTodayOffset() {
+    const divider = findTodayDivider();
+    if (!divider || typeof divider.getBoundingClientRect !== "function") return null;
+    if (typeof dom.attentionList.getBoundingClientRect !== "function") return null;
+    return divider.getBoundingClientRect().top - dom.attentionList.getBoundingClientRect().top;
+  }
+
+  /**
+   * Day dividers of the future agenda: one per future day and one where today begins.
+   * @param {any} att @param {DocumentFragment} frag
+   */
+  function appendDayDividerIfNeeded(att, frag) {
+    if (att.isUpcoming) {
+      const key = dayKeyOf(att.fechaTs);
+      if (key !== progressive.dayKey) {
+        progressive.dayKey = key;
+        frag.appendChild(
+          el("div", {
+            className: "list-day-divider",
+            role: "presentation",
+            text: formatUpcomingDayLabel(att.fechaTs),
+          })
+        );
+      }
+      progressive.sawUpcoming = true;
+      return;
+    }
+    if (progressive.sawUpcoming && !progressive.todayMarked) {
+      progressive.todayMarked = true;
+      frag.appendChild(
+        el("div", {
+          className: "list-day-divider is-today",
+          role: "presentation",
+          text: "Hoy y anteriores",
+        })
+      );
+    }
+  }
 
   /** @type {{ el: HTMLElement, anchor: HTMLElement | null } | null} */
   let openRxPopover = null;
@@ -219,6 +278,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     const nextEnd = Math.min(items.length, renderedCount + count);
     const frag = document.createDocumentFragment();
     for (let i = renderedCount; i < nextEnd; i += 1) {
+      appendDayDividerIfNeeded(items[i], frag);
       frag.appendChild(buildCompactRow(items[i], { ...rowBase, compactPatient }));
     }
 
@@ -309,7 +369,20 @@ export function createListView({ dom, store, clinical, callbacks }) {
           : formatResultCount(visible.length, groups.length, isHistory);
     }
 
-    progressive = { items: [], renderedCount: 0, rowBase: null, compactPatient: false };
+    const upcomingCount = store.canShowUpcoming() ? state.upcomingAttentions.length : 0;
+    const previousTodayOffset = measureTodayOffset();
+    const revealUpcoming = upcomingCount > 0 && lastUpcomingCount === 0;
+    lastUpcomingCount = upcomingCount;
+
+    progressive = {
+      items: [],
+      renderedCount: 0,
+      rowBase: null,
+      compactPatient: false,
+      dayKey: 0,
+      sawUpcoming: false,
+      todayMarked: false,
+    };
     dom.attentionList.replaceChildren();
 
     if (!visible.length && !loading) {
@@ -443,8 +516,38 @@ export function createListView({ dom, store, clinical, callbacks }) {
       renderedCount: 0,
       rowBase,
       compactPatient: isHistory,
+      dayKey: 0,
+      sawUpcoming: false,
+      todayMarked: false,
     };
     appendNextFlatSlice(INITIAL_RENDER_LIMIT);
+    if (upcomingCount > 0) keepTodayInPlace(visible, previousTodayOffset, revealUpcoming);
+  }
+
+  /**
+   * The future agenda grows above the list, so a re-render must not move what the
+   * clinician is reading: "today" stays where it was, and the first load leaves it
+   * in the lower part of the viewport with the nearest future days just above.
+   * @param {any[]} visible @param {number | null} previousOffset @param {boolean} reveal
+   */
+  function keepTodayInPlace(visible, previousOffset, reveal) {
+    if (previousOffset == null && !reveal) return;
+    const firstPast = visible.findIndex((att) => !att.isUpcoming);
+    if (firstPast >= progressive.renderedCount) {
+      appendNextFlatSlice(firstPast - progressive.renderedCount + 20);
+    }
+    const listEl = dom.attentionList;
+    const offset = measureTodayOffset();
+    if (offset == null) {
+      // Only future rows are visible: the nearest ones are at the bottom.
+      if (reveal) listEl.scrollTop = listEl.scrollHeight;
+      return;
+    }
+    const target =
+      previousOffset != null
+        ? previousOffset
+        : Math.round((Number(listEl.clientHeight) || 0) * UPCOMING_REVEAL_RATIO);
+    listEl.scrollTop = Math.max(0, (Number(listEl.scrollTop) || 0) + offset - target);
   }
 
   function syncSelection() {
