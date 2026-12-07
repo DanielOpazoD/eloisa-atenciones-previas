@@ -16,6 +16,7 @@ import {
   buildOpenLockNode,
   updateRowIndicators,
   syncListSelectionClasses,
+  syncDraftMarks,
 } from "./list-row.js";
 import { formatUpcomingDayLabel } from "./upcoming-agenda.js";
 
@@ -435,6 +436,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
       onOpenDocMenu: docMenuHandler,
       onOpenAttachment: callbacks.onOpenAttachment || null,
       onOpenAttachmentMenu: attachMenuHandler,
+      getDraftState: callbacks.getDraftState || null,
     };
 
     if (!isHistory && state.viewMode === "patients") {
@@ -566,10 +568,16 @@ export function createListView({ dom, store, clinical, callbacks }) {
     });
   }
 
+  /** Draft marks follow the draft store without rebuilding the list. */
+  function refreshDraftMarks() {
+    syncDraftMarks(dom.attentionList, (id) => store.findAttentionById(id), callbacks.getDraftState || null);
+  }
+
   return {
     render,
     syncSelection,
     updateRow,
+    refreshDraftMarks,
     appendMoreIfNearBottom,
     ensureRendered,
     closeMenus,

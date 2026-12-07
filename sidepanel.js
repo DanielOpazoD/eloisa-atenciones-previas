@@ -39,6 +39,7 @@ import { computeClinicianScope, createEncryptedVault } from "./ui/encrypted-vaul
 import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
 import { createUpcomingAgenda } from "./ui/upcoming-agenda.js";
+import { createPreconsultCard } from "./ui/preconsult-card.js";
 import { createCommandPalette, buildSidePanelCommands } from "./ui/command-palette.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
@@ -151,6 +152,8 @@ const dom = {
   exalabModal: $("exalabModal"),
   recordExportModal: $("recordExportModal"),
   accountModal: $("accountModal"),
+  preconsultModal: $("preconsultModal"),
+  preconsultSlot: $("preconsultSlot"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -346,7 +349,17 @@ const modalRegistry = createModalRegistry({
   onAccountApplied: (itemIds) => {
     if (itemIds.includes(VIEW_PREFS_ITEM_ID)) applySyncedPreferences();
   },
+  onPreconsultNavigate: (att) => handleSelectAttention(att),
 });
+const preconsult = modalRegistry.preconsult;
+
+/** Draft mark of a list row: only agenda rows that can hold a draft get one. */
+function getRowDraftState(att) {
+  if (!preconsult.drafts.isLoaded()) return null;
+  const draftState = preconsult.drafts.stateFor(att);
+  if (draftState !== "none") return draftState;
+  return C.isPreconsultCandidate(att) ? "none" : null;
+}
 
 const { documentGenerator, rxTextModal, patientSummaryModal, exalabModal } = modalRegistry.modals;
 const { clinicalModals, closeAllModals, hasBlockingModalOpen, handleClinicalAction } = modalRegistry;
@@ -364,7 +377,23 @@ const listView = createListView({
     getPatientExtras: (att) => patientExtras.getCached(att),
     onTogglePatientGroup: (key) => store.togglePatientGroup(key),
     onLookupRut: (query) => handleLookupPatientByRut(query),
+    getDraftState: getRowDraftState,
   },
+});
+
+const preconsultCard = createPreconsultCard({
+  slotEl: dom.preconsultSlot,
+  clinical: C,
+  store,
+  drafts: preconsult.drafts,
+  onPrepare: (att) => preconsult.open(att),
+  onInsert: (att, text) => modalRegistry.sendDraftToAnamnesis(att, text, "Molde de preconsulta"),
+  onCopy: copyWithToast,
+  checkFreshness: (att, draft) => preconsult.generator.checkFreshness(att, draft),
+});
+preconsult.drafts.subscribe(() => {
+  preconsultCard.render();
+  listView.refreshDraftMarks();
 });
 
 const filterBar = createFilterBar({ dom, store });
@@ -428,6 +457,7 @@ const commandPalette = createCommandPalette({
         loadUpcoming: () => {
           upcomingAgenda.loadNext();
         },
+        preparePreconsult: (att) => preconsult.open(att),
         showHealthStatus: () => {
           showPanelHealthStatus().catch(() => {});
         },
@@ -540,6 +570,29 @@ const upcomingAgenda = createUpcomingAgenda({
   onSessionLost: handleSessionLost,
   showToast,
 });
+
+/**
+ * Draft lifecycle on every list change: drafts leave memory with the clinical
+ * session, and a draft goes once its appointment's attention is completed.
+ */
+function syncPreconsultLifecycle() {
+  const { drafts } = preconsult;
+  if (!state.session?.loggedIn) {
+    if (drafts.isLoaded()) drafts.forget();
+    return;
+  }
+  if (!drafts.isLoaded()) {
+    if (drafts.isAvailable()) drafts.load().catch(() => {});
+    return;
+  }
+  if (!drafts.count()) return;
+  drafts
+    .sweep({ attentions: state.myAttentions })
+    .then((removed) => {
+      if (removed) drafts.sync().catch(() => {});
+    })
+    .catch(() => {});
+}
 
 /** Refreshes the own list and, when it is on screen, the future agenda above it. */
 async function refreshMyList() {
@@ -799,6 +852,8 @@ store.subscribe((slices) => {
   if (slices.has("upcoming") || slices.has("list") || slices.has("header")) upcomingAgenda.renderBar();
 
   if (slices.has("detail")) detailView.render();
+  if (slices.has("detail") || slices.has("selection")) preconsultCard.render();
+  if (slices.has("list")) syncPreconsultLifecycle();
   if (slices.has("list") || slices.has("detail")) patientSummaryModal.refreshIfOpen();
   if (slices.has("prefs")) {
     saveSyncedValue(PREFS_KEY, store.serializePreferences()).catch(() => {});
@@ -1117,8 +1172,16 @@ async function boot() {
     applySplitRatio();
   });
   // Optional account: restored and reconciled in the background, never awaited by clinical use.
-  modalRegistry.account.init().catch(() => {});
-  setInterval(() => modalRegistry.account.tick().catch(() => {}), ACCOUNT_TICK_MS);
+  modalRegistry.account
+    .init()
+    .then(() => preconsult.followAccount())
+    .catch(() => {});
+  setInterval(() => {
+    modalRegistry.account
+      .tick()
+      .then(() => preconsult.tick())
+      .catch(() => {});
+  }, ACCOUNT_TICK_MS);
   bindEvents();
   updateHeaderUI();
   await sessionController.initializeConnection();

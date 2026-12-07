@@ -1,0 +1,228 @@
+/* Pre-consultation drafts: reader card, editor dialog and list-row mark */
+
+/* Reader card (fixed above the scrolling note) */
+.preconsult-card {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 4px 8px;
+  background: var(--surface-card-soft);
+  border-bottom: 1px solid var(--slate-200);
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+}
+
+.preconsult-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.preconsult-card-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.preconsult-card-title {
+  font-weight: 600;
+  color: var(--slate-900);
+}
+
+.preconsult-card-spacer {
+  flex: 1;
+}
+
+.preconsult-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--tone-ok-border);
+  background: var(--tone-ok-bg);
+  color: var(--tone-ok-fg);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.preconsult-chip.is-outdated {
+  border-color: var(--tone-amber-border);
+  background: var(--tone-amber-bg);
+  color: var(--amber-800);
+}
+
+.preconsult-card-warn {
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-warning-bg);
+  border: 1px solid var(--surface-warning-border);
+  color: var(--amber-800);
+}
+
+.preconsult-card-body {
+  width: 100%;
+  max-height: 4.2em;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  color: var(--slate-900);
+  font-size: var(--fs-sm);
+}
+
+.preconsult-card-body.is-expanded {
+  max-height: 38vh;
+  overflow-y: auto;
+}
+
+.preconsult-card-toggle {
+  margin-left: auto;
+}
+
+/* Editor dialog */
+.preconsult-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+.preconsult-patient {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: var(--fs-sm);
+  color: var(--slate-600);
+}
+
+.preconsult-patient-name {
+  font-weight: 600;
+  color: var(--slate-900);
+}
+
+.preconsult-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.preconsult-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--slate-600);
+}
+
+.preconsult-input {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-900);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.preconsult-input:focus-visible {
+  outline: 2px solid var(--teal-600);
+  outline-offset: 0;
+  border-color: var(--teal-600);
+}
+
+.preconsult-summary {
+  min-height: 150px;
+}
+
+.preconsult-pending {
+  min-height: 52px;
+}
+
+.preconsult-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--teal-700);
+}
+
+.preconsult-meta {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  color: var(--slate-500);
+}
+
+.preconsult-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+
+.preconsult-note.is-warn {
+  background: var(--surface-warning-bg);
+  border: 1px solid var(--surface-warning-border);
+  color: var(--amber-800);
+}
+
+.preconsult-note .chip-btn,
+.preconsult-error .chip-btn {
+  flex-shrink: 0;
+}
+
+.preconsult-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preconsult-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preconsult-delete {
+  margin-left: auto;
+}
+
+/* List-row mark: not prepared / prepared / outdated */
+.att-draft-slot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.att-draft-slot:empty {
+  display: none;
+}
+
+.att-draft-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  color: var(--slate-400);
+}
+
+.att-draft-mark[data-draft-state="ready"] {
+  background: var(--tone-ok-bg);
+  color: var(--tone-ok-fg);
+}
+
+.att-draft-mark[data-draft-state="outdated"] {
+  background: var(--tone-amber-bg);
+  color: var(--amber-800);
+}

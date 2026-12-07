@@ -275,6 +275,10 @@ export async function requestMmradPermission(originPattern = "https://ris.mmrad.
   return await requestAiHostPermission(originPattern);
 }
 
+export async function hasExalabPermission() {
+  return await hasAiHostPermission(EXALAB_ORIGIN_PATTERN);
+}
+
 export async function requestExalabPermission() {
   return await requestAiHostPermission(EXALAB_ORIGIN_PATTERN);
 }

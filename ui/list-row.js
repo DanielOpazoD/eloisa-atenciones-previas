@@ -230,6 +230,46 @@ function shouldShowSeparateLock(att, clinical) {
   return status?.key !== "iniciado";
 }
 
+/** @type {Record<string, { icon: string, label: string }>} */
+const DRAFT_MARKS = {
+  none: { icon: "edit", label: "Preconsulta sin preparar" },
+  ready: { icon: "fileText", label: "Preconsulta preparada" },
+  outdated: { icon: "refresh", label: "Preconsulta desactualizada: hay datos nuevos del paciente" },
+};
+
+/**
+ * Pre-consultation draft mark of an agenda row (nothing for rows that hold no draft).
+ * @param {"none" | "ready" | "outdated" | null} draftState
+ */
+export function buildDraftMarkNodes(draftState) {
+  const meta = draftState ? DRAFT_MARKS[draftState] : null;
+  if (!meta) return [];
+  return [
+    el("span", {
+      className: "att-draft-mark",
+      role: "img",
+      title: meta.label,
+      "aria-label": meta.label,
+      dataset: { draftState },
+      icon: [meta.icon, 11],
+    }),
+  ];
+}
+
+/**
+ * Refreshes the draft marks in place (a draft was saved, synced or deleted).
+ * @param {any} listEl
+ * @param {(id: any) => any} findAttention
+ * @param {((att: any) => "none" | "ready" | "outdated" | null) | null} getDraftState
+ */
+export function syncDraftMarks(listEl, findAttention, getDraftState) {
+  if (!listEl || typeof getDraftState !== "function") return;
+  for (const slot of listEl.querySelectorAll("[data-draft-slot]")) {
+    const att = findAttention(Number(slot.dataset.draftSlot));
+    slot.replaceChildren(...buildDraftMarkNodes(att ? getDraftState(att) : null));
+  }
+}
+
 /**
  * @param {HTMLElement | null} listEl
  * @param {any} att
@@ -313,6 +353,7 @@ export function syncListSelectionClasses(listEl, state) {
  *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
  *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
  *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
+ *   getDraftState?: ((att: any) => "none" | "ready" | "outdated" | null) | null,
  * }} opts
  */
 export function buildCompactRow(
@@ -329,6 +370,7 @@ export function buildCompactRow(
     onOpenDocMenu = null,
     onOpenAttachment = null,
     onOpenAttachmentMenu = null,
+    getDraftState = null,
   }
 ) {
   const isPinned = state.pinnedId === att.id;
@@ -438,6 +480,11 @@ export function buildCompactRow(
             shouldShowSeparateLock(att, clinical) ? [buildOpenLockNode()] : []
           ),
           att.flags.enmendada && buildAmendedBadgeNode(),
+          el(
+            "span",
+            { className: "att-draft-slot", dataset: { draftSlot: att.id } },
+            buildDraftMarkNodes(typeof getDraftState === "function" ? getDraftState(att) : null)
+          ),
         ]),
         el("span", { className: "att-date", text: dateLabel }),
       ]),

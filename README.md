@@ -2,7 +2,17 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.8.0`)
+## Funcionalidades principales (`v6.9.0`)
+
+- **Moldes de preconsulta cifrados (`v6.9.0`):**
+  - **Preparar antes de que llegue el paciente:** al abrir una cita futura (o la atención abierta de hoy) el visor ofrece **Preparar**. El diálogo reúne lo que el panel ya sabe leer —atenciones previas con sus diagnósticos e interconsultas, fármacos en uso, laboratorio SYSLAB, informes MMRAD y exámenes de Exalab— y la IA redacta los antecedentes por la **misma ruta desidentificada** del Asistente (sin nombre, RUN ni fechas exactas, con verificación que bloquea el envío). El texto se edita a mano y lleva un campo libre de **Pendientes**.
+  - **Guardar y siguiente** recorre el resto de la agenda de ese día, cita por cita, sin volver a la lista.
+  - **El día de la cita** el molde aparece arriba del visor con **Copiar**, **Insertar** (abre el editor de anamnesis con el molde como borrador; nada se escribe en Eloísa sin tu confirmación) y editar.
+  - **Marca en la fila** de las citas: sin preparar, preparado o desactualizado. *Desactualizado* aparece cuando, después de generar el molde, hay una atención nueva, un examen de laboratorio nuevo (SYSLAB o Exalab), un informe de imágenes nuevo o cambió la lista de fármacos en uso.
+  - **Ciclo de vida:** no caduca antes de la cita; se borra al quedar *Completada* la atención de esa cita y, como resguardo, 7 días después de la fecha de la cita (también en un equipo con la cuenta bloqueada).
+  - **Cifrado y sincronizado:** el molde solo existe cifrado (AES-256-GCM con la llave de tu frase, ligado a tu usuario y al documento), en este equipo y en la colección `drafts` de tu cuenta; el identificador del documento es un hash. Requiere la cuenta de **Cuenta y sincronización** desbloqueada: sin ella no se guarda nada.
+  - **⚠️ Dato clínico fuera del equipo:** a diferencia de la configuración, un molde es texto clínico de un paciente. Viaja cifrado y Firebase no puede leerlo, pero **sale del equipo y de la red del hospital**. Confirma con tu institución si necesita autorización antes de usarlo con pacientes reales.
+  - **Exalab como fuente:** si ya autorizaste Exalab en Chrome y tienes la sesión de ClaveÚnica abierta en este perfil, el molde lee los folios de los últimos 2 años y el texto de los 4 informes más recientes, cada uno tras la misma verificación de RUT que usa **Ver PDF**. De cada informe solo salen hacia la IA las **filas de resultados** (analito, valor, unidad, referencia): las líneas con nombre, RUN, médico, procedencia, fechas o firma se descartan enteras, y el resto pasa por el desidentificador y el verificador de siempre. Sin permiso o sin sesión, Exalab figura como *no disponible* y el molde se genera igual: nunca abre el portal ni pide ClaveÚnica por su cuenta. El detalle de la fila de fuentes muestra cuántos folios encontró.
 
 - **Cuenta y sincronización opcional (`v6.7.0`, solo configuración — sin datos de pacientes):**
   - **Tu configuración te sigue a cualquier equipo:** preferencias de vista, grupos de exámenes, indicaciones y fuentes del Asistente IA, bóveda de claves API (ya cifrada) y firmas, timbres y datos del generador de documentos.
@@ -218,7 +228,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── pdf-viewer.js / print-document.js / print-host.js
 │   ├── pdf-bundle.js / export-actions.js / section-print.js / syslab-pdf-menu.js # PDF unidos, impresora por sección y menú «PDF unido» de SYSLAB
 │   ├── record-export-modal.js / patient-history-fetch.js # Diálogo «Ficha completa en un PDF» y lectura del historial completo
-│   ├── clinical-sources.js  # Lecturas fail-closed de SYSLAB y MMRAD para exportación, derivación e IA (nunca pide token ni permiso)
+│   ├── clinical-sources.js  # Lecturas fail-closed de SYSLAB, MMRAD y Exalab para exportación, derivación, IA y moldes (nunca pide token, permiso ni sesión)
 │   ├── referral-report.js   # Acción «Informe de derivación» del Resumen clínico
 │   ├── ai-source-picker.js / safe-markdown.js # Fila «Fuentes» del Asistente IA y render seguro de Markdown
 │   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
@@ -227,6 +237,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── anamnesis-editor-modal.js # Editor y guardado directo de Anamnesis en Eloísa (TimeStamp optimista)
 │   ├── command-palette.js   # Paleta universal Ctrl/Cmd+K en el Panel Lateral
 │   ├── upcoming-agenda.js   # Agenda futura sobre la lista: gesto de scroll hacia arriba, tramos de 14 días y barra de estado
+│   ├── preconsult-drafts.js / preconsult-generator.js / preconsult-modal.js / preconsult-card.js  # Moldes de preconsulta: almacén cifrado y sincronizado, fuentes + IA desidentificada, diálogo y tarjeta del visor
 │   ├── rx-text-modal.js     # Cuadro rápido de receta en texto sin PDF + copia simplificada
 │   ├── patient-summary-modal.js # Cuadro instantáneo de resumen longitudinal del paciente (sin IA)
 │   ├── mmrad-modal.js / syslab-modal.js / syslab-results-view.js / exalab-client.js / exalab-modal.js
@@ -263,7 +274,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 ## Privacidad y seguridad
 
 - `host_permissions` permanentes se limitan exclusivamente a `https://clinicohangaroa.eloisa.cl/*`.
-- **Exalab SSMO.** La extensión envía el RUT de la atención seleccionada directamente por HTTPS al portal `exalab.saludoriente.cl` al pulsar **Consultar folios**. Chrome adjunta su sesión del portal. Los folios y PDF permanecen en memoria hasta cerrar la vista o cambiar de atención. La comprobación de identidad en el PDF usa [PDF.js 6.5.438](https://github.com/mozilla/pdf.js/releases/tag/v6.5.438) incluido en la extensión.
+- **Exalab SSMO.** La extensión envía el RUT de la atención seleccionada directamente por HTTPS al portal `exalab.saludoriente.cl` al pulsar **Consultar folios** y, si Exalab ya está autorizado y con sesión abierta, al preparar un molde de preconsulta o al comprobar si uno quedó desactualizado. Chrome adjunta su sesión del portal. Los folios y PDF permanecen en memoria hasta cerrar la vista o cambiar de atención. La comprobación de identidad en el PDF usa [PDF.js 6.5.438](https://github.com/mozilla/pdf.js/releases/tag/v6.5.438) incluido en la extensión.
 - Las APIs de IA (`api.anthropic.com`, `api.openai.com`, `api.deepseek.com`) y el portal radiológico MMRAD (`ris.mmrad.cl`) son **100 % opcionales** (`optional_host_permissions`), se activan solo si el clínico lo autoriza, y MMRAD reutiliza únicamente tu sesión activa del navegador (jamás guarda contraseñas). Las APIs de IA reciben únicamente casos verificados sin PHI y nunca pasan por servidores intermedios ni por `content.js`.
 - **Cuenta opcional (Firebase propio).** Solo viaja configuración del profesional (nunca atenciones ni datos de pacientes), cifrada en el equipo con una frase que no se guarda. Los tres orígenes de Google son `optional_host_permissions` y se piden al guardar la configuración. Contraseña y frase nunca se almacenan; los tokens de sesión quedan en almacenamiento de sesión salvo que marques «Recordar en este equipo». Detalle en [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md).
 - **Cero nubes externas para datos clínicos:** la extensión nunca envía atenciones ni PHI a bases de datos de terceros. La caché delta local (`ui/encrypted-vault.js`) almacena únicamente atenciones cerradas cifradas en el propio equipo con Web Crypto `AES-GCM 256` (llave no-extraíble + AAD por profesional + TTL 72 h) y se elimina completamente al cerrar sesión en Eloísa o cambiar de profesional; `chrome.storage.sync` solo sincroniza preferencias genéricas sin PHI (macros, actividades favoritas, grupos de laboratorio y diseño del panel) protegidas por guardia anti-RUT/correo/secretos.

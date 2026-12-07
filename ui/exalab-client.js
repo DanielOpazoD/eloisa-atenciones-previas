@@ -250,21 +250,30 @@ async function verifyPdf(bytes, rut, signal) {
   try {
     const report = await task.promise;
     const pages = [];
+    const lines = [];
     for (let index = 1; index <= report.numPages; index += 1) {
       signal.throwIfAborted();
       const page = await report.getPage(index);
       const content = await page.getTextContent();
       pages.push(content.items.map((item) => item.str || "").join(" "));
+      // Same text with the report's own line breaks, for readers that need its rows.
+      lines.push(content.items.map((item) => `${item.str || ""}${item.hasEOL ? "\n" : " "}`).join(""));
       page.cleanup();
     }
     verifyExalabPdfRut(pages.join("\n"), rut);
+    return lines.join("\n");
   } finally {
     signal.removeEventListener("abort", abort);
     await destroy();
   }
 }
 
-export async function fetchExalabPdf({ exam, rut, signal }) {
+/**
+ * The original PDF of one folio plus its text, line by line. The text is only
+ * returned after the same patient-identity check that guards "Ver PDF".
+ * @returns {Promise<{ bytes: Uint8Array, text: string }>}
+ */
+export async function fetchExalabReport({ exam, rut, signal }) {
   const patient = exalabRut(rut);
   if (!patient || exam?.rut !== patient) throw patientMismatch();
   if (!/^\d+$/.test(exam.id)) throw sourceChanged();
@@ -282,10 +291,14 @@ export async function fetchExalabPdf({ exam, rut, signal }) {
   signal.throwIfAborted();
   if (typeof bytes === "string") throw sourceChanged();
   try {
-    await verifyPdf(bytes, patient, signal);
+    const text = await verifyPdf(bytes, patient, signal);
+    return { bytes, text };
   } catch (error) {
     if (error instanceof ExalabError || signal.aborted) throw error;
     throw new ExalabError("No se pudo comprobar la identidad en este PDF. Revisa el informe en el portal Exalab.");
   }
-  return bytes;
+}
+
+export async function fetchExalabPdf({ exam, rut, signal }) {
+  return (await fetchExalabReport({ exam, rut, signal })).bytes;
 }

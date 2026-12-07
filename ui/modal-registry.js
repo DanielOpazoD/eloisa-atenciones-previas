@@ -34,6 +34,7 @@ import {
   fetchSyslabDetails,
   fetchSyslabPdf,
   requestExalabPermission,
+  hasExalabPermission,
   getExtensionAssetUrl,
   isSyncStorageAvailable,
   loadPdfLib,
@@ -47,6 +48,10 @@ import { createAccountKeyStore } from "./account-crypto.js";
 import { createAccountSyncItems } from "./account-sync-items.js";
 import { createAccount } from "./account.js";
 import { createAccountModal } from "./account-modal.js";
+import { createAiConfigStore } from "./ai-config-store.js";
+import { createPreconsultDrafts } from "./preconsult-drafts.js";
+import { createPreconsultGenerator } from "./preconsult-generator.js";
+import { createPreconsultModal } from "./preconsult-modal.js";
 import { createLabOrderModal } from "./lab-order-modal.js";
 import { createImagingOrderModal } from "./imaging-order-modal.js";
 import { createDocumentGenerator } from "./document-generator.js";
@@ -58,6 +63,7 @@ import { createPatientSummaryModal } from "./patient-summary-modal.js";
 import { createMmradModal } from "./mmrad-modal.js";
 import { createSyslabModal } from "./syslab-modal.js";
 import { createExalabModal } from "./exalab-modal.js";
+import * as exalabClient from "./exalab-client.js";
 import { createRecordExportModal } from "./record-export-modal.js";
 import { createClinicalSources } from "./clinical-sources.js";
 import { createReferralReportAction } from "./referral-report.js";
@@ -81,6 +87,7 @@ import { createReferralReportAction } from "./referral-report.js";
  *   onOpenFullHistory: (att: any) => void,
  *   getCommandPalette: () => { close: () => void } | null,
  *   onAccountApplied?: (itemIds: string[]) => void,
+ *   onPreconsultNavigate?: (att: any) => void,
  * }} deps
  */
 export function createModalRegistry({
@@ -101,6 +108,7 @@ export function createModalRegistry({
   onOpenFullHistory,
   getCommandPalette,
   onAccountApplied = () => {},
+  onPreconsultNavigate = () => {},
 }) {
   const { state } = store;
   const signingStore = createDocumentSigningStore();
@@ -178,6 +186,8 @@ export function createModalRegistry({
     searchMmradExams,
     fetchMmradReport,
     fetchMmradPdf,
+    hasExalabPermission,
+    exalabClient,
   });
 
   const aiAssistantModal = createAiAssistantModal({
@@ -374,6 +384,68 @@ export function createModalRegistry({
     showToast,
   });
 
+  // Pre-consultation drafts: clinical text, sealed with the account key before it is stored.
+  const preconsultDrafts = createPreconsultDrafts({
+    getVault: () => account.getDraftVault(),
+    loadStoredValue,
+    saveStoredValue,
+    clinical,
+  });
+  const preconsultGenerator = createPreconsultGenerator({
+    clinical,
+    callBridge: callEloisaBridge,
+    callAiCompletion,
+    aiConfig: createAiConfigStore({
+      clinical,
+      hasAiHostPermission,
+      loadStoredValue,
+      saveStoredValue,
+      removeStoredValue,
+      loadSyncedValue,
+      saveSyncedValue,
+      removeSyncedValue,
+      loadSessionValue,
+      saveSessionValue,
+      removeSessionValue,
+    }),
+    hasAiHostPermission,
+    requestAiHostPermission,
+    loadPatientExtras: (att) => patientExtras.load(att),
+    clinicalSources,
+    getSession: () => state.session,
+    onSessionExpired,
+  });
+  const preconsultModal = createPreconsultModal({
+    modalEl: dom.preconsultModal,
+    clinical,
+    drafts: preconsultDrafts,
+    generator: preconsultGenerator,
+    getNextAppointment: (att) =>
+      clinical.pickNextToPrepare(
+        [...state.upcomingAttentions, ...state.myAttentions].filter((row) => clinical.isPreconsultCandidate(row)),
+        att,
+        (row) => Boolean(preconsultDrafts.find(row))
+      ),
+    onNavigate: (att) => onPreconsultNavigate(att),
+    onOpenAccount: () => openAccount(),
+    onOpenAiAssistant: (att) => handleClinicalAction(att, "ai"),
+    showToast,
+  });
+
+  let preconsultTicks = 0;
+  let draftsOwner = "";
+  /** Drafts follow the account: readable only while it is unlocked. */
+  function followAccountForDrafts() {
+    const vault = account.getDraftVault();
+    const owner = vault ? vault.uid : "";
+    if (owner === draftsOwner) return;
+    draftsOwner = owner;
+    if (!owner) preconsultDrafts.forget();
+    else preconsultDrafts.load().then(() => preconsultDrafts.sync()).catch(() => {});
+    preconsultModal.refreshIfOpen();
+  }
+  account.subscribe(followAccountForDrafts);
+
   const clinicalModals = [
     labOrderModal,
     imagingOrderModal,
@@ -387,6 +459,7 @@ export function createModalRegistry({
     exalabModal,
     recordExportModal,
     accountModal,
+    preconsultModal,
   ];
 
   /** @param {{ except?: any, includePdf?: boolean }} [opts] */
@@ -429,6 +502,23 @@ export function createModalRegistry({
     accountModal.open();
   }
 
+  /** @param {any} att @param {{ generate?: boolean }} [opts] */
+  function openPreconsult(att, opts = {}) {
+    if (!att) return;
+    closeAllModals({ except: preconsultModal });
+    preconsultModal.open(att, opts);
+  }
+
+  /** Periodic pass: pushes waiting drafts and picks up the ones from other computers. */
+  async function tickPreconsult() {
+    followAccountForDrafts();
+    if (!preconsultDrafts.isLoaded()) return;
+    preconsultTicks += 1;
+    if (preconsultTicks % 5 === 0 || (await preconsultDrafts.hasPending().catch(() => false))) {
+      await preconsultDrafts.sync().catch(() => {});
+    }
+  }
+
   function clearExternalCaches() {
     mmradModal.clearCache();
     syslabModal.clearCache();
@@ -449,8 +539,17 @@ export function createModalRegistry({
       exalabModal,
       recordExportModal,
       accountModal,
+      preconsultModal,
     },
     account,
+    preconsult: {
+      drafts: preconsultDrafts,
+      generator: preconsultGenerator,
+      open: openPreconsult,
+      tick: tickPreconsult,
+      followAccount: followAccountForDrafts,
+    },
+    sendDraftToAnamnesis,
     clinicalSources,
     clinicalModals,
     closeAllModals,
