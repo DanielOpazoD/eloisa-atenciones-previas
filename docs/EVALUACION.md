@@ -45,3 +45,4 @@ Regla de medida para decidir qué mejorar, con la lente *zen-tao-craft*: **hueso
 | --- | --- | :-: |
 | 2026-12-07 | Línea base y retiro de 2 funciones muertas (`hasHostPermissions`, `buildDedupeFindingKey`). | 6,1 |
 | 2026-12-07 | #97: cabecera y búsqueda fuera de `sidepanel.js` (1.191 → 971 líneas) a `ui/header-bar.js` y `ui/search-bar.js`, con pruebas; una sola comparación de identidad de paciente (`isSamePatient`). Arquitectura 5,2 → 5,4; Pruebas 6,0 → 6,1. | 6,1 (6,10) |
+| 2026-12-07 | v6.11.1: `ui/store.js` (1.254 → 1.076) delega las reglas de un registro a `lib/clinical/record-updates.js` y las preferencias a `ui/preferences.js`; memo único con `clear()`. Corrige un dato desactualizado real: con la agenda futura en pantalla, la anamnesis recién guardada no se veía. Hueso 6,5 → 6,6; Arquitectura 5,4 → 5,6; Pruebas 6,1 → 6,2. | 6,2 (6,17) |

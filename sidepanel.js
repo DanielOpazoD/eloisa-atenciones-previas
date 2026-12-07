@@ -23,7 +23,8 @@ import {
   isSyncStorageAvailable,
   loadPdfLib,
 } from "./ui/bridge.js";
-import { createStore, PREFS_KEY } from "./ui/store.js";
+import { createStore } from "./ui/store.js";
+import { PREFS_KEY } from "./ui/preferences.js";
 import { createListView } from "./ui/list-view.js";
 import { createTopbarMenu, themeToast, densityToast } from "./ui/topbar-menu.js";
 import { createDetailView } from "./ui/detail-view.js";

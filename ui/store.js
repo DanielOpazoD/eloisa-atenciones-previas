@@ -4,26 +4,73 @@
  * "header" | "list" | "detail" | "selection" | "split" | "prefs" | "upcoming".
  */
 
-export const PREFS_KEY = "eloisa_ap_prefs_v1";
+import {
+  sanitizePreferences,
+  serializePreferences as pickPreferences,
+  THEMES,
+  DENSITIES,
+  nextTheme,
+} from "./preferences.js";
+
 export const ELOISA_SERVER_CAP = 600;
+
+/**
+ * Remembers the last result and recomputes only when an input changed (compared with ===).
+ * `clear()` forgets it, so derived lists never keep clinical data alive after the source goes.
+ * @template T
+ * @param {(...inputs: any[]) => T} compute
+ */
+function memoizeLast(compute) {
+  /** @type {any[] | null} */
+  let last = null;
+  /** @type {T | undefined} */
+  let value;
+  /** @param {...any} inputs @returns {T} */
+  const memo = (...inputs) => {
+    const prev = last;
+    if (!prev || prev.length !== inputs.length || inputs.some((v, i) => v !== prev[i])) {
+      value = compute(...inputs);
+      last = inputs;
+    }
+    return /** @type {T} */ (value);
+  };
+  memo.clear = () => {
+    last = null;
+    value = undefined;
+  };
+  return memo;
+}
 
 export function createStore({ LruCache, RequestGate, clinical }) {
   const myGate = new RequestGate();
   const patientGate = new RequestGate();
   const listeners = new Set();
 
-  let dataVersion = 0;
-  /** @type {{ source: any[], length: number, version: number, value: any } | null} */
-  let cachedFacets = null;
-  /** @type {{ source: any[], length: number, version: number, searchQuery: string, openOnly: boolean, statusFilter: string, attentionTypeFilter: string, icFilter: string, onlyMineFnpId: number, value: any[] } | null} */
-  let cachedVisible = null;
-  /** @type {{ mine: any[], upcoming: any[], value: any[] } | null} */
-  let upcomingMerged = null;
+  // An appointment that has since become a real row of the list is not shown twice.
+  const mergeUpcoming = memoizeLast((/** @type {any[]} */ mine, /** @type {any[]} */ upcoming) => {
+    const known = new Set(mine.map((att) => att.id));
+    return [...upcoming.filter((att) => !known.has(att.id)), ...mine];
+  });
+  const filterVisible = memoizeLast(
+    (src, _length, searchQuery, openOnly, statusFilter, attentionTypeFilter, icFilter, onlyMineFnpId) =>
+      clinical.filterAttentions(src, searchQuery, {
+        openOnly,
+        statusFilter,
+        attentionTypeFilter,
+        icFilter,
+        onlyMineFnpId,
+      })
+  );
+  const facetsOf = memoizeLast((src, _length) => clinical.getFilterFacets(src));
 
+  /**
+   * Every change to the records of a list (new array or a record replaced in place)
+   * passes through here, so no derived list can show a record's previous version.
+   */
   function invalidateDerivedCaches() {
-    dataVersion += 1;
-    cachedFacets = null;
-    cachedVisible = null;
+    mergeUpcoming.clear();
+    filterVisible.clear();
+    facetsOf.clear();
   }
 
   const state = {
@@ -105,6 +152,34 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     fullAttCache: new LruCache(160),
   };
 
+  /**
+   * Writes one field and emits its slices, only when the value really changes.
+   * @param {keyof typeof state} key
+   * @param {any} value
+   * @param {...string} slices
+   */
+  function update(key, value, ...slices) {
+    if (state[key] === value) return false;
+    /** @type {any} */ (state)[key] = value;
+    emit(...slices);
+    return true;
+  }
+
+  /** Back to the unfiltered list (the search box is left to the caller). */
+  function resetListFilters() {
+    state.statusFilter = "";
+    state.attentionTypeFilter = "";
+    state.icFilter = "";
+    state.openOnlyFilter = false;
+  }
+
+  function resetPatientHistoryData() {
+    state.patientAttentions = [];
+    state.patientRawCount = 0;
+    state.patientHitCap = false;
+    state.patientPartial = false;
+  }
+
   function emit(...sliceNames) {
     if (!listeners.size || !sliceNames.length) return;
     const slices = new Set(sliceNames);
@@ -123,7 +198,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.upcomingThroughTs = 0;
     state.upcomingLoading = false;
     state.upcomingPrompt = false;
-    upcomingMerged = null;
   }
 
   function clearClinicalMemory() {
@@ -135,17 +209,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.myHitCap = false;
     state.myPartial = false;
     state.myStale = false;
-    state.patientAttentions = [];
-    state.patientRawCount = 0;
-    state.patientHitCap = false;
-    state.patientPartial = false;
+    resetPatientHistoryData();
     state.patientContext = null;
     state.mode = "mine";
     state.patientHistoryView = "individual";
-    state.statusFilter = "";
-    state.attentionTypeFilter = "";
-    state.icFilter = "";
-    state.openOnlyFilter = false;
+    resetListFilters();
     state.pinnedId = null;
     state.detailCache.clear();
     state.fullAttCache.clear();
@@ -163,23 +231,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const mine = state.myAttentions;
     const upcoming = state.upcomingAttentions;
     if (!upcoming.length || !canShowUpcoming()) return mine;
-    if (!upcomingMerged || upcomingMerged.mine !== mine || upcomingMerged.upcoming !== upcoming) {
-      // An appointment that has since become a real row of the list is not shown twice.
-      const known = new Set(mine.map((att) => att.id));
-      upcomingMerged = {
-        mine,
-        upcoming,
-        value: [...upcoming.filter((att) => !known.has(att.id)), ...mine],
-      };
-    }
-    return upcomingMerged.value;
+    return mergeUpcoming(mine, upcoming);
   }
 
   function setUpcomingPrompt(asking) {
-    const next = Boolean(asking);
-    if (state.upcomingPrompt === next) return;
-    state.upcomingPrompt = next;
-    emit("upcoming");
+    update("upcomingPrompt", Boolean(asking), "upcoming");
   }
 
   function beginLoadUpcoming() {
@@ -229,58 +285,22 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const src = getActiveSourceList();
     const openOnly = state.mode === "mine" && state.openOnlyFilter;
     const onlyMineFnpId =
-      state.mode === "patientHistory" && state.patientHistoryOnlyMine
-        ? state.session?.fnpId || 0
-        : 0;
-    if (
-      cachedVisible &&
-      cachedVisible.source === src &&
-      cachedVisible.length === src.length &&
-      cachedVisible.version === dataVersion &&
-      cachedVisible.searchQuery === state.searchQuery &&
-      cachedVisible.openOnly === openOnly &&
-      cachedVisible.statusFilter === state.statusFilter &&
-      cachedVisible.attentionTypeFilter === state.attentionTypeFilter &&
-      cachedVisible.icFilter === state.icFilter &&
-      cachedVisible.onlyMineFnpId === onlyMineFnpId
-    ) {
-      return cachedVisible.value;
-    }
-    const value = clinical.filterAttentions(src, state.searchQuery, {
+      state.mode === "patientHistory" && state.patientHistoryOnlyMine ? state.session?.fnpId || 0 : 0;
+    return filterVisible(
+      src,
+      src.length,
+      state.searchQuery,
       openOnly,
-      statusFilter: state.statusFilter,
-      attentionTypeFilter: state.attentionTypeFilter,
-      icFilter: state.icFilter,
-      onlyMineFnpId,
-    });
-    cachedVisible = {
-      source: src,
-      length: src.length,
-      version: dataVersion,
-      searchQuery: state.searchQuery,
-      openOnly,
-      statusFilter: state.statusFilter,
-      attentionTypeFilter: state.attentionTypeFilter,
-      icFilter: state.icFilter,
-      onlyMineFnpId,
-      value,
-    };
-    return value;
+      state.statusFilter,
+      state.attentionTypeFilter,
+      state.icFilter,
+      onlyMineFnpId
+    );
   }
 
   function getFilterFacets() {
     const src = getActiveSourceList();
-    if (
-      cachedFacets &&
-      cachedFacets.source === src &&
-      cachedFacets.length === src.length &&
-      cachedFacets.version === dataVersion
-    ) {
-      return cachedFacets.value;
-    }
-    const value = clinical.getFilterFacets(src);
-    cachedFacets = { source: src, length: src.length, version: dataVersion, value };
-    return value;
+    return facetsOf(src, src.length);
   }
 
   function getDisplayedAttentionId() {
@@ -309,10 +329,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     patch(state.myAttentions);
     patch(state.patientAttentions);
     patch(state.upcomingAttentions);
-    if (changed) {
-      upcomingMerged = null;
-      invalidateDerivedCaches();
-    }
+    if (changed) invalidateDerivedCaches();
   }
 
   function applyCachedDataToAttention(att) {
@@ -465,56 +482,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const freshIds = new Set();
     const mergedRecent = freshNormalized.map((fresh) => {
       freshIds.add(fresh.id);
-      const prev = existingById.get(fresh.id);
-      if (!prev) {
-        return applyCachedDataToAttention(fresh);
-      }
-
-      // If previous encounter was still open, re-hydrate docs/lock fresh from Eloísa
-      if (prev.flags?.abierta) {
-        return applyCachedDataToAttention({
-          ...fresh,
-          idUsuario: fresh.idUsuario || prev.idUsuario || 0,
-          docsHydrated: false,
-        });
-      }
-
-      // Closed encounter already hydrated in RAM: preserve hydrated docs/details
-      // while adopting any fresh header/amendment/post-close/lock updates
-      if (prev.docsHydrated) {
-        const merged = {
-          ...prev,
-          estadoAtencion: fresh.estadoAtencion || prev.estadoAtencion,
-          idEstadoPacienteCita: fresh.idEstadoPacienteCita || prev.idEstadoPacienteCita,
-          observacionPostCierre: fresh.observacionPostCierre || prev.observacionPostCierre,
-          fechaPostCierre: fresh.fechaPostCierre || prev.fechaPostCierre,
-          enmendaciones: fresh.enmendaciones.length ? fresh.enmendaciones : prev.enmendaciones,
-          diagnosticos:
-            fresh.diagnosticos.length > prev.diagnosticos.length
-              ? fresh.diagnosticos
-              : prev.diagnosticos,
-          anamnesis:
-            fresh.anamnesis.length &&
-            (!prev.anamnesis.length ||
-              (fresh.anamnesis[0]?.historia?.length || 0) >
-                (prev.anamnesis[0]?.historia?.length || 0))
-              ? fresh.anamnesis
-              : prev.anamnesis,
-          flags: {
-            ...prev.flags,
-            abierta: fresh.flags.abierta,
-            incompleta: fresh.flags.incompleta,
-            enmendada: fresh.flags.enmendada || prev.flags.enmendada,
-          },
-        };
-        merged.searchIndex = clinical.buildSearchIndex(merged);
-        return applyCachedDataToAttention(merged);
-      }
-
-      return applyCachedDataToAttention({
-        ...fresh,
-        idUsuario: fresh.idUsuario || prev.idUsuario || 0,
-      });
+      return applyCachedDataToAttention(
+        clinical.reconcileRevalidatedAttention(existingById.get(fresh.id), fresh)
+      );
     });
 
     // Keep historical records strictly older than the revalidated recent window
@@ -636,15 +606,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     };
     state.patientHistoryOnlyMine = false;
     state.patientHistoryView = "individual";
-    state.patientAttentions = [];
-    state.patientRawCount = 0;
-    state.patientHitCap = false;
-    state.patientPartial = false;
+    resetPatientHistoryData();
     state.searchQuery = "";
-    state.statusFilter = "";
-    state.attentionTypeFilter = "";
-    state.icFilter = "";
-    state.openOnlyFilter = false;
+    resetListFilters();
     state.pinnedId = att.id > 0 ? att.id : null;
     invalidateDerivedCaches();
     emit("header", "split");
@@ -655,15 +619,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.mode = "mine";
     state.patientHistoryView = "individual";
     state.patientContext = null;
-    state.patientAttentions = [];
-    state.patientRawCount = 0;
-    state.patientHitCap = false;
-    state.patientPartial = false;
+    resetPatientHistoryData();
     state.searchQuery = "";
-    state.statusFilter = "";
-    state.attentionTypeFilter = "";
-    state.icFilter = "";
-    state.openOnlyFilter = false;
+    resetListFilters();
     state.readerExpanded = false;
     invalidateDerivedCaches();
     emit("header", "list", "detail", "split");
@@ -748,31 +706,19 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function setStatusFilter(value) {
-    const next = String(value || "");
-    if (state.statusFilter === next) return;
-    state.statusFilter = next;
-    emit("header", "list");
+    update("statusFilter", String(value || ""), "header", "list");
   }
 
   function setAttentionTypeFilter(value) {
-    const next = String(value || "");
-    if (state.attentionTypeFilter === next) return;
-    state.attentionTypeFilter = next;
-    emit("header", "list");
+    update("attentionTypeFilter", String(value || ""), "header", "list");
   }
 
   function setIcFilter(value) {
-    const next = String(value || "");
-    if (state.icFilter === next) return;
-    state.icFilter = next;
-    emit("header", "list");
+    update("icFilter", String(value || ""), "header", "list");
   }
 
   function setOpenOnlyFilter(enabled) {
-    const next = Boolean(enabled);
-    if (state.openOnlyFilter === next) return;
-    state.openOnlyFilter = next;
-    emit("header", "list");
+    update("openOnlyFilter", Boolean(enabled), "header", "list");
   }
 
   function toggleOpenOnlyFilter() {
@@ -780,10 +726,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function setFollowActivePatient(enabled) {
-    const next = Boolean(enabled);
-    if (state.followActivePatient === next) return;
-    state.followActivePatient = next;
-    emit("header", "prefs");
+    update("followActivePatient", Boolean(enabled), "header", "prefs");
   }
 
   function toggleFollowActivePatient() {
@@ -791,10 +734,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function setPrivacyMode(enabled) {
-    const next = Boolean(enabled);
-    if (state.privacyMode === next) return;
-    state.privacyMode = next;
-    emit("header");
+    update("privacyMode", Boolean(enabled), "header");
   }
 
   function togglePrivacyMode() {
@@ -810,10 +750,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     ) {
       return;
     }
-    state.statusFilter = "";
-    state.attentionTypeFilter = "";
-    state.icFilter = "";
-    state.openOnlyFilter = false;
+    resetListFilters();
     emit("header", "list");
   }
 
@@ -824,10 +761,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function setReaderExpanded(expanded) {
-    const next = Boolean(expanded);
-    if (state.readerExpanded === next) return;
-    state.readerExpanded = next;
-    emit("header", "detail");
+    update("readerExpanded", Boolean(expanded), "header", "detail");
   }
 
   function toggleReaderExpanded() {
@@ -905,49 +839,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /**
    * Immutably updates resolved userId and/or open-attention state for an encounter.
    */
-  function patchAttentionMeta(attId, { idUsuario = 0, estadoAtencion = 0 } = {}) {
+  function patchAttentionMeta(attId, meta = {}) {
     const existing = findAttentionById(attId);
     if (!existing) return { updated: null, visualChanged: false };
-
-    const nextUid = idUsuario > 0 && !(existing.idUsuario > 0) ? idUsuario : existing.idUsuario;
-    const hasEstado = estadoAtencion > 0;
-    const nextEstado = hasEstado ? estadoAtencion : existing.estadoAtencion;
-    const nextAbierta = hasEstado
-      ? clinical.computeIsOpenAttention({
-          estadoAtencion: nextEstado,
-          idEstadoPacienteCita: existing.idEstadoPacienteCita,
-        })
-      : existing.flags.abierta;
-
-    const visualChanged = existing.flags.abierta !== nextAbierta;
-    if (
-      nextUid === existing.idUsuario &&
-      nextEstado === existing.estadoAtencion &&
-      !visualChanged
-    ) {
-      return { updated: existing, visualChanged: false };
-    }
-
-    const statusMeta = clinical.classifyAppointmentStatus({
-      idEstadoPacienteCita: existing.idEstadoPacienteCita,
-      estadoAtencion: nextEstado,
-      isOpen: nextAbierta,
-      hasAttention: !existing.isScheduledOnly,
-    });
-
-    const updated = {
-      ...existing,
-      idUsuario: nextUid,
-      estadoAtencion: nextEstado,
-      appointmentStatus: statusMeta.key,
-      appointmentStatusLabel: statusMeta.label,
-      flags: {
-        ...existing.flags,
-        abierta: nextAbierta,
-        incompleta: nextAbierta,
-      },
-    };
-    replaceAttention(updated);
+    const { updated, changed, visualChanged } = clinical.withAttentionMeta(existing, meta);
+    if (changed) replaceAttention(updated);
     return { updated, visualChanged };
   }
 
@@ -1029,35 +925,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     }
     if (!existing) return null;
 
-    const prevAnam = Array.isArray(existing.anamnesis) && existing.anamnesis[0] ? existing.anamnesis[0] : null;
-    const cleanMotivo = clinical.cleanText(motivo);
-    const cleanHistoria = clinical.cleanText(historia);
-    const nextAnamnesis =
-      cleanMotivo || cleanHistoria
-        ? [
-            {
-              id: prevAnam?.id || 0,
-              motivo: cleanMotivo,
-              historia: cleanHistoria,
-              etapa: prevAnam?.etapa || "",
-            },
-          ]
-        : [];
-
-    const nextId = existing.isScheduledOnly && attId > 0 ? Number(attId) : existing.id;
-    const updated = {
-      ...existing,
-      id: nextId,
-      isScheduledOnly: existing.isScheduledOnly && attId > 0 ? false : existing.isScheduledOnly,
-      estadoAtencion: existing.estadoAtencion || 1,
-      anamnesis: nextAnamnesis,
-      flags: {
-        ...existing.flags,
-        abierta: true,
-        incompleta: true,
-      },
-    };
-    updated.searchIndex = clinical.buildSearchIndex(updated);
+    const updated = clinical.withSavedAnamnesis(existing, { attId, motivo, historia });
+    const nextId = updated.id;
 
     const patchList = (arr) => {
       const idx = arr.findIndex(
@@ -1096,78 +965,31 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function applyPreferences(prefs) {
-    if (!prefs || typeof prefs !== "object") return;
-    if (typeof prefs.datePresetDays === "number") {
-      state.datePresetDays = prefs.datePresetDays;
-    }
-    if (prefs.viewMode === "chrono" || prefs.viewMode === "patients") {
-      state.viewMode = prefs.viewMode;
-    }
-    if (
-      typeof prefs.splitRatio === "number" &&
-      prefs.splitRatio >= 0.2 &&
-      prefs.splitRatio <= 0.78
-    ) {
-      state.splitRatio = prefs.splitRatio;
-    }
-    if (
-      typeof prefs.historySplitRatio === "number" &&
-      prefs.historySplitRatio >= 0.2 &&
-      prefs.historySplitRatio <= 0.78
-    ) {
-      state.historySplitRatio = prefs.historySplitRatio;
-    }
-    if (typeof prefs.followActivePatient === "boolean") {
-      state.followActivePatient = prefs.followActivePatient;
-    }
-    if (prefs.theme === "light" || prefs.theme === "dark" || prefs.theme === "auto") {
-      state.theme = prefs.theme;
-    }
-    if (prefs.density === "compact" || prefs.density === "comfortable") {
-      state.density = prefs.density;
-    }
+    Object.assign(state, sanitizePreferences(prefs));
   }
 
-  function setTheme(nextTheme) {
-    if (nextTheme !== "light" && nextTheme !== "dark" && nextTheme !== "auto") return;
-    if (state.theme === nextTheme) return;
-    state.theme = nextTheme;
-    emit("header", "prefs");
+  function setTheme(theme) {
+    if (THEMES.includes(theme)) update("theme", theme, "header", "prefs");
   }
 
   function cycleTheme() {
-    const order = /** @type {const} */ (["light", "dark", "auto"]);
-    const idx = order.indexOf(state.theme);
-    const next = order[(idx + 1) % order.length];
-    state.theme = next;
+    state.theme = nextTheme(state.theme);
     emit("header", "prefs");
-    return next;
+    return state.theme;
   }
 
-  function setDensity(nextDensity) {
-    if (nextDensity !== "compact" && nextDensity !== "comfortable") return;
-    if (state.density === nextDensity) return;
-    state.density = nextDensity;
-    emit("header", "prefs");
+  function setDensity(density) {
+    if (DENSITIES.includes(density)) update("density", density, "header", "prefs");
   }
 
   function toggleDensity() {
-    const next = state.density === "comfortable" ? "compact" : "comfortable";
-    state.density = next;
+    state.density = state.density === "comfortable" ? "compact" : "comfortable";
     emit("header", "prefs");
-    return next;
+    return state.density;
   }
 
   function serializePreferences() {
-    return {
-      datePresetDays: state.datePresetDays,
-      viewMode: state.viewMode,
-      splitRatio: state.splitRatio,
-      historySplitRatio: state.historySplitRatio,
-      followActivePatient: state.followActivePatient,
-      theme: state.theme,
-      density: state.density,
-    };
+    return pickPreferences(state);
   }
 
   return {
