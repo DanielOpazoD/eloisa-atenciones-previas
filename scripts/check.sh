@@ -65,12 +65,13 @@ node -e '
   }
 '
 
-echo "[4/5] Running static typecheck (JSDoc + checkJs + 100% strictNullChecks, zero build step)..."
+echo "[4/5] Running static typecheck (JSDoc + checkJs + 100% strictNullChecks + clinical noImplicitAny, zero build step)..."
 npx --yes -p typescript tsc -p jsconfig.json --noEmit
+npx --yes -p typescript tsc -p jsconfig.clinical.json --noEmit
 
 echo "[5/5] Running unit tests..."
 if [ "$WITH_COVERAGE" -eq 1 ]; then
-  node --test --experimental-test-coverage tests/*.test.mjs
+  node --test --experimental-test-coverage --test-coverage-exclude='vendor/**' --test-coverage-exclude='tests/**' tests/*.test.mjs
 else
   node --test tests/*.test.mjs
 fi

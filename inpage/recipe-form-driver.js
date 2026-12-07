@@ -94,9 +94,10 @@
     async function closeAddPrescriptionDrawerCleanly() {
       const open = findOpenAddPrescriptionDrawer();
       if (!open) return;
-      const backBtn =
+      const backBtn = /** @type {HTMLElement | null} */ (
         open.drawer.querySelector(".back-button")?.closest?.("button") ||
-        open.drawer.querySelector(".attention-form-header button");
+          open.drawer.querySelector(".attention-form-header button")
+      );
       if (backBtn) backBtn.click();
       await sleep(cfg.pollMs * 2);
 

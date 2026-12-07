@@ -80,15 +80,16 @@ Repite el paso 6 con el mismo `firebaseConfig`, el mismo correo/contraseña y **
 - **Primero lo local.** El panel siempre trabaja con la copia del equipo. Si Firebase no responde, sigues atendiendo igual y se reintenta solo (al abrir el panel, cuando cambias algo y cada pocos minutos).
 - **Si cambias lo mismo en dos equipos**, queda el cambio más reciente y el panel avisa.
 - **Firmas y timbres** se guardan por profesional de Eloísa: se sincronizan cuando hay una sesión de Eloísa abierta.
+- **Equipos compartidos y aislamiento por clínico (`v6.12.0`):** tu cuenta desbloqueada queda ligada a tu sesión de Eloísa (`nodeId:fnpId`). Si cierras sesión en Eloísa o inicia otro profesional en el mismo box, el panel bloquea tu cuenta en memoria al instante (y cierra la sesión si no marcaste *Recordar en este equipo*) para que firmas y moldes jamás se crucen entre profesionales.
 - **Cerrar sesión** (en el mismo diálogo) borra de ese equipo la sesión y la llave de cifrado; tu configuración local queda intacta.
 
-## Moldes de preconsulta: dato clínico cifrado
+## Moldes de preconsulta: dato clínico cifrado (local por defecto, nube opcional)
 
-Desde `v6.9.0` la cuenta también guarda los **moldes de preconsulta** (antecedentes y pendientes que preparas antes de una cita), en la colección `users/<tu uid>/drafts`. Es lo único clínico que se sincroniza y solo viaja cifrado con tu frase: Firebase ve un identificador opaco, la hora del último cambio y texto ilegible.
+Desde `v6.9.0` los **moldes de preconsulta** (antecedentes y pendientes que preparas antes de una cita) se guardan cifrados con la llave de tu cuenta. Desde `v6.12.0` los moldes se guardan **solo en este equipo por defecto** y **no se suben a Firebase** hasta que actives explícitamente la casilla **Sincronizar moldes de preconsulta cifrados en Firebase** dentro de **Cuenta y sincronización** (colección `users/<tu uid>/drafts`). Cuando la activas, solo viaja texto cifrado con tu frase y un identificador opaco.
 
 Cada molde se borra solo cuando la atención de esa cita queda completada y, como resguardo, 7 días después de la fecha de la cita.
 
-> ⚠️ **Antes de usarlo con pacientes reales**, confirma con tu institución si guardar texto clínico cifrado fuera del equipo y de la red del hospital requiere autorización. Si no usas moldes, nada clínico sale del equipo.
+> ⚠️ **Antes de activar la sincronización en la nube con pacientes reales**, confirma con tu institución si guardar texto clínico cifrado fuera del equipo y de la red del hospital requiere autorización. Con la casilla desactivada (estado por defecto), nada clínico sale del equipo hacia Firebase.
 
 ## Si olvidas la frase de cifrado
 
