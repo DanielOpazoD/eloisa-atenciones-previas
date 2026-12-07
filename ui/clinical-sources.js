@@ -1,7 +1,7 @@
 /**
  * Headless access to the optional external sources (SYSLAB laboratory, MMRAD
- * imaging reports) for exports, the referral report and AI context, independent of
- * whether their modals are open.
+ * imaging reports, Exalab laboratory reports) for exports, the referral report and
+ * AI context, independent of whether their modals are open.
  *
  * Fail-closed: never prompts for a permission, a token or a login. A source that is
  * not ready answers `{ ok: false, reason }` and callers simply leave it out.
@@ -22,6 +22,10 @@ import {
 } from "../lib/clinical/mmrad.js";
 
 const unavailable = (reason) => ({ ok: false, reason });
+
+/** How far back the headless Exalab listing looks, and how long one portal call may take. */
+const EXALAB_LOOKBACK_DAYS = 730;
+const EXALAB_TIMEOUT_MS = 60_000;
 
 /** Timestamp of the first `dd-mm-yyyy` / `yyyy-mm-dd` date found in free text, or NaN. */
 export function parseLooseDate(text) {
@@ -58,6 +62,14 @@ export function describeAbnormalFindings(detail) {
  *   searchMmradExams: (payload: any) => Promise<any>,
  *   fetchMmradReport: (payload: any) => Promise<any>,
  *   fetchMmradPdf: (payload: any) => Promise<any>,
+ *   hasExalabPermission?: () => Promise<boolean>,
+ *   exalabClient?: {
+ *     exalabRut: (value: any) => string,
+ *     searchExalab: (opts: any) => Promise<any[]>,
+ *     fetchExalabReport: (opts: any) => Promise<{ bytes: Uint8Array, text: string }>,
+ *     exalabErrorMessage: (error: any) => string,
+ *   } | null,
+ *   now?: () => Date,
  * }} deps
  */
 export function createClinicalSources({
@@ -71,17 +83,24 @@ export function createClinicalSources({
   searchMmradExams,
   fetchMmradReport,
   fetchMmradPdf,
+  hasExalabPermission = async () => false,
+  exalabClient = null,
+  now = () => new Date(),
 }) {
   const labOrdersCache = new LruCache(10);
   const labDetailsCache = new LruCache(80);
   const imagingCache = new LruCache(10);
   const reportTextCache = new LruCache(40);
+  const exalabFoliosCache = new LruCache(10);
+  const exalabTextCache = new LruCache(40);
 
   function clear() {
     labOrdersCache.clear();
     labDetailsCache.clear();
     imagingCache.clear();
     reportTextCache.clear();
+    exalabFoliosCache.clear();
+    exalabTextCache.clear();
   }
 
   // --- SYSLAB laboratory ---
@@ -301,6 +320,74 @@ export function createClinicalSources({
     return { ok: true, entries };
   }
 
+  // --- Exalab laboratory reports ---
+
+  const isoDay = (date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+  /** Never opens the portal nor asks for ClaveÚnica: without a live session it is just unavailable. */
+  async function resolveExalabAccess(att) {
+    if (!exalabClient) return unavailable("Exalab no disponible");
+    const rut = exalabClient.exalabRut(att?.rutRaw || att?.rutFormatted);
+    if (!rut) return unavailable("Paciente sin RUT válido para Exalab");
+    const granted = await hasExalabPermission().catch(() => false);
+    if (!granted) return unavailable("Exalab sin permiso de acceso en este navegador");
+    return { ok: true, rut, client: exalabClient };
+  }
+
+  /**
+   * Folios of the last `days` days, newest first.
+   * @param {any} att
+   * @param {{ days?: number }} [opts]
+   * @returns {Promise<any>} `{ ok, rut, client, folios: [{ id, rut, date, time, laboratory, exams, source }] }`
+   */
+  async function listExalabFolios(att, { days = EXALAB_LOOKBACK_DAYS } = {}) {
+    const access = await resolveExalabAccess(att);
+    if (!access.ok) return access;
+    const today = now();
+    const to = isoDay(today);
+    const from = isoDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days));
+    const cacheKey = `${access.rut}|${from}|${to}`;
+    if (!exalabFoliosCache.has(cacheKey)) {
+      try {
+        const folios = await access.client.searchExalab({
+          rut: access.rut,
+          from,
+          to,
+          signal: AbortSignal.timeout(EXALAB_TIMEOUT_MS),
+        });
+        exalabFoliosCache.set(cacheKey, Array.isArray(folios) ? folios : []);
+      } catch (error) {
+        return unavailable(access.client.exalabErrorMessage(error));
+      }
+    }
+    return { ok: true, rut: access.rut, client: access.client, folios: exalabFoliosCache.get(cacheKey) || [] };
+  }
+
+  /**
+   * Text of the latest reports, each one read only after the client's own check that
+   * the PDF belongs to this patient; a folio that fails it is listed without text.
+   * @param {any} att
+   * @param {{ maxReports?: number }} [opts]
+   * @returns {Promise<any>} `{ ok, entries: [{ date, exams, text }] }`
+   */
+  async function getExalabReports(att, { maxReports = 3 } = {}) {
+    const listed = await listExalabFolios(att);
+    if (!listed.ok) return listed;
+    const entries = [];
+    for (const exam of listed.folios.slice(0, maxReports)) {
+      const key = `${listed.rut}|${exam.source}|${exam.id}`;
+      if (!exalabTextCache.has(key)) {
+        const report = await listed.client
+          .fetchExalabReport({ exam, rut: listed.rut, signal: AbortSignal.timeout(EXALAB_TIMEOUT_MS) })
+          .catch(() => null);
+        if (report && report.text) exalabTextCache.set(key, report.text);
+      }
+      entries.push({ date: exam.date || "", exams: exam.exams || "", text: exalabTextCache.get(key) || "" });
+    }
+    return { ok: true, entries };
+  }
+
   return {
     clear,
     checkLabAccess,
@@ -313,5 +400,7 @@ export function createClinicalSources({
     filterImagingReportsSince,
     fetchImagingReportPdf,
     getImagingReports,
+    listExalabFolios,
+    getExalabReports,
   };
 }

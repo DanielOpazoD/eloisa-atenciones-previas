@@ -5,8 +5,8 @@
  *
  * Nothing new leaves the computer here: it is the AI assistant's de-identified
  * path (`buildAiPromptBundle` + fail-closed verification) with a fixed instruction.
- * Sources that are not ready (no SYSLAB token, no MMRAD permission) are left out
- * and reported, never prompted for.
+ * Sources that are not ready (no SYSLAB token, no MMRAD permission, no Exalab
+ * session) are left out and reported, never prompted for.
  */
 import { parseSyslabOrderDate } from "./syslab-pdf-menu.js";
 import { parseLooseDate } from "./clinical-sources.js";
@@ -81,29 +81,36 @@ export function createPreconsultGenerator({
     const abortKey = deep ? "preconsultHistory" : "preconsultFreshness";
     const limits = clinical.AI_SOURCE_LIMITS;
     const guard = (promise) => Promise.resolve(promise).catch(() => null);
-    const [history, extras, labList, imagingList] = await Promise.all([
+    const [history, extras, labList, imagingList, exalabList] = await Promise.all([
       readHistory(att, abortKey),
       guard(loadPatientExtras(att)),
       clinicalSources ? guard(clinicalSources.listLabOrders(att)) : null,
       clinicalSources ? guard(clinicalSources.listImagingReports(att)) : null,
+      clinicalSources && clinicalSources.listExalabFolios ? guard(clinicalSources.listExalabFolios(att)) : null,
     ]);
     if (!history.ok) return { ok: false, error: history.error };
 
     const farmacos = extras && Array.isArray(extras.farmacosEnUso) ? extras.farmacosEnUso : null;
     const labOrders = labList && labList.ok ? labList.orders || [] : null;
     const imagingReports = imagingList && imagingList.ok ? imagingList.reports || [] : null;
+    const exalabFolios = exalabList && exalabList.ok ? exalabList.folios || [] : null;
 
     let labs = null;
     let imaging = null;
+    let exalab = null;
     if (deep && clinicalSources) {
-      const [labRes, imagingRes] = await Promise.all([
+      const [labRes, imagingRes, exalabRes] = await Promise.all([
         labOrders && labOrders.length ? guard(clinicalSources.getLabResults(att, { maxOrders: limits.labOrders })) : null,
         imagingReports && imagingReports.length
           ? guard(clinicalSources.getImagingReports(att, { maxReports: limits.imagingReports }))
           : null,
+        exalabFolios && exalabFolios.length
+          ? guard(clinicalSources.getExalabReports(att, { maxReports: limits.exalabReports }))
+          : null,
       ]);
       labs = labRes && labRes.ok ? labRes.entries || [] : labOrders ? [] : null;
       imaging = imagingRes && imagingRes.ok ? imagingRes.entries || [] : imagingReports ? [] : null;
+      exalab = exalabRes && exalabRes.ok ? exalabRes.entries || [] : exalabFolios ? [] : null;
     }
 
     const fingerprint = clinical.buildSourceFingerprint({
@@ -114,6 +121,11 @@ export function createPreconsultGenerator({
         imagingReports && {
           count: imagingReports.length,
           lastTs: latest(imagingReports.map((report) => parseLooseDate(report.date))),
+        },
+      exalab:
+        exalabFolios && {
+          count: exalabFolios.length,
+          lastTs: latest(exalabFolios.map((folio) => parseLooseDate(folio.date))),
         },
       farmacos: farmacos && farmacos.map((item) => item.descripcion),
     });
@@ -129,13 +141,16 @@ export function createPreconsultGenerator({
       imagingReports
         ? { id: "imagenes", label: "Imágenes (MMRAD)", status: "ok", count: imagingReports.length }
         : { id: "imagenes", label: "Imágenes (MMRAD)", status: "unavailable", count: 0 },
+      exalabFolios
+        ? { id: "exalab", label: "Laboratorio (Exalab)", status: "ok", count: exalabFolios.length }
+        : { id: "exalab", label: "Laboratorio (Exalab)", status: "unavailable", count: 0 },
     ];
 
     return {
       ok: true,
       error: "",
       attentions: history.attentions,
-      extraSources: { farmacosEnUso: farmacos, labs, imaging },
+      extraSources: { farmacosEnUso: farmacos, labs, imaging, exalab },
       fingerprint,
       sources,
     };

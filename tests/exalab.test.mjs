@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createRequire } from "node:module";
 import {
   exalabRut,
   validExalabDate,
@@ -8,6 +9,7 @@ import {
   checkExalabSession,
   searchExalab,
   fetchExalabPdf,
+  fetchExalabReport,
 } from "../ui/exalab-client.js";
 import { createExalabModal } from "../ui/exalab-modal.js";
 import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-dom.mjs";
@@ -289,6 +291,8 @@ test("ui/exalab-client validates sessions, parses folios, enforces RUT/source sa
     configurable: true,
     value: {
       ...(prevNavigator || {}),
+      // The bundled PDF reader only installs its own stand-in when no language is set.
+      language: "es-CL",
       locks: { request: async (_name, _opts, cb) => cb() },
     },
   });
@@ -437,6 +441,50 @@ test("ui/exalab-client validates sessions, parses folios, enforces RUT/source sa
           signal: ac.signal,
         }),
       /excede el tamaño/i
+    );
+
+    // 9. fetchExalabReport returns the report text row by row, only after the identity check.
+    // Real (synthetic) PDF through the bundled reader: a table drawn cell by cell.
+    const { PDFDocument, StandardFonts } = createRequire(import.meta.url)("../vendor/pdf-lib.min.js");
+    const buildReportPdf = async (rut) => {
+      const pdf = await PDFDocument.create();
+      const page = pdf.addPage([595, 842]);
+      const font = await pdf.embedFont(StandardFonts.Helvetica);
+      const rows = [
+        ["LABORATORIO CLINICO SINTETICO"],
+        ["Paciente: PACIENTE SINTETICO PRUEBA", `RUT: ${rut}`],
+        ["Hemoglobina", "10.2", "g/dL", "13.0 - 17.0"],
+        ["VDRL", "No reactivo"],
+      ];
+      rows.forEach((cells, r) =>
+        cells.forEach((cell, c) => page.drawText(cell, { x: 50 + c * 150, y: 780 - r * 18, size: 10, font }))
+      );
+      return await pdf.save();
+    };
+    const servePdf = (bytes) => async (url) => {
+      if (url.includes("index.php")) return makeStreamResponse(HOME_OK);
+      if (url.includes("ventana.php")) {
+        return makeStreamResponse('<object data="/web_ssmo/pdf/report_1001.pdf"></object>');
+      }
+      return makeStreamResponse(bytes);
+    };
+    const reportExam = {
+      id: "1001",
+      rut: "12345678-5",
+      source: "https://localhost/web_ssmo/proactive/getexamen.php?id=1001",
+    };
+    nextHandler = servePdf(await buildReportPdf("12.345.678-5"));
+    const report = await fetchExalabReport({ exam: reportExam, rut: "12345678-5", signal: ac.signal });
+    assert.equal(new TextDecoder().decode(report.bytes.subarray(0, 5)), "%PDF-");
+    const reportLines = report.text.split("\n").map((line) => line.replace(/\s+/g, " ").trim());
+    assert.ok(reportLines.includes("Hemoglobina 10.2 g/dL 13.0 - 17.0"), "each table row stays on its own line");
+    assert.ok(reportLines.includes("VDRL No reactivo"));
+
+    nextHandler = servePdf(await buildReportPdf("11.111.111-1"));
+    await assert.rejects(
+      () => fetchExalabReport({ exam: reportExam, rut: "12345678-5", signal: ac.signal }),
+      /no coincide/i,
+      "the text of another patient's report is never returned"
     );
   } finally {
     globalThis.fetch = prevFetch;

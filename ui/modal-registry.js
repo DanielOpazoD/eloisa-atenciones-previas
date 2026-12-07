@@ -34,6 +34,7 @@ import {
   fetchSyslabDetails,
   fetchSyslabPdf,
   requestExalabPermission,
+  hasExalabPermission,
   getExtensionAssetUrl,
   isSyncStorageAvailable,
   loadPdfLib,
@@ -62,6 +63,7 @@ import { createPatientSummaryModal } from "./patient-summary-modal.js";
 import { createMmradModal } from "./mmrad-modal.js";
 import { createSyslabModal } from "./syslab-modal.js";
 import { createExalabModal } from "./exalab-modal.js";
+import * as exalabClient from "./exalab-client.js";
 import { createRecordExportModal } from "./record-export-modal.js";
 import { createClinicalSources } from "./clinical-sources.js";
 import { createReferralReportAction } from "./referral-report.js";
@@ -184,6 +186,8 @@ export function createModalRegistry({
     searchMmradExams,
     fetchMmradReport,
     fetchMmradPdf,
+    hasExalabPermission,
+    exalabClient,
   });
 
   const aiAssistantModal = createAiAssistantModal({

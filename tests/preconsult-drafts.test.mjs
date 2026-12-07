@@ -10,6 +10,7 @@ import { createAccountSession } from "../ui/account-session.js";
 import { createAccount } from "../ui/account.js";
 import { createPreconsultDrafts, PRECONSULT_DRAFTS_KEY } from "../ui/preconsult-drafts.js";
 import { createPreconsultGenerator } from "../ui/preconsult-generator.js";
+import { createClinicalSources } from "../ui/clinical-sources.js";
 import { createPreconsultModal, describeDraftSources, formatDraftStamp } from "../ui/preconsult-modal.js";
 import { createPreconsultCard, describePreconsultCard } from "../ui/preconsult-card.js";
 import { buildSidePanelCommands } from "../ui/command-palette.js";
@@ -300,7 +301,12 @@ test("draft lifecycle: deleted when the attention is completed and by the safety
   assert.equal(entries.filter((entry) => entry.p).length, 1, "only the future appointment's ciphertext remains");
 });
 
-function createGeneratorHarness({ apiKey = "sk-sintetica-000", history = [rawAttention(8001, T0 - 30 * DAY), rawAttention(8002, T0 - 90 * DAY)], labOrders = null } = {}) {
+function createGeneratorHarness({
+  apiKey = "sk-sintetica-000",
+  history = [rawAttention(8001, T0 - 30 * DAY), rawAttention(8002, T0 - 90 * DAY)],
+  labOrders = null,
+  exalab = null,
+} = {}) {
   const bridgeCalls = [];
   const aiCalls = [];
   const generator = createPreconsultGenerator({
@@ -326,6 +332,9 @@ function createGeneratorHarness({ apiKey = "sk-sintetica-000", history = [rawAtt
       listImagingReports: async () => ({ ok: false, reason: "MMRAD sin permiso" }),
       getLabResults: async () => ({ ok: true, entries: [{ date: "01-12-2026", label: "Perfil bioquímico", summary: "Creatinina 1,4 mg/dL", abnormal: ["Creatinina 1,4"] }] }),
       getImagingReports: async () => ({ ok: true, entries: [] }),
+      listExalabFolios: async (att) =>
+        exalab ? exalab.listExalabFolios(att) : { ok: false, reason: "Exalab sin permiso de acceso en este navegador" },
+      getExalabReports: async (att, opts) => exalab.getExalabReports(att, opts),
     },
     getSession: () => SESSION,
     now: () => new Date(T0),
@@ -343,8 +352,9 @@ test("generator sends only the de-identified case, with the pre-consultation ins
   assert.equal(res.model, "Claude · modelo-sintetico");
   assert.deepEqual(
     res.sources.map((source) => `${source.id}:${source.status}:${source.count}`),
-    ["atenciones:ok:2", "farmacos:ok:2", "laboratorio:ok:1", "imagenes:unavailable:0"]
+    ["atenciones:ok:2", "farmacos:ok:2", "laboratorio:ok:1", "imagenes:unavailable:0", "exalab:unavailable:0"]
   );
+  assert.equal(res.fingerprint.exa, null, "Exalab without a session is unknown, not empty");
   assert.deepEqual(res.fingerprint.att.n, 2);
   assert.equal(res.fingerprint.img, null, "an unreadable source is recorded as unknown, not as empty");
 
@@ -385,6 +395,173 @@ test("generator fails closed: no key, no history, and nothing is sent in either 
   const historyRes = await noHistory.generator.generate(att);
   assert.deepEqual([historyRes.ok, historyRes.code], [false, "no-history"]);
   assert.equal(noHistory.aiCalls.length, 0);
+});
+
+// A synthetic Exalab report as its PDF text reads line by line: header, identity,
+// requester and signature around the result rows.
+const EXALAB_REPORT_TEXT = [
+  "LABORATORIO CLINICO SINTETICO",
+  "Paciente: PACIENTE SINTETICO PRUEBA",
+  "RUT: 12.345.678-5   Edad: 66 años   Sexo: M",
+  "Médico solicitante: Dr. Clinico Prueba",
+  "Procedencia: Policlínico Sintetico",
+  "Fecha toma de muestra: 01-12-2026 08:30",
+  "HEMATOLOGIA",
+  "Hemoglobina 10.2 g/dL 13.0 - 17.0",
+  "Leucocitos 7.800 /uL 4.000 - 10.000",
+  "Creatinina 1,45 mg/dL (01-12-2026 09:10)",
+  "VDRL No reactivo",
+  "Validado por TM. Tecnologo Inventado",
+  "Página 1 de 1",
+].join("\n");
+const folio = (id, date, exams) => ({
+  id,
+  rut: "12345678-5",
+  date,
+  time: "08:30:00",
+  laboratory: "Laboratorio Sintetico",
+  exams,
+  source: `https://localhost/web_ssmo/proactive/getexamen.php?id=${id}`,
+});
+
+function createExalabSources({ granted = true, folios = [folio("1002", "2026-12-01", "HEMOGRAMA, CREATININA"), folio("1001", "2026-10-05", "PERFIL LIPIDICO")], searchError = null } = {}) {
+  const calls = [];
+  class FakeExalabError extends Error {}
+  const sources = createClinicalSources({
+    LruCache,
+    getSyslabConfig: async () => ({ baseUrl: "", token: "", originPattern: null }),
+    hasSyslabPermission: async () => false,
+    searchSyslabExams: async () => ({ ok: false }),
+    fetchSyslabDetails: async () => ({ ok: false }),
+    fetchSyslabPdf: async () => ({ ok: false }),
+    hasMmradPermission: async () => false,
+    searchMmradExams: async () => ({ ok: false }),
+    fetchMmradReport: async () => ({ ok: false }),
+    fetchMmradPdf: async () => ({ ok: false }),
+    hasExalabPermission: async () => granted,
+    exalabClient: {
+      exalabRut: (value) => (String(value || "").replace(/[^0-9kK]/g, "") === "123456785" ? "12345678-5" : ""),
+      exalabErrorMessage: (error) => (error instanceof FakeExalabError ? error.message : "No se pudo completar la consulta."),
+      searchExalab: async ({ rut, from, to, signal }) => {
+        calls.push(["search", rut, from, to, signal instanceof AbortSignal]);
+        if (searchError) throw new FakeExalabError(searchError);
+        return folios;
+      },
+      fetchExalabReport: async ({ exam, rut }) => {
+        calls.push(["report", exam.id, rut]);
+        // The second folio stands for a PDF that fails the client's identity check.
+        if (exam.id === "1001") throw new FakeExalabError("El RUT del listado o del PDF no coincide");
+        return { bytes: new Uint8Array([37, 80, 68, 70]), text: EXALAB_REPORT_TEXT };
+      },
+    },
+    now: () => new Date(T0),
+  });
+  return { sources, calls };
+}
+
+test("Exalab report text gives up only its result rows", () => {
+  assert.deepEqual(clinical.extractLabReportResultLines(EXALAB_REPORT_TEXT), [
+    "Hemoglobina 10.2 g/dL 13.0 - 17.0",
+    "Leucocitos 7.800 /uL 4.000 - 10.000",
+    "Creatinina 1,45 mg/dL",
+    "VDRL No reactivo",
+  ]);
+  // A report whose text lost its line breaks cannot be split safely: nothing goes out.
+  assert.deepEqual(clinical.extractLabReportResultLines(EXALAB_REPORT_TEXT.replace(/\n/g, " ")), []);
+  assert.deepEqual(clinical.extractLabReportResultLines(""), []);
+  assert.deepEqual(clinical.extractLabReportResultLines("R.U.T.: 12345678-5\nT.M. Tecnologo Inventado 2026\nN° 4455"), []);
+
+  const [section] = clinical.buildAiExtraSections({
+    sources: {
+      exalab: [
+        { date: "2026-12-01", exams: "HEMOGRAMA, CREATININA", text: EXALAB_REPORT_TEXT },
+        { date: "2026-10-05", exams: "PERFIL LIPIDICO", text: "" },
+      ],
+    },
+    refTs: T0,
+  });
+  assert.equal(section.id, "exalab");
+  assert.match(section.items[0], /^T-3d: HEMOGRAMA, CREATININA — Hemoglobina 10\.2 g\/dL/);
+  assert.match(section.items[1], /PERFIL LIPIDICO — resultados no leídos/);
+  for (const leak of ["SINTETICO", "12.345.678-5", "Clinico Prueba", "Tecnologo", "Policlínico", "01-12-2026", "08:30"]) {
+    assert.equal(section.markdown.includes(leak), false, `"${leak}" must stay out of the Exalab section`);
+  }
+});
+
+test("headless Exalab reader never prompts: no permission or no session means unavailable", async () => {
+  const att = appointment(7001, T0 + DAY);
+
+  const denied = createExalabSources({ granted: false });
+  const deniedRes = await denied.sources.listExalabFolios(att);
+  assert.deepEqual([deniedRes.ok, deniedRes.reason], [false, "Exalab sin permiso de acceso en este navegador"]);
+  assert.equal(denied.calls.length, 0, "without the host permission the portal is never contacted");
+
+  const noSession = createExalabSources({ searchError: "Abre Exalab e ingresa con ClaveÚnica en este perfil de Chrome." });
+  const noSessionRes = await noSession.sources.listExalabFolios(att);
+  assert.equal(noSessionRes.ok, false);
+  assert.match(noSessionRes.reason, /ClaveÚnica/);
+  assert.equal((await noSession.sources.getExalabReports(att)).ok, false);
+
+  const invalid = createExalabSources();
+  assert.equal((await invalid.sources.listExalabFolios(appointment(7002, T0 + DAY, "PACIENTE SINTETICO DOS", "111"))).ok, false);
+  assert.equal(invalid.calls.length, 0);
+
+  const ready = createExalabSources();
+  const listed = await ready.sources.listExalabFolios(att);
+  assert.deepEqual([listed.ok, listed.folios.length], [true, 2]);
+  assert.deepEqual(ready.calls[0], ["search", "12345678-5", "2024-12-04", "2026-12-04", true], "two years back, up to today");
+  await ready.sources.listExalabFolios(att);
+  assert.equal(ready.calls.filter(([kind]) => kind === "search").length, 1, "the listing is cached per patient");
+
+  const read = await ready.sources.getExalabReports(att, { maxReports: 4 });
+  assert.equal(read.ok, true);
+  assert.deepEqual(
+    read.entries.map((entry) => [entry.date, entry.exams, entry.text.length > 0]),
+    [
+      ["2026-12-01", "HEMOGRAMA, CREATININA", true],
+      ["2026-10-05", "PERFIL LIPIDICO", false],
+    ],
+    "a report that fails the identity check is listed without its text"
+  );
+});
+
+test("Exalab is a source of the draft: de-identified results, source count and staleness", async () => {
+  const att = appointment(7001, T0 + DAY);
+  const exalab = createExalabSources();
+  const { generator, aiCalls } = createGeneratorHarness({ exalab: exalab.sources });
+
+  const res = await generator.generate(att);
+  assert.equal(res.ok, true);
+  assert.equal(res.sources.find((source) => source.id === "exalab").count, 2);
+  assert.match(describeDraftSources(res.sources), /Laboratorio \(Exalab\) \(2\)/);
+  assert.equal(res.fingerprint.exa.n, 2);
+  assert.equal(res.fingerprint.exa.last, new Date(2026, 11, 1).getTime());
+
+  const outgoing = `${aiCalls[0].systemPrompt}\n${aiCalls[0].userPrompt}`;
+  assert.match(outgoing, /Laboratorio Exalab/);
+  assert.match(outgoing, /Hemoglobina 10\.2 g\/dL/);
+  assert.match(outgoing, /VDRL No reactivo/);
+  for (const identifier of ["SINTETICO", "Sintetico", "123456785", "12.345.678-5", "Clinico Prueba", "Tecnologo Inventado", "01-12-2026"]) {
+    assert.equal(outgoing.includes(identifier), false, `"${identifier}" must not reach the provider`);
+  }
+
+  // Same folios later → still fresh; one more folio → stale with its reason.
+  const draft = clinical.createPreconsultDraft({ att, summary: res.text, fingerprint: res.fingerprint, now: T0 });
+  assert.deepEqual(await generator.checkFreshness(att, draft), []);
+  assert.equal(exalab.calls.filter(([kind]) => kind === "report").length, 2, "freshness reads the listing only, never a PDF");
+  const grown = createExalabSources({
+    folios: [folio("1003", "2026-12-03", "ORINA COMPLETA"), folio("1002", "2026-12-01", "HEMOGRAMA, CREATININA"), folio("1001", "2026-10-05", "PERFIL LIPIDICO")],
+  });
+  const later = createGeneratorHarness({ exalab: grown.sources });
+  assert.deepEqual(await later.generator.checkFreshness(att, draft), ["nuevo examen en Exalab"]);
+  assert.equal(grown.calls.some(([kind]) => kind === "report"), false);
+
+  // Unknown is not "changed": a lost Exalab session, or a draft written before Exalab was a source.
+  const lost = createGeneratorHarness({ exalab: createExalabSources({ granted: false }).sources });
+  assert.deepEqual(await lost.generator.checkFreshness(att, draft), []);
+  const { exa: _exa, ...oldFingerprint } = res.fingerprint;
+  const oldDraft = clinical.createPreconsultDraft({ att, summary: res.text, fingerprint: oldFingerprint, now: T0 });
+  assert.deepEqual(await later.generator.checkFreshness(att, oldDraft), []);
 });
 
 function mountUi({ generatorResult } = {}) {
