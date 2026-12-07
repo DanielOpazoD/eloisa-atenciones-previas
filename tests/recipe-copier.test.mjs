@@ -594,3 +594,18 @@ test("in-page recipe copier injects button into Eloísa drawer, selects drugs, f
     env.restore();
   }
 });
+
+test("in the Eloísa tab every in-page factory loads before the file that uses it", async () => {
+  const fs = await import("node:fs");
+  const manifest = JSON.parse(fs.readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  const scripts = manifest.content_scripts.flatMap((entry) => entry.js || []);
+  // A copier started before its form driver or DOM helper would fail on its first line in the page.
+  for (const [before, after] of [
+    ["inpage/dom.js", "inpage/recipe-form-driver.js"],
+    ["inpage/recipe-form-driver.js", "inpage/recipe-copier.js"],
+    ["content.js", "inpage/recipe-copier.js"],
+    ["content.js", "inpage/diagnosis-copier.js"],
+  ]) {
+    assert.ok(scripts.indexOf(before) !== -1 && scripts.indexOf(before) < scripts.indexOf(after), `${before} before ${after}`);
+  }
+});
