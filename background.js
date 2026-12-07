@@ -67,6 +67,7 @@
    *   aiProviders?: EloisaAiProvidersApi | null,
    *   mmradApi?: EloisaMmradApi | null,
    *   syslabApi?: EloisaSyslabApi | null,
+   *   firebaseApi?: EloisaFirebaseApi | null,
    *   fetchImpl?: typeof fetch | null,
    *   delay?: (ms: number) => Promise<void>,
    *   keepaliveIntervalMs?: number,
@@ -79,6 +80,7 @@
     aiProviders = null,
     mmradApi = null,
     syslabApi = null,
+    firebaseApi = null,
     fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
     delay = (ms) => new Promise((r) => setTimeout(r, ms)),
     keepaliveIntervalMs = 20000,
@@ -490,6 +492,40 @@
       });
     }
 
+    /**
+     * Optional extension account (Firebase REST). The payload the panel sends is already
+     * encrypted client-side; this hop only enforces the optional host permissions.
+     */
+    async function handleFirebaseRequest(reqPayload) {
+      if (!firebaseApi) {
+        return {
+          ok: false,
+          code: ERROR_CODES.BACKGROUND_ERROR,
+          error: "Módulo de cuenta no disponible en el service worker.",
+        };
+      }
+      if (chromeApi.permissions?.contains) {
+        let granted = false;
+        try {
+          granted = Boolean(
+            await chromeApi.permissions.contains({ origins: [...firebaseApi.FIREBASE_ORIGIN_PATTERNS] })
+          );
+        } catch {
+          granted = false;
+        }
+        if (!granted) {
+          return {
+            ok: false,
+            code: ERROR_CODES.FIREBASE_PERMISSION_DENIED,
+            error: "Autoriza primero el acceso opcional a Firebase desde «Cuenta y sincronización».",
+          };
+        }
+      }
+      return await withWorkerKeepalive(() =>
+        firebaseApi.executeFirebaseOperation({ fetchImpl, payload: reqPayload })
+      );
+    }
+
     function isExtensionPageSender(sender) {
       if (!sender || typeof sender !== "object") return false;
       if (sender.tab) return false;
@@ -625,6 +661,22 @@
         return true;
       }
 
+      if (message.type === RUNTIME_EVENTS.FIREBASE_CALL) {
+        if (!isExtensionPageSender(sender)) {
+          return rejectUnauthorizedSender(sendResponse, ERROR_CODES.FIREBASE_ERROR);
+        }
+        handleFirebaseRequest(message.payload)
+          .then((res) => sendResponse(res))
+          .catch(() =>
+            sendResponse({
+              ok: false,
+              code: ERROR_CODES.FIREBASE_ERROR,
+              error: "Error al comunicarse con Firebase.",
+            })
+          );
+        return true;
+      }
+
       if (message.type === RUNTIME_EVENTS.SESSION_CHANGED) {
         if (!isEloisaTabSender(sender)) return false;
         if (!message.session || !message.session.loggedIn) {
@@ -677,6 +729,7 @@
       handleAiRequest,
       handleMmradRequest,
       handleSyslabRequest,
+      handleFirebaseRequest,
       openOrFocusEloisaTab,
       onMessage,
     };
@@ -694,7 +747,7 @@
 
   // Service worker runtime registration
   if (typeof importScripts === "function") {
-    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js", "lib/mmrad.js", "lib/syslab.js");
+    importScripts("lib/rayen-contracts.js", "lib/ai/providers.js", "lib/mmrad.js", "lib/syslab.js", "lib/firebase.js");
   }
 
   const controller = createBackgroundController({
@@ -703,6 +756,7 @@
     aiProviders: root.EloisaAiProviders,
     mmradApi: root.EloisaMmrad,
     syslabApi: root.EloisaSyslab,
+    firebaseApi: root.EloisaFirebase,
   });
 
   chrome.runtime.onInstalled.addListener(() => {

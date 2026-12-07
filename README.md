@@ -2,7 +2,15 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.5.0`)
+## Funcionalidades principales (`v6.6.0`)
+
+- **Cuenta y sincronización opcional (`v6.6.0`, solo configuración — sin datos de pacientes):**
+  - **Tu configuración te sigue a cualquier equipo:** preferencias de vista, grupos de exámenes, indicaciones y fuentes del Asistente IA, bóveda de claves API (ya cifrada) y firmas, timbres y datos del generador de documentos.
+  - **Proyecto Firebase propio, sin SDK:** pegas tu `firebaseConfig` en **⋯ → Cuenta y sincronización**; el *service worker* llama a las API REST (Identity Toolkit + Firestore) como un gateway HTTPS opcional más. Acceso con correo y contraseña.
+  - **Cifrado en el equipo antes de subir:** frase que solo tú conoces → PBKDF2-SHA256 (310.000 iteraciones) → AES-256-GCM por documento, ligado a tu usuario y al documento. Firebase guarda únicamente texto cifrado.
+  - **Primero lo local:** el panel trabaja siempre con la copia del equipo; si Firebase no responde, nada se bloquea y se reintenta solo. Un equipo nuevo recibe la configuración de la cuenta; ante cambios en dos equipos gana el más reciente y el panel avisa.
+  - **Equipos compartidos:** sin «Recordar en este equipo», la sesión vive solo en memoria de sesión y la frase se pide al abrir el panel.
+  - Guía paso a paso: [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md). Reglas por usuario: [`firestore.rules`](firestore.rules).
 
 - **Fila de la lista y barra superior más claras (`v6.5.0`, fase 2 visual — misma densidad, sin flujos nuevos):**
   - **La fila solo marca las excepciones:** *Completado* ya no lleva `✓` (era el estado de casi todas las filas); atención abierta, inasistente, agendada, en espera o cancelada conservan su icono, ahora junto al nombre.
@@ -140,8 +148,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 
 ```text
 ├── AGENTS.md                # Constitución operativa para IA y desarrolladores (invariantes, gates CI, comandos)
-├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (IA, MMRAD, Exalab, SYSLAB)
-├── background.js            # Service Worker: selección de pestaña Eloísa, inyección in-page y gateways IA / MMRAD / SYSLAB
+├── manifest.json            # MV3, sidePanel, host_permissions (Eloísa) + optional_host_permissions (IA, MMRAD, Exalab, SYSLAB, cuenta Firebase)
+├── background.js            # Service Worker: selección de pestaña Eloísa, inyección in-page y gateways IA / MMRAD / SYSLAB / cuenta
 ├── content.js               # Puente same-origin inyectable (token Rayen confinado; nunca accede a claves IA)
 ├── inpage/                  # Capa in-page dentro de Eloísa (1 archivo por flujo + 1 MutationObserver compartido):
 │   ├── dom.js               # Helpers XSS-safe, setters React, observador DOM único, selectores Eloísa y toast compartido
@@ -157,6 +165,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── rayen-catalogs.js    # Matchers de arsenal farmacéutico, CIE-10 y esquema breve de fármacos (fuera del SW)
 │   ├── mmrad.js             # Motor de transporte/parser MMRAD RIS + Visualizador Universitas (sesión propia Chrome)
 │   ├── syslab.js            # Cliente SYSLAB Mac Mini (Bearer + ngrok-skip-browser-warning, lotes ≤3, PDF ≤4 MiB)
+│   ├── firebase.js          # Gateway REST de la cuenta opcional (Identity Toolkit + Firestore, sin SDK, rutas confinadas a users/<uid>)
 │   ├── ai/
 │   │   └── providers.js     # Adaptadores directos Anthropic Claude, OpenAI, DeepSeek + guard PHI en salida
 │   └── clinical/            # Dominio clínico ESM puro:
@@ -189,6 +198,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── session-cache.js     # Caché RAM de sesión (TTL 4h, aislamiento por profesional, cero disco)
 │   ├── encrypted-vault.js   # Bóveda local cifrada AES-GCM 256 (IndexedDB) solo para atenciones cerradas (TTL 72h, purga en logout)
 │   ├── ai-key-vault.js      # Bóveda nube cifrada PBKDF2/AES-GCM para claves API IA en storage.sync (cero texto plano)
+│   ├── account-crypto.js / account-session.js # Cuenta opcional: cifrado PBKDF2/AES-GCM en el equipo y sesión correo+contraseña
+│   ├── account-sync.js / account-sync-items.js / account.js / account-modal.js # Sincronización local-first, qué viaja y diálogo «Cuenta y sincronización»
 │   ├── data-loader.js       # Orquestación SWR caché/bóveda/red, búsqueda global por RUN, historial paciente y deduplicación
 │   ├── filter-bar.js        # Filtros clínicos dinámicos (Estado, Telemedicina/tipo, IC, píldoras y progreso)
 │   ├── hydrator.js          # Cola de hidratación en segundo plano con concurrencia acotada (máx. 3)
@@ -241,4 +252,5 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 - `host_permissions` permanentes se limitan exclusivamente a `https://clinicohangaroa.eloisa.cl/*`.
 - **Exalab SSMO.** La extensión envía el RUT de la atención seleccionada directamente por HTTPS al portal `exalab.saludoriente.cl` al pulsar **Consultar folios**. Chrome adjunta su sesión del portal. Los folios y PDF permanecen en memoria hasta cerrar la vista o cambiar de atención. La comprobación de identidad en el PDF usa [PDF.js 6.5.438](https://github.com/mozilla/pdf.js/releases/tag/v6.5.438) incluido en la extensión.
 - Las APIs de IA (`api.anthropic.com`, `api.openai.com`, `api.deepseek.com`) y el portal radiológico MMRAD (`ris.mmrad.cl`) son **100 % opcionales** (`optional_host_permissions`), se activan solo si el clínico lo autoriza, y MMRAD reutiliza únicamente tu sesión activa del navegador (jamás guarda contraseñas). Las APIs de IA reciben únicamente casos verificados sin PHI y nunca pasan por servidores intermedios ni por `content.js`.
+- **Cuenta opcional (Firebase propio).** Solo viaja configuración del profesional (nunca atenciones ni datos de pacientes), cifrada en el equipo con una frase que no se guarda. Los tres orígenes de Google son `optional_host_permissions` y se piden al guardar la configuración. Contraseña y frase nunca se almacenan; los tokens de sesión quedan en almacenamiento de sesión salvo que marques «Recordar en este equipo». Detalle en [`docs/FIREBASE_SETUP.md`](docs/FIREBASE_SETUP.md).
 - **Cero nubes externas para datos clínicos:** la extensión nunca envía atenciones ni PHI a bases de datos de terceros. La caché delta local (`ui/encrypted-vault.js`) almacena únicamente atenciones cerradas cifradas en el propio equipo con Web Crypto `AES-GCM 256` (llave no-extraíble + AAD por profesional + TTL 72 h) y se elimina completamente al cerrar sesión en Eloísa o cambiar de profesional; `chrome.storage.sync` solo sincroniza preferencias genéricas sin PHI (macros, actividades favoritas, grupos de laboratorio y diseño del panel) protegidas por guardia anti-RUT/correo/secretos.
