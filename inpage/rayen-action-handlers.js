@@ -418,6 +418,7 @@
           lightweight: chunkRes.lightweight,
           hitCap: chunkRes.hitCap,
           chunked: chunkRes.chunked,
+          partial: Boolean(chunkRes.partial),
           session: sanitizeSession(session),
           activePatient: readActivePatientFromDom(),
         };
@@ -616,6 +617,7 @@
               idUsuario: resolvedUserId,
               attentions: chunkRes.attentions,
               hitCap: chunkRes.hitCap,
+              partial: Boolean(chunkRes.partial),
             };
           }
           return res;
@@ -733,7 +735,9 @@
             error: "Faltan datos de control (ID o TimeStamp) para guardar la anamnesis.",
           };
         }
-        if (Number(rec.estado || 1) !== 1) {
+        // `record` always comes from extractEditableOpenAttention, which sets both
+        // fields; a record without them is malformed and must not reach the PUT.
+        if (Number(rec.estado) !== 1) {
           return {
             ok: false,
             code: ERROR_CODES.ATTENTION_NOT_OPEN,
@@ -741,7 +745,7 @@
           };
         }
         const prestadorId = Number(rec.idFuncionarioPrestador || 0);
-        if (prestadorId > 0 && prestadorId !== Number(session.fnpId)) {
+        if (!(prestadorId > 0) || prestadorId !== Number(session.fnpId)) {
           return {
             ok: false,
             code: ERROR_CODES.NOT_OWN_ATTENTION,

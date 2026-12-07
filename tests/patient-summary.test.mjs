@@ -223,6 +223,8 @@ test("patient-summary-modal renders longitudinal sections, switches Clínico/Ult
     // Format switch Clínico <-> Ultra-breve updates preview and copy output
     const previewClinical = modalEl.querySelector('[data-ps-preview="1"]').value;
     assert.ok(previewClinical.startsWith("RESUMEN CLÍNICO"));
+    // The copy preview repeats name + RUN, so privacy mode must cover it
+    assert.ok(modalEl.querySelector('[data-ps-preview="1"]').classList.contains("pii"));
     modalEl.querySelector('[data-ps-format="brief"]').click();
     const previewBrief = modalEl.querySelector('[data-ps-preview="1"]').value;
     assert.ok(previewBrief.includes("Alergias: Penicilina."));

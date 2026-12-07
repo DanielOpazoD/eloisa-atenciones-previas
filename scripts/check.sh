@@ -35,8 +35,14 @@ done
 node --input-type=module --check < sidepanel.js
 
 echo "[3/5] Running architectural & security hygiene gates..."
-if git grep -nE '(\.innerHTML[[:space:]]*=|\.outerHTML[[:space:]]*=|document\.write[[:space:]]*\(|(^|[^a-zA-Z0-9_])eval[[:space:]]*\(|new[[:space:]]+Function[[:space:]]*\()' -- '*.js' 'inpage/*.js' 'lib/*.js' 'lib/ai/*.js' 'lib/clinical/*.js' 'ui/*.js'; then
+if git grep -nE '(\.innerHTML[[:space:]]*[+]?=|\.outerHTML[[:space:]]*[+]?=|document\.write[[:space:]]*\(|(^|[^a-zA-Z0-9_])eval[[:space:]]*\(|new[[:space:]]+Function[[:space:]]*\()' -- '*.js' 'inpage/*.js' 'lib/*.js' 'lib/ai/*.js' 'lib/clinical/*.js' 'ui/*.js'; then
   echo "FAIL: Unsafe DOM/eval API detected!" >&2
+  exit 1
+fi
+# HTML-string sinks that bypass the assignment check above. The only reviewed use is
+# ui/exalab-client.js, which parses third-party markup inside a detached document.
+if git grep -nE '(insertAdjacentHTML|createContextualFragment|setHTMLUnsafe)[[:space:]]*\(' -- background.js content.js sidepanel.js 'inpage/*.js' 'lib/*.js' 'lib/ai/*.js' 'lib/clinical/*.js' 'ui/*.js' ':!ui/exalab-client.js'; then
+  echo "FAIL: HTML-string DOM sink detected outside ui/exalab-client.js!" >&2
   exit 1
 fi
 if git grep -nE '(^|[^a-zA-Z0-9_])chrome\.' -- sidepanel.js 'ui/*.js' 'lib/clinical/*.js' ':!ui/bridge.js'; then

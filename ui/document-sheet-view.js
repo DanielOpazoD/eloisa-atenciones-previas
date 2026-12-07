@@ -120,7 +120,7 @@ export function createDocumentSheetView({
 
   const patientGrid = el(
     "dl",
-    { className: "paper-patient phi", "aria-label": "Identificación del paciente" },
+    { className: "paper-patient phi pii", "aria-label": "Identificación del paciente" },
     [
       el("div", { className: "paper-patient-name-cell" }, [
         el("dt", {}, ["Nombre", resetNameBtn]),
