@@ -97,12 +97,25 @@
   background: var(--surface-active);
 }
 
-.att-card.is-amended {
-  opacity: 0.72;
+/* Amended rows say so with a badge: striking the patient name read as "deleted"
+   and dimming the row cost the contrast the secondary data needs. */
+.att-flag-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.att-card.is-amended .att-patient {
-  text-decoration: line-through;
+.att-flag-badge.is-amended {
+  background: var(--tone-amber-bg);
+  color: var(--tone-amber-fg);
+  border: 1px solid var(--tone-amber-border);
 }
 
 .att-card.is-scheduled-only {
@@ -119,6 +132,11 @@
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+}
+
+/* "Completado" has no icon, so most rows leave this slot empty */
+.att-status-slot:empty {
+  display: none;
 }
 
 .att-status-badge {
@@ -411,11 +429,31 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--slate-600);
+  flex-shrink: 0;
 }
 
 .att-age {
   white-space: nowrap;
   color: var(--slate-600);
+  flex-shrink: 0;
+}
+
+/* Primary diagnosis (history / grouped rows only): the part that gives way (ellipsis) */
+.att-dx-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.att-dx-slot:empty {
+  display: none;
+}
+
+.att-provider {
+  flex-shrink: 0;
+  max-width: 45%;
 }
 
 .att-sub-item {

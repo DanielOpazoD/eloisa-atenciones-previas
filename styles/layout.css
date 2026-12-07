@@ -1,109 +1,3 @@
-/* Compact Single-Line Topbar */
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 5px 8px;
-  background: linear-gradient(135deg, var(--surface-topbar-start), var(--surface-topbar-end));
-  border-bottom: 1px solid var(--surface-topbar-border);
-  color: var(--topbar-fg);
-  flex-shrink: 0;
-  z-index: 5;
-}
-
-.topbar-brand {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-}
-
-.brand-subtitle {
-  margin: 0;
-  font-size: 11.5px;
-  font-weight: 550;
-  line-height: 1.2;
-  opacity: 0.96;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--topbar-fg);
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.14s ease;
-}
-
-.icon-btn:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.icon-btn[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.28);
-  border-color: rgba(255, 255, 255, 0.55);
-}
-
-/* Discreet Follow Active Patient toggle */
-.follow-toggle-btn {
-  padding: 0 6px;
-  font-size: var(--fs-xs);
-  gap: 3px;
-}
-
-.follow-toggle-btn[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(255, 255, 255, 0.96);
-  color: var(--teal-700);
-  font-weight: 650;
-}
-
-.follow-toggle-btn[aria-pressed="true"]:hover {
-  background: var(--white);
-}
-
-/* Discreet Privacy & Theme toggles (near-invisible at rest, clear on hover or active) */
-.privacy-toggle-btn,
-.theme-toggle-btn {
-  padding: 0 5px;
-  border-color: transparent;
-  background: transparent;
-  opacity: 0.34;
-  transition: opacity 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
-}
-
-.topbar:hover .privacy-toggle-btn,
-.topbar:hover .theme-toggle-btn,
-.privacy-toggle-btn:focus-visible,
-.theme-toggle-btn:focus-visible,
-.privacy-toggle-btn[aria-pressed="true"],
-.theme-toggle-btn[aria-pressed="true"] {
-  opacity: 1;
-}
-
-.privacy-toggle-btn[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.24);
-  border-color: rgba(255, 255, 255, 0.5);
-}
-
 /* Privacy blur strictly on patient identity (Name & RUT), revealing smoothly on hover.
    New identity nodes opt in with the `pii` class instead of growing this selector list. */
 .app.is-privacy-mode .att-patient,
@@ -139,15 +33,6 @@
 .app.is-privacy-mode .pii:focus,
 .app.is-privacy-mode .pii:focus-within {
   filter: none;
-}
-
-/* Icon-only top bar buttons keep the footprint they had with text glyphs */
-.icon-btn:has(> .btn-glyph:only-child) {
-  padding: 0 4px;
-}
-
-.icon-btn.spinning .btn-glyph {
-  animation: spin 0.75s linear infinite;
 }
 
 @keyframes spin {
@@ -413,9 +298,18 @@
   background: var(--teal-600);
 }
 
+/* One status line under the controls: filter pills on the left, list counter on the right */
+.list-status-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 14px;
+}
+
 .result-count {
+  margin-left: auto;
   font-size: var(--fs-xs);
-  color: var(--slate-500);
+  color: var(--slate-600);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -533,6 +427,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  flex: 1;
+  min-width: 0;
 }
 
 .active-filter-pill {

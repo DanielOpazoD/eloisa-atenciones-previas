@@ -506,6 +506,7 @@ test("CSS dark/auto tokens stay in exact parity and Side Panel stylesheets avoid
 
   // Zero hardcoded hex colors across tokenized Side Panel stylesheets
   const strictZeroHexSheets = [
+    "../styles/topbar.css",
     "../styles/layout.css",
     "../styles/list.css",
     "../styles/detail.css",

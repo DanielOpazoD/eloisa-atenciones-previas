@@ -11,7 +11,10 @@
       <!-- Compact single-line Header -->
       <header class="topbar">
         <div class="topbar-brand">
-          <p id="sessionSubtitle" class="brand-subtitle">Conectando con Eloísa…</p>
+          <p id="sessionSubtitle" class="brand-subtitle">
+            <span id="sessionDoctor" class="brand-doctor">Conectando con Eloísa…</span>
+            <span id="sessionNode" class="brand-node"></span>
+          </p>
         </div>
 
         <div class="topbar-actions">
@@ -32,24 +35,6 @@
             aria-pressed="false"
           ></button>
           <button
-            id="btnThemeToggle"
-            class="icon-btn theme-toggle-btn"
-            type="button"
-            title="Cambiar tema visual (Claro / Oscuro / Automático)"
-            aria-label="Cambiar tema visual"
-            aria-pressed="false"
-          ></button>
-          <button
-            id="btnToggleExpand"
-            class="icon-btn"
-            type="button"
-            title="Ampliar visor clínico a pantalla completa"
-            aria-label="Ampliar visor clínico"
-            aria-pressed="false"
-          >
-            <span id="expandGlyph" class="btn-glyph" data-icon="expand" data-icon-size="12" aria-hidden="true"></span>
-          </button>
-          <button
             id="btnRefresh"
             class="icon-btn"
             type="button"
@@ -58,6 +43,8 @@
           >
             <span class="btn-glyph" data-icon="refresh" data-icon-size="12" aria-hidden="true"></span>
           </button>
+          <!-- View preferences (expand reader, theme, density): built by ui/topbar-menu.js -->
+          <div id="topbarMenuSlot" class="topbar-menu-slot"></div>
         </div>
       </header>
 
@@ -182,8 +169,6 @@
             <span class="btn-glyph" data-icon="menu" data-icon-size="12" aria-hidden="true"></span>
             <span id="filterActiveDot" class="active-dot hidden" aria-hidden="true"></span>
           </button>
-
-          <span id="resultCount" class="result-count"></span>
         </div>
 
         <div id="rutLookupBar" class="rut-lookup-bar hidden">
@@ -200,7 +185,10 @@
           <span id="rutLookupHint" class="rut-lookup-hint hidden"></span>
         </div>
 
-        <div id="activeFiltersStrip" class="active-filters-strip hidden"></div>
+        <div class="list-status-row">
+          <div id="activeFiltersStrip" class="active-filters-strip hidden"></div>
+          <span id="resultCount" class="result-count" role="status"></span>
+        </div>
 
         <div id="optionsDrawer" class="options-drawer hidden">
           <div class="toolbar-row">

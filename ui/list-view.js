@@ -1,426 +1,39 @@
 /**
  * Encapsulated master list view with progressive rendering (zero module-level mutable state).
+ * Row markup is built by `ui/list-row.js`.
  */
-import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
+import { el, buildHighlightedNodes } from "./dom.js";
 import { ELOISA_SERVER_CAP } from "./store.js";
 import { buildListDataWarnings } from "./list-warnings.js";
 import {
-  resolveEncounterAttachments,
   buildRxMenuItems,
   buildDocGroupMenuItems,
   buildAttachmentMenuItems,
   renderPopoverMenuItems,
 } from "./doc-menus.js";
+import {
+  buildCompactRow,
+  buildOpenLockNode,
+  updateRowIndicators,
+  syncListSelectionClasses,
+} from "./list-row.js";
 
 export const INITIAL_RENDER_LIMIT = 80;
 export const RENDER_INCREMENT = 80;
 
-const DOC_KIND_META = [
-  { kind: "receta", code: "Rx", name: "Receta", cls: "doc-icon-rx" },
-  { kind: "orden", code: "OA", name: "Orden de atención", cls: "doc-icon-oa" },
-  { kind: "interconsulta", code: "IC", name: "Interconsulta", cls: "doc-icon-ic" },
-  { kind: "examen", code: "Ex", name: "Exámenes", cls: "doc-icon-ex" },
-];
-
-function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
-  return el(
-    "span",
-    {
-      className: "open-lock-icon",
-      title,
-      "aria-label": title,
-    },
-    [svgIcon("unlock", 11)]
-  );
-}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * @param {any} att
- * @param {{
- *   clinical: any,
- *   getPatientExtras?: ((att: any) => any) | null,
- *   onOpenDocGroup?: ((att: any, docs: any[]) => void) | null,
- *   onOpenRxMenu?: ((att: any, group: any, anchorEl: any) => void) | null,
- *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
- *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
- *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
- * }} opts
+ * Readable list counter ("10 atenciones · 6 pacientes"). A patient's own history
+ * has a single patient, so it only counts attentions.
+ * @param {number} attentionCount
+ * @param {number} patientCount
+ * @param {boolean} isHistory
  */
-export function buildDocMiniButtons(
-  att,
-  {
-    clinical,
-    getPatientExtras = null,
-    onOpenDocGroup,
-    onOpenRxMenu = null,
-    onOpenDocMenu = null,
-    onOpenAttachment = null,
-    onOpenAttachmentMenu = null,
-  }
-) {
-  const docs = clinical.getEmittedDocuments(att);
-  const attachments = resolveEncounterAttachments(att, clinical, getPatientExtras);
-  if (!docs.length && !attachments.length) return [];
-
-  const byKind = new Map();
-  for (const d of docs) {
-    if (!byKind.has(d.kind)) byKind.set(d.kind, []);
-    byKind.get(d.kind).push(d);
-  }
-
-  const buttons = [];
-  for (const meta of DOC_KIND_META) {
-    const group = byKind.get(meta.kind);
-    if (!group || !group.length) continue;
-    const summary = group.map((g) => g.label).join(" | ");
-    const useRxMenu = meta.kind === "receta" && typeof onOpenRxMenu === "function";
-    const useDocMenu =
-      !useRxMenu && group.length > 1 && typeof onOpenDocMenu === "function";
-    const hasMenu = useRxMenu || useDocMenu;
-    buttons.push(
-      el("button", {
-        className: `doc-icon-btn ${meta.cls}${hasMenu ? " has-menu" : ""}`,
-        type: "button",
-        text: hasMenu ? `${meta.code} ▾` : meta.code,
-        title: useRxMenu
-          ? group.length > 1
-            ? `Recetas (${group.length} · clic para ver texto rápido o elegir PDF): ${summary}`
-            : `Receta (clic para ver texto rápido o imprimir PDF): ${summary}`
-          : useDocMenu
-            ? `${meta.name} (${group.length} · clic para ver detalle e imprimir): ${summary}`
-            : `${meta.name} (clic para ver/imprimir PDF): ${summary}`,
-        "aria-label": useRxMenu
-          ? "Opciones de receta"
-          : useDocMenu
-            ? `Ver ${group.length} ${meta.name}`
-            : `Imprimir ${meta.name}`,
-        "aria-haspopup": hasMenu ? "menu" : undefined,
-        dataset: useRxMenu
-          ? { rxListTrigger: att.id }
-          : useDocMenu
-            ? { docListTrigger: `${meta.kind}:${att.id}` }
-            : undefined,
-        onClick: (e) => {
-          e.stopPropagation();
-          if (useRxMenu) {
-            onOpenRxMenu(att, group, e.currentTarget);
-          } else if (useDocMenu) {
-            onOpenDocMenu(att, meta, group, e.currentTarget);
-          } else if (onOpenDocGroup) {
-            onOpenDocGroup(att, group);
-          }
-        },
-      })
-    );
-  }
-
-  if (attachments.length > 0) {
-    const useAttachMenu = attachments.length > 1 && typeof onOpenAttachmentMenu === "function";
-    const first = attachments[0];
-    const summary = attachments
-      .map((a) =>
-        a.studyType?.isSpecific ? `${a.studyType.label}: ${a.fileName}` : a.fileName
-      )
-      .join(" | ");
-    buttons.push(
-      el("button", {
-        className: `doc-icon-btn doc-icon-adj${useAttachMenu ? " has-menu" : ""}`,
-        type: "button",
-        text: useAttachMenu ? "Adj ▾" : "Adj",
-        title: useAttachMenu
-          ? `Archivos adjuntos (${attachments.length} · clic para elegir): ${summary}`
-          : `Archivo adjunto (${first.studyType?.label || "Adjunto"}): ${first.fileName}`,
-        "aria-label": useAttachMenu
-          ? `Ver ${attachments.length} archivos adjuntos`
-          : `Abrir archivo adjunto ${first.studyType?.label || ""}`.trim(),
-        "aria-haspopup": useAttachMenu ? "menu" : undefined,
-        dataset: { attachListTrigger: att.id },
-        onClick: (e) => {
-          e.stopPropagation();
-          if (useAttachMenu) {
-            onOpenAttachmentMenu(att, attachments, e.currentTarget);
-          } else if (typeof onOpenAttachment === "function") {
-            onOpenAttachment(att, first);
-          }
-        },
-      })
-    );
-  }
-  return buttons;
-}
-
-function resolveRowStatus(att, clinical) {
-  if (!att) return null;
-  if (att.appointmentStatus && att.appointmentStatusLabel) {
-    return { key: att.appointmentStatus, label: att.appointmentStatusLabel };
-  }
-  if (typeof clinical?.classifyAppointmentStatus === "function") {
-    const meta = clinical.classifyAppointmentStatus({
-      idEstadoPacienteCita: att.idEstadoPacienteCita,
-      estadoAtencion: att.estadoAtencion,
-      isOpen: Boolean(att.flags?.abierta),
-      hasAttention: !att.isScheduledOnly,
-    });
-    if (meta) return { key: meta.key, label: meta.label };
-  }
-  return null;
-}
-
-const ICON_STATUS_META = Object.freeze({
-  completado: { icon: "check", size: 11, title: "Completado" },
-  iniciado: { icon: "unlock", size: 10.5, title: "Iniciado (atención abierta)" },
-  inasistente: { icon: "userX", size: 11, title: "Inasistente" },
-  agendado: { icon: "calendar", size: 10.5, title: "Agendado" },
-  espera: { icon: "clock", size: 10.5, title: "En espera" },
-  pendiente: { icon: "clock", size: 10.5, title: "Pendiente" },
-  cancelado: { icon: "ban", size: 10.5, title: "Cancelado" },
-});
-
-function buildStatusBadgeNode(att, clinical) {
-  const status = resolveRowStatus(att, clinical);
-  if (!status || !status.label) return null;
-  const key = status.key || "agendado";
-  const iconMeta = ICON_STATUS_META[key];
-  if (iconMeta) {
-    return el(
-      "span",
-      {
-        className: `att-status-badge is-icon status-${key}`,
-        title: iconMeta.title,
-        "aria-label": status.label,
-        dataset: { status: key },
-      },
-      [svgIcon(iconMeta.icon, iconMeta.size)]
-    );
-  }
-  return el("span", {
-    className: `att-status-badge status-${key}`,
-    title: status.label,
-    "aria-label": status.label,
-    dataset: { status: key },
-    text: status.label,
-  });
-}
-
-function shouldShowSeparateLock(att, clinical) {
-  if (!att?.flags?.abierta) return false;
-  const status = resolveRowStatus(att, clinical);
-  // Avoid duplicating the amber unlock icon when the status slot already displays Iniciado
-  return status?.key !== "iniciado";
-}
-
-/**
- * @param {HTMLElement | null} listEl
- * @param {any} att
- * @param {{
- *   clinical: any,
- *   getPatientExtras?: ((att: any) => any) | null,
- *   onOpenDocGroup?: ((att: any, docs: any[]) => void) | null,
- *   onOpenRxMenu?: ((att: any, group: any, anchorEl: any) => void) | null,
- *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
- *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
- *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
- * }} opts
- */
-export function updateRowIndicators(
-  listEl,
-  att,
-  {
-    clinical,
-    getPatientExtras = null,
-    onOpenDocGroup,
-    onOpenRxMenu = null,
-    onOpenDocMenu = null,
-    onOpenAttachment = null,
-    onOpenAttachmentMenu = null,
-  }
-) {
-  if (!listEl || !att) return;
-  const docSlots = listEl.querySelectorAll(`[data-doc-slot="${att.id}"]`);
-  for (const slot of docSlots) {
-    const buttons = buildDocMiniButtons(att, {
-      clinical,
-      getPatientExtras,
-      onOpenDocGroup,
-      onOpenRxMenu,
-      onOpenDocMenu,
-      onOpenAttachment,
-      onOpenAttachmentMenu,
-    });
-    slot.replaceChildren(...buttons);
-  }
-  const lockSlots = listEl.querySelectorAll(`[data-lock-slot="${att.id}"]`);
-  for (const slot of lockSlots) {
-    if (shouldShowSeparateLock(att, clinical)) slot.replaceChildren(buildOpenLockNode());
-    else slot.replaceChildren();
-  }
-  const statusSlots = listEl.querySelectorAll(`[data-status-slot="${att.id}"]`);
-  for (const slot of statusSlots) {
-    const badge = buildStatusBadgeNode(att, clinical);
-    if (badge) slot.replaceChildren(badge);
-    else slot.replaceChildren();
-  }
-}
-
-export function syncListSelectionClasses(listEl, state) {
-  const cards = listEl.querySelectorAll(".att-card[data-id]");
-  for (const card of cards) {
-    const id = Number(/** @type {HTMLElement} */ (card).dataset.id);
-    card.classList.toggle("is-pinned", state.pinnedId === id);
-    card.setAttribute("aria-selected", String(state.pinnedId === id));
-  }
-}
-
-/**
- * @param {any} att
- * @param {{
- *   state: any,
- *   clinical: any,
- *   getPatientExtras?: ((att: any) => any) | null,
- *   compactPatient: boolean,
- *   onPin: (att: any) => void,
- *   onExpand: (att: any) => void,
- *   onOpenDocGroup?: ((att: any, docs: any[]) => void) | null,
- *   onOpenRxMenu?: ((att: any, group: any, anchorEl: any) => void) | null,
- *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
- *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
- *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
- * }} opts
- */
-function buildCompactRow(
-  att,
-  {
-    state,
-    clinical,
-    getPatientExtras = null,
-    compactPatient,
-    onPin,
-    onExpand,
-    onOpenDocGroup,
-    onOpenRxMenu = null,
-    onOpenDocMenu = null,
-    onOpenAttachment = null,
-    onOpenAttachmentMenu = null,
-  }
-) {
-  const isPinned = state.pinnedId === att.id;
-  const query = state.searchQuery;
-  const dateLabel = clinical.formatCompactDateTime(att.fechaRaw);
-
-  let topLeftNode;
-  const leftMetaNodes = [];
-
-  if (compactPatient) {
-    topLeftNode = el(
-      "span",
-      { className: "att-patient", title: att.tipoDeAtencion || "Atención clínica" },
-      buildHighlightedNodes(att.tipoDeAtencion || "Atención clínica", query)
-    );
-    const isMine = clinical.isOwnAttention(att, state.session?.fnpId);
-    const provider = isMine ? "Propia" : att.funcionarios[0]?.nombre || "";
-    if (provider) {
-      leftMetaNodes.push(el("span", { className: "att-sub-item", text: provider }));
-    }
-    if (att.diagnosticos[0]) {
-      const dxLabel = clinical.getPrimaryDiagnosisLabel(att.diagnosticos[0]);
-      if (dxLabel) {
-        if (leftMetaNodes.length) {
-          leftMetaNodes.push(el("span", { className: "att-meta-sep", text: "·" }));
-        }
-        leftMetaNodes.push(
-          el("span", { className: "att-sub-item phi" }, buildHighlightedNodes(dxLabel, query))
-        );
-      }
-    }
-  } else {
-    const shortName = clinical.formatShortPatientName(att.patientName);
-    topLeftNode = el(
-      "span",
-      { className: "att-patient phi", title: att.patientName },
-      buildHighlightedNodes(shortName, query)
-    );
-    if (att.rutFormatted) {
-      leftMetaNodes.push(
-        el("span", { className: "att-rut phi" }, buildHighlightedNodes(att.rutFormatted, query))
-      );
-    }
-    const compactAge = clinical.formatCompactAge(att.ageText);
-    if (compactAge) {
-      if (leftMetaNodes.length) {
-        leftMetaNodes.push(el("span", { className: "att-meta-sep", text: "·" }));
-      }
-      leftMetaNodes.push(
-        el("span", { className: "att-age", text: compactAge, title: att.ageText })
-      );
-    }
-    if (!leftMetaNodes.length && (att.razonCita || att.tipoDeAtencion)) {
-      leftMetaNodes.push(
-        el("span", {
-          className: "att-sub-item",
-          text: [att.razonCita, att.tipoDeAtencion].filter(Boolean).join(" · "),
-        })
-      );
-    }
-  }
-
-  const statusBadge = buildStatusBadgeNode(att, clinical);
-  leftMetaNodes.unshift(
-    el(
-      "span",
-      { className: "att-status-slot", dataset: { statusSlot: att.id } },
-      statusBadge ? [statusBadge] : []
-    )
-  );
-
-  const docIcons = buildDocMiniButtons(att, {
-    clinical,
-    getPatientExtras,
-    onOpenDocGroup,
-    onOpenRxMenu,
-    onOpenDocMenu,
-    onOpenAttachment,
-    onOpenAttachmentMenu,
-  });
-
-  return el(
-    "div",
-    {
-      className: [
-        "att-card",
-        isPinned ? "is-pinned" : "",
-        att.flags.enmendada ? "is-amended" : "",
-        att.isScheduledOnly ? "is-scheduled-only" : "",
-      ]
-        .filter(Boolean)
-        .join(" "),
-      role: "option",
-      "aria-selected": String(isPinned),
-      dataset: { id: att.id },
-      onClick: () => onPin(att),
-      onDblclick: () => onExpand(att),
-    },
-    [
-      el("div", { className: "att-top" }, [
-        el("div", { className: "att-name-wrap" }, [
-          topLeftNode,
-          el(
-            "span",
-            { className: "att-lock-slot", dataset: { lockSlot: att.id } },
-            shouldShowSeparateLock(att, clinical) ? [buildOpenLockNode()] : []
-          ),
-        ]),
-        el("span", { className: "att-date", text: dateLabel }),
-      ]),
-      el("div", { className: "att-meta" }, [
-        el("div", { className: "att-meta-left" }, leftMetaNodes),
-        el(
-          "div",
-          { className: "att-doc-icons", dataset: { docSlot: att.id } },
-          docIcons
-        ),
-      ]),
-    ]
-  );
+export function formatResultCount(attentionCount, patientCount, isHistory) {
+  const attentions = plural(attentionCount, "atención", "atenciones");
+  if (isHistory) return attentions;
+  return `${attentions} · ${plural(patientCount, "paciente", "pacientes")}`;
 }
 
 export function createListView({ dom, store, clinical, callbacks }) {
@@ -689,12 +302,11 @@ export function createListView({ dom, store, clinical, callbacks }) {
     const groups = clinical.groupByPatient(visible);
 
     if (dom.resultCount) {
-      dom.resultCount.textContent = isHistory
-        ? `${visible.length} at.`
-        : `${visible.length} · ${groups.length}p`;
-      dom.resultCount.title = isHistory
-        ? `${visible.length} atenciones`
-        : `${visible.length} atenciones · ${groups.length} pacientes`;
+      // While the first load is in flight there is nothing to count yet.
+      dom.resultCount.textContent =
+        loading && !visible.length
+          ? ""
+          : formatResultCount(visible.length, groups.length, isHistory);
     }
 
     progressive = { items: [], renderedCount: 0, rowBase: null, compactPatient: false };
@@ -757,7 +369,8 @@ export function createListView({ dom, store, clinical, callbacks }) {
       for (const group of groups) {
         const isExpanded =
           state.expandedPatients.has(group.key) || groups.length <= 3;
-        const shortGroupName = clinical.formatShortPatientName(group.patientName);
+        const shortGroupName =
+          clinical.formatOrderPatientName(group.patientName) || group.patientName;
         const compactAge = clinical.formatCompactAge(group.ageText);
         const hasOpen = group.attentions.some((a) => a.flags.abierta);
 

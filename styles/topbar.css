@@ -1,0 +1,162 @@
+/* Top bar: session title, everyday actions and the "more" menu (ui/topbar-menu.js) */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: linear-gradient(135deg, var(--surface-topbar-start), var(--surface-topbar-end));
+  border-bottom: 1px solid var(--surface-topbar-border);
+  color: var(--topbar-fg);
+  flex-shrink: 0;
+  z-index: 5;
+}
+
+.topbar-brand {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.brand-subtitle {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.2;
+  opacity: 0.96;
+  white-space: nowrap;
+}
+
+/* The hospital gives way first: a narrow panel still shows who is signed in. */
+.brand-doctor,
+.brand-node {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brand-doctor {
+  flex: 0 1 auto;
+}
+
+.brand-node {
+  flex: 0 1000 auto;
+  font-weight: 450;
+  opacity: 0.82;
+}
+
+.brand-node:empty {
+  display: none;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--topbar-fg);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.14s ease;
+}
+
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.icon-btn[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+/* Discreet Follow Active Patient toggle */
+.follow-toggle-btn {
+  padding: 0 6px;
+  font-size: var(--fs-xs);
+  gap: 3px;
+}
+
+.follow-toggle-btn[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(255, 255, 255, 0.96);
+  color: var(--teal-700);
+  font-weight: 650;
+}
+
+.follow-toggle-btn[aria-pressed="true"]:hover {
+  background: var(--white);
+}
+
+/* Privacy toggle: always visible (it was near-invisible at rest), clearly lit when on */
+.privacy-toggle-btn {
+  padding: 0 5px;
+}
+
+.privacy-toggle-btn[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(255, 255, 255, 0.96);
+  color: var(--teal-700);
+}
+
+/* "More" menu (expanded reader, theme, density) — ui/topbar-menu.js */
+.topbar-menu-slot {
+  display: inline-flex;
+}
+
+.topbar-menu-trigger {
+  padding: 0 4px;
+}
+
+.topbar-menu {
+  min-width: 212px;
+}
+
+.topbar-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.topbar-menu-item.is-group-start {
+  margin-top: 3px;
+  box-shadow: 0 -1px 0 var(--slate-200);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.topbar-menu-item.is-checked {
+  font-weight: 650;
+  color: var(--teal-700);
+}
+
+.topbar-menu-check {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--teal-600);
+}
+
+/* Icon-only top bar buttons keep the footprint they had with text glyphs */
+.icon-btn:has(> .btn-glyph:only-child) {
+  padding: 0 4px;
+}
+
+.icon-btn.spinning .btn-glyph {
+  animation: spin 0.75s linear infinite;
+}
