@@ -1,0 +1,46 @@
+# Evaluación de la extensión (escala 1 a 7)
+
+Regla de medida para decidir qué mejorar, con la lente *zen-tao-craft*: **hueso** (invariantes clínicas, identidad del dato, seguridad) nunca se recorta; **grasa** (capas especulativas, monolitos, duplicación, legado) se quita antes de agregar. Una nota sube solo con evidencia observable, nunca por agregar controles.
+
+## Cómo se mide
+
+| # | Variable | Peso | Qué mira |
+| :-: | --- | :-: | --- |
+| 1 | Fidelidad clínica e invariantes (*hueso*) | 20 % | Identidad de paciente/atención, frontera de PHI, desidentificación, fallo cerrado ante sesión o datos dudosos. |
+| 2 | Seguridad y privacidad | 15 % | XSS, frontera MV3 única, permisos opcionales, remitentes, cifrado en el equipo, secretos fuera de errores. |
+| 3 | Ergonomía real en consulta | 12 % | Menos clics y estados ambiguos, panel angosto (400 px), errores con salida clara. |
+| 4 | Eficiencia y rendimiento | 8 % | Trabajo por interacción, red, memoria, un solo observador en la página. |
+| 5 | Arquitectura, modularidad y claridad | 18 % | Archivos de 200–650 líneas, una responsabilidad por módulo, raíz de composición delgada, cero código muerto o duplicado. |
+| 6 | Pruebas: señal y cobertura | 12 % | Pruebas sintéticas rápidas que fallan por la razón correcta; cobertura de lo que corre en producción. |
+| 7 | Simplicidad operativa | 10 % | Un solo comando de validación, CI corto, documentación breve y vigente, cero hiper-gobernanza. |
+| 8 | Tipado y facilidad de actualizar | 5 % | Contratos explícitos (JSDoc + `tsc`), poco `any`, cambios locales sin efectos a distancia. |
+
+## Línea base — `v6.11.0` (`649b7f8`, 2026-12-07)
+
+| # | Variable | Nota | Evidencia medida |
+| :-: | --- | :-: | --- |
+| 1 | Hueso | **6,5** | Contratos de Rayen en una sola fuente (`lib/rayen-contracts.js`), guardia PHI independiente en el *service worker*, desidentificación con pruebas, datos solo sintéticos. |
+| 2 | Seguridad | **6,5** | 4 compuertas de higiene en CI (XSS, `chrome.` solo en `ui/bridge.js`, estado solo en `ui/store.js`, IDs del HTML), permisos opcionales por origen, `credentials: "omit"`, bóvedas AES-GCM. |
+| 3 | Ergonomía | **6,0** | Dirección mínima y compacta; no se midió en vivo en esta evaluación (no sube ni baja). |
+| 4 | Eficiencia | **6,2** | LRU + `RequestGate`, carga por tramos, un `MutationObserver`; sin paso de *build*. |
+| 5 | Arquitectura | **5,2** | **22 archivos de producción sobre 800 líneas**, 5 sobre 1.150: `inpage/recipe-copier.js` 1.306, `ui/store.js` 1.254, `inpage/clinical-accelerators.js` 1.222, `sidepanel.js` 1.191 (`bindEvents` de 210 líneas, `updateHeaderUI` de 134), `content.js` 1.064. Fronteras sanas; código muerto casi nulo (2 funciones) y duplicación baja. |
+| 6 | Pruebas | **6,0** | 332 pruebas en 1,6 s, cobertura de línea 70–100 % por archivo. **`sidepanel.js` no lo carga ninguna prueba**; ramas débiles en `data-loader.js` (36 %), `clinical-accelerators.js` (46 %), `anamnesis-editor-modal.js` (49 %). |
+| 7 | Simplicidad operativa | **6,4** | `scripts/check.sh` (94 líneas) idéntico a CI, un *job* de ~25 s, 6 documentos. Baja por la tabla de versiones de `ARCHITECTURE_MAP.md`: filas de miles de caracteres que repiten el historial de git. |
+| 8 | Tipado | **5,3** | `tsc` con `strictNullChecks` al 100 %, pero `strict: false`, `noImplicitAny: false` y 538 usos de `any`. |
+| | **Total ponderado** | **6,1** | 6,05 |
+
+**Lectura:** el hueso es sólido y casi no hay grasa clásica (código muerto, duplicación, scripts que vigilan scripts). La brecha está en el **tamaño y la responsabilidad de unos pocos módulos**: ahí se concentra el costo de entender y cambiar el código, y ahí está la raíz de composición que ninguna prueba toca.
+
+## Plan para llegar a 6,8 (PR pequeños, cada uno en verde)
+
+1. Raíz de composición delgada: sacar de `sidepanel.js` la barra de cabecera y la búsqueda por RUN a módulos con pruebas.
+2. `ui/store.js`: las derivaciones puras (fusión de listas, filtros visibles) a funciones puras probadas; el *store* conserva solo el estado y sus acciones.
+3. Monolitos en la página (`recipe-copier`, `clinical-accelerators`, `rayen-action-handlers`, `encounter-ux`) y `content.js`: partir por responsabilidad, manteniendo la paridad manifiesto ↔ `background.js`.
+4. Tipado: `noImplicitAny` por zonas, empezando por `lib/clinical/`.
+5. Documentación: la tabla de versiones de `ARCHITECTURE_MAP.md` se reduce a una línea por versión (el detalle vive en git y en los PR).
+
+## Historial
+
+| Fecha | Cambio | Nota |
+| --- | --- | :-: |
+| 2026-12-07 | Línea base y retiro de 2 funciones muertas (`hasHostPermissions`, `buildDedupeFindingKey`). | 6,1 |

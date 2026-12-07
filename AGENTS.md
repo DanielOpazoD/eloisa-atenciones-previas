@@ -27,7 +27,7 @@ Principio rector: **máxima fidelidad clínica, seguridad fail-closed y simplici
 | **Side Panel UI** | `sidepanel.js`, `ui/*.js`, `styles/*.css` | Native ESM | `bridge.js` (MV3), `store.js` (estado), `dom.js` (render), `doc-menus.js`, bóvedas cifradas (`encrypted-vault.js`, `ai-key-vault.js`), vistas y modales clínicos. |
 | **Pruebas** | `tests/*.test.mjs`, `tests/helpers/fake-dom.mjs` | Native ESM (`node:test`) | Suite completa sin frameworks externos (~1,6 s, incluye Web Crypto real en Node 22). |
 
-Ver [docs/ARCHITECTURE_MAP.md](docs/ARCHITECTURE_MAP.md) para el catálogo completo de archivos y contratos JSON de Rayen, y [docs/DECISIONS.md](docs/DECISIONS.md) para los ADRs del *porqué* de cada decisión estructural.
+Ver [docs/ARCHITECTURE_MAP.md](docs/ARCHITECTURE_MAP.md) para el catálogo completo de archivos y contratos JSON de Rayen, y [docs/DECISIONS.md](docs/DECISIONS.md) para los ADRs del *porqué* de cada decisión estructural. La nota 1–7 vigente y el plan de mejora están en [docs/EVALUACION.md](docs/EVALUACION.md).
 
 ---
 
