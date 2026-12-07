@@ -55,6 +55,13 @@ function matchSingleToken(n, token) {
       }
       return inner in n.attributes;
     }
+    if (inner[eqIdx - 1] === "*") {
+      // Substring match, e.g. [class*='patient'] or tr[style*='background'].
+      const attr = inner.slice(0, eqIdx - 1);
+      const needle = inner.slice(eqIdx + 1).replace(/^["']|["']$/g, "");
+      const actual = attr === "class" ? n.className : n.attributes?.[attr];
+      return String(actual || "").includes(needle);
+    }
     const k = inner.slice(0, eqIdx);
     const v = inner.slice(eqIdx + 1).replace(/^"|"$/g, "");
     if (k.startsWith("data-")) {

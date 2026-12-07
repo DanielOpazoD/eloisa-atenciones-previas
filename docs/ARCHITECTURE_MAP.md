@@ -460,3 +460,4 @@ Una línea por versión; el detalle de cada cambio vive en su PR y en `git log`.
 | `v6.10.1` | Cita y atención guardada días después en una sola fila. |
 | `v6.11.0` | Acceso con Google en la cuenta opcional. |
 | `v6.11.1` | La anamnesis guardada se ve al instante con la agenda futura en pantalla; `store.js` delega reglas puras. |
+| `v6.11.2` | El nombre del paciente leído de «Historia clínica de …» ya no arrastra el RUN; un solo transporte Rayen y una sola regla de sesión perdida. |
