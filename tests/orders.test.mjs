@@ -90,6 +90,34 @@ test("normalizeAttention preserves birthDateRaw and birthDateDisplay and builds 
   ]);
   assert.deepEqual(clinical.splitPatientName("Juan De La Cruz"), ["Juan", "De La Cruz", ""]);
   assert.equal(clinical.formatOrderPatientName("Ana Pérez"), "Ana Pérez");
+
+  // Chilean/Eloísa empty-surname placeholders ("No Refiere", "No Registra", "Sin Información", "S/A")
+  assert.deepEqual(clinical.splitPatientName("Juan Segundo Morales No Refiere"), [
+    "Juan",
+    "Morales",
+    "",
+  ]);
+  assert.equal(clinical.formatOrderPatientName("Juan Segundo Morales No Refiere"), "Juan Morales");
+  assert.equal(clinical.formatOrderPatientName("Juan Morales No Refiere"), "Juan Morales");
+  assert.equal(
+    clinical.formatOrderPatientName("Ana María De La Cruz No Refiere"),
+    "Ana De La Cruz"
+  );
+  assert.equal(clinical.formatOrderPatientName("Pedro Soto No Registra"), "Pedro Soto");
+  assert.equal(clinical.formatOrderPatientName("María Elena Rojas Sin Información"), "María Rojas");
+  assert.equal(clinical.formatOrderPatientName("Carlos Vera S/A"), "Carlos Vera");
+  assert.equal(clinical.formatOrderPatientName("Juan No Refiere Morales"), "Juan Morales");
+  assert.equal(
+    clinical.formatOrderPatientName("Juan Carlos No Refiere Pérez Soto"),
+    "Juan Pérez Soto"
+  );
+  const noMaternalView = clinical.buildImagingPatientView(
+    { name: "Juan Segundo Morales No Refiere", run: "12.345.678-5" },
+    new Date(2026, 11, 4)
+  );
+  assert.equal(noMaternalView.nombres, "Juan");
+  assert.equal(noMaternalView.primerApellido, "Morales");
+  assert.equal(noMaternalView.segundoApellido, "");
 });
 
 test("lab search aliases, group normalization, and official HTML print builder enforce security and copies bounds", () => {

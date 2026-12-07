@@ -282,7 +282,7 @@
 
 /* Clinical Attachments section inside Detail Viewer & Patient Summary */
 .section-attachments .section-header {
-  color: var(--tone-rose-hover-fg);
+  color: var(--slate-700);
 }
 
 .attach-row {
@@ -372,18 +372,18 @@
   height: 24px;
   padding: 0 8px;
   border-radius: 5px;
-  border: 1px solid var(--tone-rose-border);
-  background: var(--tone-rose-soft-bg);
-  color: var(--tone-rose-fg);
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-700);
   font-size: var(--fs-xs);
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .attach-open-btn:hover {
-  background: var(--tone-rose-bg);
-  border-color: var(--tone-rose-hover-border);
-  color: var(--tone-rose-hover-fg);
+  background: var(--slate-100);
+  border-color: var(--slate-400);
+  color: var(--slate-900);
 }
 
 .attach-other-details {
@@ -469,7 +469,7 @@
 }
 
 .section-card[data-section-kind="attachments"] {
-  border-left-color: var(--tone-rose-fg);
+  border-left-color: var(--slate-400);
 }
 
 .section-card[data-section-kind="leave"] {

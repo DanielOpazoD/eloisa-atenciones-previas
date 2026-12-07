@@ -456,16 +456,16 @@
 
 .doc-icon-adj {
   background: transparent;
-  color: var(--tone-rose-fg);
-  border-color: var(--tone-rose-border);
+  color: var(--slate-700);
+  border-color: var(--slate-300);
 }
 
 .doc-icon-adj:hover,
 .doc-icon-adj.has-menu[aria-expanded="true"],
 .doc-icon-adj.doc-group-menu-trigger[aria-expanded="true"] {
-  background: var(--tone-rose-bg);
-  border-color: var(--tone-rose-hover-border);
-  color: var(--tone-rose-hover-fg);
+  background: var(--slate-100);
+  border-color: var(--slate-400);
+  color: var(--slate-900);
 }
 
 .att-rut {

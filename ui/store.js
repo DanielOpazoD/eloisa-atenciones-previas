@@ -553,13 +553,19 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const openTargets = [];
     let changed = false;
     state.myAttentions = state.myAttentions.map((att) => {
-      if (att && att.flags?.abierta && att.docsHydrated) {
+      const canReset =
+        att &&
+        att.flags?.abierta &&
+        (!att.isScheduledOnly ||
+          (typeof clinical.isHydratableScheduledOpen === "function" &&
+            clinical.isHydratableScheduledOpen(att)));
+      if (canReset && att.docsHydrated) {
         changed = true;
         const next = { ...att, docsHydrated: false };
         openTargets.push(next);
         return next;
       }
-      if (att && att.flags?.abierta) openTargets.push(att);
+      if (canReset) openTargets.push(att);
       return att;
     });
     if (changed) {
@@ -653,6 +659,13 @@ export function createStore({ LruCache, RequestGate, clinical }) {
         const inMine = state.myAttentions.find((a) => a.id === hydrated.id);
         if (inMine && !inMine.docsHydrated) {
           applyFullAttention(inMine.id, raw, uid);
+        } else if (!inMine) {
+          const schedOpen = state.myAttentions.find((a) =>
+            clinical.matchesScheduledOpenRecord(a, raw, state.session?.fnpId)
+          );
+          if (schedOpen) {
+            promoteScheduledAttention(schedOpen.id, raw, uid);
+          }
         }
 
         if (state.detailCache.has(hydrated.id)) {
@@ -860,6 +873,62 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return merged;
   }
 
+  /**
+   * Promotes a scheduled-only `Iniciado` row (`id: -idCita`) into its real Eloísa
+   * `Attention` (`id > 0`) once single-patient history or `FichaClinica/Atencion`
+   * returns the saved open encounter, keeping the pinned selection and re-rendering
+   * the list row with real `data-id` and emitted-document chips (`Rx`, `OA`, `IC`).
+   */
+  function promoteScheduledAttention(syntheticId, rawFull, resolvedUid = 0, rawDetail = null) {
+    const existing = findAttentionById(syntheticId);
+    if (!existing || !existing.isScheduledOnly) return null;
+
+    const promoted = clinical.promoteScheduledAttention(
+      existing,
+      rawFull,
+      resolvedUid,
+      rawDetail
+    );
+    if (!promoted || !(promoted.id > 0)) return null;
+
+    const uid = promoted.idUsuario || resolvedUid || 0;
+    state.fullAttCache.set(promoted.id, { fullAttention: rawFull, idUsuario: uid });
+    if (rawDetail) {
+      state.detailCache.set(promoted.id, { detail: rawDetail, idUsuario: uid });
+    }
+
+    const existingRealIdx = state.myAttentions.findIndex((a) => a.id === promoted.id);
+    if (existingRealIdx !== -1) {
+      // Duplicate guard: a real row with this ID is already present; drop synthetic & merge
+      state.myAttentions = state.myAttentions.filter((a) => a.id !== syntheticId);
+      const merged = applyFullAttention(promoted.id, rawFull, uid) || promoted;
+      if (state.pinnedId === syntheticId) state.pinnedId = merged.id;
+      invalidateDerivedCaches();
+      emit("header", "list", ...(state.pinnedId === merged.id ? ["detail"] : []));
+      return merged;
+    }
+
+    const patchList = (arr) => {
+      const idx = arr.findIndex((a) => a.id === syntheticId);
+      if (idx !== -1) {
+        arr[idx] = promoted;
+        return true;
+      }
+      return false;
+    };
+    const changedMine = patchList(state.myAttentions);
+    patchList(state.upcomingAttentions);
+    if (changedMine) {
+      state.myAttentions.sort((a, b) => b.fechaTs - a.fechaTs);
+    }
+    if (state.pinnedId === syntheticId) {
+      state.pinnedId = promoted.id;
+    }
+    invalidateDerivedCaches();
+    emit("header", "list", ...(state.pinnedId === promoted.id ? ["detail"] : []));
+    return promoted;
+  }
+
   function markDocsHydrated(attId, resolvedUid = 0) {
     const existing = findAttentionById(attId);
     if (!existing) return null;
@@ -1065,6 +1134,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     selectFromTimeline,
     patchAttentionMeta,
     applyFullAttention,
+    promoteScheduledAttention,
     markDocsHydrated,
     applyDetailResponse,
     setDetailLoadingState,

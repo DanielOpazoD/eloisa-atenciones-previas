@@ -374,6 +374,66 @@ test("data-loader covers custom date ranges, historical/partial cache rules, rev
   await hDetail.loader.ensureAttentionDetail(closedAtt3);
   assert.equal(hDetail.lost.length, 1);
 
+  // Clicking an unhydrated Iniciado scheduled-only row probes HYDRATE_PATIENT_ATTENTIONS and promotes it
+  const openBridgeCalls = [];
+  const hOpen = makeHarness({
+    callBridge: async (msg) => {
+      openBridgeCalls.push(msg.action);
+      if (msg.action === clinical.ACTIONS.HYDRATE_PATIENT_ATTENTIONS) {
+        return {
+          ok: true,
+          idUsuario: 7701,
+          attentions: [
+            {
+              Id: 770001,
+              IdCita: 88001,
+              IdUsuarioAps: 7701,
+              Fecha: "20261204 114000",
+              RutPaciente: "145556667",
+              NombreCompleto: "PACIENTE INICIADO CLICK",
+              EstadoAtencion: 1,
+              IdEstadoPacienteCita: 4,
+              Anamnesis: [{ MotivoConsulta: "Control", HistoriaEnfermedadActual: "Nota abierta." }],
+              Recetas: [{ Id: 66001, IdAtencion: 770001, TipoReceta: "Morbilidad", EsExterna: true }],
+              OrdenAtencionInterna: [{ Id: 86001, IdAtencion: 770001, Motivo: "Control 3m" }],
+            },
+          ],
+        };
+      }
+      if (msg.action === clinical.ACTIONS.FETCH_ATTENTION_DETAIL) {
+        return { ok: true, idUsuario: 7701, detail: { Indicaciones: [{ IndicacionesGenerales: "Control" }] } };
+      }
+      return { ok: false };
+    },
+  });
+  const initSched = clinical.normalizeScheduledAppointment(
+    {
+      Id: 88001,
+      FechaHoraInicio: "20261204 113000",
+      NombreUsuarioAps: "PACIENTE INICIADO CLICK",
+      UsuarioAps: { Id: 7701, Rut: "145556667" },
+      EstadoCita: { Id: 4, EsComenzado: true, Nombre: "Iniciado" },
+    },
+    hOpen.store.state.session
+  );
+  hOpen.store.state.myAttentions = [initSched];
+  hOpen.store.pinAttention(initSched.id);
+  await hOpen.loader.ensureAttentionDetail(initSched);
+  assert.deepEqual(openBridgeCalls, [
+    clinical.ACTIONS.HYDRATE_PATIENT_ATTENTIONS,
+    clinical.ACTIONS.FETCH_ATTENTION_DETAIL,
+  ]);
+  const promotedClick = hOpen.store.findAttentionById(770001);
+  assert.ok(promotedClick);
+  assert.equal(promotedClick.isScheduledOnly, false);
+  assert.equal(promotedClick.flags.abierta, true);
+  assert.equal(promotedClick.detailLoaded, true);
+  assert.deepEqual(
+    clinical.getEmittedDocuments(promotedClick).map((d) => d.code),
+    ["Rx", "OA"]
+  );
+  assert.equal(hOpen.store.state.pinnedId, 770001);
+
   // 5. loadPatientHistory & lookupPatientByRut branches
   let histBehavior = "ok";
   let rutBehavior = "ok";

@@ -144,7 +144,119 @@ export function createDataLoader({
     hydrator.hydrateVisible(25);
   }
 
+  async function hydrateScheduledOpenAttention(att) {
+    if (detailInFlight.has(att.id)) {
+      return detailInFlight.get(att.id);
+    }
+
+    const promise = (async () => {
+      let promoted = null;
+      try {
+        store.setDetailLoadingState(att.id, { loading: true, error: "" });
+        if (store.getDisplayedAttentionId() === att.id) {
+          onRenderDetail({ deferIfMenuOpen: true });
+        }
+
+        const baseTs = att.fechaTs > 0 ? att.fechaTs : Date.now();
+        const minDate = new Date(baseTs);
+        minDate.setDate(minDate.getDate() - 1);
+        const todayEnd = new Date();
+        todayEnd.setDate(todayEnd.getDate() + 1);
+        const lateBound = new Date(baseTs);
+        lateBound.setDate(lateBound.getDate() + (clinical.LATE_SAVED_ATTENTION_DAYS || 14));
+        const maxDate =
+          todayEnd.getTime() < lateBound.getTime() && todayEnd.getTime() > baseTs
+            ? todayEnd
+            : lateBound;
+
+        const res = await callBridge({
+          action: ACTIONS.HYDRATE_PATIENT_ATTENTIONS,
+          idUsuario: att.idUsuario || 0,
+          attentionId: 0,
+          idCita: att.idCita || 0,
+          rutRaw: att.rutRaw || "",
+          fechaRaw: att.fechaRaw || "",
+          fromDate: clinical.formatRayenDateParam(minDate, false),
+          toDate: clinical.formatRayenDateParam(maxDate, true),
+          includeOpenByCita: true,
+          scheduledCitaIds: att.idCita > 0 ? [att.idCita] : [],
+        });
+
+        if (!res || !res.ok) {
+          if (clinical.isSessionLost(res)) {
+            onSessionLost(res.error);
+            return;
+          }
+          store.setDetailLoadingState(att.id, { loading: false, error: "" });
+          if (store.getDisplayedAttentionId() === att.id) {
+            onRenderDetail({ deferIfMenuOpen: true });
+          }
+          return;
+        }
+
+        const resolvedUid = Number(res.idUsuario || att.idUsuario || 0);
+        const latest = store.findAttentionById(att.id) || att;
+        const returned = Array.isArray(res.attentions) ? res.attentions : [];
+        const matchedRaw = returned.find((rawItem) =>
+          clinical.matchesScheduledOpenRecord(latest, rawItem, state.session?.fnpId)
+        );
+        if (matchedRaw) {
+          promoted = store.promoteScheduledAttention(latest.id, matchedRaw, resolvedUid);
+        } else if (Array.isArray(res.openFallbacks) && res.openFallbacks.length) {
+          const fb =
+            res.openFallbacks.find(
+              (item) =>
+                latest.idCita > 0 &&
+                Number(item?.idCita || item?.fullAttention?.IdCita || 0) === latest.idCita
+            ) || res.openFallbacks[0];
+          if (fb?.fullAttention) {
+            promoted = store.promoteScheduledAttention(
+              latest.id,
+              fb.fullAttention,
+              resolvedUid,
+              fb.detail || null
+            );
+          }
+        }
+
+        if (promoted) {
+          onRowUpdated(promoted);
+          if (state.mode === "mine") scheduleSessionCacheSync();
+        } else {
+          const marked = store.markDocsHydrated(latest.id, resolvedUid) || latest;
+          store.setDetailLoadingState(marked.id, { loading: false, error: "" });
+          if (store.getDisplayedAttentionId() === marked.id) {
+            onRenderDetail({ deferIfMenuOpen: true });
+          }
+        }
+      } catch {
+        store.setDetailLoadingState(att.id, { loading: false, error: "" });
+        if (store.getDisplayedAttentionId() === att.id) {
+          onRenderDetail({ deferIfMenuOpen: true });
+        }
+      } finally {
+        detailInFlight.delete(att.id);
+      }
+
+      if (promoted && !promoted.detailLoaded) {
+        await ensureAttentionDetail(promoted);
+      }
+    })();
+
+    detailInFlight.set(att.id, promise);
+    return promise;
+  }
+
   async function ensureAttentionDetail(att) {
+    if (
+      att &&
+      typeof clinical.isHydratableScheduledOpen === "function" &&
+      clinical.isHydratableScheduledOpen(att) &&
+      !att.docsHydrated
+    ) {
+      return hydrateScheduledOpenAttention(att);
+    }
+
     if (
       !att ||
       !(att.id > 0) ||
