@@ -44,6 +44,9 @@ export function bindSplitResize({ dom, onDragRatio, onCommit, onWindowResize }) 
  *   listView?: any,
  *   detailView: any,
  *   onStepSelection: (delta: number) => void,
+ *   onJumpSelection?: ((where: "start" | "end") => void) | null,
+ *   onExpandSelected?: (() => void) | null,
+ *   onQuickAction?: ((action: "history" | "syslab" | "mmrad" | "edit-anamnesis") => void) | null,
  *   onExitTimeline: () => void,
  *   onCollapseReader: () => void,
  *   onTogglePrivacyMode?: (() => void) | null,
@@ -58,6 +61,9 @@ export function bindKeyboardShortcuts({
   listView = null,
   detailView,
   onStepSelection,
+  onJumpSelection = null,
+  onExpandSelected = null,
+  onQuickAction = null,
   onExitTimeline,
   onCollapseReader,
   onTogglePrivacyMode = null,
@@ -65,7 +71,12 @@ export function bindKeyboardShortcuts({
   document.addEventListener("keydown", (e) => {
     const target = /** @type {HTMLElement|null} */ (e.target);
     const tag = (target && target.tagName) || "";
-    const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    const isContentEditable = Boolean(
+      target?.isContentEditable ||
+        (typeof target?.closest === "function" && target.closest('[contenteditable="true"]'))
+    );
+    const isTyping =
+      tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || isContentEditable;
     const anyOrderModalOpen = orderModals.some((m) => m && m.isOpen());
     const mod = Boolean(e.metaKey || e.ctrlKey) && !e.altKey;
 
@@ -133,9 +144,42 @@ export function bindKeyboardShortcuts({
       }
     }
 
-    if (!isTyping && !anyOrderModalOpen && !pdfViewer.isOpen() && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    if (isTyping || anyOrderModalOpen || pdfViewer.isOpen() || mod || e.altKey) return;
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       onStepSelection(e.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+
+    if ((e.key === "Home" || e.key === "End") && typeof onJumpSelection === "function") {
+      e.preventDefault();
+      onJumpSelection(e.key === "Home" ? "start" : "end");
+      return;
+    }
+
+    const isInteractiveTarget = tag === "BUTTON" || tag === "A" || tag === "SUMMARY";
+    if (e.key === "Enter" && !isInteractiveTarget && typeof onExpandSelected === "function") {
+      e.preventDefault();
+      onExpandSelected();
+      return;
+    }
+
+    if (typeof onQuickAction === "function" && !e.shiftKey) {
+      const k = String(e.key || "").toLowerCase();
+      if (k === "h") {
+        e.preventDefault();
+        onQuickAction("history");
+      } else if (k === "l") {
+        e.preventDefault();
+        onQuickAction("syslab");
+      } else if (k === "m") {
+        e.preventDefault();
+        onQuickAction("mmrad");
+      } else if (k === "e") {
+        e.preventDefault();
+        onQuickAction("edit-anamnesis");
+      }
     }
   });
 }

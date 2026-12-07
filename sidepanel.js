@@ -744,19 +744,56 @@ function handleExpandAttention(att) {
   dataLoader.ensureAttentionDetail(att);
 }
 
-function stepSelection(delta) {
+function selectVisibleAt(index) {
   const visible = store.getVisibleAttentions();
   if (!visible.length) return;
-  const currentId = store.getDisplayedAttentionId();
-  const idx = visible.findIndex((a) => a.id === currentId);
-  const nextIdx = Math.max(0, Math.min(visible.length - 1, idx === -1 ? 0 : idx + delta));
-  const nextAtt = visible[nextIdx];
+  const clamped = Math.max(0, Math.min(visible.length - 1, index));
+  const nextAtt = visible[clamped];
   if (!nextAtt) return;
   listView.ensureRendered(nextAtt.id);
   store.pinAttention(nextAtt.id);
   dataLoader.ensureAttentionDetail(nextAtt);
   const card = dom.attentionList.querySelector(`.att-card[data-id="${nextAtt.id}"]`);
   if (card) card.scrollIntoView({ block: "nearest" });
+}
+
+function stepSelection(delta) {
+  const visible = store.getVisibleAttentions();
+  if (!visible.length) return;
+  const currentId = store.getDisplayedAttentionId();
+  const idx = visible.findIndex((a) => a.id === currentId);
+  selectVisibleAt(idx === -1 ? 0 : idx + delta);
+}
+
+function jumpSelection(where) {
+  const visible = store.getVisibleAttentions();
+  if (!visible.length) return;
+  selectVisibleAt(where === "end" ? visible.length - 1 : 0);
+}
+
+function getSelectedAttentionForShortcut() {
+  const displayed = store.findAttentionById(store.getDisplayedAttentionId());
+  if (displayed) return displayed;
+  const visible = store.getVisibleAttentions();
+  return visible[0] || null;
+}
+
+function handleKeyboardQuickAction(action) {
+  if (!state.session?.loggedIn) return;
+  const att = getSelectedAttentionForShortcut();
+  if (!att) return;
+  if (action === "history") {
+    if (state.mode === "patientHistory") {
+      store.togglePatientHistoryView();
+    } else {
+      openPatientFullHistory(att);
+    }
+    return;
+  }
+  if (action === "edit-anamnesis") {
+    if (!C.canEditAttentionAnamnesis(att, state.session)) return;
+  }
+  modalRegistry.handleClinicalAction(att, action);
 }
 
 const handleActivePatientSignal = debounce(() => {
@@ -882,6 +919,12 @@ function bindEvents() {
     listView,
     detailView,
     onStepSelection: stepSelection,
+    onJumpSelection: jumpSelection,
+    onExpandSelected: () => {
+      const att = getSelectedAttentionForShortcut();
+      if (att && !state.readerExpanded) store.expandAttention(att.id);
+    },
+    onQuickAction: handleKeyboardQuickAction,
     onExitTimeline: () => store.setPatientHistoryView("individual"),
     onCollapseReader: () => store.setReaderExpanded(false),
     onTogglePrivacyMode: togglePrivacyMode,

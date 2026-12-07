@@ -676,6 +676,70 @@ test("minimalist detail hides empty docs bar, shows the Lista back button when e
       ["2026"]
     );
 
+    // 6. Sticky patient safety bar stays hidden at scrollTop=0, appears past 56px with Allergies, and scrolls back to top
+    store.setPatientHistoryView("individual");
+    const attWithAllergy = {
+      ...med2026,
+      antecedentes: {
+        ...med2026.antecedentes,
+        alergias: [{ id: 1, text: "Penicilina", extra: "", fecha: "" }],
+      },
+    };
+    store.state.patientAttentions = [attWithAllergy];
+    store.pinAttention(attWithAllergy.id);
+    detailView.render();
+
+    const stickyBar = dom.detailContentWrap.querySelector('[data-sticky-bar="1"]');
+    assert.ok(stickyBar, "sticky identity strip mounts inside detailContentWrap");
+    assert.equal(stickyBar.classList.contains("is-visible"), false);
+    assert.match(collectText(stickyBar), /Alergia/);
+
+    dom.detailBody.scrollTop = 120;
+    dom.detailBody.dispatch("scroll");
+    assert.equal(stickyBar.classList.contains("is-visible"), true);
+
+    stickyBar.querySelector(".detail-sticky-top-btn").click();
+    assert.equal(dom.detailBody.scrollTop, 0);
+    assert.equal(stickyBar.classList.contains("is-visible"), false);
+
+    // 7. Timeline 3-tier visual hierarchy: urgent vs clinical vs compact collapsible administrative/non-medical
+    const urg2026 = clinical.normalizeAttention({
+      Id: 5003,
+      Fecha: "20261202 221000",
+      RutPaciente: "123456785",
+      NombreCompleto: "Paciente Sintetico Crono",
+      TipoDeAtencion: "Urgencia Adulto",
+      EsUrgencia: true,
+      FuncionariosPrestadores: [{ Id: 100001, NombreCompleto: "Dr. Urgencia", Instrumento: "Médico" }],
+      Diagnosticos: [{ DescripcionDiagnostico: "Dolor torácico" }],
+    });
+    const adminStub2026 = clinical.normalizeAttention({
+      Id: 5004,
+      Fecha: "20261115 090000",
+      RutPaciente: "123456785",
+      NombreCompleto: "Paciente Sintetico Crono",
+      TipoDeAtencion: "Atención Administrativa - Renovación receta",
+      EsAdministrativa: true,
+      FuncionariosPrestadores: [{ Id: 100001, NombreCompleto: "Dr. Prueba", Instrumento: "Médico" }],
+    });
+    store.state.patientAttentions = [attWithAllergy, urg2026, adminStub2026, enf2025];
+    store.state.timelineOnlyMedical = false;
+    store.setPatientHistoryView("timeline");
+    detailView.render();
+
+    assert.equal(dom.detailBody.querySelectorAll('.timeline-entry[data-timeline-tier="urgent"]').length, 1);
+    assert.equal(dom.detailBody.querySelectorAll('.timeline-entry[data-timeline-tier="clinical"]').length, 1);
+    const compactEntries = dom.detailBody.querySelectorAll('details.timeline-entry.is-compact');
+    assert.equal(compactEntries.length, 2, "administrative stub + non-medical collapse to compact details");
+    assert.equal(compactEntries.every((d) => !d.open), true);
+
+    const expandAllBtn = dom.detailBody.querySelector('[data-timeline-action="toggle-compact"]');
+    assert.ok(expandAllBtn);
+    expandAllBtn.click();
+    assert.equal(compactEntries.every((d) => d.open), true);
+    expandAllBtn.click();
+    assert.equal(compactEntries.every((d) => !d.open), true);
+
     detailView.destroy();
   } finally {
     env.restore();

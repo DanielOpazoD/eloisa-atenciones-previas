@@ -41,8 +41,11 @@ function matchSingleToken(n, token) {
     return n.id === idTarget || n.attributes?.id === idTarget;
   }
   if (token.startsWith(".")) {
-    const clean = token.split("[")[0];
-    const classes = clean.split(".").filter(Boolean);
+    const bIdx = token.indexOf("[");
+    if (bIdx !== -1 && token.endsWith("]")) {
+      return matchSingleToken(n, token.slice(0, bIdx)) && matchSingleToken(n, token.slice(bIdx));
+    }
+    const classes = token.split(".").filter(Boolean);
     return classes.every((c) => n.classList.contains(c));
   }
   if (token.startsWith("[") && token.endsWith("]")) {
