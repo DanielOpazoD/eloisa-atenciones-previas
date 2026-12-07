@@ -119,7 +119,7 @@ export function createUpcomingAgenda({
   now = () => new Date(),
 }) {
   const { state } = store;
-  const { ACTIONS, ERROR_CODES } = clinical;
+  const { ACTIONS } = clinical;
   const detector = createOverscrollDetector();
   let requestToken = 0;
   let lastBarSignature = "";
@@ -138,12 +138,7 @@ export function createUpcomingAgenda({
   /** @param {any} res */
   function handleFailure(res) {
     store.failLoadUpcoming();
-    if (
-      res &&
-      (res.code === ERROR_CODES.NO_ELOISA_TAB ||
-        res.code === ERROR_CODES.NOT_LOGGED_IN ||
-        res.code === ERROR_CODES.SESSION_EXPIRED)
-    ) {
+    if (clinical.isSessionLost(res)) {
       onSessionLost(res.error);
       return;
     }

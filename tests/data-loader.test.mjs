@@ -112,3 +112,36 @@ test("data-loader paints RAM cache instantly, revalidates recent 7d, and dedupli
   assert.equal(detailCalls.length, 1);
   assert.equal(store.findAttentionById(102).detailLoaded, true);
 });
+
+test("data-loader: any lost session returns to the connect screen, other failures stay in the list", async () => {
+  const outcomes = [];
+  for (const code of ["NO_ELOISA_TAB", "NOT_LOGGED_IN", "SESSION_EXPIRED", "API_ERROR"]) {
+    const store = createStore({ LruCache, RequestGate, clinical });
+    store.setSession({ loggedIn: true, nodeId: 5576, fnpId: 100001 });
+    const lost = [];
+    const loader = createDataLoader({
+      store,
+      clinical,
+      sessionCache: { readRange: async () => null, writeRange: async () => true, purge: async () => {} },
+      hydrator: { cancel() {}, hydrateVisible() {}, hydrateAllRemaining() {}, enqueueTargets() {} },
+      showWorkspace: () => {},
+      showToast: () => {},
+      onSessionLost: (msg) => lost.push(msg),
+      onRowUpdated: () => {},
+      onRenderDetail: () => {},
+      setRefreshing: () => {},
+      syncCustomDateInputs: () => {},
+      callBridge: async () => ({ ok: false, code, error: `falla ${code}` }),
+    });
+    await loader.loadMyAttentions({ forceFull: true });
+    outcomes.push({ code, lost: lost.length, listError: store.state.myError || "" });
+  }
+  assert.deepEqual(outcomes, [
+    { code: "NO_ELOISA_TAB", lost: 1, listError: "" },
+    { code: "NOT_LOGGED_IN", lost: 1, listError: "" },
+    { code: "SESSION_EXPIRED", lost: 1, listError: "" },
+    { code: "API_ERROR", lost: 0, listError: "falla API_ERROR" },
+  ]);
+  assert.equal(clinical.isSessionLost(null), false);
+  assert.equal(clinical.isSessionLost({ code: "ABORTED" }), false);
+});
