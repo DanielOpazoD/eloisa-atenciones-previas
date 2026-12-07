@@ -341,12 +341,12 @@ test("filter-bar, list-view, and detail-view support Estado filter and scheduled
     assert.equal(scheduledBadge.attributes["aria-label"], "Agendado");
     assert.ok(scheduledBadge.querySelector("svg"));
 
-    // Pin the regular HistorialAtencion Completado row -> detail banner MUST show subtle Completado icon!
+    // Pin the regular HistorialAtencion Completado row -> the detail banner stays silent too
+    // (only the exceptions are flagged, same rule as the list row).
     store.pinAttention(1001);
     detailView.render();
-    const detailStatusIcon = dom.detailBody.querySelector('.badge-icon[data-status="completado"]');
-    assert.ok(detailStatusIcon && detailStatusIcon.querySelector("svg"));
-    assert.equal(detailStatusIcon.attributes["aria-label"], "Completado");
+    assert.equal(dom.detailBody.querySelector('.badge-icon[data-status="completado"]'), null);
+    assert.equal(dom.detailBody.querySelector(".patient-banner .banner-status-badge"), null);
 
     // Updating row status dynamically via updateRow (e.g. hydration) updates status slot to subtle Iniciado icon without duplicating row-1 lock
     store.patchAttentionMeta(1001, { estadoAtencion: 1 });

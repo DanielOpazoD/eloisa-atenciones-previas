@@ -1,0 +1,315 @@
+/**
+ * Emitted-documents strip of the encounter reader: one chip per document kind
+ * (Rx, OA, IC, Ex) plus attachments, and a per-document list behind a toggle.
+ * Extracted from `ui/detail-view.js`; the menus themselves live in `ui/doc-menus.js`.
+ */
+import { el, svgIcon, createDropdownMenu } from "./dom.js";
+import {
+  DOC_KIND_META,
+  cleanDocLabel,
+  buildRxMenuItems,
+  buildDocGroupMenuItems,
+  buildAttachmentMenuItems,
+} from "./doc-menus.js";
+
+const CLASS_BY_KIND = Object.fromEntries(DOC_KIND_META.map((meta) => [meta.kind, meta.cls]));
+const SINGLE_LABEL_MAX = 26;
+
+const chipCode = (code) => el("span", { className: "doc-chip-code", text: code });
+const chipCaret = () => el("span", { className: "print-caret", text: "▾" });
+const stop = (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+};
+
+/**
+ * A chip that opens a menu: code + label/count + caret, always the same shape.
+ * @param {{
+ *   cls: string, code: string, label: string, title: string, ariaLabel: string,
+ *   menuAriaLabel: string, items: any[], registerOpenMenu: any, extraTriggerClass?: string,
+ * }} opts
+ */
+function menuChip({
+  cls,
+  code,
+  label,
+  title,
+  ariaLabel,
+  menuAriaLabel,
+  items,
+  registerOpenMenu,
+  extraTriggerClass = "",
+}) {
+  return createDropdownMenu({
+    wrapClass: "print-menu-wrap doc-rx-menu-wrap",
+    triggerClass: `doc-status-chip active ${cls} ${extraTriggerClass}`.trim(),
+    menuClass: "print-menu doc-group-menu",
+    triggerTitle: title,
+    triggerAriaLabel: ariaLabel,
+    menuAriaLabel,
+    triggerChildren: [chipCode(code), el("span", { text: label }), chipCaret()],
+    items,
+    registerOpenMenu,
+  });
+}
+
+/** One row of the per-document list: text, print and download where they apply. */
+function buildDocRow(att, doc, { onOpenDoc, onOpenRxText }) {
+  return el("li", { className: "doc-row" }, [
+    el("span", {
+      className: `doc-pill ${CLASS_BY_KIND[doc.kind] || "doc-icon-ex"}`,
+      text: doc.code,
+    }),
+    el("div", { className: "doc-row-text" }, [
+      el("div", { className: "doc-row-label phi", text: doc.label }),
+      doc.sublabel && el("div", { className: "doc-row-sub", text: doc.sublabel }),
+    ]),
+    el("div", { className: "doc-row-actions" }, [
+      doc.kind === "receta" &&
+        typeof onOpenRxText === "function" &&
+        el(
+          "button",
+          {
+            className: "icon-act-btn",
+            type: "button",
+            title: "Ver receta en texto rápido (sin PDF)",
+            "aria-label": "Ver receta en texto rápido (sin PDF)",
+            onClick: () => onOpenRxText(att, [doc]),
+          },
+          [svgIcon("fileText", 12)]
+        ),
+      el(
+        "button",
+        {
+          className: "icon-act-btn primary",
+          type: "button",
+          title: `Imprimir ${doc.label}`,
+          "aria-label": `Imprimir ${doc.label}`,
+          onClick: () => onOpenDoc(doc, "preview"),
+        },
+        [svgIcon("printer", 12)]
+      ),
+      doc.kind !== "receta" &&
+        el(
+          "button",
+          {
+            className: "icon-act-btn",
+            type: "button",
+            title: `Descargar ${doc.fileName}`,
+            "aria-label": `Descargar ${doc.fileName}`,
+            onClick: () => onOpenDoc(doc, "download"),
+          },
+          [svgIcon("download", 12)]
+        ),
+    ]),
+  ]);
+}
+
+/**
+ * @param {any} att
+ * @param {{
+ *   clinical: any,
+ *   mergedAttachments?: { encounter?: any[], other?: any[], all?: any[] } | null,
+ *   onOpenDoc: (doc: any, mode?: string) => void,
+ *   onOpenDocGroup?: ((docs: any[]) => void) | null,
+ *   onOpenRxText?: ((att: any, docs?: any[]) => void) | null,
+ *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
+ *   registerOpenMenu?: ((next: any) => void) | null,
+ * }} opts
+ */
+export function renderEmittedDocumentsSection(
+  att,
+  {
+    clinical,
+    mergedAttachments = null,
+    onOpenDoc,
+    onOpenDocGroup,
+    onOpenRxText = null,
+    onOpenAttachment = null,
+    registerOpenMenu = null,
+  }
+) {
+  if (att?.isScheduledOnly) return null;
+  const docs = clinical.getEmittedDocuments(att);
+  const attachList = Array.isArray(mergedAttachments?.all)
+    ? mergedAttachments.all
+    : Array.isArray(att?.archivosAdjuntos)
+      ? att.archivosAdjuntos
+      : [];
+  const encounterAttachPaths = new Set(
+    (Array.isArray(mergedAttachments?.encounter) ? mergedAttachments.encounter : attachList).map(
+      (a) => String(a?.pathAzure || "").toLowerCase()
+    )
+  );
+
+  if (docs.length === 0 && attachList.length === 0) {
+    if (att.detailLoading && !att.docsHydrated) {
+      return el("section", { className: "docs-bar is-minimal" }, [
+        el("div", { className: "doc-status-strip" }, [
+          el("span", { className: "doc-status-chip loading" }, [
+            el("span", { className: "spinner spinner-xs" }),
+            el("span", { text: "Verificando documentos emitidos…" }),
+          ]),
+        ]),
+      ]);
+    }
+    // Visual silence when no documents were emitted (saves ~55px and lifts Anamnesis)
+    return null;
+  }
+
+  const byKind = new Map();
+  for (const d of docs) {
+    if (!byKind.has(d.kind)) byKind.set(d.kind, []);
+    byKind.get(d.kind).push(d);
+  }
+  const openAll = (docsList) =>
+    onOpenDocGroup ? onOpenDocGroup(docsList) : onOpenDoc(docsList[0], "preview");
+  const openSingle = (doc) => onOpenDoc(doc, "preview");
+
+  const statusChips = [];
+  for (const def of DOC_KIND_META) {
+    const group = byKind.get(def.kind) || [];
+    if (!group.length) continue;
+
+    const isMulti = group.length > 1;
+    const labels = group.map((g) => g.label).join(" | ");
+    const chipLabel =
+      !isMulti && group[0].label
+        ? cleanDocLabel(group[0], def.name).slice(0, SINGLE_LABEL_MAX)
+        : `(${group.length})`;
+
+    if (def.kind === "receta" && (typeof onOpenRxText === "function" || isMulti)) {
+      statusChips.push(
+        menuChip({
+          cls: def.cls,
+          code: def.code,
+          label: chipLabel,
+          title: isMulti
+            ? `Recetas (${group.length} · texto rápido o elegir PDF): ${labels}`
+            : `Receta (texto rápido o PDF): ${labels}`,
+          ariaLabel: isMulti ? `Ver ${group.length} recetas` : "Opciones de receta",
+          menuAriaLabel: isMulti ? `Recetas (${group.length})` : "Opciones de receta",
+          extraTriggerClass: `doc-rx-menu-trigger${isMulti ? " doc-group-menu-trigger" : ""}`,
+          items: buildRxMenuItems(att, group, {
+            onOpenRxText,
+            onOpenSingleDoc: openSingle,
+            onOpenAllDocs: openAll,
+          }),
+          registerOpenMenu,
+        })
+      );
+      continue;
+    }
+
+    if (isMulti) {
+      statusChips.push(
+        menuChip({
+          cls: def.cls,
+          code: def.code,
+          label: chipLabel,
+          title: `${def.name} (${group.length}): ${labels}`,
+          ariaLabel: `Ver ${group.length} ${def.name}`,
+          menuAriaLabel: `Detalle de ${def.name}`,
+          extraTriggerClass: "doc-group-menu-trigger",
+          items: buildDocGroupMenuItems(group, {
+            kind: def.kind,
+            fallbackName: def.name,
+            onOpenSingleDoc: openSingle,
+            onOpenAllDocs: openAll,
+          }),
+          registerOpenMenu,
+        })
+      );
+      continue;
+    }
+
+    statusChips.push(
+      el(
+        "button",
+        {
+          className: `doc-status-chip active ${def.cls}`,
+          type: "button",
+          title: `Imprimir ${def.name}: ${labels}`,
+          onClick: (e) => {
+            stop(e);
+            openAll(group);
+          },
+        },
+        [chipCode(def.code), chipLabel && el("span", { text: chipLabel }), svgIcon("printer", 11)]
+      )
+    );
+  }
+
+  if (attachList.length === 1 && typeof onOpenAttachment === "function") {
+    const first = attachList[0];
+    const studyLabel = first.studyType?.isSpecific ? first.studyType.shortLabel : "Adjunto";
+    statusChips.push(
+      el(
+        "button",
+        {
+          className: "doc-status-chip active doc-icon-adj",
+          type: "button",
+          disabled: Boolean(first.restricted),
+          dataset: { detailAttachChip: first.pathAzure },
+          title: `Archivo adjunto (${first.studyType?.label || "Adjunto"}): ${first.fileName}`,
+          onClick: (e) => {
+            stop(e);
+            onOpenAttachment(att, first);
+          },
+        },
+        [chipCode("Adj"), el("span", { text: studyLabel }), svgIcon("external", 10)]
+      )
+    );
+  } else if (attachList.length > 1 && typeof onOpenAttachment === "function") {
+    statusChips.push(
+      menuChip({
+        cls: "doc-icon-adj",
+        code: "Adj",
+        label: `(${attachList.length})`,
+        title: `Archivos adjuntos (${attachList.length})`,
+        ariaLabel: `Ver ${attachList.length} archivos adjuntos`,
+        menuAriaLabel: "Archivos adjuntos",
+        extraTriggerClass: "doc-group-menu-trigger",
+        items: buildAttachmentMenuItems(att, attachList, {
+          encounterPaths: encounterAttachPaths,
+          onOpenAttachment,
+        }),
+        registerOpenMenu,
+      })
+    );
+  }
+
+  const hasExpandableDetails = docs.length > 1 || docs.some((d) => d.kind !== "receta");
+
+  if (!hasExpandableDetails) {
+    return el("section", { className: "docs-bar is-minimal" }, [
+      el("div", { className: "doc-status-strip" }, statusChips),
+    ]);
+  }
+
+  const toggleTitle = `Ver los ${docs.length} documentos uno por uno (imprimir o descargar)`;
+
+  // Collapsed native <details> keeps one line by default; the toggle is drawn as one more
+  // chip of the strip (list icon + caret) instead of a loose glyph at the far edge.
+  return el("section", { className: "docs-bar is-minimal" }, [
+    el("details", { className: "doc-disclosure" }, [
+      el("summary", { className: "doc-disclosure-summary", "aria-label": toggleTitle }, [
+        el("div", { className: "doc-status-strip" }, statusChips),
+        el(
+          "span",
+          {
+            className: "doc-disclosure-toggle",
+            title: toggleTitle,
+            dataset: { docDetailToggle: String(docs.length) },
+          },
+          [svgIcon("list", 12), chipCaret()]
+        ),
+      ]),
+      el(
+        "ul",
+        { className: "doc-list" },
+        docs.map((doc) => buildDocRow(att, doc, { onOpenDoc, onOpenRxText }))
+      ),
+    ]),
+  ]);
+}

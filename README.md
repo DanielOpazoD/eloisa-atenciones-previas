@@ -2,7 +2,14 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.5.0`)
+## Funcionalidades principales (`v6.6.0`)
+
+- **Cabecera del visor más clara (`v6.6.0`, fase 3 visual — misma densidad, sin flujos nuevos):**
+  - **Botón «Acciones» con texto:** la entrada a documentos, órdenes, resultados y asistente ya no es un icono suelto. Imprimir e historial siguen como iconos, ahora con `aria-label`.
+  - **Misma lectura que la fila de la lista:** *Completado* no lleva `✓`; atención abierta, inasistente, agendada, en espera o cancelada muestran su icono junto al nombre, y la segunda línea empieza siempre por el RUN.
+  - **Chips de documentos con contorno** (`Rx`, `OA`, `IC`, `Ex`, `Adj`), la misma familia que los de la lista, y el detalle documento por documento se abre con un chip propio (icono de lista) en vez de un `▾` suelto al borde.
+  - **«Copiar» siempre legible** en cada sección (antes estaba al 48 % de opacidad hasta pasar el cursor), con zona de clic ampliada sin aumentar la altura del encabezado.
+  - **Todas las secciones alineadas** con su filete izquierdo; *Licencias médicas* y *Adjuntos* tienen color propio. Botones de la cabecera y chips a 24 px de alto (el visor crece unos 4 px en total).
 
 - **Fila de la lista y barra superior más claras (`v6.5.0`, fase 2 visual — misma densidad, sin flujos nuevos):**
   - **La fila solo marca las excepciones:** *Completado* ya no lleva `✓` (era el estado de casi todas las filas); atención abierta, inasistente, agendada, en espera o cancelada conservan su icono, ahora junto al nombre.
@@ -210,7 +217,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── follow-patient.js    # Controlador de seguimiento automático al paciente activo en Eloísa
 │   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
 │   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
-│   ├── timeline-view.js / shortcuts.js / list-view.js / detail-header.js / detail-view.js
+│   ├── timeline-view.js / shortcuts.js / list-view.js / detail-header.js / detail-docs-bar.js / detail-view.js
 ├── styles/                  # CSS por capas 100 % tokenizado dark/light + escala tipográfica --fs-* (tokens, layout, list, detail, timeline, modal, mmrad, syslab, orders, document-generator, ai, export)
 ├── sidepanel.html / .css / .js
 ├── scripts/

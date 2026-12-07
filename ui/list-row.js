@@ -4,14 +4,7 @@
  * chips. Pure builders over `el()`; the list controller lives in `ui/list-view.js`.
  */
 import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
-import { resolveEncounterAttachments } from "./doc-menus.js";
-
-const DOC_KIND_META = [
-  { kind: "receta", code: "Rx", name: "Receta", cls: "doc-icon-rx" },
-  { kind: "orden", code: "OA", name: "Orden de atención", cls: "doc-icon-oa" },
-  { kind: "interconsulta", code: "IC", name: "Interconsulta", cls: "doc-icon-ic" },
-  { kind: "examen", code: "Ex", name: "Exámenes", cls: "doc-icon-ex" },
-];
+import { DOC_KIND_META, resolveEncounterAttachments } from "./doc-menus.js";
 
 export function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
   return el(
