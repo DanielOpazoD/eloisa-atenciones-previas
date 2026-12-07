@@ -1,0 +1,22 @@
+rules_version = '2';
+
+// Reglas de la cuenta opcional de «Atenciones Previas».
+// Cada persona solo puede leer y escribir bajo users/<su uid>. Todo lo demás queda cerrado.
+// Los documentos guardan texto cifrado en el equipo (`payload`); Firebase nunca ve el contenido.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt', 'v'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() < 1000000
+        && request.resource.data.updatedAt is int;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

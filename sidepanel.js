@@ -32,6 +32,7 @@ import { createPdfViewer } from "./ui/pdf-viewer.js";
 import { createPdfBundler } from "./ui/pdf-bundle.js";
 import { createExportActions } from "./ui/export-actions.js";
 import { createModalRegistry } from "./ui/modal-registry.js";
+import { VIEW_PREFS_ITEM_ID } from "./ui/account-sync-items.js";
 import { createPrintController } from "./ui/print-document.js";
 import { createSessionCache } from "./ui/session-cache.js";
 import { computeClinicianScope, createEncryptedVault } from "./ui/encrypted-vault.js";
@@ -149,6 +150,7 @@ const dom = {
   syslabModal: $("syslabModal"),
   exalabModal: $("exalabModal"),
   recordExportModal: $("recordExportModal"),
+  accountModal: $("accountModal"),
 
   pdfModal: $("pdfModal"),
   pdfModalTitle: $("pdfModalTitle"),
@@ -223,6 +225,7 @@ const topbarMenu = createTopbarMenu({
       store.setDensity(density);
       showToast(densityToast(state.density));
     },
+    openAccount: () => modalRegistry.openAccount(),
   },
 });
 
@@ -340,6 +343,9 @@ const modalRegistry = createModalRegistry({
   onScheduleSessionCacheSync: () => dataLoader.scheduleSessionCacheSync(),
   onOpenFullHistory: (att) => openPatientFullHistory(att),
   getCommandPalette: () => commandPalette,
+  onAccountApplied: (itemIds) => {
+    if (itemIds.includes(VIEW_PREFS_ITEM_ID)) applySyncedPreferences();
+  },
 });
 
 const { documentGenerator, rxTextModal, patientSummaryModal, exalabModal } = modalRegistry.modals;
@@ -1090,6 +1096,17 @@ function bindEvents() {
   });
 }
 
+const ACCOUNT_TICK_MS = 60000;
+
+/** Preferences brought by the account from another computer take effect at once. */
+async function applySyncedPreferences() {
+  const prefs = await loadSyncedValue(PREFS_KEY);
+  if (!prefs || typeof prefs !== "object") return;
+  store.applyPreferences(prefs);
+  updateHeaderUI();
+  applySplitRatio();
+}
+
 async function boot() {
   const stored = await loadSyncedValue(PREFS_KEY);
   store.applyPreferences(stored);
@@ -1099,6 +1116,9 @@ async function boot() {
     updateHeaderUI();
     applySplitRatio();
   });
+  // Optional account: restored and reconciled in the background, never awaited by clinical use.
+  modalRegistry.account.init().catch(() => {});
+  setInterval(() => modalRegistry.account.tick().catch(() => {}), ACCOUNT_TICK_MS);
   bindEvents();
   updateHeaderUI();
   await sessionController.initializeConnection();

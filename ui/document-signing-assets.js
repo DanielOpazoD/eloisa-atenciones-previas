@@ -147,6 +147,14 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
 
   return {
     load: (scope) => accessProfile(scope),
+    /**
+     * Replaces the whole profile (used when the account brings a newer copy).
+     * @param {string} scope @param {any} next
+     */
+    replace: (scope, next) =>
+      accessProfile(scope, (profile) => {
+        Object.assign(profile, normalizeSigningProfile(next));
+      }),
     /** @param {string} scope @param {SigningImage} asset */
     add: (scope, asset) =>
       accessProfile(scope, (profile) => {

@@ -1,0 +1,287 @@
+// @ts-check
+/**
+ * Optional extension account: ties the Firebase session, the client-side encryption
+ * key and the local-first sync engine together and exposes one status for the UI.
+ *
+ * Phases: "no-config" → "signed-out" → "locked" (signed in, key not on this panel)
+ * → "ready". Nothing here blocks clinical use: every failure ends as a status message.
+ */
+import {
+  deriveAccountKey,
+  buildAccountMeta,
+  isAccountMeta,
+  verifyAccountKey,
+  sealJson,
+  openJson,
+} from "./account-crypto.js";
+import { createAccountSync, ACCOUNT_SYNC_STATE_KEY } from "./account-sync.js";
+
+export const ACCOUNT_META_DOC_ID = "account-meta";
+const COLLECTION = "sync";
+const FULL_SYNC_EVERY_TICKS = 5;
+
+/**
+ * @typedef {{
+ *   phase: "no-config" | "signed-out" | "locked" | "ready",
+ *   projectId: string,
+ *   email: string,
+ *   remember: boolean,
+ *   vaultExists: boolean | null,
+ *   syncing: boolean,
+ *   lastSync: any,
+ * }} AccountStatus
+ *
+ * @param {{
+ *   session: ReturnType<typeof import("./account-session.js").createAccountSession>,
+ *   keyStore: { load: (uid: string) => Promise<CryptoKey | null>, save: (uid: string, key: CryptoKey) => Promise<void>, clear: () => Promise<void> },
+ *   getItems: () => import("./account-sync.js").SyncItem[],
+ *   loadStoredValue: (key: string) => Promise<any>,
+ *   saveStoredValue: (key: string, value: any) => any,
+ *   removeStoredValue: (key: string) => Promise<any>,
+ *   onApplied?: (itemIds: string[]) => void,
+ *   onConflict?: (itemIds: string[]) => void,
+ *   now?: () => number,
+ * }} deps
+ */
+export function createAccount({
+  session,
+  keyStore,
+  getItems,
+  loadStoredValue,
+  saveStoredValue,
+  removeStoredValue,
+  onApplied = () => {},
+  onConflict = () => {},
+  now = () => Date.now(),
+}) {
+  /** @type {CryptoKey | null} */
+  let key = null;
+  /** @type {ReturnType<typeof createAccountSync> | null} */
+  let engine = null;
+  /** @type {boolean | null} */
+  let vaultExists = null;
+  let syncing = false;
+  /** @type {any} */
+  let lastSync = null;
+  let ticks = 0;
+  /** @type {Set<(status: AccountStatus) => void>} */
+  const listeners = new Set();
+
+  /** @returns {AccountStatus} */
+  function getStatus() {
+    const user = session.getUser();
+    return {
+      phase: !session.hasConfig() ? "no-config" : !user ? "signed-out" : key ? "ready" : "locked",
+      projectId: session.getProjectId(),
+      email: user ? user.email : "",
+      remember: user ? user.remember : false,
+      vaultExists,
+      syncing,
+      lastSync,
+    };
+  }
+
+  function emit() {
+    const status = getStatus();
+    for (const listener of listeners) {
+      try {
+        listener(status);
+      } catch {
+        // A broken listener must not stop the account
+      }
+    }
+  }
+
+  function dropKey() {
+    key = null;
+    engine = null;
+    lastSync = null;
+  }
+
+  /** @param {string} uid @param {CryptoKey} accountKey */
+  function startEngine(uid, accountKey) {
+    key = accountKey;
+    engine = createAccountSync({
+      getItems,
+      scope: uid,
+      now,
+      loadState: () => loadStoredValue(ACCOUNT_SYNC_STATE_KEY),
+      saveState: (state) => saveStoredValue(ACCOUNT_SYNC_STATE_KEY, state),
+      codec: {
+        seal: (id, value) => sealJson(accountKey, uid, id, value),
+        open: (id, payload) => openJson(accountKey, uid, id, payload),
+      },
+      remote: {
+        list: () => session.request("list", { collection: COLLECTION }),
+        get: (id) => session.request("get", { collection: COLLECTION, docId: id }),
+        put: (id, payload, updatedAt) =>
+          session.request("put", { collection: COLLECTION, docId: id, payload, updatedAt }),
+        remove: (id) => session.request("delete", { collection: COLLECTION, docId: id }),
+      },
+    });
+  }
+
+  /** @returns {Promise<{ ok: boolean, error: string, meta: any }>} */
+  async function readAccountMeta() {
+    const res = await session.request("get", { collection: COLLECTION, docId: ACCOUNT_META_DOC_ID });
+    if (!res.ok) return { ok: false, error: res.error || "No se pudo consultar la cuenta.", meta: null };
+    if (!res.found) return { ok: true, error: "", meta: null };
+    /** @type {any} */
+    let meta = null;
+    try {
+      meta = JSON.parse(res.doc.payload);
+    } catch {
+      meta = null;
+    }
+    if (!isAccountMeta(meta)) return { ok: false, error: "Los datos de cifrado de la cuenta están dañados.", meta: null };
+    return { ok: true, error: "", meta };
+  }
+
+  /** Asks the account whether an encryption passphrase was already chosen. */
+  async function refreshVaultState() {
+    if (!session.getUser()) return;
+    const res = await readAccountMeta();
+    // After an await the user may have signed out: keep whatever is current.
+    if (res.ok && session.getUser()) vaultExists = Boolean(res.meta);
+    emit();
+  }
+
+  /** Restores a previous session; on a remembered computer also the key, then syncs. */
+  async function init() {
+    await session.restore();
+    const user = session.getUser();
+    if (user && user.remember) {
+      const stored = await keyStore.load(user.uid).catch(() => null);
+      if (stored) {
+        vaultExists = true;
+        startEngine(user.uid, stored);
+      }
+    }
+    emit();
+    if (engine) syncNow();
+  }
+
+  /** @param {any} raw */
+  async function saveConfig(raw) {
+    const res = await session.saveConfig(raw);
+    if (res.ok && !session.getUser()) dropKey();
+    emit();
+    return res;
+  }
+
+  /** @param {string} email @param {string} password @param {{ remember?: boolean }} [opts] */
+  async function signIn(email, password, opts = {}) {
+    dropKey();
+    vaultExists = null;
+    const res = await session.signIn(email, password, opts);
+    emit();
+    if (res.ok) await refreshVaultState();
+    return res;
+  }
+
+  /**
+   * Unlocks with the encryption passphrase; on a brand-new account it sets it.
+   * @param {string} passphrase
+   */
+  async function unlock(passphrase) {
+    const user = session.getUser();
+    if (!user) return { ok: false, error: "Inicia sesión primero." };
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const current = await readAccountMeta();
+        if (!current.ok) return { ok: false, error: current.error };
+        if (current.meta) {
+          const derived = await deriveAccountKey(passphrase, {
+            salt: current.meta.salt,
+            iterations: current.meta.iter,
+          });
+          if (!(await verifyAccountKey(derived.key, user.uid, current.meta))) {
+            vaultExists = true;
+            emit();
+            return { ok: false, error: "Frase de cifrado incorrecta." };
+          }
+          return await finishUnlock(user, derived.key);
+        }
+        const derived = await deriveAccountKey(passphrase);
+        const created = await session.request("put", {
+          collection: COLLECTION,
+          docId: ACCOUNT_META_DOC_ID,
+          payload: JSON.stringify(await buildAccountMeta(derived, user.uid)),
+          updatedAt: now(),
+          ifAbsent: true,
+        });
+        if (created.ok) return await finishUnlock(user, derived.key);
+        // Another computer set the passphrase a moment ago: verify against it instead.
+        if (created.code !== "FIREBASE_CONFLICT") {
+          return { ok: false, error: created.error || "No se pudo preparar la cuenta." };
+        }
+      }
+      return { ok: false, error: "No se pudo preparar la cuenta. Intenta de nuevo." };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : "No se pudo desbloquear." };
+    }
+  }
+
+  /** @param {{ uid: string, remember: boolean }} user @param {CryptoKey} accountKey */
+  async function finishUnlock(user, accountKey) {
+    vaultExists = true;
+    startEngine(user.uid, accountKey);
+    if (user.remember) await keyStore.save(user.uid, accountKey).catch(() => {});
+    emit();
+    syncNow();
+    return { ok: true, error: "" };
+  }
+
+  async function signOut() {
+    dropKey();
+    vaultExists = null;
+    await session.signOut();
+    await keyStore.clear().catch(() => {});
+    await removeStoredValue(ACCOUNT_SYNC_STATE_KEY);
+    emit();
+  }
+
+  /** Reconciles with the account now. Resolves with the report; never rejects. */
+  async function syncNow() {
+    const running = engine;
+    if (!running) return { ok: false, error: "La cuenta no está desbloqueada." };
+    syncing = true;
+    emit();
+    const report = await running.syncNow();
+    if (engine !== running) return report;
+    syncing = false;
+    lastSync = report;
+    if (!session.getUser()) dropKey();
+    emit();
+    if (report.pulled?.length) onApplied(report.pulled);
+    if (report.conflicts?.length) onConflict(report.conflicts);
+    return report;
+  }
+
+  /**
+   * Cheap periodic pass: notes local edits (works offline) and syncs when something
+   * is waiting or every few ticks to pick up changes from other computers.
+   */
+  async function tick() {
+    if (!engine || syncing) return;
+    ticks += 1;
+    const pending = await engine.scanLocal().catch(() => false);
+    if (pending || ticks % FULL_SYNC_EVERY_TICKS === 0) await syncNow();
+  }
+
+  return {
+    init,
+    getStatus,
+    subscribe: (/** @type {(status: AccountStatus) => void} */ listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    saveConfig,
+    signIn,
+    unlock,
+    signOut,
+    refreshVaultState,
+    syncNow,
+    tick,
+  };
+}

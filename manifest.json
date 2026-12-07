@@ -19,7 +19,10 @@
     "https://api.deepseek.com/*",
     "https://ris.mmrad.cl/*",
     "https://exalab.saludoriente.cl/*",
-    "https://*.ngrok-free.dev/*"
+    "https://*.ngrok-free.dev/*",
+    "https://identitytoolkit.googleapis.com/*",
+    "https://securetoken.googleapis.com/*",
+    "https://firestore.googleapis.com/*"
   ],
   "background": {
     "service_worker": "background.js"
