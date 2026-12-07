@@ -192,7 +192,7 @@ export async function collectRecordExport({
  *   pdfBundler: { openMerged: (opts: any) => any } | null,
  *   patientExtras: { load: (att: any) => Promise<any> },
  *   clinicalSources: any,
- *   onSessionExpired?: (msg?: string) => void,
+ *   onSessionLost?: (msg?: string) => void,
  * }} deps
  */
 export function createRecordExportModal({
@@ -204,7 +204,7 @@ export function createRecordExportModal({
   pdfBundler,
   patientExtras,
   clinicalSources,
-  onSessionExpired = () => {},
+  onSessionLost = () => {},
 }) {
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
@@ -409,7 +409,7 @@ export function createRecordExportModal({
               clinical,
               att,
               abortKey: "recordExport",
-              onSessionExpired,
+              onSessionLost,
             }),
           fetchDocBytes: (doc) => pdfViewer.fetchDocBytes(doc),
           loadExtras: (target) => patientExtras.load(target),

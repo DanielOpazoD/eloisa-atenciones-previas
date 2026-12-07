@@ -257,7 +257,7 @@ const pdfViewer = createPdfViewer({
   LruCache,
   RequestGate,
   callBridge: callEloisaBridge,
-  onSessionExpired: (msg) => handleSessionLost(msg),
+  onSessionLost: handleSessionLost,
   showToast,
   loadPdfLib,
   addAutoPrintActionToPdf: C.addAutoPrintActionToPdf,
@@ -274,7 +274,7 @@ const patientExtras = createPatientExtrasManager({
   callBridge: callEloisaBridge,
   openUrl: openUrlInNewTab,
   getSession: () => state.session,
-  onSessionExpired: (msg) => handleSessionLost(msg),
+  onSessionLost: handleSessionLost,
   onUpdated: () => {
     headerBar.syncHistorySummaryBadge();
     patientSummaryModal.refreshIfOpen();
@@ -309,7 +309,7 @@ const modalRegistry = createModalRegistry({
   openUrlInNewTab,
   copyWithToast,
   showToast,
-  onSessionExpired: (msg) => handleSessionLost(msg),
+  onSessionLost: handleSessionLost,
   onScheduleSessionCacheSync: () => dataLoader.scheduleSessionCacheSync(),
   onOpenFullHistory: (att) => openPatientFullHistory(att),
   getCommandPalette: () => commandPalette,
@@ -370,7 +370,7 @@ const printController = createPrintController({
   pdfViewer,
   callBridge: callEloisaBridge,
   clinical: C,
-  onSessionExpired: (msg) => handleSessionLost(msg),
+  onSessionLost: handleSessionLost,
 });
 
 const exportActions = createExportActions({ pdfViewer, pdfBundler, printController, clinical: C });
@@ -501,7 +501,7 @@ const hydrator = createHydrator({
     dataLoader.scheduleSessionCacheSync();
   },
   onProgress: (progress) => filterBar.updateHydrationHint(progress),
-  onSessionExpired: (msg) => handleSessionLost(msg),
+  onSessionLost: handleSessionLost,
   maxConcurrency: 3,
 });
 

@@ -582,7 +582,7 @@ export function createPrintController({
   pdfViewer,
   callBridge,
   clinical,
-  onSessionExpired,
+  onSessionLost,
   buildHtml = buildPrintableHtmlString,
 }) {
 
@@ -628,7 +628,7 @@ export function createPrintController({
           clinical,
           att,
           abortKey: "printHistory",
-          onSessionExpired,
+          onSessionLost,
         });
         if (!history.ok) return { ok: false, error: history.error };
         const allNormalized = history.attentions;

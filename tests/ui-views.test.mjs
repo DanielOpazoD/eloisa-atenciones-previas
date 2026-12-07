@@ -45,7 +45,7 @@ test("pdf-viewer revokes ephemeral HTML blob URLs on close and retries failed PD
       dom,
       LruCache,
       RequestGate,
-      onSessionExpired: () => {},
+      onSessionLost: () => {},
       showToast: () => {},
       callBridge: async () => {
         calls += 1;
@@ -520,7 +520,7 @@ test("createPrintController dispatches current PDF, medical-only filter, and ful
     store,
     pdfViewer,
     clinical,
-    onSessionExpired: () => {},
+    onSessionLost: () => {},
     buildHtml: (opts) => `REPORT:${opts.title}:${opts.attentions.length}`,
     callBridge: async (msg) => {
       bridgeCalls.push(msg);

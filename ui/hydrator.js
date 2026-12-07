@@ -14,7 +14,7 @@
  *   getViewportAttentionIds?: () => number[],
  *   onRowUpdated?: (att: any, opts?: any) => void,
  *   onProgress?: (progress: { hydrated: number, total: number, pending: number, active: boolean }) => void,
- *   onSessionExpired?: (msg: string) => void,
+ *   onSessionLost?: (msg: string) => void,
  *   maxConcurrency?: number,
  * }} opts
  */
@@ -27,11 +27,11 @@ export function createHydrator({
   getViewportAttentionIds = () => [],
   onRowUpdated = (_att, _opts) => {},
   onProgress = (_progress) => {},
-  onSessionExpired = (_msg) => {},
+  onSessionLost = (_msg) => {},
   maxConcurrency = 3,
 }) {
   const { state } = store;
-  const { ACTIONS, ERROR_CODES } = clinical;
+  const { ACTIONS } = clinical;
   const hydrateGate = new RequestGate();
   const hydratingAttIds = new Set();
   let activeToken = hydrateGate.next();
@@ -105,8 +105,8 @@ export function createHydrator({
           if (!hydrateGate.isCurrent(token)) break;
 
           if (!res || !res.ok) {
-            if (res && res.code === ERROR_CODES.SESSION_EXPIRED) {
-              onSessionExpired(res.error);
+            if (clinical.isSessionLost(res)) {
+              onSessionLost(res.error);
               break;
             }
             continue;
@@ -205,9 +205,9 @@ export function createHydrator({
               }
             }
           }
-        } else if (batchRes && batchRes.code === ERROR_CODES.SESSION_EXPIRED) {
+        } else if (clinical.isSessionLost(batchRes)) {
           for (const att of eligible) hydratingAttIds.delete(att.id);
-          onSessionExpired(batchRes.error);
+          onSessionLost(batchRes.error);
           return;
         }
       } catch {

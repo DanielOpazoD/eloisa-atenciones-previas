@@ -462,3 +462,4 @@ Una línea por versión; el detalle de cada cambio vive en su PR y en `git log`.
 | `v6.11.1` | La anamnesis guardada se ve al instante con la agenda futura en pantalla; `store.js` delega reglas puras. |
 | `v6.11.2` | El nombre del paciente leído de «Historia clínica de …» ya no arrastra el RUN; un solo transporte Rayen y una sola regla de sesión perdida. |
 | `v6.11.3` | Copiar recetas/diagnósticos sin RUN en pantalla: el paciente se resuelve por nombre a palabra completa y, si el nombre calza con dos personas, se pide el RUN en vez de adivinar. |
+| `v6.11.4` | Sesión perdida unificada: sin pestaña de Eloísa, sesión cerrada o vencida llevan a la pantalla de conexión desde cualquier lectura (detalle, historial, hidratación, datos del paciente, adjuntos, PDF, impresión, precontrol), no solo desde la lista. Un solo nombre para el aviso: `onSessionLost`. |
