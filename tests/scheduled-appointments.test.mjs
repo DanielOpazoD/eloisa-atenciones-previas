@@ -546,6 +546,39 @@ test("an attention with a known state of its own is never reopened or relabelled
   assert.equal(fromPage.appointmentStatus, "completado");
 });
 
+test("attention and API appointment contradicting each other: unchanged until checked against real cases", () => {
+  // Not settled: which label prevails must be decided by comparing real rows with Eloísa.
+  // This only pins that v6.10.2 did not change it in either direction.
+  const attention = (estado) =>
+    clinical.normalizeAttention({
+      Id: 9951,
+      IdCita: 8851,
+      Fecha: "20261203 100000",
+      NombreCompleto: "PACIENTE SINTETICO PRUEBA",
+      RutPaciente: "123456785",
+      EstadoAtencion: estado,
+    });
+  const appointment = (estado) => ({
+    Id: 8851,
+    FechaHoraInicio: "20261203 093000",
+    NombreUsuarioAps: "PACIENTE SINTETICO PRUEBA",
+    UsuarioAps: { Id: 70010, Rut: "123456785" },
+    EstadoCita: estado,
+  });
+  const [openButCompleted] = clinical.mergeAttentionsWithScheduled(
+    [attention(1)],
+    [appointment({ Id: 5, EsCompletado: true, Nombre: "Completado" })]
+  );
+  assert.equal(openButCompleted.flags.abierta, false);
+  assert.equal(openButCompleted.appointmentStatus, "completado");
+  const [closedButStarted] = clinical.mergeAttentionsWithScheduled(
+    [attention(2)],
+    [appointment({ Id: 4, EsComenzado: true, Nombre: "Iniciado" })]
+  );
+  assert.equal(closedButStarted.flags.abierta, true);
+  assert.equal(closedButStarted.appointmentStatus, "iniciado");
+});
+
 test("a second appointment of the same patient on the same day keeps its own row", () => {
   const merged = clinical.mergeAttentionsWithScheduled(
     [
