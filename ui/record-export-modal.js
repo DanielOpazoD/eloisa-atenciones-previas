@@ -4,8 +4,8 @@
  * index and page numbers (`ui/pdf-bundle.js` + `lib/clinical/record-export.js`).
  *
  * Strictly XSS-safe (`el`, `textContent`); zero direct extension API calls and zero
- * direct store mutations. Optional sources (SYSLAB, MMRAD) are fail-closed: when one
- * is not ready the dialog says why and the PDF is generated without it.
+ * direct store mutations. Optional sources (SYSLAB, Exalab, MMRAD) are fail-closed:
+ * when one is not ready the dialog says why and the PDF is generated without it.
  */
 import { el, createFocusRestorer } from "./dom.js";
 import { fetchFullPatientHistory } from "./patient-history-fetch.js";
@@ -95,6 +95,29 @@ export async function collectRecordExport({
         });
       }
       notes.push(clinical.describeRecordTruncation("Laboratorio", kept.length, orders.length));
+    }
+  }
+
+  if (has("exalab")) {
+    setProgress("Consultando folios en Exalab…");
+    const listed = await Promise.resolve(clinicalSources.listExalabFolios?.(att, { sinceTs: period.sinceTs || 0 })).catch(
+      () => null
+    );
+    if (!listed || !listed.ok) {
+      notes.push(`Laboratorio Exalab no incluido: ${(listed && listed.reason) || "Exalab no disponible"}.`);
+    } else {
+      const folios = listed.folios || [];
+      const kept = folios.slice(0, limits.exalab);
+      if (kept.length) included.push("exalab");
+      for (const folio of kept) {
+        // Each PDF passes the client's patient-identity check when it is loaded.
+        items.push({
+          ...clinical.describeExalabFolio(folio),
+          group: sourceLabel("exalab"),
+          load: () => clinicalSources.fetchExalabFolioPdf(att, folio),
+        });
+      }
+      notes.push(clinical.describeRecordTruncation("Laboratorio Exalab", kept.length, folios.length));
     }
   }
 
@@ -194,7 +217,7 @@ export function createRecordExportModal({
   let periodId = DEFAULT_PERIOD;
   const selection = new Set(clinical.RECORD_EXPORT_SOURCES.map((source) => source.id));
   /** @type {Record<string, { ok: boolean, reason?: string } | null>} */
-  let availability = { syslab: null, mmrad: null };
+  let availability = { syslab: null, exalab: null, mmrad: null };
 
   function isOpen() {
     return openFlag && Boolean(modalEl && !modalEl.classList.contains("hidden"));
@@ -306,7 +329,7 @@ export function createRecordExportModal({
       ]),
       el("p", {
         className: "record-export-note",
-        text: `Se unen los más recientes de cada tipo (hasta ${limits.documentos} documentos de Eloísa, ${limits.laboratorio} de laboratorio, ${limits.imagenes} de imágenes y ${limits.adjuntos} adjuntos). Lo que no se pueda leer queda listado en la portada.`,
+        text: `Se unen los más recientes de cada tipo (hasta ${limits.documentos} documentos de Eloísa, ${limits.laboratorio} de laboratorio, ${limits.exalab} folios de Exalab, ${limits.imagenes} de imágenes y ${limits.adjuntos} adjuntos). Lo que no se pueda leer queda listado en la portada.`,
       }),
       el("div", { className: "record-export-actions" }, [
         el("button", {
@@ -326,13 +349,21 @@ export function createRecordExportModal({
   }
 
   async function probeExternalSources(token) {
-    const [lab, imaging] = await Promise.all([
-      clinicalSources.checkLabAccess().catch(() => ({ ok: false, reason: "SYSLAB no disponible" })),
-      clinicalSources.checkImagingAccess().catch(() => ({ ok: false, reason: "MMRAD no disponible" })),
+    const settle = (key, check, fallback) =>
+      Promise.resolve()
+        .then(check)
+        .catch(() => null)
+        .then((status) => {
+          if (token !== openToken || !openFlag) return;
+          availability = { ...availability, [key]: status || { ok: false, reason: fallback } };
+          render();
+        });
+    // Each answer enables its own checkbox: a slow portal never holds back the others.
+    await Promise.all([
+      settle("syslab", () => clinicalSources.checkLabAccess(), "SYSLAB no disponible"),
+      settle("exalab", () => clinicalSources.checkExalabAccess?.(), "Exalab no disponible"),
+      settle("mmrad", () => clinicalSources.checkImagingAccess(), "MMRAD no disponible"),
     ]);
-    if (token !== openToken || !openFlag) return;
-    availability = { syslab: lab, mmrad: imaging };
-    render();
   }
 
   function open(att, session = null) {
@@ -342,7 +373,7 @@ export function createRecordExportModal({
     openToken += 1;
     currentAtt = att;
     currentSession = session;
-    availability = { syslab: null, mmrad: null };
+    availability = { syslab: null, exalab: null, mmrad: null };
     modalEl.classList.remove("hidden");
     render();
     probeExternalSources(openToken);

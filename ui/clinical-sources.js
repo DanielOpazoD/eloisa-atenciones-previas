@@ -26,6 +26,7 @@ const unavailable = (reason) => ({ ok: false, reason });
 /** How far back the headless Exalab listing looks, and how long one portal call may take. */
 const EXALAB_LOOKBACK_DAYS = 730;
 const EXALAB_TIMEOUT_MS = 60_000;
+const EXALAB_EARLIEST_DAY = "2000-01-01";
 
 /** Timestamp of the first `dd-mm-yyyy` / `yyyy-mm-dd` date found in free text, or NaN. */
 export function parseLooseDate(text) {
@@ -68,6 +69,7 @@ export function describeAbnormalFindings(detail) {
  *     searchExalab: (opts: any) => Promise<any[]>,
  *     fetchExalabReport: (opts: any) => Promise<{ bytes: Uint8Array, text: string }>,
  *     exalabErrorMessage: (error: any) => string,
+ *     checkExalabSession?: () => Promise<void>,
  *   } | null,
  *   now?: () => Date,
  * }} deps
@@ -336,17 +338,39 @@ export function createClinicalSources({
   }
 
   /**
-   * Folios of the last `days` days, newest first.
+   * Readiness of the portal: host permission plus a live session. The session probe
+   * asks for the portal's home page only; no patient is named.
+   */
+  async function checkExalabAccess() {
+    if (!exalabClient) return unavailable("Exalab no disponible");
+    const granted = await hasExalabPermission().catch(() => false);
+    if (!granted) return unavailable("Exalab sin permiso de acceso en este navegador");
+    try {
+      if (exalabClient.checkExalabSession) await exalabClient.checkExalabSession();
+    } catch (error) {
+      return unavailable(exalabClient.exalabErrorMessage(error));
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Folios newest first: of the last `days` days, or from `sinceTs` on when given
+   * (`0` = every folio the portal keeps).
    * @param {any} att
-   * @param {{ days?: number }} [opts]
+   * @param {{ days?: number, sinceTs?: number }} [opts]
    * @returns {Promise<any>} `{ ok, rut, client, folios: [{ id, rut, date, time, laboratory, exams, source }] }`
    */
-  async function listExalabFolios(att, { days = EXALAB_LOOKBACK_DAYS } = {}) {
+  async function listExalabFolios(att, { days = EXALAB_LOOKBACK_DAYS, sinceTs } = {}) {
     const access = await resolveExalabAccess(att);
     if (!access.ok) return access;
     const today = now();
     const to = isoDay(today);
-    const from = isoDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days));
+    const from =
+      typeof sinceTs === "number"
+        ? sinceTs > 0
+          ? isoDay(new Date(sinceTs))
+          : EXALAB_EARLIEST_DAY
+        : isoDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days));
     const cacheKey = `${access.rut}|${from}|${to}`;
     if (!exalabFoliosCache.has(cacheKey)) {
       try {
@@ -388,6 +412,30 @@ export function createClinicalSources({
     return { ok: true, entries };
   }
 
+  /**
+   * Original PDF of one listed folio. The client verifies that it belongs to the
+   * patient before returning it; a failure is thrown with a message fit for the user.
+   * @param {any} att
+   * @param {any} folio  an entry of `listExalabFolios(att).folios`
+   * @returns {Promise<Uint8Array>}
+   */
+  async function fetchExalabFolioPdf(att, folio) {
+    if (!exalabClient) throw new Error("Exalab no disponible");
+    // The RUN comes from the attention, not from the folio, so the check stays independent.
+    const rut = exalabClient.exalabRut(att?.rutRaw || att?.rutFormatted);
+    try {
+      const report = await exalabClient.fetchExalabReport({
+        exam: folio,
+        rut,
+        signal: AbortSignal.timeout(EXALAB_TIMEOUT_MS),
+      });
+      if (report.text) exalabTextCache.set(`${rut}|${folio.source}|${folio.id}`, report.text);
+      return report.bytes;
+    } catch (error) {
+      throw new Error(exalabClient.exalabErrorMessage(error));
+    }
+  }
+
   return {
     clear,
     checkLabAccess,
@@ -400,7 +448,9 @@ export function createClinicalSources({
     filterImagingReportsSince,
     fetchImagingReportPdf,
     getImagingReports,
+    checkExalabAccess,
     listExalabFolios,
     getExalabReports,
+    fetchExalabFolioPdf,
   };
 }
