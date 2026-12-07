@@ -83,17 +83,14 @@ export function createPatientSummaryModal({
     ].filter(Boolean);
 
     return el("div", { className: "rx-text-head" }, [
-      el(
-        "button",
-        {
-          className: "rx-text-back-btn",
-          type: "button",
-          dataset: { psAction: "close" },
-          title: "Volver (Esc)",
-          onClick: close,
-        },
-        [el("span", { text: "← Volver" })]
-      ),
+      el("button", {
+        className: "rx-text-back-btn",
+        type: "button",
+        dataset: { psAction: "close" },
+        title: "Volver (Esc)",
+        onClick: close,
+        iconText: ["arrowLeft", "Volver"],
+      }),
       el("div", { className: "rx-text-title-wrap" }, [
         el("div", { className: "rx-text-title", text: "Resumen clínico" }),
         el("div", {
@@ -141,7 +138,7 @@ export function createPatientSummaryModal({
             type: "button",
             dataset: { psCopyPhone: ph.digits || ph.display },
             title: `Copiar teléfono${ph.label ? ` (${ph.label})` : ""}`,
-            text: `📞 ${ph.display}`,
+            iconText: ["phone", ph.display, 11],
             onClick: () => onCopy(ph.display, `Teléfono copiado (${ph.display})`),
           })
         );
@@ -391,7 +388,7 @@ export function createPatientSummaryModal({
                   type: "button",
                   dataset: { psOpenAttachment: String(doc.id || doc.pathAzure) },
                   title: `Abrir «${doc.fileName}» en pestaña nueva`,
-                  text: "Abrir ↗",
+                  iconText: ["external", "Abrir", 10, true],
                   onClick: () => onOpenAttachment(doc),
                 }),
           ]);

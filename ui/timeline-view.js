@@ -268,7 +268,7 @@ export function buildTimelineNodes({
           className: "doc-act-btn doc-icon-adj",
           type: "button",
           disabled: Boolean(a.restricted),
-          text: `${tag} ↗`,
+          iconText: ["external", tag, 10, true],
           title: `Abrir archivo adjunto (${a.studyType?.label || "Adjunto"}): ${a.fileName}`,
           onClick: () => callbacks.onOpenAttachment?.(att, a),
         })

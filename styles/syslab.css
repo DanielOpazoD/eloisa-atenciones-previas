@@ -41,7 +41,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--slate-700);
 }
@@ -50,7 +50,7 @@
   border: none;
   background: transparent;
   padding: 0;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--teal-700);
   cursor: pointer;
@@ -78,7 +78,7 @@
 
 .syslab-adv-summary {
   cursor: pointer;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--slate-500);
   user-select: none;
@@ -116,7 +116,7 @@
 }
 
 .syslab-hint-label {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
 }
 
@@ -185,7 +185,7 @@
   border: 1px solid var(--slate-200);
   background: var(--surface-card-soft);
   color: var(--slate-700);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -282,7 +282,7 @@
 }
 
 .syslab-summary-label {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -305,7 +305,7 @@
   border: 1px solid var(--teal-600);
   background: var(--teal-600);
   color: var(--cta-fg);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 650;
   cursor: pointer;
   white-space: nowrap;
@@ -349,7 +349,7 @@
   border: 1px solid var(--slate-200);
   background: var(--surface-card-soft);
   color: var(--slate-600);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
@@ -371,7 +371,7 @@
   border: 1px solid var(--red-100);
   background: var(--red-100);
   color: var(--red-700);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
@@ -394,7 +394,7 @@
   border: none;
   background: transparent;
   color: var(--slate-600);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 4px;
@@ -438,7 +438,7 @@
 }
 
 .syslab-table th {
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -480,7 +480,7 @@
 
 .syslab-col-ref {
   color: var(--slate-500);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 

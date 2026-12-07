@@ -49,8 +49,9 @@
 .order-modal-patient {
   font-size: 11px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.88);
-  background: rgba(255, 255, 255, 0.14);
+  /* --white follows the bar's own text color, so the pill stays legible on the dark-theme bar */
+  color: var(--white);
+  background: color-mix(in srgb, var(--white) 10%, transparent);
   padding: 1px 7px;
   border-radius: 999px;
   white-space: nowrap;
@@ -78,12 +79,12 @@
 }
 
 .order-count-pill {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  color: rgba(255, 255, 255, 0.85);
+  background: color-mix(in srgb, var(--white) 10%, transparent);
+  color: var(--white);
   white-space: nowrap;
 }
 
@@ -96,8 +97,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
-  color: rgba(255, 255, 255, 0.9);
+  font-size: var(--fs-xs);
+  color: var(--white);
 }
 
 .order-copies-input {
@@ -305,7 +306,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--slate-600);
 }
@@ -345,7 +346,7 @@
   background: var(--white);
   color: var(--slate-700);
   font: inherit;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -378,14 +379,14 @@
 }
 
 .lab-meta-label {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--slate-600);
   min-width: 72px;
 }
 
 .lab-meta-sub {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--slate-500);
 }
@@ -473,7 +474,7 @@
   background: var(--teal-50);
   color: var(--teal-700);
   font: inherit;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
 }
@@ -483,13 +484,13 @@
 }
 
 .lab-selected-chip .chip-x {
-  font-size: 12px;
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
   opacity: 0.75;
 }
 
 .lab-search-status {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-600);
 }
 
@@ -535,13 +536,13 @@
   padding: 4px 8px;
   background: var(--slate-100);
   border-bottom: 1px solid var(--slate-200);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--slate-800);
 }
 
 .lab-cat-header small {
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   color: var(--teal-700);
 }
@@ -659,7 +660,7 @@
   border-radius: 999px;
   background: var(--teal-600);
   color: var(--white);
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
 }
 
@@ -773,7 +774,7 @@
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.9);
   color: var(--teal-700);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   pointer-events: none;
 }

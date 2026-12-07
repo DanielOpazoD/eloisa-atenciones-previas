@@ -9,9 +9,9 @@
 const CAP_WARNING =
   "Tope de 600 atenciones por tramo en Eloísa alcanzado. Acota el rango de fechas para ver todas.";
 const PARTIAL_WARNING =
-  "Historial incompleto: Eloísa no respondió en parte del rango de fechas. Usa ↻ para reintentar.";
+  "Historial incompleto: Eloísa no respondió en parte del rango de fechas. Usa el botón Actualizar para reintentar.";
 const STALE_WARNING =
-  "Mostrando la caché de esta sesión: no se pudo actualizar con Eloísa. Usa ↻ para reintentar.";
+  "Mostrando la caché de esta sesión: no se pudo actualizar con Eloísa. Usa el botón Actualizar para reintentar.";
 
 /**
  * @param {{ hitCap?: boolean, partial?: boolean, stale?: boolean }} flags

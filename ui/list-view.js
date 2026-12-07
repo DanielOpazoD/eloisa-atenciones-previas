@@ -724,7 +724,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
             el("button", {
               className: "list-rut-lookup-btn",
               type: "button",
-              text: `🔎 Buscar RUN ${formatted} en todo Eloísa`,
+              iconText: ["search", `Buscar RUN ${formatted} en todo Eloísa`],
               onClick: () => callbacks.onLookupRut(state.searchQuery),
             }),
             el("p", {

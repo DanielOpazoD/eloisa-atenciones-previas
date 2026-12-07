@@ -33,7 +33,7 @@
 }
 
 .doc-row-sub {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
   white-space: nowrap;
   overflow: hidden;
@@ -54,7 +54,7 @@
   border: 1px solid var(--slate-300);
   background: var(--white);
   color: var(--slate-700);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
 }
@@ -185,7 +185,7 @@ details.section-card:not([open]) summary.section-header {
 }
 
 .form-dates {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
 }
 
@@ -225,7 +225,7 @@ details.section-card:not([open]) summary.section-header {
 }
 
 .sub-heading {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--slate-600);
   text-transform: uppercase;
@@ -256,7 +256,7 @@ details.section-card:not([open]) summary.section-header {
   border: 1px solid var(--border-teal-soft);
   background: var(--white);
   color: var(--teal-700);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -324,7 +324,7 @@ details.section-card:not([open]) summary.section-header {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-600);
 }
 
@@ -369,10 +369,10 @@ details.section-card:not([open]) summary.section-header {
   align-items: center;
   gap: 8px;
   margin: 8px 0 6px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 750;
   letter-spacing: 0.08em;
-  color: var(--slate-400);
+  color: var(--slate-600);
 }
 
 .timeline-year-sep:first-child {
@@ -396,7 +396,7 @@ details.section-card:not([open]) summary.section-header {
 /* Search highlight */
 .search-hit {
   background: var(--mark-bg);
-  color: inherit;
+  color: var(--slate-900);
   padding: 0 2px;
   border-radius: 2px;
 }

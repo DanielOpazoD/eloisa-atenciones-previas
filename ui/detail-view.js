@@ -339,7 +339,7 @@ function renderEmittedDocumentsSection(
         [
           el("span", { className: "doc-chip-code", text: "Adj" }),
           el("span", { text: studyLabel }),
-          el("span", { text: "↗" }),
+          svgIcon("external", 10),
         ]
       )
     );
@@ -519,7 +519,7 @@ function renderAnamnesisSection(att, query, { state, clinical, onCopy, onClinica
         el("button", {
           className: "section-copy-btn section-edit-btn",
           type: "button",
-          text: "✎ Editar",
+          iconText: ["edit", "Editar", 10],
           title: "Editar y guardar anamnesis directo en Eloísa",
           dataset: { detailAction: "edit-anamnesis" },
           onClick: (e) => {
@@ -741,7 +741,7 @@ function renderAttachmentsSection(att, { clinical, mergedAttachments, onOpenAtta
             type: "button",
             dataset: { openAttachment: doc.pathAzure },
             title: `Abrir «${doc.fileName}» en pestaña nueva`,
-            text: "Abrir ↗",
+            iconText: ["external", "Abrir", 10, true],
             onClick: (e) => {
               e.stopPropagation();
               onOpenAttachment(att, doc);

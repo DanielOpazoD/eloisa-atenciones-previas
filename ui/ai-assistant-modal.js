@@ -476,7 +476,7 @@ export function createAiAssistantModal({
         type: "button",
         title: "Volver a la vista anterior (Esc)",
         "aria-label": "Volver desde asistente IA",
-        text: "← Volver",
+        iconText: ["arrowLeft", "Volver"],
         onClick: () => close(),
       }),
       el("div", { className: "order-modal-title-wrap" }, [
@@ -499,7 +499,7 @@ export function createAiAssistantModal({
       type: "button",
       dataset: { aiPrivacyState: isSafe ? "safe" : "blocked", aiAction: "toggle-preview" },
       title: `${privacySummaryText} (clic para inspeccionar texto exacto)`,
-      text: isSafe ? "🛡️ Sin ID · 0 PHI ▾" : "⛔ Revisión PHI",
+      iconText: isSafe ? ["shield", "Sin ID · 0 PHI ▾"] : ["ban", "Revisión PHI"],
       onClick: () => {
         previewExpanded = !previewExpanded;
         render();
@@ -560,7 +560,7 @@ export function createAiAssistantModal({
         },
       },
       [
-        el("span", { text: vaultLocked ? "🔒" : "⚙" }),
+        svgIcon(vaultLocked ? "lock" : "settings", 12),
         el("span", {
           className: "ai-gear-label",
           text: vaultLocked
@@ -633,7 +633,7 @@ export function createAiAssistantModal({
       type: "button",
       dataset: { aiAction: "edit-task-prompt" },
       title: `Editar y guardar el prompt para «${activeTask.label}»`,
-      text: activePromptInfo.isCustom ? "✎ Prompt personalizado" : "✎ Editar prompt",
+      iconText: ["edit", activePromptInfo.isCustom ? "Prompt personalizado" : "Editar prompt", 10],
       onClick: () => {
         cfg.selectPromptEditorTask(selectedTaskId);
         cfg.data.configExpanded = true;
@@ -681,7 +681,7 @@ export function createAiAssistantModal({
           type: "button",
           disabled: !isSafe || !bundle,
           dataset: { aiAction: "copy-case" },
-          text: "📋 Copiar caso anonimizado",
+          iconText: ["copy", "Copiar caso anonimizado"],
           onClick: copyCaseAction,
         }),
       el("button", {
@@ -689,7 +689,7 @@ export function createAiAssistantModal({
         type: "button",
         disabled: !isSafe || !bundle,
         dataset: { aiAction: "copy-prompt" },
-        text: "📋 Copiar prompt + caso",
+        iconText: ["copy", "Copiar prompt + caso"],
         onClick: copyPromptAction,
       }),
       el("button", {
@@ -706,7 +706,8 @@ export function createAiAssistantModal({
       el("summary", {
         className: "ai-mini-btn ai-export-trigger",
         title: "Otras opciones de copiado sin API (Prompt + caso, JSON v1)",
-        text: activeKey ? "📋 Copiar ▾" : "Más ▾",
+        text: activeKey ? undefined : "Más ▾",
+        iconText: activeKey ? ["copy", "Copiar ▾"] : undefined,
       }),
       el("div", { className: "ai-export-popover" }, exportMenuItems),
     ]);
@@ -738,7 +739,7 @@ export function createAiAssistantModal({
             disabled: busy || testingConn || !isSafe,
             dataset: { aiAction: "run" },
             title: `Conectar clave API de ${provider.shortLabel}`,
-            text: "⚙ Conectar API",
+            iconText: ["settings", "Conectar API"],
             onClick: () => handleRunAi(),
           }),
           el(
@@ -750,7 +751,7 @@ export function createAiAssistantModal({
               dataset: { aiAction: "copy-case" },
               onClick: copyCaseAction,
             },
-            [el("span", { text: "📋 Copiar para IA" })]
+            [svgIcon("copy", 13), el("span", { text: "Copiar para IA" })]
           ),
         ];
 
@@ -789,7 +790,7 @@ export function createAiAssistantModal({
           type: "button",
           dataset: { aiAction: "send-to-anamnesis" },
           title: "Abrir editor de anamnesis en Eloísa con este borrador",
-          text: "✎ Llevar a Anamnesis",
+          iconText: ["edit", "Llevar a Anamnesis"],
           onClick: () => {
             const targetAtt = currentAtt;
             const draft = result.text;
@@ -802,7 +803,7 @@ export function createAiAssistantModal({
         className: "ai-mini-btn",
         type: "button",
         dataset: { aiAction: "copy-response" },
-        text: "📋 Copiar respuesta",
+        iconText: ["copy", "Copiar respuesta"],
         onClick: async () => {
           await copyText(result.text);
           showToast("Respuesta clínica copiada");

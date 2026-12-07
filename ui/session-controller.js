@@ -22,6 +22,7 @@ const { ACTIONS, ERROR_CODES } = Contracts;
  *   closeAllModals: (opts?: { except?: any, includePdf?: boolean }) => void,
  *   onClearExtraCaches?: (() => void) | null,
  *   showToast: (msg: string) => void,
+ *   setGateIcon?: (node: any, iconName: string) => void,
  *   delay?: (ms: number) => Promise<void>,
  *   now?: () => number,
  *   setIntervalFn?: typeof setInterval,
@@ -44,6 +45,9 @@ export function createSessionController({
   closeAllModals,
   onClearExtraCaches = null,
   showToast,
+  setGateIcon = (node, iconName) => {
+    if (node && node.dataset) node.dataset.icon = iconName;
+  },
   delay = (ms) => new Promise((r) => setTimeout(r, ms)),
   now = () => Date.now(),
   setIntervalFn = setInterval,
@@ -61,7 +65,7 @@ export function createSessionController({
   let pollTimer = null;
 
   function showGate({ icon, title, message, showOpenBtn = true }) {
-    dom.gateIcon.textContent = icon;
+    setGateIcon(dom.gateIcon, icon);
     dom.gateTitle.textContent = title;
     dom.gateMessage.textContent = message;
     dom.btnOpenEloisa.classList.toggle("hidden", !showOpenBtn);
@@ -95,7 +99,7 @@ export function createSessionController({
     resetWorkspaceSession({ purgePersistentCaches: true, clearPdfCache: true });
     store.resetForLoggedOut();
     showGate({
-      icon: "🔐",
+      icon: "lock",
       title: "Sesión de Eloísa no activa",
       message:
         message ||
@@ -110,7 +114,7 @@ export function createSessionController({
 
     if (!silent) {
       showGate({
-        icon: "⏳",
+        icon: "hourglass",
         title: "Conectando con Eloísa…",
         message: "Verificando sesión activa en clinicohangaroa.eloisa.cl/main.",
         showOpenBtn: false,
@@ -261,7 +265,7 @@ export function createSessionController({
         const ts = now();
         if (ts - lastUnhandledToastAt > 4000) {
           lastUnhandledToastAt = ts;
-          showToast("Ocurrió un error inesperado. Intenta actualizar (↻).");
+          showToast("Ocurrió un error inesperado. Intenta actualizar el panel.");
         }
       });
       win.addEventListener("focus", () => {

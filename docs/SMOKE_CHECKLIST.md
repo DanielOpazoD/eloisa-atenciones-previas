@@ -9,7 +9,7 @@
    - [ ] Pulsa `Ctrl/Cmd + K` → `🩺 Estado del panel` y confirma versión, `Conectada`, bóveda y sync (sin PHI).
 
 2. **Seguimiento automático y privacidad**
-   - [ ] Activa `🔗 Seguir` y selecciona otro paciente en *Pacientes citados*: el panel debe saltar solo a ese paciente.
+   - [ ] Activa `Seguir` y selecciona otro paciente en *Pacientes citados*: el panel debe saltar solo a ese paciente.
    - [ ] Pulsa `Alt + P`: nombre y RUT deben difuminarse y revelarse solo al pasar el cursor.
 
 3. **Historial, Resumen clínico y Adjuntos**
@@ -18,18 +18,18 @@
 
 4. **Órdenes clínicas (Laboratorio e Imágenes)**
    - [ ] Abre *Orden de laboratorio*: confirma previsión FONASA/PRAIS preseleccionada y **`N° Ficha` vacío**.
-   - [ ] Prueba `🖨 Imprimir` y `👁` vista previa en Laboratorio o Imágenes.
+   - [ ] Prueba `Imprimir` y la vista previa (icono de ojo) en Laboratorio o Imágenes.
 
 5. **Escritura y aceleradores dentro de Eloísa**
-   - [ ] En una atención abierta propia, confirma que aparece `✎ Editar` en Anamnesis y las píldoras in-page (`Copiar receta previa`, `Copiar diagnósticos previos`, presets OA, `/macros`).
-   - [ ] Si hay atenciones abiertas, verifica que aparezca la píldora `🔓 N abiertas` y desaparezca cuando todas estén cerradas.
+   - [ ] En una atención abierta propia, confirma que aparece `Editar` en Anamnesis y las píldoras in-page (`Copiar receta previa`, `Copiar diagnósticos previos`, presets OA, `/macros`).
+   - [ ] Si hay atenciones abiertas, verifica que aparezca la píldora `N abiertas` (icono de candado abierto) y desaparezca cuando todas estén cerradas.
 
 6. **Cierre de sesión y seguridad (hueso sagrado)**
    - [ ] Al cerrar sesión en Eloísa, el Panel Lateral debe limpiar inmediatamente la pantalla y purgar la caché local.
    - [ ] Recargar la extensión en `chrome://extensions` con Eloísa abierto **no** debe dejar botones duplicados ni errores `Extension context invalidated`.
 
 7. **Red hospitalaria, tema, MMRAD y SYSLAB**
-   - [ ] Prueba alternar tema (`☀️/🌙/🌓` o `Ctrl/Cmd + K`) y densidad cómoda: contraste legible y PDFs/órdenes siempre en papel blanco.
+   - [ ] Prueba alternar tema (botón sol/luna/contraste o `Ctrl/Cmd + K`) y densidad cómoda: contraste legible y PDFs/órdenes siempre en papel blanco.
    - [ ] Abre **`📋+ ▾` → Imágenes e informes MMRAD**: autoriza `ris.mmrad.cl`, confirma lista de estudios con sesión activa, expande/copia un informe, abre PDF oficial y abre **Universitas ↗**.
-   - [ ] Abre **`📋+ ▾` → Resultados Lab SYSLAB**: pega `SYSLAB_EXTENSION_TOKEN` en `⚙ Config`, autoriza el túnel HTTPS del Mac Mini, prueba `Probar /health`, despliega resultados, compara 2–3 órdenes y abre un PDF oficial.
+   - [ ] Abre **`📋+ ▾` → Resultados Lab SYSLAB**: pega `SYSLAB_EXTENSION_TOKEN` en `Config`, autoriza el túnel HTTPS del Mac Mini, prueba `Probar /health`, despliega resultados, compara 2–3 órdenes y abre un PDF oficial.
    - [ ] Si la pestaña pasa brevemente a *Offline* (DevTools → Network → Offline) y vuelve a *Online*, el panel avisa sin congelarse y reconecta automáticamente al volver la red.

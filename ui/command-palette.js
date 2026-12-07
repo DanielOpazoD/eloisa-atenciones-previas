@@ -3,7 +3,7 @@
  * Zero extra chrome in the main UI; mirrors Eloísa's in-page Ctrl/Cmd + K mental model.
  * Strictly XSS-safe (`el` + `textContent` only; zero `innerHTML`, zero extension-API calls).
  */
-import { el, createFocusRestorer } from "./dom.js";
+import { el, createFocusRestorer, svgIcon } from "./dom.js";
 
 function normalizeQuery(str) {
   return String(str || "")
@@ -14,6 +14,7 @@ function normalizeQuery(str) {
 }
 
 /**
+ * Each command's `icon` is an icon name from ui/icons.js.
  * @param {{
  *   modalEl: HTMLElement | null,
  *   getCommands: () => Array<{ id: string, icon: string, title: string, subtitle?: string, keywords?: string, run: () => void }>,
@@ -72,7 +73,9 @@ export function createCommandPalette({ modalEl, getCommands }) {
               },
             },
             [
-              el("span", { className: "sp-palette-icon", text: cmd.icon }),
+              el("span", { className: "sp-palette-icon", "aria-hidden": "true" }, [
+                svgIcon(cmd.icon, 14),
+              ]),
               el("span", { className: "sp-palette-copy" }, [
                 el("span", { className: "sp-palette-title", text: cmd.title }),
                 cmd.subtitle && el("span", { className: "sp-palette-sub", text: cmd.subtitle }),
@@ -216,7 +219,7 @@ export function buildSidePanelCommands({
     cmds.push(
       {
         id: "patient-summary",
-        icon: "📋",
+        icon: "clipboard",
         title: "Resumen clínico del paciente (sin IA)",
         subtitle: "Previsión · Teléfono · Alergias · Dx · Fármacos · Adjuntos",
         keywords:
@@ -225,7 +228,7 @@ export function buildSidePanelCommands({
       },
       {
         id: "generate-document",
-        icon: "📄",
+        icon: "fileText",
         title: "Generar documento",
         subtitle: "Orden externa · Receta externa · Informe médico",
         keywords: "documento generar orden externa receta externa informe medico firma timbre neutro tangata manu carta a4",
@@ -233,7 +236,7 @@ export function buildSidePanelCommands({
       },
       {
         id: "lab",
-        icon: "🧪",
+        icon: "flask",
         title: "Orden de laboratorio",
         subtitle: "Autocompletada · exámenes HHR",
         keywords: "lab examenes sangre orina",
@@ -241,7 +244,7 @@ export function buildSidePanelCommands({
       },
       {
         id: "imaging",
-        icon: "🩻",
+        icon: "scan",
         title: "Orden de imágenes",
         subtitle: "Solicitud · Contraste · Consentimiento",
         keywords: "imagenes rx tac eco resonancia",
@@ -249,7 +252,7 @@ export function buildSidePanelCommands({
       },
       {
         id: "mmrad",
-        icon: "🩻",
+        icon: "xray",
         title: "Imágenes e informes MMRAD",
         subtitle: "Estudios radiológicos · Informes copiables · Universitas",
         keywords: "mmrad radiologia informes tac rx eco dicom universitas imagenes resultados",
@@ -257,7 +260,7 @@ export function buildSidePanelCommands({
       },
       {
         id: "syslab",
-        icon: "🧪",
+        icon: "flask",
         title: "Resultados Lab SYSLAB",
         subtitle: "Exámenes de laboratorio · Comparar evolución · PDF oficial",
         keywords: "syslab laboratorio resultados examenes sangre hemograma creatinina pcr tsh pdf evolucion",
@@ -265,7 +268,7 @@ export function buildSidePanelCommands({
       },
       {
         id: "exalab",
-        icon: "🧪",
+        icon: "flask",
         title: "Resultados Exalab SSMO",
         subtitle: "Folios y PDF oficial",
         keywords: "exalab ssmo laboratorio resultados examenes folios pdf salud oriente",
@@ -273,7 +276,7 @@ export function buildSidePanelCommands({
       },
       {
         id: "ai",
-        icon: "✨",
+        icon: "spark",
         title: "Asistente IA (sin ID)",
         subtitle: "Resumen · Evolución · Fármacos · API",
         keywords: "ia inteligencia artificial resumen borrador",
@@ -288,7 +291,7 @@ export function buildSidePanelCommands({
     ) {
       cmds.push({
         id: "rx-text",
-        icon: "💊",
+        icon: "pill",
         title: "Ver receta en texto rápido",
         subtitle: "Consulta sin PDF y copia simplificada",
         keywords: "receta rx farmacos medicamentos texto copiar simplificado",
@@ -299,7 +302,7 @@ export function buildSidePanelCommands({
     if (clinical.canEditAttentionAnamnesis(att, state.session)) {
       cmds.push({
         id: "edit-anamnesis",
-        icon: "✎",
+        icon: "edit",
         title: "Editar anamnesis en Eloísa",
         subtitle: "Guardado directo sobre atención abierta",
         keywords: "anamnesis editar guardar",
@@ -310,7 +313,7 @@ export function buildSidePanelCommands({
     if (state.mode !== "patientHistory") {
       cmds.push({
         id: "history",
-        icon: "🕒",
+        icon: "history",
         title: "Ver historial completo del paciente",
         subtitle: "Todas las atenciones y cronología",
         keywords: "historial ficha cronologia",
@@ -321,7 +324,7 @@ export function buildSidePanelCommands({
     if (!att.isScheduledOnly && att.id > 0) {
       cmds.push({
         id: "print-current",
-        icon: "🖨",
+        icon: "printer",
         title: "Imprimir atención actual",
         subtitle: "Vista previa PDF / impresión",
         keywords: "imprimir pdf actual",
@@ -332,7 +335,7 @@ export function buildSidePanelCommands({
     cmds.push(
       {
         id: "print-medical",
-        icon: "🖨",
+        icon: "printer",
         title: "Imprimir todas las atenciones médicas",
         subtitle: "Informe consolidado de consultas médicas",
         keywords: "imprimir medicas ficha",
@@ -340,7 +343,7 @@ export function buildSidePanelCommands({
       },
       {
         id: "print-full",
-        icon: "🖨",
+        icon: "printer",
         title: "Imprimir ficha clínica completa",
         subtitle: "Todas las atenciones del paciente",
         keywords: "imprimir completa ficha",
@@ -352,7 +355,7 @@ export function buildSidePanelCommands({
     if (rutConDv) {
       cmds.push({
         id: "copy-rut",
-        icon: "📋",
+        icon: "copy",
         title: `Copiar RUN (${rutConDv})`,
         subtitle: "Sin puntos ni guion (RUTCONDV)",
         keywords: "copiar run rut",
@@ -364,7 +367,7 @@ export function buildSidePanelCommands({
   if (actions.openExalabSession) {
     cmds.push({
       id: "exalab-session",
-      icon: "🧪",
+      icon: "flask",
       title: "Comprobar sesión de Exalab",
       keywords: "exalab ssmo claveunica sesion conexion laboratorio",
       run: actions.openExalabSession,
@@ -375,7 +378,7 @@ export function buildSidePanelCommands({
     cmds.push(
       {
         id: "toggle-timeline",
-        icon: "📜",
+        icon: "list",
         title:
           state.patientHistoryView === "timeline"
             ? "Ver atenciones individuales"
@@ -386,7 +389,7 @@ export function buildSidePanelCommands({
       },
       {
         id: "back-mine",
-        icon: "←",
+        icon: "arrowLeft",
         title: "Volver a mis atenciones",
         subtitle: "Salir del historial de este paciente",
         keywords: "volver mis atenciones lista",
@@ -398,7 +401,7 @@ export function buildSidePanelCommands({
   if (state.mode === "mine" && (openCount > 0 || state.openOnlyFilter)) {
     cmds.push({
       id: "toggle-open-only",
-      icon: "🔓",
+      icon: "unlock",
       title: state.openOnlyFilter
         ? "Mostrar todas las atenciones (quitar filtro abiertas)"
         : `Revisar mis atenciones abiertas (${openCount})`,
@@ -411,7 +414,7 @@ export function buildSidePanelCommands({
   cmds.push(
     {
       id: "toggle-follow-patient",
-      icon: "🔗",
+      icon: "link",
       title: state.followActivePatient
         ? "Pausar seguimiento automático del paciente en Eloísa"
         : "Seguir automáticamente al paciente activo en Eloísa",
@@ -423,7 +426,7 @@ export function buildSidePanelCommands({
     },
     {
       id: "focus-search",
-      icon: "🔎",
+      icon: "search",
       title: "Buscar paciente, RUN, dx o fármaco",
       subtitle: "Enfoca el buscador superior (/)",
       keywords: "buscar run rut filtro",
@@ -431,7 +434,7 @@ export function buildSidePanelCommands({
     },
     {
       id: "toggle-privacy",
-      icon: state.privacyMode ? "👁" : "🙈",
+      icon: state.privacyMode ? "eye" : "eyeOff",
       title: state.privacyMode
         ? "Desactivar modo privacidad"
         : "Activar modo privacidad (difuminar nombre y RUT)",
@@ -443,7 +446,7 @@ export function buildSidePanelCommands({
       ? [
           {
             id: "cycle-theme",
-            icon: state.theme === "dark" ? "🌙" : state.theme === "auto" ? "🌓" : "☀️",
+            icon: state.theme === "dark" ? "moon" : state.theme === "auto" ? "contrast" : "sun",
             title: `Tema visual: ${
               state.theme === "dark"
                 ? "Oscuro"
@@ -461,7 +464,7 @@ export function buildSidePanelCommands({
       ? [
           {
             id: "toggle-density",
-            icon: "↕",
+            icon: "arrowsVertical",
             title:
               state.density === "comfortable"
                 ? "Cambiar a densidad Compacta"
@@ -477,7 +480,7 @@ export function buildSidePanelCommands({
       : []),
     {
       id: "toggle-expand",
-      icon: state.readerExpanded ? "⤡" : "⤢",
+      icon: state.readerExpanded ? "collapse" : "expand",
       title: state.readerExpanded ? "Volver a vista dividida" : "Ampliar visor clínico",
       subtitle: "Alternar lectura ampliada",
       keywords: "ampliar expandir lista dividida",
@@ -485,7 +488,7 @@ export function buildSidePanelCommands({
     },
     {
       id: "toggle-filters",
-      icon: "☰",
+      icon: "filter",
       title: "Opciones de vista y filtros",
       subtitle: "Estado, especialidad, interconsultas",
       keywords: "filtros opciones estado especialidad ic",
@@ -493,7 +496,7 @@ export function buildSidePanelCommands({
     },
     {
       id: "refresh",
-      icon: "↻",
+      icon: "refresh",
       title: "Actualizar desde Eloísa",
       subtitle: "Sincroniza atenciones recientes",
       keywords: "actualizar refrescar recargar",
@@ -504,7 +507,7 @@ export function buildSidePanelCommands({
   if (typeof actions.showHealthStatus === "function") {
     cmds.push({
       id: "health-status",
-      icon: "🩺",
+      icon: "stethoscope",
       title: "Estado del panel (diagnóstico sin PHI)",
       subtitle: "Copia versión, conexión, bóveda cifrada y sync",
       keywords: "estado salud diagnostico version boveda sync revisar",

@@ -16,7 +16,7 @@ import {
 import { createDetailView } from "../ui/detail-view.js";
 import { createLabOrderModal } from "../ui/lab-order-modal.js";
 import { createImagingOrderModal } from "../ui/imaging-order-modal.js";
-import { createFakeElement, installFakeDom } from "./helpers/fake-dom.mjs";
+import { collectText, createFakeElement, installFakeDom } from "./helpers/fake-dom.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -510,12 +510,13 @@ test("pdf-viewer openHtmlString and openPdfBlob create and revoke ephemeral Blob
     viewer.openHtmlString({ html: "<html></html>", title: "Lab", fileName: "lab.html" });
     assert.equal(viewer.isOpen(), true);
     assert.equal(dom.pdfFrame.src, "blob:test-1");
-    assert.equal(dom.btnPdfDownload.textContent, "⬇ HTML");
+    assert.equal(collectText(dom.btnPdfDownload), "HTML");
+    assert.ok(dom.btnPdfDownload.querySelector('[data-icon-name="download"]'));
 
     viewer.openPdfBlob({ bytes: new Uint8Array([37, 80, 68, 70]), title: "Img", fileName: "img.pdf" });
     assert.deepEqual(revoked, ["blob:test-1"]);
     assert.equal(dom.pdfFrame.src, "blob:test-2");
-    assert.equal(dom.btnPdfDownload.textContent, "⬇ PDF");
+    assert.equal(collectText(dom.btnPdfDownload), "PDF");
 
     viewer.close();
     assert.deepEqual(revoked, ["blob:test-1", "blob:test-2"]);

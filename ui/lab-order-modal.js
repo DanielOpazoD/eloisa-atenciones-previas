@@ -3,7 +3,7 @@
  * Strictly XSS-safe (createElement/textContent only — zero innerHTML/document.write),
  * zero direct extension API calls (storage & assets injected), zero direct store mutations.
  */
-import { el, createFocusRestorer } from "./dom.js";
+import { el, svgIcon, createFocusRestorer } from "./dom.js";
 import {
   buildOrderPatientCard,
   buildOrderModalTopbar,
@@ -181,7 +181,7 @@ export function createLabOrderModal({
             updateSummaryAndCounts();
           },
         },
-        [el("span", { text: label }), el("span", { className: "chip-x", text: "×" })]
+        [el("span", { text: label }), el("span", { className: "chip-x" }, [svgIcon("close", 9)])]
       );
     });
     refs.selectedChips.replaceChildren(...chips);
@@ -525,7 +525,7 @@ export function createLabOrderModal({
     const btnDeleteGroup = el("button", {
       className: "order-mini-btn danger",
       type: "button",
-      text: "×",
+      icon: ["close", 11],
       title: "Eliminar grupo seleccionado",
       "aria-label": "Eliminar grupo seleccionado",
       disabled: true,

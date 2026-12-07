@@ -71,7 +71,7 @@ export function buildSyslabHeader(view, actions) {
       type: "button",
       dataset: { syslabAction: "close" },
       title: "Volver a la vista anterior (Esc)",
-      text: "← Volver",
+      iconText: ["arrowLeft", "Volver"],
       onClick: actions.onClose,
     }),
     el("div", { className: "order-modal-title-wrap" }, [
@@ -91,7 +91,8 @@ export function buildSyslabHeader(view, actions) {
         disabled: view.loading,
         dataset: { syslabAction: "refresh" },
         title: "Actualizar órdenes y renovar enlaces temporales (vigencia 30 min)",
-        text: "↻",
+        "aria-label": "Actualizar órdenes SYSLAB",
+        icon: "refresh",
         onClick: actions.onRefresh,
       }),
       el("button", {
@@ -99,7 +100,7 @@ export function buildSyslabHeader(view, actions) {
         type: "button",
         dataset: { syslabAction: "toggle-config" },
         title: "Configurar puente Mac Mini y token SYSLAB",
-        text: "⚙ Config",
+        iconText: ["settings", "Config"],
         onClick: actions.onToggleConfig,
       }),
     ]),
@@ -161,7 +162,7 @@ function buildConfigDrawer(view, actions) {
     ? "Sin token"
     : looksDuplicated
       ? `${tokLen} car. · ¿duplicado?`
-      : `${tokLen} car. ✓`;
+      : `${tokLen} car. · OK`;
   const badgeClass = !tokValid || looksDuplicated ? "badge-amber" : "badge-teal";
   const hostLabel = String(view.baseUrl || DEFAULT_SYSLAB_BASE_URL).replace(/^https?:\/\//i, "");
 
@@ -312,7 +313,7 @@ function buildOrderFindingsBox(order, k, view, actions) {
               className: "syslab-copy-primary-btn",
               type: "button",
               dataset: { syslabAction: "copy-compact" },
-              text: "📋 Copiar párrafo",
+              iconText: ["copy", "Copiar párrafo", 11],
               onClick: () => actions.onCopy(compactText, "Párrafo clínico ultra-resumido copiado"),
             }),
             view.canSendToAnamnesis &&
@@ -321,7 +322,7 @@ function buildOrderFindingsBox(order, k, view, actions) {
                 type: "button",
                 dataset: { syslabAction: "send-anamnesis" },
                 title: "Llevar este párrafo al editor de Anamnesis abierta en Eloísa",
-                text: "✎ A Anamnesis",
+                iconText: ["edit", "A Anamnesis", 10],
                 onClick: () => actions.onSendToAnamnesis(compactText),
               }),
             detailedListText &&
@@ -490,7 +491,7 @@ function buildComparisonPanel(view, actions) {
             type: "button",
             dataset: { syslabAction: "copy-compare-paragraphs" },
             title: "Copiar cada orden como párrafo ultra-resumido Lab HHR (DD-MM-YYYY)",
-            text: "📋 Copiar párrafos",
+            iconText: ["copy", "Copiar párrafos", 11],
             onClick: () =>
               actions.onCopy(
                 multiParagraphText,
@@ -512,15 +513,16 @@ function buildComparisonPanel(view, actions) {
             className: "syslab-mini-btn is-accent",
             type: "button",
             dataset: { syslabAction: "send-compare-anamnesis" },
-            text: "✎ A Anamnesis",
+            iconText: ["edit", "A Anamnesis", 10],
             onClick: () => actions.onSendToAnamnesis(multiParagraphText || copyText),
           }),
         el("button", {
           className: "syslab-mini-btn",
           type: "button",
           dataset: { syslabAction: "close-compare" },
-          text: "×",
+          icon: ["close", 11],
           title: "Cerrar comparador",
+          "aria-label": "Cerrar comparador",
           onClick: actions.onCloseComparison,
         }),
       ]),
@@ -673,7 +675,7 @@ function buildOrderCard(order, view, actions) {
               disabled: quickBusy,
               dataset: { syslabOrderAction: "quick-copy" },
               title: "Copiar párrafo clínico ultra-resumido en 1 clic",
-              text: quickBusy ? "…" : "⚡ Párrafo",
+              iconText: ["zap", quickBusy ? "…" : "Párrafo", 10],
               onClick: () => actions.onQuickCopy(order),
             }),
           order.link &&
@@ -778,9 +780,10 @@ export function buildSyslabBody(view, actions) {
           disabled: view.multiCopyLoading || view.comparisonLoading,
           dataset: { syslabAction: "copy-selected-paragraphs" },
           title: "Copiar las órdenes seleccionadas como párrafos Lab HHR (DD-MM-YYYY)",
-          text: view.multiCopyLoading
-            ? "Copiando…"
-            : `📋 Párrafos (${view.selectedKeys.size})`,
+          iconText: [
+            "copy",
+            view.multiCopyLoading ? "Copiando…" : `Párrafos (${view.selectedKeys.size})`,
+          ],
           onClick: actions.onCopySelectedParagraphs,
         }),
         el("button", {

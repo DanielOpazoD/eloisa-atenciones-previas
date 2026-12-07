@@ -11,8 +11,10 @@
 }
 
 .detail-empty-icon {
-  font-size: 24px;
+  display: flex;
+  justify-content: center;
   margin-bottom: 6px;
+  color: var(--slate-400);
 }
 
 .detail-empty-title {
@@ -42,7 +44,7 @@
   border: 0;
   background: transparent;
   color: var(--slate-600);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   text-decoration: underline;
   cursor: pointer;
   padding: 1px 3px;
@@ -118,7 +120,7 @@
 }
 
 .patient-banner-meta {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-600);
   display: flex;
   flex-wrap: wrap;
@@ -167,7 +169,7 @@
   border: 1px solid var(--border-teal-soft);
   background: var(--white);
   color: var(--teal-700);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 650;
   cursor: pointer;
   white-space: nowrap;
@@ -182,6 +184,7 @@
 
 .banner-date-pill {
   flex-shrink: 0;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -189,8 +192,8 @@
   margin-top: 3px;
   padding-top: 3px;
   border-top: 1px dashed rgba(0, 105, 92, 0.14);
-  font-size: 10px;
-  color: var(--slate-500);
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -213,7 +216,8 @@
 }
 
 .print-caret {
-  font-size: 9px;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
   line-height: 1;
   opacity: 0.85;
 }
@@ -309,7 +313,7 @@
 }
 
 .actions-menu-sub {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 450;
   color: var(--slate-500);
   line-height: 1.2;
@@ -330,7 +334,7 @@
   border: 1px solid var(--slate-300);
   background: var(--white);
   color: var(--slate-700);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -436,7 +440,7 @@
   height: 22px;
   padding: 0 7px;
   border-radius: 5px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   border: 1px solid transparent;
   line-height: 1;
@@ -518,7 +522,7 @@
 }
 
 .doc-group-menu-sub {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   line-height: 1.2;
   color: var(--slate-500);
@@ -582,7 +586,7 @@
   height: 17px;
   padding: 0 6px;
   border-radius: 999px;
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 1;
   border: 1px solid transparent;
@@ -644,7 +648,7 @@
   border: 1px solid var(--tone-rose-border);
   background: var(--tone-rose-soft-bg);
   color: var(--tone-rose-fg);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 650;
   cursor: pointer;
 }
@@ -702,7 +706,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--teal-700);
   background: var(--teal-50);
   border: 1px solid var(--teal-100);
@@ -811,7 +815,7 @@
   padding: 2px 0 4px;
   background: transparent;
   border-bottom: 0;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   color: var(--teal-700);
   text-transform: uppercase;
@@ -833,7 +837,7 @@
   border-radius: 4px;
   padding: 0 6px;
   height: 18px;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   text-transform: none;
   letter-spacing: 0;

@@ -391,7 +391,8 @@ test("Open-encounters micro-pill appears only when unclosed attentions exist, ex
 
     const openPill = dom.activeFiltersStrip.querySelector('[data-filter-open-only="1"]');
     assert.ok(openPill, "Open-encounters micro-pill must render when openCount > 0");
-    assert.equal(collectText(openPill), "🔓 2 abiertas");
+    assert.equal(collectText(openPill), "2 abiertas");
+    assert.ok(openPill.querySelector('[data-icon-name="unlock"]'), "Open pill uses the unlock stroke icon, not an emoji");
     assert.equal(openPill.classList.contains("is-active"), false);
 
     // 3. 1-click toggles openOnlyFilter -> shows strictly the 2 unclosed attentions

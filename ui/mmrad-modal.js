@@ -405,11 +405,11 @@ export function createMmradModal({
         type: "button",
         dataset: { mmradAction: "close" },
         title: "Volver a la vista anterior (Esc)",
-        text: "← Volver",
+        iconText: ["arrowLeft", "Volver"],
         onClick: close,
       }),
       el("div", { className: "order-modal-title-wrap" }, [
-        el("span", { className: "order-modal-icon" }, [svgIcon("scan", 13)]),
+        el("span", { className: "order-modal-icon" }, [svgIcon("xray", 13)]),
         el("span", { className: "order-modal-title", text: "Imágenes MMRAD" }),
         subParts.length > 0 &&
           el("span", {
@@ -425,7 +425,8 @@ export function createMmradModal({
           disabled: loading || altDvLoading,
           dataset: { mmradAction: "refresh" },
           title: "Actualizar estudios desde MMRAD",
-          text: "↻",
+          "aria-label": "Actualizar estudios desde MMRAD",
+          icon: "refresh",
           onClick: () => runSearch({ forceRefresh: true, includeAltDv: altDvSearched }),
         }),
         el("button", {
@@ -433,7 +434,7 @@ export function createMmradModal({
           type: "button",
           dataset: { mmradAction: "open-portal" },
           title: "Abrir portal RIS MMRAD en pestaña nueva",
-          text: "RIS ↗",
+          iconText: ["external", "RIS", 10, true],
           onClick: () => openExternalUrl(MMRAD_DASHBOARD_URL),
         }),
       ]),
@@ -514,7 +515,7 @@ export function createMmradModal({
               className: "rx-row-copy-btn",
               type: "button",
               dataset: { mmradAction: "copy-report" },
-              text: "📋 Copiar informe",
+              iconText: ["copy", "Copiar informe", 10],
               onClick: () => onCopy(copyText, "Informe radiológico copiado (formato ficha)"),
             }),
           copyText &&
@@ -524,7 +525,7 @@ export function createMmradModal({
               type: "button",
               dataset: { mmradAction: "send-anamnesis" },
               title: "Llevar este informe al editor de Anamnesis abierta en Eloísa",
-              text: "✎ A Anamnesis",
+              iconText: ["edit", "A Anamnesis", 10],
               onClick: () => onSendToAnamnesisEditor?.(currentAtt, copyText, "Informe MMRAD"),
             }),
         ]),
@@ -545,7 +546,7 @@ export function createMmradModal({
           className: `mmrad-act-btn${expandedReportKeys.has(singleReport.key) ? " is-active" : ""}`,
           type: "button",
           dataset: { mmradExamAction: "report" },
-          text: expandedReportKeys.has(singleReport.key) ? "Ocultar informe" : "📄 Ver informe",
+          iconText: ["fileText", expandedReportKeys.has(singleReport.key) ? "Ocultar informe" : "Ver informe", 11],
           onClick: () => handleToggleReport(exam, singleReport),
         }),
       singleReport?.pdf_url &&
@@ -554,7 +555,7 @@ export function createMmradModal({
           type: "button",
           disabled: loadingPdfKeys.has(singleReport.key),
           dataset: { mmradExamAction: "pdf" },
-          text: loadingPdfKeys.has(singleReport.key) ? "Abriendo…" : "⬇ PDF",
+          iconText: ["download", loadingPdfKeys.has(singleReport.key) ? "Abriendo…" : "PDF", 11],
           onClick: () => handleOpenPdf(exam, singleReport),
         }),
       exam.dicom_url &&
@@ -565,9 +566,9 @@ export function createMmradModal({
           title: isUniversitas
             ? "Abrir estudio en Visualizador Universitas (pestaña nueva)"
             : "Abrir visor de imágenes MMRAD (pestaña nueva)",
-          text: isUniversitas ? "🩻 Universitas ↗" : "🩻 Imágenes ↗",
+          iconText: ["xray", isUniversitas ? "Universitas" : "Imágenes", 11],
           onClick: () => openExternalUrl(exam.dicom_url),
-        }),
+        }, [svgIcon("external", 10)]),
     ].filter(Boolean);
 
     const multiReportNodes = hasMultipleReports
@@ -586,7 +587,7 @@ export function createMmradModal({
                       className: `mmrad-act-btn${expanded ? " is-active" : ""}`,
                       type: "button",
                       dataset: { mmradExamAction: "report" },
-                      text: expanded ? "Ocultar" : "📄 Informe",
+                      iconText: ["fileText", expanded ? "Ocultar" : "Informe", 11],
                       onClick: () => handleToggleReport(exam, rep),
                     }),
                   rep.pdf_url &&
@@ -595,7 +596,7 @@ export function createMmradModal({
                       type: "button",
                       disabled: pdfBusy,
                       dataset: { mmradExamAction: "pdf" },
-                      text: pdfBusy ? "…" : "⬇ PDF",
+                      iconText: ["download", pdfBusy ? "…" : "PDF", 11],
                       onClick: () => handleOpenPdf(exam, rep),
                     }),
                 ]),
@@ -669,14 +670,14 @@ export function createMmradModal({
             className: "primary-btn",
             type: "button",
             dataset: { mmradAction: "open-login" },
-            text: "Iniciar sesión en MMRAD ↗",
+            iconText: ["external", "Iniciar sesión en MMRAD", 11, true],
             onClick: () => openExternalUrl(MMRAD_HOME_URL),
           }),
           el("button", {
             className: "chip-btn",
             type: "button",
             dataset: { mmradAction: "retry" },
-            text: "↻ Ya inicié sesión",
+            iconText: ["refresh", "Ya inicié sesión", 11],
             onClick: () => runSearch({ forceRefresh: true }),
           }),
         ]),

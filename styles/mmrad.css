@@ -122,7 +122,7 @@
 }
 
 .mmrad-tab-count {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   padding: 1px 5px;
   border-radius: 999px;
@@ -308,7 +308,7 @@
 }
 
 .mmrad-report-label {
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;

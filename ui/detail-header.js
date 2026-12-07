@@ -65,7 +65,7 @@ export function buildActionsMenuWrap(att, { state, clinical, onClinicalAction, r
       action: "imaging",
     }),
     makeActionItem({
-      icon: "scan",
+      icon: "xray",
       label: "Imágenes e informes MMRAD",
       sub: "Estudios · Informes copiables · Universitas",
       action: "mmrad",
@@ -284,7 +284,7 @@ export function renderPatientBanner(
           className: "banner-back-list-btn",
           type: "button",
           title: "Volver a vista dividida con la lista (Esc)",
-          text: "← Lista",
+          iconText: ["arrowLeft", "Lista", 11],
           onClick: (e) => {
             e.stopPropagation();
             onCollapseReader();

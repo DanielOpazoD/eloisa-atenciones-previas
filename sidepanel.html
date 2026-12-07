@@ -44,17 +44,19 @@
             class="icon-btn"
             type="button"
             title="Ampliar visor clínico a pantalla completa"
+            aria-label="Ampliar visor clínico"
             aria-pressed="false"
           >
-            <span id="expandGlyph" class="btn-glyph" aria-hidden="true">⤢</span>
+            <span id="expandGlyph" class="btn-glyph" data-icon="expand" data-icon-size="12" aria-hidden="true"></span>
           </button>
           <button
             id="btnRefresh"
             class="icon-btn"
             type="button"
             title="Actualizar atenciones desde Eloísa"
+            aria-label="Actualizar atenciones desde Eloísa"
           >
-            <span class="btn-glyph" aria-hidden="true">↻</span>
+            <span class="btn-glyph" data-icon="refresh" data-icon-size="12" aria-hidden="true"></span>
           </button>
         </div>
       </header>
@@ -71,8 +73,9 @@
           class="context-close"
           type="button"
           title="Ocultar aviso"
+          aria-label="Ocultar aviso de paciente activo"
         >
-          ×
+          <span data-icon="close" data-icon-size="12" aria-hidden="true"></span>
         </button>
       </div>
 
@@ -85,7 +88,7 @@
           title="Volver a mis atenciones"
           aria-label="Volver a mis atenciones"
         >
-          ←
+          <span data-icon="arrowLeft" data-icon-size="13" aria-hidden="true"></span>
         </button>
         <div class="drilldown-meta">
           <span id="drilldownPatientName" class="drilldown-name phi"></span>
@@ -134,7 +137,7 @@
       <section id="filtersSection" class="filters-bar">
         <div class="control-row">
           <div class="search-box">
-            <span class="search-icon" aria-hidden="true">⌕</span>
+            <span class="search-icon" data-icon="search" data-icon-size="12" aria-hidden="true"></span>
             <input
               id="searchInput"
               type="search"
@@ -147,8 +150,9 @@
               class="search-clear hidden"
               type="button"
               title="Limpiar búsqueda"
+              aria-label="Limpiar búsqueda"
             >
-              ×
+              <span data-icon="close" data-icon-size="10" aria-hidden="true"></span>
             </button>
           </div>
 
@@ -173,8 +177,9 @@
             type="button"
             aria-expanded="false"
             title="Opciones de vista y filtros"
+            aria-label="Opciones de vista y filtros"
           >
-            <span aria-hidden="true">☰</span>
+            <span class="btn-glyph" data-icon="menu" data-icon-size="12" aria-hidden="true"></span>
             <span id="filterActiveDot" class="active-dot hidden" aria-hidden="true"></span>
           </button>
 
@@ -188,7 +193,7 @@
             type="button"
             title="Buscar directamente en todo Eloísa por RUN (incluye pacientes no vistos por ti)"
           >
-            <span class="rut-lookup-icon" aria-hidden="true">🔎</span>
+            <span class="rut-lookup-icon" data-icon="search" data-icon-size="12" aria-hidden="true"></span>
             <span id="rutLookupLabel" class="rut-lookup-label">Buscar RUN en Eloísa</span>
             <kbd class="rut-lookup-kbd">Enter</kbd>
           </button>
@@ -284,7 +289,7 @@
       <!-- Auth / Error Gate -->
       <section id="gateView" class="gate-view hidden">
         <div class="gate-card">
-          <div id="gateIcon" class="gate-icon" aria-hidden="true">🩺</div>
+          <div id="gateIcon" class="gate-icon" data-icon="stethoscope" data-icon-size="28" aria-hidden="true"></div>
           <h2 id="gateTitle" class="gate-title">Inicia sesión en Eloísa</h2>
           <p id="gateMessage" class="gate-message">
             Abre <strong>clinicohangaroa.eloisa.cl/main</strong> e inicia sesión con tu cuenta
@@ -328,7 +333,7 @@
         <!-- Detail Viewer Pane -->
         <section id="detailPane" class="detail-pane" aria-label="Contenido clínico de la atención">
           <div id="detailEmpty" class="detail-empty">
-            <div class="detail-empty-icon" aria-hidden="true">📋</div>
+            <div class="detail-empty-icon" data-icon="clipboard" data-icon-size="24" aria-hidden="true"></div>
             <p class="detail-empty-title">Selecciona una atención</p>
             <p class="detail-empty-sub">
               Verás al instante la anamnesis, diagnósticos, indicaciones, recetas y exámenes del
@@ -410,7 +415,10 @@
       ></div>
       <div id="exalabModal" class="order-modal hidden" role="dialog" aria-modal="true" aria-labelledby="exalabTitle">
         <div class="order-modal-bar">
-          <button type="button" class="pdf-btn back-nav-btn" data-exalab-close aria-label="Volver">← Volver</button>
+          <button type="button" class="pdf-btn back-nav-btn" data-exalab-close aria-label="Volver">
+            <span data-icon="arrowLeft" data-icon-size="12" aria-hidden="true"></span>
+            <span class="icon-label-text">Volver</span>
+          </button>
           <div class="order-modal-title-wrap">
             <h2 class="order-modal-title" id="exalabTitle">Resultados Exalab SSMO</h2>
             <span class="order-modal-patient" data-exalab-patient></span>
@@ -445,20 +453,23 @@
       <div id="pdfModal" class="pdf-modal hidden" role="dialog" aria-modal="true" aria-label="Visor e impresión de PDF">
         <div class="pdf-modal-bar">
           <button id="btnPdfClose" class="pdf-btn back-nav-btn" type="button" title="Volver a la vista anterior (Esc)" aria-label="Volver">
-            ← Volver
+            <span data-icon="arrowLeft" data-icon-size="12" aria-hidden="true"></span>
+            <span class="icon-label-text">Volver</span>
           </button>
           <div class="pdf-modal-title-wrap">
             <span id="pdfModalTitle" class="pdf-modal-title phi pii">Documento PDF</span>
           </div>
           <div class="pdf-modal-actions">
             <button id="btnPdfPrint" class="pdf-btn primary" type="button" title="Imprimir este PDF">
-              🖨 Imprimir
+              <span data-icon="printer" data-icon-size="12" aria-hidden="true"></span>
+              <span class="icon-label-text">Imprimir</span>
             </button>
             <button id="btnPdfDownload" class="pdf-btn" type="button" title="Descargar PDF">
-              ⬇ PDF
+              <span data-icon="download" data-icon-size="12" aria-hidden="true"></span>
+              <span class="icon-label-text">PDF</span>
             </button>
-            <button id="btnPdfNewTab" class="pdf-btn" type="button" title="Abrir PDF en una pestaña completa">
-              ↗
+            <button id="btnPdfNewTab" class="pdf-btn" type="button" title="Abrir PDF en una pestaña completa" aria-label="Abrir PDF en una pestaña completa">
+              <span data-icon="external" data-icon-size="12" aria-hidden="true"></span>
             </button>
           </div>
         </div>

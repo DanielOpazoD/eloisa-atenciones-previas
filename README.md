@@ -2,7 +2,12 @@
 
 Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaroa.eloisa.cl/main`** que agrega un **Panel Lateral nativo** minimalista para revisar las **atenciones previas, emitir órdenes clínicas oficiales y apoyarse en modelos de IA sin enviar jamás datos identificatorios de los pacientes**.
 
-## Funcionalidades principales (`v6.2.1`)
+## Funcionalidades principales (`v6.3.0`)
+
+- **Legibilidad e iconos de línea unificados en el Panel Lateral (`v6.3.0`, fase 1 visual — sin cambios de layout ni de flujos):**
+  - **Escala tipográfica de 4 pasos (`--fs-xs` 11 px · `--fs-sm` 12 px · `--fs-md` 13 px · `--fs-lg` 14 px) en `styles/tokens.css`:** ningún dato clínico (fecha, RUN, edad, diagnóstico) se muestra bajo 11 px; chips, badges y micro-etiquetas usan `--fs-2xs` (10 px) siempre con peso ≥ 600. La fila compacta de la lista conserva su altura.
+  - **Contraste AA (≥ 4,5:1) en datos secundarios, en claro y oscuro:** fecha, RUN, edad y sub-ítems de la lista, etiquetas de fecha del Resumen clínico y separadores de año de la Cronología pasan a `--slate-600`.
+  - **Iconos SVG de trazo (`ui/icons.js`, `currentColor`) en lugar de emojis y glifos de texto:** buscar, actualizar, ampliar/contraer, menú, filtro, candados, copiar, portapapeles, radiografía, cerrar, etc. se ven idénticos en cualquier sistema operativo y siguen el tema activo. Todo botón solo-icono mantiene `title` + `aria-label`; el caret `▾` de los menús sigue siendo texto. *(Las viñetas de versiones anteriores más abajo pueden citar etiquetas con el emoji original.)*
 
 - **Menús desplegables `▾` unificados en `Rx`, `OA`, `IC`, `Ex` y `Adj` + Adjuntos clínicos clasificados (`v5.4.3`–`v5.5.1`):**
   - **Todas las etiquetas con múltiples archivos** muestran menú desplegable `▾` en lista, visor clínico y cronología (`ui/doc-menus.js`) para abrir/imprimir cada documento individualmente o todos juntos, con alineación automática en los bordes del panel.
@@ -157,7 +162,8 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │       └── types.js         # Contratos JSDoc canónicos verificados con tsc --noEmit
 ├── ui/
 │   ├── bridge.js            # Frontera ÚNICA para APIs chrome.* (runtime, storage local/sync/session, tabs, permissions)
-│   ├── dom.js               # Render XSS-safe (textContent), iconos SVG, createDropdownMenu, debounce
+│   ├── dom.js               # Render XSS-safe (textContent), el({ icon, iconText }), createDropdownMenu, debounce
+│   ├── icons.js             # Set único de iconos SVG de trazo (currentColor): svgIcon, iconLabel, ranuras data-icon de sidepanel.html
 │   ├── doc-menus.js / binary.js # Menús desplegables unificados (Rx, OA, IC, Ex, Adj) y utilidades binarias
 │   ├── store.js             # Estado canónico reactivo con slices sucios
 │   ├── modal-registry.js    # Registro central de los 10 modales clínicos y enrutador de acciones
@@ -181,7 +187,7 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 │   ├── session-controller.js # Coordinador testeable de conexión, logout, cambio de clínico, offline/online y polling
 │   ├── health-status.js     # Diagnóstico estructural 100 % sin PHI para Ctrl/Cmd+K -> Estado del panel
 │   ├── timeline-view.js / shortcuts.js / list-view.js / detail-header.js / detail-view.js
-├── styles/                  # CSS por capas 100 % tokenizado dark/light (tokens, layout, list, detail, timeline, modal, mmrad, syslab, orders, document-generator, ai)
+├── styles/                  # CSS por capas 100 % tokenizado dark/light + escala tipográfica --fs-* (tokens, layout, list, detail, timeline, modal, mmrad, syslab, orders, document-generator, ai)
 ├── sidepanel.html / .css / .js
 ├── scripts/
 │   └── check.sh             # Compuerta única canónica (manifiesto, sintaxis, higiene, tsc 100 % strictNullChecks y tests)

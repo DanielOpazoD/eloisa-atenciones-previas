@@ -220,8 +220,17 @@
 }
 
 .sp-palette-icon {
-  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
   flex-shrink: 0;
+  color: var(--slate-500);
+}
+
+.sp-palette-item:hover .sp-palette-icon,
+.sp-palette-item.is-active .sp-palette-icon {
+  color: var(--teal-700);
 }
 
 .sp-palette-copy {
@@ -237,8 +246,8 @@
 }
 
 .sp-palette-sub {
-  font-size: 10.5px;
-  color: var(--slate-500);
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
 }
 
 .sp-palette-empty {
@@ -321,7 +330,7 @@
 }
 
 .rx-text-sub {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
   white-space: nowrap;
   overflow: hidden;
@@ -394,7 +403,7 @@
 }
 
 .rx-text-group-title {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -402,8 +411,8 @@
 }
 
 .rx-text-group-meta {
-  font-size: 10px;
-  color: var(--slate-400);
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
 }
 
 .rx-text-list {
@@ -447,7 +456,7 @@
   border-radius: 4px;
   height: 20px;
   padding: 0 6px;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -475,7 +484,7 @@
 }
 
 .rx-simplified-label {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--slate-600);
   text-transform: uppercase;
@@ -485,7 +494,7 @@
 .rx-mode-seg .seg-btn {
   height: 20px;
   padding: 0 7px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 .rx-simplified-preview {
@@ -533,7 +542,7 @@
   background: var(--surface-drilldown-bg);
   border: 1px solid var(--surface-drilldown-border);
   color: var(--surface-drilldown-fg);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
 }
 
@@ -560,7 +569,7 @@
 }
 
 .ps-allergy-empty {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
   padding: 2px 2px 0;
 }
@@ -579,7 +588,7 @@
   background: var(--slate-100);
   border: 1px solid var(--slate-200);
   color: var(--slate-700);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   line-height: 1.25;
 }
 
@@ -596,8 +605,8 @@
 }
 
 .ps-date-tag {
-  font-size: 10px;
-  color: var(--slate-400);
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -607,7 +616,7 @@
   border: 0;
   background: transparent;
   color: var(--teal-700);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   padding: 2px 0;
   cursor: pointer;
@@ -626,7 +635,7 @@
   border-radius: 5px;
   background: var(--tone-err-soft-bg);
   border: 1px dashed var(--tone-err-border);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-600);
 }
 
@@ -638,7 +647,7 @@
 }
 
 .ps-prev-badge {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 650;
 }
 
@@ -652,7 +661,7 @@
   border: 1px solid var(--slate-200);
   background: var(--slate-50);
   color: var(--teal-700);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
 }
@@ -666,7 +675,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
 }
 
@@ -690,7 +699,7 @@
 }
 
 .ps-attach-sub {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
   white-space: nowrap;
   overflow: hidden;

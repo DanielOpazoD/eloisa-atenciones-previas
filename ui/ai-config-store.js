@@ -387,13 +387,13 @@ export function createAiConfigStore({
 
           if (showFeedback) {
             if (syncRes && syncRes.synced) {
-              showToast("🔒 Clave cifrada y sincronizada en la nube");
+              showToast("Clave cifrada y sincronizada en la nube");
             } else if (saveSyncedValue) {
               showToast(
-                "🔒 Bóveda cifrada guardada localmente (sincronización del navegador no disponible)"
+                "Bóveda cifrada guardada localmente (sincronización del navegador no disponible)"
               );
             } else {
-              showToast("🔒 Bóveda cifrada guardada");
+              showToast("Bóveda cifrada guardada");
             }
           }
           return true;
@@ -492,8 +492,8 @@ export function createAiConfigStore({
       onStatus("info", "");
       showToast(
         s.rememberUnlocked
-          ? `🔓 Bóveda desbloqueada (${getActiveProvider().shortLabel} listo)`
-          : `🔓 Bóveda desbloqueada solo en RAM (${getActiveProvider().shortLabel} listo)`
+          ? `Bóveda desbloqueada (${getActiveProvider().shortLabel} listo)`
+          : `Bóveda desbloqueada solo en RAM (${getActiveProvider().shortLabel} listo)`
       );
     } finally {
       s.vaultBusy = false;

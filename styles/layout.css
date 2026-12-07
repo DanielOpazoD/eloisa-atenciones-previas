@@ -65,7 +65,7 @@
 /* Discreet Follow Active Patient toggle */
 .follow-toggle-btn {
   padding: 0 6px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   gap: 3px;
 }
 
@@ -141,8 +141,12 @@
   filter: none;
 }
 
+/* Icon-only top bar buttons keep the footprint they had with text glyphs */
+.icon-btn:has(> .btn-glyph:only-child) {
+  padding: 0 4px;
+}
+
 .icon-btn.spinning .btn-glyph {
-  display: inline-block;
   animation: spin 0.75s linear infinite;
 }
 
@@ -188,7 +192,7 @@
   color: var(--teal-700);
   border-radius: 4px;
   padding: 1px 7px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -200,10 +204,11 @@
 }
 
 .context-close {
+  display: inline-flex;
+  align-items: center;
   border: 0;
   background: transparent;
   color: var(--teal-700);
-  font-size: 14px;
   line-height: 1;
   cursor: pointer;
   padding: 0 2px;
@@ -266,7 +271,7 @@
 }
 
 .drilldown-sub {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
   white-space: nowrap;
   flex-shrink: 0;
@@ -291,7 +296,7 @@
   border-radius: 5px;
   border: 1px solid var(--slate-300);
   background: var(--white);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-700);
 }
 
@@ -323,8 +328,7 @@
 .search-icon {
   position: absolute;
   left: 7px;
-  color: var(--slate-400);
-  font-size: 13px;
+  color: var(--slate-500);
   pointer-events: none;
 }
 
@@ -410,7 +414,7 @@
 }
 
 .result-count {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -452,7 +456,6 @@
 
 .rut-lookup-icon {
   flex-shrink: 0;
-  font-size: 11px;
 }
 
 .rut-lookup-label {
@@ -471,12 +474,12 @@
   background: var(--white);
   color: var(--teal-700);
   font-family: inherit;
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
 }
 
 .rut-lookup-hint {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--amber-800);
   padding: 0 4px;
 }
@@ -498,7 +501,7 @@
 
 .list-empty-sub {
   margin: 0;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
 }
 
@@ -542,7 +545,7 @@
   border: 1px solid var(--border-teal-soft);
   background: var(--teal-50);
   color: var(--teal-700);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
 }
@@ -589,8 +592,8 @@
 }
 
 .pill-x {
-  font-size: 12px;
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
   opacity: 0.75;
 }
 
@@ -605,7 +608,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--slate-500);
 }
@@ -645,7 +648,7 @@
 }
 
 .filter-hint {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--teal-700);
   background: var(--teal-50);
   border: 1px solid var(--teal-100);
@@ -669,7 +672,7 @@
   gap: 2px;
   flex: 1;
   min-width: 0;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--slate-500);
 }
 
@@ -771,8 +774,10 @@
 }
 
 .gate-icon {
-  font-size: 28px;
+  display: flex;
+  justify-content: center;
   margin-bottom: 8px;
+  color: var(--teal-600);
 }
 
 .gate-title {
