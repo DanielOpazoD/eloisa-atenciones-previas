@@ -184,6 +184,7 @@ export const ICON_PATHS = Object.freeze({
 
 export const ICON_NAMES = Object.freeze(Object.keys(ICON_PATHS));
 
+/** @param {string} name */
 export function hasIcon(name) {
   return Object.prototype.hasOwnProperty.call(ICON_PATHS, name);
 }

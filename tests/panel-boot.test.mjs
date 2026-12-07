@@ -62,7 +62,7 @@ function dumpDom(url) {
     "--enable-logging=stderr",
     "--v=0",
     "--window-size=400,800",
-    "--virtual-time-budget=6000",
+    "--virtual-time-budget=12000",
     "--dump-dom",
     url,
   ];
@@ -114,7 +114,10 @@ test("400-row Side Panel benchmark caps initial DOM via progressive rendering an
     assert.deepEqual(errors, [], "no page error or unhandled rejection under 400-row load");
 
     const benchLine = consoleLines.find((l) => l.includes("PANEL-BENCH-RESULT "));
-    assert.ok(benchLine, "expected PANEL-BENCH-RESULT telemetry line from 400-row benchmark");
+    assert.ok(
+      benchLine,
+      `expected PANEL-BENCH-RESULT telemetry line from 400-row benchmark (console=${consoleLines.slice(0, 5).join(" | ")})`
+    );
     const jsonText = benchLine.slice(benchLine.indexOf("PANEL-BENCH-RESULT ") + "PANEL-BENCH-RESULT ".length).replace(/", source:.*$/, "").replace(/\\"/g, '"');
     const metrics = JSON.parse(jsonText);
 

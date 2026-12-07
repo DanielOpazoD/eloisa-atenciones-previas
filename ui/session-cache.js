@@ -9,15 +9,18 @@ export const SESSION_CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 export const MAX_CACHED_RANGES = 2;
 export const MAX_CACHE_BYTES = 4_500_000; // safe margin under Chrome's 10 MB session quota
 
+/** @param {number | string} n */
 function pad2(n) {
   return String(n).padStart(2, "0");
 }
 
+/** @param {number} ts */
 function getLocalDayStamp(ts) {
   const d = new Date(ts);
   return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
 }
 
+/** @param {any} session */
 export function buildScopeKey(session) {
   if (!session || !session.loggedIn) return "";
   const nodeId = Number(session.nodeId || 0);
@@ -26,6 +29,7 @@ export function buildScopeKey(session) {
   return `${nodeId}:${fnpId}`;
 }
 
+/** @param {{ datePresetDays: number, fromDate?: string, toDate?: string }} range @param {number} [nowTs] */
 export function buildRangeKey({ datePresetDays, fromDate, toDate }, nowTs = Date.now()) {
   const preset = Number(datePresetDays);
   if (preset >= 0) {
@@ -34,12 +38,14 @@ export function buildRangeKey({ datePresetDays, fromDate, toDate }, nowTs = Date
   return `custom:${String(fromDate || "").trim()}|${String(toDate || "").trim()}`;
 }
 
+/** @param {any} att */
 function stripTransientForCache(att) {
   if (!att || typeof att !== "object") return null;
   const { searchIndex: _s, detailLoading: _l, detailError: _e, ...rest } = att;
   return rest;
 }
 
+/** @param {any} raw @param {any} clinical */
 function rehydrateAttention(raw, clinical) {
   if (!raw || typeof raw !== "object") return null;
   const att = {
@@ -52,6 +58,7 @@ function rehydrateAttention(raw, clinical) {
   return att;
 }
 
+/** @param {any} obj */
 function estimatePayloadBytes(obj) {
   try {
     return JSON.stringify(obj).length * 2;
@@ -66,6 +73,7 @@ function estimatePayloadBytes(obj) {
  *   save: (key: string, value: any) => Promise<boolean>,
  *   clear: () => Promise<void>,
  *   clinical: any,
+ *   appVersion?: string,
  *   now?: () => number,
  *   ttlMs?: number,
  *   maxRanges?: number,
@@ -77,21 +85,31 @@ export function createSessionCache({
   save,
   clear,
   clinical,
+  appVersion = "",
   now = () => Date.now(),
   ttlMs = SESSION_CACHE_TTL_MS,
   maxRanges = MAX_CACHED_RANGES,
   maxBytes = MAX_CACHE_BYTES,
 }) {
+  const normalizedAppVersion = String(appVersion || "").trim();
+
   async function purge() {
     await clear();
   }
 
+  /** @param {{ session: any, datePresetDays: number, fromDate?: string, toDate?: string }} req */
   async function readRange({ session, datePresetDays, fromDate, toDate }) {
     const scope = buildScopeKey(session);
     if (!scope) return null;
 
     const blob = await load(SESSION_CACHE_KEY);
     if (!blob || typeof blob !== "object") return null;
+
+    // Auto-invalidate RAM cache when the extension upgrades to a new version (new normalizer/hydration rules)
+    if (normalizedAppVersion && String(blob.appVersion || "") !== normalizedAppVersion) {
+      await clear();
+      return null;
+    }
 
     // Strict clinician/node isolation: wipe immediately if another clinician signed in
     if (blob.scope !== scope) {
@@ -108,7 +126,7 @@ export function createSessionCache({
     if (ageMs < 0 || ageMs > ttlMs) return null;
 
     const attentions = entry.attentions
-      .map((item) => rehydrateAttention(item, clinical))
+      .map((/** @type {any} */ item) => rehydrateAttention(item, clinical))
       .filter(Boolean);
 
     return {
@@ -120,6 +138,17 @@ export function createSessionCache({
     };
   }
 
+  /**
+   * @param {{
+   *   session: any,
+   *   datePresetDays: number,
+   *   fromDate?: string,
+   *   toDate?: string,
+   *   attentions: any[],
+   *   rawCount?: number,
+   *   hitCap?: boolean,
+   * }} params
+   */
   async function writeRange({
     session,
     datePresetDays,
@@ -139,8 +168,16 @@ export function createSessionCache({
       .filter(Boolean);
 
     const existing = await load(SESSION_CACHE_KEY);
+    const sameAppVersion =
+      !normalizedAppVersion ||
+      String(existing?.appVersion || "") === normalizedAppVersion;
+    /** @type {Record<string, any>} */
     const nextRanges =
-      existing && typeof existing === "object" && existing.scope === scope && existing.ranges
+      existing &&
+      typeof existing === "object" &&
+      sameAppVersion &&
+      existing.scope === scope &&
+      existing.ranges
         ? { ...existing.ranges }
         : {};
 
@@ -166,11 +203,16 @@ export function createSessionCache({
       delete nextRanges[staleKey];
     }
 
-    let payload = { version: 1, scope, ranges: nextRanges };
+    const baseMeta = {
+      version: 1,
+      ...(normalizedAppVersion ? { appVersion: normalizedAppVersion } : {}),
+      scope,
+    };
+    let payload = { ...baseMeta, ranges: nextRanges };
 
     // Enforce byte budget: drop older ranges first; skip caching if even single range exceeds budget
     if (estimatePayloadBytes(payload) > maxBytes) {
-      const single = { version: 1, scope, ranges: { [rangeKey]: nextRanges[rangeKey] } };
+      const single = { ...baseMeta, ranges: { [rangeKey]: nextRanges[rangeKey] } };
       if (estimatePayloadBytes(single) > maxBytes) {
         return false;
       }
@@ -182,8 +224,7 @@ export function createSessionCache({
       // Fallback: clear session cache and retry storing only the active range
       await clear();
       return await save(SESSION_CACHE_KEY, {
-        version: 1,
-        scope,
+        ...baseMeta,
         ranges: { [rangeKey]: nextRanges[rangeKey] },
       });
     }

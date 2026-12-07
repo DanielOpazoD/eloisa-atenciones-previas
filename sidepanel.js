@@ -20,6 +20,8 @@ import {
   subscribeActivePatientBroadcast,
   getExtensionAssetUrl,
   getExtensionVersion,
+  getNetworkTelemetrySnapshot,
+  clearNetworkTelemetry,
   isSyncStorageAvailable,
   loadPdfLib,
 } from "./ui/bridge.js";
@@ -60,6 +62,7 @@ const sessionCache = createSessionCache({
   save: saveSessionValue,
   clear: clearSessionStorage,
   clinical: C,
+  appVersion: getExtensionVersion(),
 });
 
 /** @type {ReturnType<typeof setTimeout>|null} */
@@ -250,6 +253,7 @@ async function showPanelHealthStatus() {
     syncAvailable: isSyncStorageAvailable(),
     followActivePatient: state.followActivePatient,
     privacyMode: state.privacyMode,
+    telemetry: getNetworkTelemetrySnapshot(),
   });
   await copyWithToast(report.text, report.toast);
 }
@@ -701,6 +705,7 @@ function showWorkspace() {
 }
 
 function handleSessionLost(message) {
+  clearNetworkTelemetry();
   sessionController.handleSessionLost(message);
 }
 

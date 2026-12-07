@@ -5,8 +5,48 @@
 import Contracts from "../lib/clinical/contracts.js";
 import { DEFAULT_SYSLAB_ORIGIN_PATTERN } from "../lib/clinical/syslab.js";
 import { EXALAB_ORIGIN_PATTERN } from "./exalab-client.js";
+import { createNetTelemetry } from "./health-status.js";
 
 const { RUNTIME_EVENTS, canSyncPreferenceSafely } = Contracts;
+
+const netTelemetry = createNetTelemetry();
+
+export function getNetworkTelemetrySnapshot() {
+  return netTelemetry.getSnapshot();
+}
+
+export function clearNetworkTelemetry() {
+  netTelemetry.clear();
+}
+
+async function trackedRuntimeCall(service, op, message) {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  try {
+    const res = await chrome.runtime.sendMessage(message);
+    const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+    const isOk = Boolean(res && res.ok !== false);
+    netTelemetry.record({
+      service,
+      op,
+      ok: isOk,
+      durationMs: elapsed,
+      status: Number(res?.status || 0),
+      code: res?.code || (isOk ? "OK" : "API_ERROR"),
+    });
+    return res;
+  } catch (err) {
+    const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+    netTelemetry.record({
+      service,
+      op,
+      ok: false,
+      durationMs: elapsed,
+      status: 0,
+      code: "RUNTIME_ERROR",
+    });
+    throw err;
+  }
+}
 
 function resolveChromeApi(override) {
   if (override) return override;
@@ -14,7 +54,7 @@ function resolveChromeApi(override) {
 }
 
 export async function callEloisaBridge(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("eloisa", payload?.action || "BRIDGE", {
     type: RUNTIME_EVENTS.BRIDGE_CALL,
     payload,
   });
@@ -254,14 +294,14 @@ export async function requestAiHostPermission(originPattern) {
 }
 
 export async function callAiCompletion(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("ai", "COMPLETE", {
     type: RUNTIME_EVENTS.AI_COMPLETE,
     payload,
   });
 }
 
 export async function testAiConnection(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("ai", "TEST", {
     type: RUNTIME_EVENTS.AI_TEST_CONNECTION,
     payload,
   });
@@ -284,21 +324,21 @@ export async function requestExalabPermission() {
 }
 
 export async function searchMmradExams(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("mmrad", "SEARCH", {
     type: RUNTIME_EVENTS.MMRAD_SEARCH,
     payload,
   });
 }
 
 export async function fetchMmradReport(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("mmrad", "REPORT", {
     type: RUNTIME_EVENTS.MMRAD_REPORT,
     payload,
   });
 }
 
 export async function fetchMmradPdf(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("mmrad", "PDF", {
     type: RUNTIME_EVENTS.MMRAD_PDF,
     payload,
   });
@@ -317,28 +357,28 @@ export async function requestSyslabPermission(
 }
 
 export async function checkSyslabHealth(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("syslab", "HEALTH", {
     type: RUNTIME_EVENTS.SYSLAB_HEALTH,
     payload,
   });
 }
 
 export async function searchSyslabExams(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("syslab", "SEARCH", {
     type: RUNTIME_EVENTS.SYSLAB_SEARCH,
     payload,
   });
 }
 
 export async function fetchSyslabDetails(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("syslab", "DETAILS", {
     type: RUNTIME_EVENTS.SYSLAB_DETAILS,
     payload,
   });
 }
 
 export async function fetchSyslabPdf(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("syslab", "PDF", {
     type: RUNTIME_EVENTS.SYSLAB_PDF,
     payload,
   });
@@ -356,7 +396,7 @@ export async function requestHostPermissions(origins) {
 
 /** Optional extension account: one operation against the Firebase REST gateway. */
 export async function callFirebase(payload) {
-  return await chrome.runtime.sendMessage({
+  return await trackedRuntimeCall("firebase", payload?.op || "CALL", {
     type: RUNTIME_EVENTS.FIREBASE_CALL,
     payload,
   });

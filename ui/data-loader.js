@@ -105,6 +105,7 @@ export function createDataLoader({
     return { fromDate: range.fromDate, toDate: range.toDate };
   }
 
+  /** @param {string} fromDate @param {string} toDate */
   function computeIncrementalRevalidationWindow(fromDate, toDate) {
     const fullFromDate = clinical.parseRayenDate(fromDate);
     const fullToDate = clinical.parseRayenDate(toDate);
@@ -132,6 +133,7 @@ export function createDataLoader({
     };
   }
 
+  /** @param {any[]} [extraTargets] */
   function kickOffPostLoadHydration(extraTargets = []) {
     if (!state.session?.loggedIn) return;
     if (state.icFilter) {
@@ -144,6 +146,7 @@ export function createDataLoader({
     hydrator.hydrateVisible(25);
   }
 
+  /** @param {any} att */
   async function hydrateScheduledOpenAttention(att) {
     if (detailInFlight.has(att.id)) {
       return detailInFlight.get(att.id);
@@ -198,7 +201,7 @@ export function createDataLoader({
         const resolvedUid = Number(res.idUsuario || att.idUsuario || 0);
         const latest = store.findAttentionById(att.id) || att;
         const returned = Array.isArray(res.attentions) ? res.attentions : [];
-        const matchedRaw = returned.find((rawItem) =>
+        const matchedRaw = returned.find((/** @type {any} */ rawItem) =>
           clinical.matchesScheduledOpenRecord(latest, rawItem, state.session?.fnpId)
         );
         if (matchedRaw) {
@@ -206,7 +209,7 @@ export function createDataLoader({
         } else if (Array.isArray(res.openFallbacks) && res.openFallbacks.length) {
           const fb =
             res.openFallbacks.find(
-              (item) =>
+              (/** @type {any} */ item) =>
                 latest.idCita > 0 &&
                 Number(item?.idCita || item?.fullAttention?.IdCita || 0) === latest.idCita
             ) || res.openFallbacks[0];
@@ -248,6 +251,7 @@ export function createDataLoader({
     return promise;
   }
 
+  /** @param {any} att */
   async function ensureAttentionDetail(att) {
     if (
       att &&
@@ -565,6 +569,7 @@ export function createDataLoader({
     }
   }
 
+  /** @param {string} rawQuery */
   async function lookupPatientByRut(rawQuery) {
     const rutRaw = clinical.normalizeRut(rawQuery);
     if (!/^\d{6,8}[0-9K]$/.test(rutRaw)) {

@@ -8,7 +8,12 @@
     "types/**/*.d.ts",
     "lib/**/*.js",
     "background.js",
-    "content.js"
+    "content.js",
+    "ui/store.js",
+    "ui/data-loader.js",
+    "ui/hydrator.js",
+    "ui/session-cache.js",
+    "ui/health-status.js"
   ],
   "exclude": [
     "node_modules"
