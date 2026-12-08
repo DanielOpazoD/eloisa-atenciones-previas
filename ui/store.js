@@ -2,6 +2,7 @@
  * Pure reactive side-panel state store (testable in Node without Chrome/DOM APIs).
  * All state mutations flow through explicit store actions that emit dirty UI slices:
  * "header" | "list" | "detail" | "selection" | "split" | "prefs" | "upcoming".
+ * Zero explicit `any`.
  */
 
 import {
@@ -12,8 +13,8 @@ import {
   nextTheme,
 } from "./preferences.js";
 import {
-  memoizeLast,
   createInitialStoreState,
+  createStoreDerivedCaches,
   applyCachedAttentionData,
   buildMergedUpcomingList,
   buildReconciledRecentList,
@@ -21,58 +22,38 @@ import {
   buildResetOpenHydrationList,
   buildPatientContextFromAttention,
   computeStoreDateRange,
+  patchAttentionInList,
+  findAttentionInLists,
+  computeActivePatientKey,
+  buildNormalizedMyAttentions,
+  buildHydratedCachedAttentions,
+  buildPatientHistoryPlan,
+  buildPromotedLists,
 } from "./store-reconcilers.js";
+import { createStoreAttentionActions } from "./store-attention-actions.js";
 
-/** @import { StoreAttention } from "./store-reconcilers.js" */
+/**
+ * @import { SanitizedSession } from "../lib/clinical/types.js"
+ * @import {
+ *   StoreAttention,
+ *   ActivePatientOnScreen,
+ *   LruCacheCtor,
+ *   RequestGateCtor,
+ *   ClinicalDomainApi,
+ * } from "./store-reconcilers.js"
+ */
 
 export const ELOISA_SERVER_CAP = 600;
 
-/** @param {{ LruCache: any, RequestGate: any, clinical: any }} deps */
+/**
+ * @param {{ LruCache: LruCacheCtor, RequestGate: RequestGateCtor, clinical: ClinicalDomainApi }} deps
+ */
 export function createStore({ LruCache, RequestGate, clinical }) {
   const myGate = new RequestGate();
   const patientGate = new RequestGate();
+  /** @type {Set<(slices: Set<string>, st: typeof state) => void>} */
   const listeners = new Set();
-
-  // An appointment that has since become a real row of the list is not shown twice.
-  const mergeUpcoming = memoizeLast(
-    (/** @type {StoreAttention[]} */ mine, /** @type {StoreAttention[]} */ upcoming) => {
-      const known = new Set(mine.map((att) => att.id));
-      return [...upcoming.filter((att) => !known.has(att.id)), ...mine];
-    }
-  );
-  const filterVisible = memoizeLast(
-    (
-      /** @type {StoreAttention[]} */ src,
-      /** @type {number} */ _length,
-      /** @type {string} */ searchQuery,
-      /** @type {boolean} */ openOnly,
-      /** @type {string} */ statusFilter,
-      /** @type {string} */ attentionTypeFilter,
-      /** @type {string} */ icFilter,
-      /** @type {number} */ onlyMineFnpId
-    ) =>
-      clinical.filterAttentions(src, searchQuery, {
-        openOnly,
-        statusFilter,
-        attentionTypeFilter,
-        icFilter,
-        onlyMineFnpId,
-      })
-  );
-  const facetsOf = memoizeLast(
-    (/** @type {StoreAttention[]} */ src, /** @type {number} */ _length) =>
-      clinical.getFilterFacets(src)
-  );
-
-  /**
-   * Every change to the records of a list (new array or a record replaced in place)
-   * passes through here, so no derived list can show a record's previous version.
-   */
-  function invalidateDerivedCaches() {
-    mergeUpcoming.clear();
-    filterVisible.clear();
-    facetsOf.clear();
-  }
+  const derived = createStoreDerivedCaches(clinical);
 
   const state = createInitialStoreState({
     detailCache: new LruCache(80),
@@ -81,13 +62,14 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   /**
    * Writes one field and emits its slices, only when the value really changes.
-   * @param {keyof typeof state} key
-   * @param {any} value
+   * @template {keyof typeof state} K
+   * @param {K} key
+   * @param {(typeof state)[K]} value
    * @param {...string} slices
    */
   function update(key, value, ...slices) {
     if (state[key] === value) return false;
-    /** @type {any} */ (state)[key] = value;
+    state[key] = value;
     emit(...slices);
     return true;
   }
@@ -147,7 +129,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.detailCache.clear();
     state.fullAttCache.clear();
     state.activePatientOnScreen = null;
-    invalidateDerivedCaches();
+    derived.invalidate();
   }
 
   /** The future agenda belongs above ranges that end today, never above a custom range. */
@@ -160,7 +142,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const mine = state.myAttentions;
     const upcoming = state.upcomingAttentions;
     if (!upcoming.length || !canShowUpcoming()) return mine;
-    return mergeUpcoming(mine, upcoming);
+    return derived.mergeUpcoming(mine, upcoming);
   }
 
   /** @param {boolean} asking */
@@ -196,7 +178,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.upcomingThroughTs = Math.max(replace ? 0 : state.upcomingThroughTs, throughTs);
     state.upcomingLoading = false;
     state.upcomingPrompt = false;
-    invalidateDerivedCaches();
+    derived.invalidate();
     emit("header", "list", "upcoming");
     return addedCount;
   }
@@ -206,7 +188,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const pinnedUpcoming = state.upcomingAttentions.some((att) => att.id === state.pinnedId);
     resetUpcomingState();
     if (pinnedUpcoming) state.pinnedId = null;
-    invalidateDerivedCaches();
+    derived.invalidate();
     if (had) emit("header", "list", "detail", "upcoming");
     else emit("upcoming");
   }
@@ -215,8 +197,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const src = getActiveSourceList();
     const openOnly = state.mode === "mine" && state.openOnlyFilter;
     const onlyMineFnpId =
-      state.mode === "patientHistory" && state.patientHistoryOnlyMine ? state.session?.fnpId || 0 : 0;
-    return filterVisible(
+      state.mode === "patientHistory" && state.patientHistoryOnlyMine
+        ? state.session?.fnpId || 0
+        : 0;
+    return derived.filterVisible(
       src,
       src.length,
       state.searchQuery,
@@ -230,7 +214,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   function getFilterFacets() {
     const src = getActiveSourceList();
-    return facetsOf(src, src.length);
+    return derived.facetsOf(src, src.length);
   }
 
   function getDisplayedAttentionId() {
@@ -240,29 +224,24 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /** @param {number | null | undefined} id */
   function findAttentionById(id) {
     if (id == null) return null;
-    const fromActive = getActiveSourceList().find((a) => a.id === id);
-    if (fromActive) return fromActive;
-    const fromMine = state.myAttentions.find((a) => a.id === id);
-    if (fromMine) return fromMine;
-    return state.patientAttentions.find((a) => a.id === id) || null;
+    return findAttentionInLists(
+      [getActiveSourceList(), state.myAttentions, state.patientAttentions],
+      id
+    );
   }
 
-  /** @param {any} updated */
+  /** @param {StoreAttention | null | undefined} updated */
   function replaceAttention(updated) {
     if (!updated) return;
-    let changed = false;
-    /** @param {any[]} arr */
-    const patch = (arr) => {
-      const idx = arr.findIndex((/** @type {any} */ a) => a.id === updated.id);
-      if (idx !== -1) {
-        arr[idx] = updated;
-        changed = true;
-      }
-    };
-    patch(state.myAttentions);
-    patch(state.patientAttentions);
-    patch(state.upcomingAttentions);
-    if (changed) invalidateDerivedCaches();
+    /** @param {StoreAttention} a */
+    const match = (a) => a.id === updated.id;
+    const pMine = patchAttentionInList(state.myAttentions, match, updated);
+    const pPat = patchAttentionInList(state.patientAttentions, match, updated);
+    const pUpc = patchAttentionInList(state.upcomingAttentions, match, updated);
+    if (pMine.changed) state.myAttentions = pMine.list;
+    if (pPat.changed) state.patientAttentions = pPat.list;
+    if (pUpc.changed) state.upcomingAttentions = pUpc.list;
+    if (pMine.changed || pPat.changed || pUpc.changed) derived.invalidate();
   }
 
   /** @param {StoreAttention | null | undefined} att */
@@ -276,7 +255,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   // --- Explicit State Actions (zero external state.* writes) ---
 
-  /** @param {any} session @param {any} [activePatient] */
+  /**
+   * @param {SanitizedSession | null | undefined} session
+   * @param {ActivePatientOnScreen} [activePatient]
+   */
   function setSession(session, activePatient = undefined) {
     state.session = session || null;
     if (activePatient !== undefined) {
@@ -291,13 +273,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header");
   }
 
-  /** @param {any} nextAp */
+  /** @param {ActivePatientOnScreen | undefined} nextAp */
   function setActivePatient(nextAp) {
-    const prevKey = `${state.activePatientOnScreen?.rutRaw || ""}|${
-      state.activePatientOnScreen?.name || ""
-    }`;
-    const nextKey = `${nextAp?.rutRaw || ""}|${nextAp?.name || ""}`;
-    if (nextKey === prevKey) return false;
+    if (computeActivePatientKey(nextAp) === computeActivePatientKey(state.activePatientOnScreen)) {
+      return false;
+    }
     state.activePatientOnScreen = nextAp || null;
     state.activePatientDismissed = false;
     emit("header");
@@ -321,7 +301,16 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.customTo = toInput;
   }
 
-  /** @param {{ session: any, activePatient?: any, rawAttentions: any[], rawAppointments?: any[], hitCap?: boolean, partial?: boolean }} res */
+  /**
+   * @param {{
+   *   session: SanitizedSession | null,
+   *   activePatient?: ActivePatientOnScreen,
+   *   rawAttentions: unknown[],
+   *   rawAppointments?: unknown[],
+   *   hitCap?: boolean,
+   *   partial?: boolean,
+   * }} res
+   */
   function applyMyAttentionsResult({
     session,
     activePatient,
@@ -332,28 +321,32 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }) {
     state.session = session;
     state.activePatientOnScreen = activePatient || null;
-    const rawList = Array.isArray(rawAttentions) ? rawAttentions : [];
-    state.myRawCount = rawList.length;
+    const { rawCount, list } = buildNormalizedMyAttentions({
+      rawAttentions,
+      rawAppointments,
+      session,
+      clinical,
+      hydrate: applyCachedDataToAttention,
+    });
+    state.myRawCount = rawCount;
     state.myHitCap = Boolean(hitCap);
     state.myPartial = Boolean(partial);
     state.myStale = false;
-    const normalized = rawList
-      .map(clinical.normalizeAttention)
-      .filter(Boolean)
-      .map((att) => applyCachedDataToAttention(att));
-    state.myAttentions = clinical.mergeAttentionsWithScheduled(
-      normalized,
-      rawAppointments,
-      session
-    );
-    invalidateDerivedCaches();
+    state.myAttentions = list;
+    derived.invalidate();
     emit("header");
   }
 
   /**
    * Paints a RAM-cached range immediately on panel reopen (< 50 ms) while
    * background incremental revalidation fetches recent changes.
-   * @param {{ session?: any, activePatient?: any, cachedAttentions: any[], rawCount?: number, hitCap?: boolean }} res
+   * @param {{
+   *   session?: SanitizedSession | null,
+   *   activePatient?: ActivePatientOnScreen,
+   *   cachedAttentions: unknown[],
+   *   rawCount?: number,
+   *   hitCap?: boolean,
+   * }} res
    */
   function applyCachedMyAttentions({
     session,
@@ -368,24 +361,28 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     }
     state.myLoading = false;
     state.myError = "";
-    const list = (Array.isArray(cachedAttentions) ? cachedAttentions : [])
-      .filter(Boolean)
-      .sort((a, b) => b.fechaTs - a.fechaTs)
-      .map((att) => applyCachedDataToAttention(att))
-      .filter(/** @returns {att is StoreAttention} */ (att) => Boolean(att));
+    const list = buildHydratedCachedAttentions(cachedAttentions, applyCachedDataToAttention);
     state.myAttentions = list;
     state.myRawCount = Number(rawCount || list.length);
     state.myHitCap = Boolean(hitCap);
     state.myPartial = false;
     state.myStale = false;
-    invalidateDerivedCaches();
+    derived.invalidate();
     emit("header", "list", "detail");
   }
 
   /**
    * Reconciles a fresh recent-window fetch (e.g. last 7 days) into cached
    * myAttentions without discarding older historical records or hydrated docs.
-   * @param {{ session?: any, activePatient?: any, rawAttentions: any[], rawAppointments?: any[], hitCap?: boolean, partial?: boolean, windowFromTs: number }} res
+   * @param {{
+   *   session?: SanitizedSession | null,
+   *   activePatient?: ActivePatientOnScreen,
+   *   rawAttentions: unknown[],
+   *   rawAppointments?: unknown[],
+   *   hitCap?: boolean,
+   *   partial?: boolean,
+   *   windowFromTs: number,
+   * }} res
    */
   function mergeRecentMyAttentionsResult({
     session,
@@ -400,7 +397,6 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     if (activePatient !== undefined) {
       state.activePatientOnScreen = activePatient || null;
     }
-
     const combined = buildReconciledRecentList(state.myAttentions, {
       clinical,
       session: session || state.session,
@@ -414,7 +410,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.myHitCap = Boolean(state.myHitCap || hitCap);
     state.myPartial = Boolean(state.myPartial || partial);
     state.myStale = false;
-    invalidateDerivedCaches();
+    derived.invalidate();
     emit("header", "list", "detail");
   }
 
@@ -424,7 +420,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
    * @param {unknown[]} rawAppointments
    * @param {{ rangeFromTs?: number, rangeToTs?: number }} [bounds]
    */
-  function mergeLiveScheduledAppointments(rawAppointments, { rangeFromTs = 0, rangeToTs = Infinity } = {}) {
+  function mergeLiveScheduledAppointments(
+    rawAppointments,
+    { rangeFromTs = 0, rangeToTs = Infinity } = {}
+  ) {
     if (state.mode !== "mine" || state.myLoading) return false;
     const merged = buildLiveScheduledMerge(state.myAttentions, rawAppointments, {
       clinical,
@@ -435,7 +434,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     if (!merged) return false;
 
     state.myAttentions = merged;
-    invalidateDerivedCaches();
+    derived.invalidate();
     emit("header", "list", "detail");
     return true;
   }
@@ -451,7 +450,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     );
     state.myAttentions = nextMine;
     if (changed) {
-      invalidateDerivedCaches();
+      derived.invalidate();
       emit("list");
     }
     return openTargets;
@@ -464,19 +463,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   /** Marks the on-screen session cache as not revalidated (persistent list notice). @param {boolean} flag */
   function setMyStale(flag) {
-    const next = Boolean(flag);
-    if (state.myStale === next) return;
-    state.myStale = next;
-    emit("list");
+    update("myStale", Boolean(flag), "list");
   }
 
   function finishLoadMyAttentions() {
     state.myLoading = false;
-    if (state.session?.loggedIn) {
-      emit("list", "detail");
-    } else {
-      emit("list");
-    }
+    emit(...(state.session?.loggedIn ? ["list", "detail"] : ["list"]));
   }
 
   /** @param {StoreAttention | null | undefined} att */
@@ -491,7 +483,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.searchQuery = "";
     resetListFilters();
     state.pinnedId = att.id > 0 ? att.id : null;
-    invalidateDerivedCaches();
+    derived.invalidate();
     emit("header", "split");
   }
 
@@ -504,7 +496,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     state.searchQuery = "";
     resetListFilters();
     state.readerExpanded = false;
-    invalidateDerivedCaches();
+    derived.invalidate();
     emit("header", "list", "detail", "split");
   }
 
@@ -514,52 +506,41 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("list");
   }
 
-  /** @param {{ idUsuario?: number, rawAttentions: any[], hitCap?: boolean, partial?: boolean }} res */
+  /**
+   * @param {{ idUsuario?: number, rawAttentions: unknown[], hitCap?: boolean, partial?: boolean }} res
+   */
   function applyPatientHistoryResult({ idUsuario, rawAttentions, hitCap, partial = false }) {
     if (idUsuario && state.patientContext) {
       state.patientContext = { ...state.patientContext, idUsuario };
     }
-    const rawList = Array.isArray(rawAttentions) ? rawAttentions : [];
-    state.patientRawCount = rawList.length;
+    const plan = buildPatientHistoryPlan({
+      rawAttentions,
+      idUsuario,
+      sessionFnpId: state.session?.fnpId || 0,
+      myAttentions: state.myAttentions,
+      detailCache: state.detailCache,
+      clinical,
+    });
+    state.patientRawCount = plan.rawCount;
     state.patientHitCap = Boolean(hitCap);
     state.patientPartial = Boolean(partial);
 
-    const normalized = rawList
-      .map((raw) => {
-        const att = clinical.normalizeAttention(raw);
-        if (!att) return null;
-        const uid = att.idUsuario || idUsuario || 0;
-        const hydrated = { ...att, idUsuario: uid, docsHydrated: true };
+    for (const entry of plan.fullCacheEntries) {
+      state.fullAttCache.set(entry.id, {
+        fullAttention: entry.fullAttention,
+        idUsuario: entry.idUsuario,
+      });
+    }
+    for (const upd of plan.mineUpdates) {
+      if (upd.kind === "hydrate") attentionActions.applyFullAttention(upd.targetId, upd.raw, upd.uid);
+      else attentionActions.promoteScheduledAttention(upd.targetId, upd.raw, upd.uid);
+    }
 
-        state.fullAttCache.set(hydrated.id, { fullAttention: raw, idUsuario: uid });
-        const inMine = state.myAttentions.find((a) => a.id === hydrated.id);
-        if (inMine && !inMine.docsHydrated) {
-          applyFullAttention(inMine.id, raw, uid);
-        } else if (!inMine) {
-          const schedOpen = state.myAttentions.find((a) =>
-            clinical.matchesScheduledOpenRecord(a, raw, state.session?.fnpId)
-          );
-          if (schedOpen) {
-            promoteScheduledAttention(schedOpen.id, raw, uid);
-          }
-        }
-
-        if (state.detailCache.has(hydrated.id)) {
-          const cached = state.detailCache.get(hydrated.id);
-          if (cached) {
-            return clinical.mergeAttentionDetail(hydrated, cached.detail, cached.idUsuario || 0);
-          }
-        }
-        return hydrated;
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.fechaTs - a.fechaTs);
-
-    state.patientAttentions = normalized;
-    invalidateDerivedCaches();
-    if (normalized.length && !normalized.some((a) => a.id === state.pinnedId)) {
-      state.pinnedId = normalized[0].id;
-    } else if (!normalized.length) {
+    state.patientAttentions = plan.normalized;
+    derived.invalidate();
+    if (plan.normalized.length && !plan.normalized.some((a) => a.id === state.pinnedId)) {
+      state.pinnedId = plan.normalized[0].id;
+    } else if (!plan.normalized.length) {
       state.pinnedId = null;
     }
   }
@@ -574,7 +555,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header", "list", "detail");
   }
 
-  /** @param {any} query @param {{ silent?: boolean }} [opts] */
+  /** @param {unknown} query @param {{ silent?: boolean }} [opts] */
   function setSearchQuery(query, { silent = false } = {}) {
     state.searchQuery = String(query ?? "");
     if (!silent) emit("list", "detail");
@@ -602,46 +583,22 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   /** @param {string} value */
-  function setStatusFilter(value) {
-    update("statusFilter", String(value || ""), "header", "list");
-  }
-
+  const setStatusFilter = (value) => update("statusFilter", String(value || ""), "header", "list");
   /** @param {string} value */
-  function setAttentionTypeFilter(value) {
+  const setAttentionTypeFilter = (value) =>
     update("attentionTypeFilter", String(value || ""), "header", "list");
-  }
-
   /** @param {string} value */
-  function setIcFilter(value) {
-    update("icFilter", String(value || ""), "header", "list");
-  }
-
+  const setIcFilter = (value) => update("icFilter", String(value || ""), "header", "list");
   /** @param {boolean} enabled */
-  function setOpenOnlyFilter(enabled) {
-    update("openOnlyFilter", Boolean(enabled), "header", "list");
-  }
-
-  function toggleOpenOnlyFilter() {
-    setOpenOnlyFilter(!state.openOnlyFilter);
-  }
-
+  const setOpenOnlyFilter = (enabled) => update("openOnlyFilter", Boolean(enabled), "header", "list");
+  const toggleOpenOnlyFilter = () => setOpenOnlyFilter(!state.openOnlyFilter);
   /** @param {boolean} enabled */
-  function setFollowActivePatient(enabled) {
+  const setFollowActivePatient = (enabled) =>
     update("followActivePatient", Boolean(enabled), "header", "prefs");
-  }
-
-  function toggleFollowActivePatient() {
-    setFollowActivePatient(!state.followActivePatient);
-  }
-
+  const toggleFollowActivePatient = () => setFollowActivePatient(!state.followActivePatient);
   /** @param {boolean} enabled */
-  function setPrivacyMode(enabled) {
-    update("privacyMode", Boolean(enabled), "header");
-  }
-
-  function togglePrivacyMode() {
-    setPrivacyMode(!state.privacyMode);
-  }
+  const setPrivacyMode = (enabled) => update("privacyMode", Boolean(enabled), "header");
+  const togglePrivacyMode = () => setPrivacyMode(!state.privacyMode);
 
   function clearClinicalFilters() {
     if (
@@ -664,9 +621,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   /** @param {boolean} expanded */
-  function setReaderExpanded(expanded) {
+  const setReaderExpanded = (expanded) =>
     update("readerExpanded", Boolean(expanded), "header", "detail");
-  }
 
   function toggleReaderExpanded() {
     state.readerExpanded = !state.readerExpanded;
@@ -689,19 +645,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header", "detail");
   }
 
-  function togglePatientHistoryView() {
-    setPatientHistoryView(
-      state.patientHistoryView === "timeline" ? "individual" : "timeline"
-    );
-  }
+  const togglePatientHistoryView = () =>
+    setPatientHistoryView(state.patientHistoryView === "timeline" ? "individual" : "timeline");
 
   function togglePatientHistoryOnlyMine() {
     state.patientHistoryOnlyMine = !state.patientHistoryOnlyMine;
-    if (state.patientHistoryView === "timeline") {
-      emit("header", "list", "detail");
-    } else {
-      emit("header", "list");
-    }
+    emit(...(state.patientHistoryView === "timeline" ? ["header", "list", "detail"] : ["header", "list"]));
   }
 
   /** @param {number | string} days */
@@ -712,18 +661,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /** @param {number | string} ratio @param {{ persist?: boolean }} [opts] */
   function setSplitRatio(ratio, { persist = false } = {}) {
     const clamped = Math.max(0.22, Math.min(0.68, Number(ratio) || 0.36));
-    if (state.mode === "patientHistory") {
-      state.historySplitRatio = clamped;
-    } else {
-      state.splitRatio = clamped;
-    }
-    if (persist) emit("split", "prefs");
-    else emit("split");
+    if (state.mode === "patientHistory") state.historySplitRatio = clamped;
+    else state.splitRatio = clamped;
+    emit(...(persist ? ["split", "prefs"] : ["split"]));
   }
 
-  function commitSplitRatio() {
-    emit("prefs");
-  }
+  const commitSplitRatio = () => emit("prefs");
 
   /** @param {number | null} attId */
   function pinAttention(attId) {
@@ -746,206 +689,69 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     emit("header", "list", "detail");
   }
 
-  /**
-   * Immutably updates resolved userId and/or open-attention state for an encounter.
-   * @param {number} attId
-   * @param {{ idUsuario?: number, estadoAtencion?: number }} [meta]
-   */
-  function patchAttentionMeta(attId, meta = {}) {
-    const existing = findAttentionById(attId);
-    if (!existing) return { updated: null, visualChanged: false };
-    const { updated, changed, visualChanged } = clinical.withAttentionMeta(existing, meta);
-    if (changed) replaceAttention(updated);
-    return { updated, visualChanged };
-  }
-
-  /**
-   * Immutably hydrates an encounter with a full per-patient HistorialAtencion record.
-   * @param {number} attId
-   * @param {any} rawFull
-   * @param {number} [resolvedUid]
-   */
-  function applyFullAttention(attId, rawFull, resolvedUid = 0) {
-    const existing = findAttentionById(attId);
-    if (!existing) return null;
-    const uid = resolvedUid > 0 ? resolvedUid : existing.idUsuario || 0;
-    state.fullAttCache.set(attId, { fullAttention: rawFull, idUsuario: uid });
-    const merged = clinical.mergeFullAttention(existing, rawFull, uid);
-    replaceAttention(merged);
-    return merged;
-  }
-
-  /**
-   * Promotes a scheduled-only `Iniciado` row (`id: -idCita`) into its real Eloísa
-   * `Attention` (`id > 0`) once single-patient history or `FichaClinica/Atencion`
-   * returns the saved open encounter, keeping the pinned selection and re-rendering
-   * the list row with real `data-id` and emitted-document chips (`Rx`, `OA`, `IC`).
-   * @param {number} syntheticId
-   * @param {any} rawFull
-   * @param {number} [resolvedUid]
-   * @param {any} [rawDetail]
-   */
-  function promoteScheduledAttention(syntheticId, rawFull, resolvedUid = 0, rawDetail = null) {
-    const existing = findAttentionById(syntheticId);
-    if (!existing || !existing.isScheduledOnly) return null;
-
-    const promoted = clinical.promoteScheduledAttention(
-      existing,
-      rawFull,
-      resolvedUid,
-      rawDetail
-    );
-    if (!promoted || !(promoted.id > 0)) return null;
-
-    const uid = promoted.idUsuario || resolvedUid || 0;
-    state.fullAttCache.set(promoted.id, { fullAttention: rawFull, idUsuario: uid });
-    if (rawDetail) {
-      state.detailCache.set(promoted.id, { detail: rawDetail, idUsuario: uid });
-    }
-
-    const existingRealIdx = state.myAttentions.findIndex((a) => a.id === promoted.id);
-    if (existingRealIdx !== -1) {
-      // Duplicate guard: a real row with this ID is already present; drop synthetic & merge
-      state.myAttentions = state.myAttentions.filter((a) => a.id !== syntheticId);
-      const merged = applyFullAttention(promoted.id, rawFull, uid) || promoted;
-      if (state.pinnedId === syntheticId) state.pinnedId = merged.id;
-      invalidateDerivedCaches();
-      emit("header", "list", ...(state.pinnedId === merged.id ? ["detail"] : []));
-      return merged;
-    }
-
-    /** @param {any[]} arr */
-    const patchList = (arr) => {
-      const idx = arr.findIndex((/** @type {any} */ a) => a.id === syntheticId);
-      if (idx !== -1) {
-        arr[idx] = promoted;
-        return true;
+  const attentionActions = createStoreAttentionActions({
+    clinical,
+    findAttentionById,
+    findAttentionByIdOrCita: (attId, idCita) =>
+      findAttentionInLists(
+        [getActiveSourceList(), state.myAttentions, state.patientAttentions],
+        attId,
+        idCita
+      ),
+    replaceAttention,
+    cacheFullAttention: (attId, fullAttention, idUsuario) => {
+      state.fullAttCache.set(attId, { fullAttention, idUsuario });
+    },
+    cacheDetail: (attId, detail, idUsuario) => {
+      state.detailCache.set(attId, { detail, idUsuario });
+    },
+    commitPromotedAttention({ syntheticId, promoted, onDuplicateReal }) {
+      const { duplicateReal, nextMine, nextUpcoming } = buildPromotedLists({
+        myAttentions: state.myAttentions,
+        upcomingAttentions: state.upcomingAttentions,
+        syntheticId,
+        promoted,
+      });
+      state.myAttentions = nextMine;
+      state.upcomingAttentions = nextUpcoming;
+      const result = duplicateReal ? onDuplicateReal() || promoted : promoted;
+      if (state.pinnedId === syntheticId) state.pinnedId = result.id;
+      derived.invalidate();
+      emit("header", "list", ...(state.pinnedId === result.id ? ["detail"] : []));
+      return result;
+    },
+    commitSavedAnamnesis({ oldId, idCita, updated }) {
+      /** @param {StoreAttention} a */
+      const match = (a) => a.id === oldId || (idCita > 0 && Number(a.idCita) === Number(idCita));
+      const pMine = patchAttentionInList(state.myAttentions, match, updated);
+      const pPat = patchAttentionInList(state.patientAttentions, match, updated);
+      if (pMine.changed) state.myAttentions = pMine.list;
+      if (pPat.changed) state.patientAttentions = pPat.list;
+      derived.invalidate();
+      if (state.pinnedId === oldId && updated.id !== oldId) state.pinnedId = updated.id;
+      state.detailCache.delete(oldId);
+      state.fullAttCache.delete(oldId);
+      if (updated.id !== oldId) {
+        state.detailCache.delete(updated.id);
+        state.fullAttCache.delete(updated.id);
       }
-      return false;
-    };
-    const changedMine = patchList(state.myAttentions);
-    patchList(state.upcomingAttentions);
-    if (changedMine) {
-      state.myAttentions.sort((a, b) => b.fechaTs - a.fechaTs);
-    }
-    if (state.pinnedId === syntheticId) {
-      state.pinnedId = promoted.id;
-    }
-    invalidateDerivedCaches();
-    emit("header", "list", ...(state.pinnedId === promoted.id ? ["detail"] : []));
-    return promoted;
-  }
-
-  /** @param {number} attId @param {number} [resolvedUid] */
-  function markDocsHydrated(attId, resolvedUid = 0) {
-    const existing = findAttentionById(attId);
-    if (!existing) return null;
-    if (existing.docsHydrated && !(resolvedUid > 0 && !(existing.idUsuario > 0))) {
-      return existing;
-    }
-    const updated = {
-      ...existing,
-      idUsuario: resolvedUid > 0 ? resolvedUid : existing.idUsuario,
-      docsHydrated: true,
-    };
-    replaceAttention(updated);
-    return updated;
-  }
-
-  /** @param {number} attId @param {{ detail?: any, fullAttention?: any, idUsuario?: number }} res */
-  function applyDetailResponse(attId, { detail, fullAttention, idUsuario = 0 }) {
-    const current = findAttentionById(attId);
-    if (!current) return null;
-    const resolvedUid = idUsuario || current.idUsuario || 0;
-    let merged = current;
-
-    if (fullAttention) {
-      merged = applyFullAttention(current.id, fullAttention, resolvedUid) || current;
-    } else if (!current.docsHydrated) {
-      merged = markDocsHydrated(current.id, resolvedUid) || current;
-    }
-
-    if (detail) {
-      state.detailCache.set(current.id, { detail, idUsuario: resolvedUid });
-      merged = clinical.mergeAttentionDetail(merged, detail, resolvedUid);
-    } else {
-      merged = { ...merged, detailLoaded: true, detailLoading: false, detailError: "" };
-    }
-
-    replaceAttention(merged);
-    return merged;
-  }
-
-  /** @param {number} attId @param {{ loading?: boolean, error?: string }} nextState */
-  function setDetailLoadingState(attId, { loading, error = "" }) {
-    const existing = findAttentionById(attId);
-    if (!existing) return null;
-    const updated = {
-      ...existing,
-      detailLoading: Boolean(loading),
-      detailError: error,
-    };
-    replaceAttention(updated);
-    return updated;
-  }
-
-  /**
-   * Synchronizes freshly saved Anamnesis prose back into local store lists and invalidates
-   * stale detail/full caches so the clinical viewer reflects the saved Eloísa state instantly.
-   * @param {{ attId?: number, idCita?: number, motivo?: string, historia?: string }} [saved]
-   */
-  function applySavedAnamnesis({ attId = 0, idCita = 0, motivo = "", historia = "" } = {}) {
-    let existing = attId > 0 ? findAttentionById(attId) : null;
-    if (!existing && idCita > 0) {
-      existing =
-        getActiveSourceList().find((a) => Number(a.idCita) === Number(idCita)) ||
-        state.myAttentions.find((a) => Number(a.idCita) === Number(idCita)) ||
-        state.patientAttentions.find((a) => Number(a.idCita) === Number(idCita)) ||
-        null;
-    }
-    if (!existing) return null;
-
-    const updated = clinical.withSavedAnamnesis(existing, { attId, motivo, historia });
-    const nextId = updated.id;
-
-    /** @param {any[]} arr */
-    const patchList = (arr) => {
-      const idx = arr.findIndex(
-        (/** @type {any} */ a) => a.id === existing.id || (idCita > 0 && Number(a.idCita) === Number(idCita))
-      );
-      if (idx !== -1) arr[idx] = updated;
-    };
-    patchList(state.myAttentions);
-    patchList(state.patientAttentions);
-    invalidateDerivedCaches();
-
-    if (state.pinnedId === existing.id && nextId !== existing.id) {
-      state.pinnedId = nextId;
-    }
-    state.detailCache.delete(existing.id);
-    state.fullAttCache.delete(existing.id);
-    if (nextId !== existing.id) {
-      state.detailCache.delete(nextId);
-      state.fullAttCache.delete(nextId);
-    }
-
-    emit("list", "detail");
-    return updated;
-  }
+      emit("list", "detail");
+    },
+  });
 
   /** @param {number} days @param {Date} [now] */
-  function computeDateRange(days, now = new Date()) {
-    return computeStoreDateRange(days, clinical, now);
-  }
+  const computeDateRange = (days, now = new Date()) => computeStoreDateRange(days, clinical, now);
 
-  /** @param {any} prefs */
+  /** @param {unknown} prefs */
   function applyPreferences(prefs) {
     Object.assign(state, sanitizePreferences(prefs));
   }
 
-  /** @param {any} theme */
+  /** @param {string} theme */
   function setTheme(theme) {
-    if (THEMES.includes(theme)) update("theme", theme, "header", "prefs");
+    if (THEMES.some((t) => t === theme)) {
+      update("theme", /** @type {typeof state.theme} */ (theme), "header", "prefs");
+    }
   }
 
   function cycleTheme() {
@@ -954,9 +760,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return state.theme;
   }
 
-  /** @param {any} density */
+  /** @param {string} density */
   function setDensity(density) {
-    if (DENSITIES.includes(density)) update("density", density, "header", "prefs");
+    if (DENSITIES.some((d) => d === density)) {
+      update("density", /** @type {typeof state.density} */ (density), "header", "prefs");
+    }
   }
 
   function toggleDensity() {
@@ -965,90 +773,36 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return state.density;
   }
 
-  function serializePreferences() {
-    return pickPreferences(state);
-  }
+  const serializePreferences = () => pickPreferences(state);
 
   return {
-    state,
-    myGate,
-    patientGate,
-    subscribe,
-    clearClinicalMemory,
-    getActiveSourceList,
-    canShowUpcoming,
-    setUpcomingPrompt,
-    beginLoadUpcoming,
-    failLoadUpcoming,
-    applyUpcomingAppointments,
-    clearUpcoming,
-    getVisibleAttentions,
-    getFilterFacets,
-    getDisplayedAttentionId,
-    findAttentionById,
-    replaceAttention,
-    applyCachedDataToAttention,
-    setSession,
-    resetForLoggedOut,
-    setActivePatient,
-    dismissActivePatient,
-    beginLoadMyAttentions,
-    setCustomDateInputs,
-    applyMyAttentionsResult,
-    applyCachedMyAttentions,
-    mergeRecentMyAttentionsResult,
-    mergeLiveScheduledAppointments,
-    resetHydrationForOpenAttentions,
-    setMyError,
-    setMyStale,
-    finishLoadMyAttentions,
-    enterPatientHistory,
-    exitPatientHistory,
-    beginLoadPatientHistory,
-    applyPatientHistoryResult,
-    setPatientError,
-    finishLoadPatientHistory,
-    setSearchQuery,
-    setDatePreset,
-    setCustomDateRange,
-    setViewMode,
-    setStatusFilter,
-    setAttentionTypeFilter,
-    setIcFilter,
-    setOpenOnlyFilter,
-    toggleOpenOnlyFilter,
-    setFollowActivePatient,
-    toggleFollowActivePatient,
-    setPrivacyMode,
-    togglePrivacyMode,
-    setTheme,
-    cycleTheme,
-    setDensity,
-    toggleDensity,
-    clearClinicalFilters,
-    togglePatientGroup,
-    setReaderExpanded,
-    toggleReaderExpanded,
-    toggleTimelineOnlyMedical,
+    // Core state, gates & subscriptions
+    state, myGate, patientGate, subscribe, clearClinicalMemory, computeDateRange,
+    // Selectors & record lookup
+    getActiveSourceList, canShowUpcoming, getVisibleAttentions, getFilterFacets,
+    getDisplayedAttentionId, findAttentionById, replaceAttention, applyCachedDataToAttention,
     getActiveSplitRatio,
-    setPatientHistoryView,
-    togglePatientHistoryView,
-    togglePatientHistoryOnlyMine,
-    setPatientHistoryRange,
-    setSplitRatio,
-    commitSplitRatio,
-    pinAttention,
-    expandAttention,
-    selectFromTimeline,
-    patchAttentionMeta,
-    applyFullAttention,
-    promoteScheduledAttention,
-    markDocsHydrated,
-    applyDetailResponse,
-    setDetailLoadingState,
-    applySavedAnamnesis,
-    computeDateRange,
-    applyPreferences,
-    serializePreferences,
+    // Upcoming future agenda
+    setUpcomingPrompt, beginLoadUpcoming, failLoadUpcoming, applyUpcomingAppointments, clearUpcoming,
+    // Session & active patient
+    setSession, resetForLoggedOut, setActivePatient, dismissActivePatient,
+    // My attentions lifecycle
+    beginLoadMyAttentions, setCustomDateInputs, applyMyAttentionsResult, applyCachedMyAttentions,
+    mergeRecentMyAttentionsResult, mergeLiveScheduledAppointments, resetHydrationForOpenAttentions,
+    setMyError, setMyStale, finishLoadMyAttentions,
+    // Patient full history lifecycle
+    enterPatientHistory, exitPatientHistory, beginLoadPatientHistory, applyPatientHistoryResult,
+    setPatientError, finishLoadPatientHistory, setPatientHistoryView, togglePatientHistoryView,
+    togglePatientHistoryOnlyMine, setPatientHistoryRange, toggleTimelineOnlyMedical,
+    // Filters, view mode & selection
+    setSearchQuery, setDatePreset, setCustomDateRange, setViewMode,
+    setStatusFilter, setAttentionTypeFilter, setIcFilter, setOpenOnlyFilter, toggleOpenOnlyFilter,
+    clearClinicalFilters, togglePatientGroup, pinAttention, expandAttention, selectFromTimeline,
+    setReaderExpanded, toggleReaderExpanded, setSplitRatio, commitSplitRatio,
+    // Preferences & theme
+    setFollowActivePatient, toggleFollowActivePatient, setPrivacyMode, togglePrivacyMode,
+    setTheme, cycleTheme, setDensity, toggleDensity, applyPreferences, serializePreferences,
+    // Single-encounter hydration, promotion, detail & saved anamnesis
+    ...attentionActions,
   };
 }
