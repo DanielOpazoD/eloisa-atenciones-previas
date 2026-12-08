@@ -32,7 +32,7 @@ export function cleanDocLabel(doc, fallback = "Documento") {
  * @param {any[]} group
  * @param {string} [fallback]
  */
-export function buildDisambiguatedLabels(group, fallback = "Documento") {
+function buildDisambiguatedLabels(group, fallback = "Documento") {
   const baseLabels = (Array.isArray(group) ? group : []).map((doc) =>
     cleanDocLabel(doc, fallback)
   );

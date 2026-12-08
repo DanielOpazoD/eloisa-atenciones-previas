@@ -3,7 +3,7 @@
  * Strictly XSS-safe (createElement/textContent only — zero innerHTML/document.write),
  * zero direct extension API calls (storage & assets injected), zero direct store mutations.
  */
-import { el, createFocusRestorer } from "./dom.js";
+import { el, createModalShell } from "./dom.js";
 import {
   buildOrderPatientCard,
   buildOrderModalTopbar,
@@ -71,8 +71,7 @@ export function createLabOrderModal({
   readSigningImageImpl = undefined,
   showToast = () => {},
 }) {
-  const focusRestorer = createFocusRestorer();
-  let openState = false;
+  const shell = createModalShell(modalEl);
   let openSeq = 0;
   /** @type {(OrderPatientDraft & Record<string, unknown>) | null} */
   let draft = null;
@@ -98,13 +97,9 @@ export function createLabOrderModal({
   /** @type {Partial<LabOrderRefs>} */
   let refs = {};
 
-  function isOpen() {
-    return openState && !modalEl.classList.contains("hidden");
-  }
+  const isOpen = shell.isOpen;
 
   function close() {
-    const wasOpen = openState;
-    openState = false;
     refs.signingPanel?.destroy?.();
     draft = null;
     selectedKeys = new Set();
@@ -112,10 +107,8 @@ export function createLabOrderModal({
     searchQuery = "";
     feedbackText = "";
     feedbackIsError = false;
-    modalEl.classList.add("hidden");
-    modalEl.replaceChildren();
     refs = {};
-    if (wasOpen) focusRestorer.restore();
+    shell.hide();
   }
 
   function renderLabFirmaPreview() {
@@ -166,7 +159,7 @@ export function createLabOrderModal({
   }
 
   function updateSummaryAndCounts() {
-    if (!openState || !refs.printBtn) return;
+    if (!isOpen() || !refs.printBtn) return;
 
     const count = getSelectedCount();
     if (refs.countBadge) {
@@ -756,7 +749,7 @@ export function createLabOrderModal({
    * @param {SanitizedSession | null} [session]
    */
   async function open(att, session = null) {
-    if (!openState) focusRestorer.capture();
+    shell.show();
     const seq = ++openSeq;
     const nextDraft = /** @type {OrderPatientDraft & Record<string, unknown>} */ (
       clinical.buildOrderPatientDraft(att, session)
@@ -777,10 +770,8 @@ export function createLabOrderModal({
     selectedGroupKey = "";
     feedbackText = "";
     feedbackIsError = false;
-    openState = true;
 
     buildModalDom();
-    modalEl.classList.remove("hidden");
     renderGroupsSelect();
     renderSelectedChips();
     applySearchFilter();
@@ -796,7 +787,7 @@ export function createLabOrderModal({
         .then(() => loadPatientProfile(att))
         .then((profile) => {
           if (
-            !openState ||
+            !isOpen() ||
             seq !== openSeq ||
             !profile ||
             previsionTouched ||
@@ -824,7 +815,7 @@ export function createLabOrderModal({
 
     try {
       const stored = await loadStoredGroups();
-      if (!openState || seq !== openSeq) return;
+      if (!isOpen() || seq !== openSeq) return;
       savedGroups = clinical.normalizeLabGroups(stored);
       renderGroupsSelect();
     } catch {

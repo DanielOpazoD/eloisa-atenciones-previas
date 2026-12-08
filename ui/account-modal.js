@@ -6,7 +6,7 @@
  * Strictly XSS-safe (`el`, `textContent`); zero direct extension API calls. The
  * password and the passphrase are read from the inputs once and never kept here.
  */
-import { el, createFocusRestorer } from "./dom.js";
+import { el, createModalShell } from "./dom.js";
 import { FIREBASE_ORIGIN_PATTERNS } from "../lib/clinical/firebase.js";
 import { ACCOUNT_MIN_PASSPHRASE_LENGTH } from "./account-crypto.js";
 
@@ -53,8 +53,7 @@ export function describeAccountSync(status) {
  * }} deps
  */
 export function createAccountModal({ modalEl, account, itemLabels, requestHostPermissions, showToast = () => {} }) {
-  const focusRestorer = createFocusRestorer();
-  let openFlag = false;
+  const shell = createModalShell(modalEl);
   let busy = false;
   /** Shown while an action waits on the clinician elsewhere (the Google tab). */
   let busyNote = "";
@@ -63,23 +62,17 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
   /** @type {(() => void) | null} */
   let unsubscribe = null;
 
-  const isOpen = () => openFlag && Boolean(modalEl && !modalEl.classList.contains("hidden"));
+  const isOpen = shell.isOpen;
 
   function close() {
-    const wasOpen = openFlag;
-    openFlag = false;
     busy = false;
     busyNote = "";
     message = "";
     editingConfig = false;
     if (unsubscribe) unsubscribe();
     unsubscribe = null;
-    if (modalEl) {
-      modalEl.classList.add("hidden");
-      // Removing the nodes also discards anything typed in the secret inputs.
-      modalEl.replaceChildren();
-    }
-    if (wasOpen) focusRestorer.restore();
+    // Removing the nodes also discards anything typed in the secret inputs.
+    shell.hide();
   }
 
   /** @param {string} name @returns {string} */
@@ -115,7 +108,7 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
     } catch {
       res = { ok: false, error: "Ocurrió un error inesperado." };
     }
-    if (!openFlag) return;
+    if (!isOpen()) return;
     busy = false;
     busyNote = "";
     message = res && !res.ok ? res.error || "No se pudo completar." : "";
@@ -376,7 +369,7 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
   let lastPhase = "";
 
   function render() {
-    if (!openFlag || !modalEl) return;
+    if (!isOpen() || !modalEl) return;
     const status = account.getStatus();
     lastPhase = `${status.phase}|${status.vaultExists}|${editingConfig}`;
     const bar = el("div", { className: "order-modal-bar" }, [
@@ -405,17 +398,15 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
    * @param {import("./account.js").AccountStatus} status
    */
   function onStatus(status) {
-    if (!openFlag || busy) return;
+    if (!isOpen() || busy) return;
     const phaseKey = `${status.phase}|${status.vaultExists}|${editingConfig}`;
     if (status.phase === "ready" || phaseKey !== lastPhase) render();
   }
 
   function open() {
     if (!modalEl) return;
-    focusRestorer.capture();
-    openFlag = true;
+    shell.show();
     message = "";
-    modalEl.classList.remove("hidden");
     unsubscribe = account.subscribe(onStatus);
     render();
     if (account.getStatus().phase === "locked") account.refreshVaultState();

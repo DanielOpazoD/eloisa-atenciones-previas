@@ -14,7 +14,7 @@ import { AI_SOURCES_STORAGE_KEY } from "../lib/clinical/ai-sources.js";
 import { CLINICAL_SNIPPETS_STORAGE_KEY } from "../lib/clinical/snippets.js";
 
 export const VIEW_PREFS_ITEM_ID = "view-prefs";
-export const SIGNING_ITEM_ID = "signing-profile";
+const SIGNING_ITEM_ID = "signing-profile";
 
 const ASSET_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 const IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;

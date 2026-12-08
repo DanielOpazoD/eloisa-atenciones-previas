@@ -7,7 +7,7 @@
  * direct store mutations. Optional sources (SYSLAB, Exalab, MMRAD) are fail-closed:
  * when one is not ready the dialog says why and the PDF is generated without it.
  */
-import { el, createFocusRestorer } from "./dom.js";
+import { el, createModalShell } from "./dom.js";
 import { fetchFullPatientHistory } from "./patient-history-fetch.js";
 import { toAttachmentViewerDocs } from "./export-actions.js";
 import { describeSyslabOrder } from "./syslab-pdf-menu.js";
@@ -233,8 +233,7 @@ export function createRecordExportModal({
   clinicalSources,
   onSessionLost = () => {},
 }) {
-  const focusRestorer = createFocusRestorer();
-  let openFlag = false;
+  const shell = createModalShell(modalEl);
   /** @type {Attention | null} */
   let currentAtt = null;
   /** @type {SanitizedSession | null} */
@@ -248,21 +247,13 @@ export function createRecordExportModal({
   /** @type {Record<string, SourceAccessStatus | null>} */
   let availability = { syslab: null, exalab: null, mmrad: null };
 
-  function isOpen() {
-    return openFlag && Boolean(modalEl && !modalEl.classList.contains("hidden"));
-  }
+  const isOpen = shell.isOpen;
 
   function close() {
-    const wasOpen = openFlag;
-    openFlag = false;
     openToken += 1;
     currentAtt = null;
     currentSession = null;
-    if (modalEl) {
-      modalEl.classList.add("hidden");
-      modalEl.replaceChildren();
-    }
-    if (wasOpen) focusRestorer.restore();
+    shell.hide();
   }
 
   /** @param {RecordExportSourceDef} source */
@@ -281,7 +272,7 @@ export function createRecordExportModal({
   }
 
   function render() {
-    if (!openFlag || !modalEl || !currentAtt) return;
+    if (!isOpen() || !modalEl || !currentAtt) return;
     const att = currentAtt;
     const chosen = activeSelection();
 
@@ -390,7 +381,7 @@ export function createRecordExportModal({
         .then(check)
         .catch(() => null)
         .then((status) => {
-          if (token !== openToken || !openFlag) return;
+          if (token !== openToken || !isOpen()) return;
           availability = { ...availability, [key]: status || { ok: false, reason: fallback } };
           render();
         });
@@ -405,13 +396,11 @@ export function createRecordExportModal({
   /** @param {Attention | null | undefined} att @param {SanitizedSession | null} [session] */
   function open(att, session = null) {
     if (!modalEl || !att) return;
-    focusRestorer.capture();
-    openFlag = true;
+    shell.show();
     openToken += 1;
     currentAtt = att;
     currentSession = session;
     availability = { syslab: null, exalab: null, mmrad: null };
-    modalEl.classList.remove("hidden");
     render();
     probeExternalSources(openToken);
   }

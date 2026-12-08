@@ -6,7 +6,7 @@
 /** @import { Attention } from "../lib/clinical/types.js" */
 
 /** 16 years: the widest window Eloísa answers in one history request. */
-export const FULL_HISTORY_DAYS = 5840;
+const FULL_HISTORY_DAYS = 5840;
 
 /**
  * @param {{

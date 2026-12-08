@@ -389,3 +389,34 @@ export function createFocusRestorer() {
 
   return { capture, restore, clear };
 }
+
+/**
+ * Shared modal visibility + focus-restoration shell (`isOpen`, `show`, `hide`).
+ * Keeps focus capture/restore and DOM cleanup consistent across Side Panel modals.
+ * @param {HTMLElement | null | undefined} modalEl
+ * @param {{ clearOnClose?: boolean }} [opts]
+ */
+export function createModalShell(modalEl, { clearOnClose = true } = {}) {
+  const focus = createFocusRestorer();
+  let open = false;
+
+  return {
+    isOpen: () => open && Boolean(modalEl && !modalEl.classList.contains("hidden")),
+    show() {
+      if (!open) focus.capture();
+      open = true;
+      modalEl?.classList.remove("hidden");
+    },
+    hide() {
+      const wasOpen = open;
+      open = false;
+      if (modalEl) {
+        modalEl.classList.add("hidden");
+        if (clearOnClose && typeof modalEl.replaceChildren === "function") {
+          modalEl.replaceChildren();
+        }
+      }
+      if (wasOpen) focus.restore();
+    },
+  };
+}

@@ -12,11 +12,11 @@
  *  - Zero extension API calls; unit-testable in Node 22 with native Web Crypto.
  */
 
-export const ACCOUNT_KDF_ITERATIONS = 310_000;
-export const ACCOUNT_MIN_ITERATIONS = 100_000;
-export const ACCOUNT_MAX_ITERATIONS = 2_000_000;
+const ACCOUNT_KDF_ITERATIONS = 310_000;
+const ACCOUNT_MIN_ITERATIONS = 100_000;
+const ACCOUNT_MAX_ITERATIONS = 2_000_000;
 export const ACCOUNT_MIN_PASSPHRASE_LENGTH = 8;
-export const ACCOUNT_KEY_DB_NAME = "eloisa-account-keys";
+const ACCOUNT_KEY_DB_NAME = "eloisa-account-keys";
 
 const AAD_PREFIX = "eloisa-ap-account-v1";
 const CHECK_DOC_ID = "key-check";
@@ -38,7 +38,7 @@ const KEY_STORE = "keys";
 const utf8 = (text) => new TextEncoder().encode(String(text));
 
 /** @param {Uint8Array} bytes */
-export function bytesToBase64(bytes) {
+function bytesToBase64(bytes) {
   let binary = "";
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
@@ -48,7 +48,7 @@ export function bytesToBase64(bytes) {
 }
 
 /** @param {string} text @returns {Uint8Array | null} */
-export function base64ToBytes(text) {
+function base64ToBytes(text) {
   if (typeof text !== "string" || !text || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return null;
   try {
     const binary = atob(text);
