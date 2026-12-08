@@ -1,9 +1,16 @@
 import { formatInputDate, formatRut } from "../lib/clinical/formatters.js";
+import {
+  DEFAULT_EXALAB_BRIDGE_BASE_URL,
+  EXALAB_BRIDGE_MIN_TOKEN_LENGTH,
+  validateExalabBridgeToken,
+} from "../lib/clinical/exalab-bridge.js";
 import { createFocusRestorer, el } from "./dom.js";
 import { PDF_BUNDLE_MAX_DOCS } from "./pdf-bundle.js";
 import {
   EXALAB_HOME_URL,
+  EXALAB_ORIGIN_PATTERN,
   checkExalabSession,
+  exalabErrorCode,
   exalabErrorMessage,
   exalabRut,
   fetchExalabPdf,
@@ -11,36 +18,65 @@ import {
   validExalabDate,
 } from "./exalab-client.js";
 
+/**
+ * @param {{
+ *   modalEl: HTMLElement,
+ *   requestPermission: (originPattern?: string) => Promise<boolean>,
+ *   openExternalUrl: (url: string) => void,
+ *   openPdfBytes: (report: { bytes: Uint8Array, title: string, fileName: string }) => void,
+ *   openMergedPdf?: ((opts: Record<string, unknown>) => unknown) | null,
+ *   client?: {
+ *     checkExalabSession?: () => Promise<void>,
+ *     searchExalab?: (opts: { rut: string, from: string, to: string, signal: AbortSignal }) => Promise<Array<{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }>>,
+ *     fetchExalabPdf?: (opts: { exam: { id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }, rut: string, signal: AbortSignal }) => Promise<Uint8Array>,
+ *     exalabErrorCode?: (error: unknown) => string,
+ *   } | null,
+ *   configStore?: ReturnType<typeof import("./exalab-config-store.js").createExalabConfigStore> | null,
+ *   onConfigChanged?: (() => void) | null,
+ *   showToast?: ((msg: string) => void) | null,
+ * }} deps
+ */
 export function createExalabModal({
   modalEl,
   requestPermission,
   openExternalUrl,
   openPdfBytes,
-  openMergedPdf = /** @type {((opts: any) => any) | null} */ (null),
+  openMergedPdf = null,
   client = null,
+  configStore = null,
+  onConfigChanged = null,
+  showToast = null,
 }) {
   const exalabClient = {
     checkExalabSession,
     searchExalab,
     fetchExalabPdf,
+    exalabErrorCode,
     ...(client || {}),
   };
   const focus = createFocusRestorer();
-  const closeButton = modalEl.querySelector("button[data-exalab-close]");
-  const portalButton = modalEl.querySelector("button[data-exalab-portal]");
-  const checkButton = modalEl.querySelector("button[data-exalab-check]");
-  const bundleButton = modalEl.querySelector("button[data-exalab-bundle]");
-  const bundleLabel = modalEl.querySelector("[data-exalab-bundle-label]");
-  const patientLabel = modalEl.querySelector("[data-exalab-patient]");
-  const form = modalEl.querySelector("form");
-  const fromInput = form.querySelector("input[name=from]");
-  const toInput = form.querySelector("input[name=to]");
-  const submit = form.querySelector("button[type=submit]");
-  const status = modalEl.querySelector("[role=status]");
-  const results = modalEl.querySelector("ul");
+  const closeButton = /** @type {HTMLButtonElement} */ (modalEl.querySelector("button[data-exalab-close]"));
+  const portalButton = /** @type {HTMLButtonElement} */ (modalEl.querySelector("button[data-exalab-portal]"));
+  const checkButton = /** @type {HTMLButtonElement} */ (modalEl.querySelector("button[data-exalab-check]"));
+  const configToggleButton = /** @type {HTMLButtonElement | null} */ (modalEl.querySelector("button[data-exalab-config-toggle]"));
+  const configToggleLabel = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-config-label]"));
+  const configHost = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-config-host]"));
+  const bundleButton = /** @type {HTMLButtonElement | null} */ (modalEl.querySelector("button[data-exalab-bundle]"));
+  const bundleLabel = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-bundle-label]"));
+  const patientLabel = /** @type {HTMLElement} */ (modalEl.querySelector("[data-exalab-patient]"));
+  const form = /** @type {HTMLFormElement} */ (modalEl.querySelector("form"));
+  const fromInput = /** @type {HTMLInputElement} */ (form.querySelector("input[name=from]"));
+  const toInput = /** @type {HTMLInputElement} */ (form.querySelector("input[name=to]"));
+  const submit = /** @type {HTMLButtonElement} */ (form.querySelector("button[type=submit]"));
+  const status = /** @type {HTMLElement} */ (modalEl.querySelector("[role=status]"));
+  const results = /** @type {HTMLUListElement} */ (modalEl.querySelector("ul"));
   /** @type {{ id: unknown, rut: string, lifetime: AbortController } | null} */
   let selection = null;
   let busy = false;
+  let configExpanded = false;
+  let configHealthMsg = "";
+  /** @type {"info" | "ok" | "error"} */
+  let configHealthTone = "info";
   /** @type {any[]} */
   let listedFolios = [];
 
@@ -49,12 +85,245 @@ export function createExalabModal({
     status.classList.toggle("exalab-error", isError);
     status.textContent = text;
   };
+  const activeMode = () => (configStore ? configStore.getMode() : "direct");
+  const activeOriginPattern = () =>
+    configStore ? configStore.getActiveOriginPattern() : EXALAB_ORIGIN_PATTERN;
+
+  function renderConfigDrawer() {
+    if (configToggleButton) {
+      const hasConfig = Boolean(configStore);
+      configToggleButton.classList.toggle("hidden", !hasConfig);
+      configToggleButton.classList.toggle("is-bridge-active", hasConfig && activeMode() === "bridge");
+      configToggleButton.setAttribute("aria-expanded", String(Boolean(hasConfig && configExpanded)));
+      configToggleButton.disabled = busy;
+      if (configToggleLabel) {
+        configToggleLabel.textContent = activeMode() === "bridge" ? "Puente Mac mini" : "Conexión";
+      }
+    }
+    if (!configHost) return;
+    if (!configStore || !configExpanded) {
+      configHost.classList.add("hidden");
+      configHost.replaceChildren();
+      return;
+    }
+
+    const snap = configStore.getSnapshot();
+    const isBridge = snap.mode === "bridge";
+    const tokLen = String(snap.tokenValue || "").trim().length;
+    const tokValid = validateExalabBridgeToken(snap.tokenValue).ok;
+    const looksDuplicated = tokLen > 100;
+
+    const modeSelect = /** @type {HTMLSelectElement} */ (
+      el(
+        "select",
+        {
+          className: "syslab-select",
+          dataset: { exalabInput: "mode" },
+          onChange: (/** @type {Event} */ e) => {
+            const target = /** @type {HTMLSelectElement} */ (e.target);
+            configStore.setMode(target.value === "bridge" ? "bridge" : "direct");
+            configHealthMsg = "";
+            renderConfigDrawer();
+          },
+        },
+        [
+          el("option", { value: "direct", text: "Chrome local (ClaveÚnica en este equipo)" }),
+          el("option", { value: "bridge", text: "Puente Mac mini (Bearer Token)" }),
+        ]
+      )
+    );
+    modeSelect.value = snap.mode;
+
+    const badgeText = !isBridge
+      ? "Chrome local"
+      : !tokValid
+        ? "Sin token"
+        : looksDuplicated
+          ? `${tokLen} car. · ¿duplicado?`
+          : `${tokLen} car. · OK`;
+    const badgeClass = !isBridge
+      ? "badge-teal"
+      : !tokValid || looksDuplicated
+        ? "badge-amber"
+        : "badge-teal";
+
+    const children = [
+      el("div", { className: "syslab-config-head" }, [
+        el("span", { className: "syslab-config-title", text: "Conexión Exalab SSMO" }),
+        el("span", { className: `badge ${badgeClass}`, text: badgeText }),
+      ]),
+      el("label", { className: "syslab-field" }, [
+        el("span", { className: "syslab-field-label", text: "Modo de conexión" }),
+        modeSelect,
+      ]),
+    ];
+
+    if (!isBridge) {
+      children.push(
+        el("p", {
+          className: "syslab-config-note",
+          text: "Usa la sesión activa con ClaveÚnica en una pestaña de este perfil de Chrome.",
+        }),
+        el("div", { className: "syslab-config-actions" }, [
+          el("button", {
+            className: "primary-sm-btn",
+            type: "button",
+            disabled: busy,
+            dataset: { exalabAction: "save-config" },
+            text: "Usar Chrome local",
+            onClick: () => void handleSaveAndCheckConfig(),
+          }),
+        ])
+      );
+    } else {
+      const tokenInput = /** @type {HTMLInputElement} */ (
+        el("input", {
+          className: "syslab-input",
+          type: "password",
+          placeholder: `Pega EXALAB_EXTENSION_TOKEN (≥ ${EXALAB_BRIDGE_MIN_TOKEN_LENGTH} caracteres)`,
+          autocomplete: "off",
+          spellcheck: "false",
+          dataset: { exalabInput: "token" },
+          value: snap.tokenValue,
+          onInput: (/** @type {Event} */ e) => {
+            const target = /** @type {HTMLInputElement} */ (e.target);
+            configStore.setTokenValue(target.value);
+          },
+        })
+      );
+      tokenInput.value = snap.tokenValue;
+
+      const storageSelect = /** @type {HTMLSelectElement} */ (
+        el(
+          "select",
+          {
+            className: "syslab-select",
+            dataset: { exalabInput: "storage-mode" },
+            onChange: (/** @type {Event} */ e) => {
+              const target = /** @type {HTMLSelectElement} */ (e.target);
+              configStore.setStorageMode(target.value === "local" ? "local" : "session");
+            },
+          },
+          [
+            el("option", { value: "session", text: "Solo RAM de sesión (recomendado)" }),
+            el("option", { value: "local", text: "Guardar en este navegador (local)" }),
+          ]
+        )
+      );
+      storageSelect.value = snap.storageMode;
+
+      const urlInput = /** @type {HTMLInputElement} */ (
+        el("input", {
+          className: "syslab-input",
+          type: "url",
+          placeholder: DEFAULT_EXALAB_BRIDGE_BASE_URL,
+          autocomplete: "off",
+          spellcheck: "false",
+          dataset: { exalabInput: "base-url" },
+          value: snap.baseUrl,
+          onInput: (/** @type {Event} */ e) => {
+            const target = /** @type {HTMLInputElement} */ (e.target);
+            configStore.setBaseUrl(target.value);
+          },
+        })
+      );
+      urlInput.value = snap.baseUrl;
+
+      const hostLabel = String(snap.baseUrl || DEFAULT_EXALAB_BRIDGE_BASE_URL).replace(/^https?:\/\//i, "");
+      children.push(
+        el("p", {
+          className: "syslab-config-note",
+          text: "La sesión con ClaveÚnica se mantiene en tu Mac mini (uso personal). El token nunca se sincroniza ni se guarda en código.",
+        }),
+        el("label", { className: "syslab-field" }, [
+          el("span", { className: "syslab-field-label", text: "Token Bearer (EXALAB_EXTENSION_TOKEN)" }),
+          tokenInput,
+        ]),
+        el("label", { className: "syslab-field" }, [
+          el("span", { className: "syslab-field-label", text: "Persistencia del token" }),
+          storageSelect,
+        ]),
+        el(
+          "details",
+          {
+            className: "syslab-adv-details",
+            open: snap.baseUrl !== DEFAULT_EXALAB_BRIDGE_BASE_URL ? true : undefined,
+          },
+          [
+            el("summary", {
+              className: "syslab-adv-summary",
+              text: `Avanzado · ${hostLabel}`,
+            }),
+            el("label", { className: "syslab-field", style: "margin-top:6px" }, [
+              el("span", { className: "syslab-field-label" }, [
+                "URL del puente",
+                snap.baseUrl !== DEFAULT_EXALAB_BRIDGE_BASE_URL &&
+                  el("button", {
+                    className: "syslab-link-btn",
+                    type: "button",
+                    text: "Restaurar predeterminada",
+                    onClick: () => {
+                      configStore.restoreDefaultUrl();
+                      renderConfigDrawer();
+                    },
+                  }),
+              ]),
+              urlInput,
+            ]),
+          ]
+        ),
+        el("div", { className: "syslab-config-actions" }, [
+          el("button", {
+            className: "primary-sm-btn",
+            type: "button",
+            disabled: busy,
+            dataset: { exalabAction: "save-config" },
+            text: "Guardar y comprobar",
+            onClick: () => void handleSaveAndCheckConfig(),
+          }),
+          el("button", {
+            className: "chip-btn",
+            type: "button",
+            disabled: busy,
+            dataset: { exalabAction: "test-health" },
+            text: busy ? "Probando…" : "Probar /health",
+            onClick: () => void handleTestBridgeHealth(),
+          }),
+          snap.tokenValue &&
+            el("button", {
+              className: "chip-btn",
+              type: "button",
+              disabled: busy,
+              dataset: { exalabAction: "clear-token" },
+              text: "Borrar token",
+              onClick: () => void handleClearToken(),
+            }),
+        ])
+      );
+    }
+
+    if (configHealthMsg) {
+      children.push(
+        el("div", {
+          className: `syslab-health-status is-${configHealthTone}`,
+          dataset: { exalabHealthTone: configHealthTone },
+          text: configHealthMsg,
+        })
+      );
+    }
+
+    configHost.classList.remove("hidden");
+    configHost.replaceChildren(
+      el("section", { className: "syslab-config-card", dataset: { exalabConfig: "1" } }, children)
+    );
+  }
 
   function syncControls() {
     fromInput.disabled = busy;
     toInput.disabled = busy;
     submit.disabled = busy || !selection?.rut;
     checkButton.disabled = busy;
+    if (configToggleButton) configToggleButton.disabled = busy;
     if (bundleButton) {
       const joinable = typeof openMergedPdf === "function" && listedFolios.length >= 2;
       bundleButton.classList.toggle("hidden", !joinable);
@@ -66,6 +335,7 @@ export function createExalabModal({
     for (const button of results.querySelectorAll("button")) {
       button.setAttribute("aria-disabled", String(busy));
     }
+    renderConfigDrawer();
   }
 
   function close() {
@@ -73,6 +343,8 @@ export function createExalabModal({
     selection.lifetime.abort();
     selection = null;
     busy = false;
+    configExpanded = false;
+    configHealthMsg = "";
     modalEl.classList.add("hidden");
     patientLabel.textContent = "";
     results.replaceChildren();
@@ -88,7 +360,8 @@ export function createExalabModal({
     close();
     focus.capture();
     selection = { id: att?.id, rut: patientRut(att), lifetime: new AbortController() };
-    form.closest("search").classList.toggle("hidden", !att);
+    const active = selection;
+    form.closest("search")?.classList.toggle("hidden", !att);
     const today = new Date();
     const from = new Date(today);
     from.setFullYear(from.getFullYear() - 1);
@@ -101,6 +374,18 @@ export function createExalabModal({
     syncControls();
     modalEl.classList.remove("hidden");
     closeButton.focus();
+    if (configStore) {
+      void configStore.ensureLoaded().then(() => {
+        if (selection !== active) return;
+        const snap = configStore.getSnapshot();
+        if (snap.mode === "bridge" && !validateExalabBridgeToken(snap.tokenValue).ok) {
+          configExpanded = true;
+          configHealthTone = "info";
+          configHealthMsg = "Ingresa el token EXALAB_EXTENSION_TOKEN para consultar vía Mac mini.";
+        }
+        renderConfigDrawer();
+      });
+    }
   }
 
   function closeIfAttentionChanged(att) {
@@ -207,6 +492,103 @@ export function createExalabModal({
     });
   }
 
+  async function handleClearToken() {
+    if (!configStore) return;
+    await configStore.clearToken();
+    if (typeof onConfigChanged === "function") onConfigChanged();
+    configHealthTone = "info";
+    configHealthMsg = "Token del puente Exalab eliminado.";
+    if (typeof showToast === "function") showToast("Token Exalab eliminado");
+    renderConfigDrawer();
+  }
+
+  async function handleSaveAndCheckConfig() {
+    if (!configStore || busy || !selection) return;
+    const active = selection;
+    const valid = configStore.validateCurrent();
+    if (!valid.ok) {
+      configHealthTone = "error";
+      configHealthMsg = valid.error;
+      renderConfigDrawer();
+      return;
+    }
+    if (valid.mode === "bridge") {
+      // Request optional host permission synchronously inside the click gesture before awaiting storage.
+      const originPattern = configStore.getActiveOriginPattern();
+      const allowed = await requestPermission(originPattern);
+      if (selection !== active) return;
+      if (!allowed) {
+        configHealthTone = "error";
+        configHealthMsg = `Autoriza el acceso al puente Exalab (${originPattern}) en Chrome para continuar.`;
+        say(configHealthMsg, true);
+        renderConfigDrawer();
+        return;
+      }
+    }
+    const saved = await configStore.persist({ showFeedback: true });
+    if (selection !== active) return;
+    if (!saved.ok) {
+      configHealthTone = "error";
+      configHealthMsg = saved.error;
+      renderConfigDrawer();
+      return;
+    }
+    if (typeof onConfigChanged === "function") onConfigChanged();
+    results.replaceChildren();
+    listedFolios = [];
+    if (saved.mode === "direct") {
+      configExpanded = false;
+      configHealthMsg = "";
+      say("Modo Chrome local activo.");
+      syncControls();
+      return;
+    }
+    await handleTestBridgeHealth({ closeOnOk: true, active, permissionGranted: true });
+  }
+
+  async function handleTestBridgeHealth({ closeOnOk = false, active = selection, permissionGranted = false } = {}) {
+    if (!configStore || busy || !active) return;
+    const valid = configStore.validateCurrent();
+    if (!valid.ok) {
+      configHealthTone = "error";
+      configHealthMsg = valid.error;
+      renderConfigDrawer();
+      return;
+    }
+    busy = true;
+    configHealthTone = "info";
+    configHealthMsg = "Verificando puente Mac mini y sesión Exalab…";
+    syncControls();
+    try {
+      const originPattern = configStore.getActiveOriginPattern();
+      const allowed = permissionGranted ? true : await requestPermission(originPattern);
+      if (selection !== active) return;
+      if (!allowed) {
+        configHealthTone = "error";
+        configHealthMsg = `Autoriza el acceso al puente Exalab (${originPattern}) en Chrome para continuar.`;
+        say(configHealthMsg, true);
+        return;
+      }
+      await exalabClient.checkExalabSession();
+      if (selection !== active) return;
+      configHealthTone = "ok";
+      configHealthMsg = "Puente Mac mini conectado y sesión de Exalab activa.";
+      say(configHealthMsg);
+      if (closeOnOk) configExpanded = false;
+    } catch (error) {
+      if (selection !== active) return;
+      const msg = exalabErrorMessage(error);
+      configHealthTone = "error";
+      configHealthMsg = msg;
+      say(msg, true);
+    } finally {
+      if (selection === active) {
+        busy = false;
+        syncControls();
+      }
+    }
+  }
+
   async function runPortalOperation(message, action) {
     const active = selection;
     if (busy || !active) return;
@@ -215,15 +597,32 @@ export function createExalabModal({
     say(message);
     try {
       // Request within the submit gesture; Chrome can prompt on the first visit.
-      const allowed = await requestPermission();
+      const originPattern = activeOriginPattern();
+      const allowed = await (configStore ? requestPermission(originPattern) : requestPermission());
       if (selection !== active) return;
       if (!allowed) {
-        say("Autoriza el acceso a Exalab en Chrome para continuar.", true);
+        say(
+          activeMode() === "bridge"
+            ? `Autoriza el acceso al puente Exalab (${originPattern}) en Chrome para continuar.`
+            : "Autoriza el acceso a Exalab en Chrome para continuar.",
+          true
+        );
         return;
       }
       await action(active);
     } catch (error) {
-      if (selection === active) say(exalabErrorMessage(error), true);
+      if (selection === active) {
+        const msg = exalabErrorMessage(error);
+        const code = typeof exalabClient.exalabErrorCode === "function"
+          ? exalabClient.exalabErrorCode(error)
+          : "";
+        if (configStore && (code === "EXALAB_AUTH_ERROR" || code === "EXALAB_INVALID_CONFIG")) {
+          configExpanded = true;
+          configHealthTone = "error";
+          configHealthMsg = msg;
+        }
+        say(msg, true);
+      }
     } finally {
       if (selection === active) {
         busy = false;
@@ -242,17 +641,36 @@ export function createExalabModal({
   form.addEventListener("submit", runSearch);
   closeButton.addEventListener("click", close);
   portalButton.addEventListener("click", () => openExternalUrl(EXALAB_HOME_URL));
+  if (configToggleButton) {
+    configToggleButton.addEventListener("click", () => {
+      if (!configStore || busy) return;
+      configExpanded = !configExpanded;
+      configHealthMsg = "";
+      renderConfigDrawer();
+    });
+  }
   if (bundleButton) bundleButton.addEventListener("click", openJoinedReports);
-  checkButton.addEventListener("click", () => runPortalOperation("Comprobando sesión en Exalab…", async (active) => {
-    await exalabClient.checkExalabSession();
-    if (selection === active) say("Sesión de Exalab activa en este perfil de Chrome.");
-  }));
+  checkButton.addEventListener("click", () => runPortalOperation(
+    activeMode() === "bridge" ? "Comprobando puente Mac mini y sesión Exalab…" : "Comprobando sesión en Exalab…",
+    async (active) => {
+      await exalabClient.checkExalabSession();
+      if (selection === active) {
+        say(
+          activeMode() === "bridge"
+            ? "Puente Mac mini conectado y sesión de Exalab activa."
+            : "Sesión de Exalab activa en este perfil de Chrome."
+        );
+      }
+    }
+  ));
   modalEl.addEventListener("keydown", (event) => {
     if (event.key !== "Tab") return;
-    const controls = [...modalEl.querySelectorAll("button:not(:disabled), input:not(:disabled)")]
-      .filter((control) => !control.closest(".hidden"));
+    const controls = /** @type {HTMLElement[]} */ ([
+      ...modalEl.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), summary"),
+    ]).filter((control) => !control.closest(".hidden"));
     const first = controls[0];
     const last = controls.at(-1);
+    if (!first || !last) return;
     const active = document.activeElement;
     const wrap = event.shiftKey ? active === first : active === last;
     if (wrap) {

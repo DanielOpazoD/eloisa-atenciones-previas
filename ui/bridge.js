@@ -4,6 +4,7 @@
  */
 import Contracts from "../lib/clinical/contracts.js";
 import { DEFAULT_SYSLAB_ORIGIN_PATTERN } from "../lib/clinical/syslab.js";
+import { DEFAULT_EXALAB_BRIDGE_ORIGIN_PATTERN } from "../lib/clinical/exalab-bridge.js";
 import { EXALAB_ORIGIN_PATTERN } from "./exalab-client.js";
 import { createNetTelemetry } from "./health-status.js";
 
@@ -20,7 +21,7 @@ export function clearNetworkTelemetry() {
 }
 
 /**
- * @param {"eloisa"|"ai"|"mmrad"|"syslab"|"firebase"} service
+ * @param {"eloisa"|"ai"|"mmrad"|"syslab"|"exalab"|"firebase"} service
  * @param {string} op
  * @param {Record<string, unknown>} message
  */
@@ -344,12 +345,48 @@ export async function requestMmradPermission(originPattern = "https://ris.mmrad.
   return await requestAiHostPermission(originPattern);
 }
 
-export async function hasExalabPermission() {
-  return await hasAiHostPermission(EXALAB_ORIGIN_PATTERN);
+export async function hasExalabPermission(originPattern = EXALAB_ORIGIN_PATTERN) {
+  return await hasAiHostPermission(originPattern);
 }
 
-export async function requestExalabPermission() {
-  return await requestAiHostPermission(EXALAB_ORIGIN_PATTERN);
+export async function requestExalabPermission(originPattern = EXALAB_ORIGIN_PATTERN) {
+  return await requestAiHostPermission(originPattern);
+}
+
+export async function hasExalabBridgePermission(
+  originPattern = DEFAULT_EXALAB_BRIDGE_ORIGIN_PATTERN
+) {
+  return await hasAiHostPermission(originPattern);
+}
+
+export async function requestExalabBridgePermission(
+  originPattern = DEFAULT_EXALAB_BRIDGE_ORIGIN_PATTERN
+) {
+  return await requestAiHostPermission(originPattern);
+}
+
+/** @param {Record<string, unknown>} payload */
+export async function checkExalabBridgeHealth(payload) {
+  return await trackedRuntimeCall("exalab", "HEALTH", {
+    type: RUNTIME_EVENTS.EXALAB_HEALTH,
+    payload,
+  });
+}
+
+/** @param {Record<string, unknown>} payload */
+export async function searchExalabBridgeExams(payload) {
+  return await trackedRuntimeCall("exalab", "SEARCH", {
+    type: RUNTIME_EVENTS.EXALAB_SEARCH,
+    payload,
+  });
+}
+
+/** @param {Record<string, unknown>} payload */
+export async function fetchExalabBridgePdf(payload) {
+  return await trackedRuntimeCall("exalab", "PDF", {
+    type: RUNTIME_EVENTS.EXALAB_PDF,
+    payload,
+  });
 }
 
 /** @param {Record<string, unknown>} payload */

@@ -35,6 +35,9 @@ import {
   fetchSyslabPdf,
   requestExalabPermission,
   hasExalabPermission,
+  checkExalabBridgeHealth,
+  searchExalabBridgeExams,
+  fetchExalabBridgePdf,
   getExtensionAssetUrl,
   isSyncStorageAvailable,
   loadPdfLib,
@@ -63,7 +66,8 @@ import { createPatientSummaryModal } from "./patient-summary-modal.js";
 import { createMmradModal } from "./mmrad-modal.js";
 import { createSyslabModal } from "./syslab-modal.js";
 import { createExalabModal } from "./exalab-modal.js";
-import * as exalabClient from "./exalab-client.js";
+import { createExalabClient } from "./exalab-client.js";
+import { createExalabConfigStore } from "./exalab-config-store.js";
 import { createRecordExportModal } from "./record-export-modal.js";
 import { createClinicalSources } from "./clinical-sources.js";
 import { createReferralReportAction } from "./referral-report.js";
@@ -182,6 +186,24 @@ export function createModalRegistry({
     closeAllModals({ except: anamnesisEditorModal });
     anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
   };
+
+  const exalabConfigStore = createExalabConfigStore({
+    hasPermission: hasExalabPermission,
+    requestPermission: requestExalabPermission,
+    loadStoredValue,
+    saveStoredValue,
+    removeStoredValue,
+    loadSessionValue,
+    saveSessionValue,
+    removeSessionValue,
+    showToast,
+  });
+  const exalabClient = createExalabClient({
+    configStore: exalabConfigStore,
+    checkBridgeHealth: checkExalabBridgeHealth,
+    searchBridgeExams: searchExalabBridgeExams,
+    fetchBridgePdf: fetchExalabBridgePdf,
+  });
 
   const clinicalSources = createClinicalSources({
     LruCache,
@@ -344,6 +366,10 @@ export function createModalRegistry({
     openExternalUrl: openUrlInNewTab,
     openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
     openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
+    client: exalabClient,
+    configStore: exalabConfigStore,
+    onConfigChanged: () => clinicalSources.clear(),
+    showToast,
   });
 
   const recordExportModal = createRecordExportModal({
@@ -558,6 +584,7 @@ export function createModalRegistry({
   function clearExternalCaches() {
     mmradModal.clearCache();
     syslabModal.clearCache();
+    exalabConfigStore.clearSessionTokenIfVolatile();
     clinicalSources.clear();
   }
 

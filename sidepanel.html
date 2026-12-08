@@ -454,11 +454,16 @@
           <div class="exalab-actions">
             <button type="button" class="pdf-btn" data-exalab-portal>Abrir Exalab</button>
             <button type="button" class="pdf-btn" data-exalab-check>Comprobar sesión</button>
+            <button type="button" class="pdf-btn" data-exalab-config-toggle aria-expanded="false" title="Configurar conexión directa o puente Mac mini con token">
+              <span data-icon="settings" data-icon-size="12" aria-hidden="true"></span>
+              <span class="icon-label-text" data-exalab-config-label>Conexión</span>
+            </button>
             <button type="button" class="pdf-btn hidden" data-exalab-bundle title="Unir los PDF originales de los folios listados en un solo documento">
               <span data-icon="printer" data-icon-size="12" aria-hidden="true"></span>
               <span class="icon-label-text" data-exalab-bundle-label>PDF unido</span>
             </button>
           </div>
+          <div class="exalab-config-host hidden" data-exalab-config-host></div>
           <p id="exalabStatus" class="exalab-status" role="status"></p>
           <ul class="exalab-folios" aria-label="Folios de Exalab"></ul>
         </div>
@@ -511,6 +516,7 @@
     <script src="lib/mmrad-parser.js"></script>
     <script src="lib/mmrad.js"></script>
     <script src="lib/syslab.js"></script>
+    <script src="lib/exalab-bridge.js"></script>
     <script src="lib/firebase.js"></script>
     <script type="module" src="sidepanel.js"></script>
   </body>

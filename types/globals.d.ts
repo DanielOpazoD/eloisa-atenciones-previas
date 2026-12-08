@@ -157,6 +157,11 @@ interface EloisaContractsApi {
     SYSLAB_AUTH_ERROR: "SYSLAB_AUTH_ERROR";
     SYSLAB_INVALID_CONFIG: "SYSLAB_INVALID_CONFIG";
     SYSLAB_ERROR: "SYSLAB_ERROR";
+    EXALAB_PERMISSION_DENIED: "EXALAB_PERMISSION_DENIED";
+    EXALAB_AUTH_ERROR: "EXALAB_AUTH_ERROR";
+    EXALAB_SESSION_EXPIRED: "EXALAB_SESSION_EXPIRED";
+    EXALAB_INVALID_CONFIG: "EXALAB_INVALID_CONFIG";
+    EXALAB_ERROR: "EXALAB_ERROR";
     FIREBASE_PERMISSION_DENIED: "FIREBASE_PERMISSION_DENIED";
     FIREBASE_AUTH_ERROR: "FIREBASE_AUTH_ERROR";
     FIREBASE_ERROR: "FIREBASE_ERROR";
@@ -177,6 +182,9 @@ interface EloisaContractsApi {
     SYSLAB_SEARCH: "ELOISA_SYSLAB_SEARCH";
     SYSLAB_DETAILS: "ELOISA_SYSLAB_DETAILS";
     SYSLAB_PDF: "ELOISA_SYSLAB_PDF";
+    EXALAB_HEALTH: "ELOISA_EXALAB_HEALTH";
+    EXALAB_SEARCH: "ELOISA_EXALAB_SEARCH";
+    EXALAB_PDF: "ELOISA_EXALAB_PDF";
     FIREBASE_CALL: "ELOISA_FIREBASE_CALL";
   }>;
   readonly VAULT_DB_NAME: string;
@@ -345,6 +353,7 @@ interface Window {
   EloisaMmradParser?: any;
   EloisaMmrad: EloisaMmradApi;
   EloisaSyslab: EloisaSyslabApi;
+  EloisaExalabBridge: EloisaExalabBridgeApi;
   EloisaFirebase: EloisaFirebaseApi;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
@@ -371,6 +380,7 @@ declare var EloisaAiProviders: EloisaAiProvidersApi;
 declare var EloisaMmradParser: any;
 declare var EloisaMmrad: EloisaMmradApi;
 declare var EloisaSyslab: EloisaSyslabApi;
+declare var EloisaExalabBridge: EloisaExalabBridgeApi;
 declare var EloisaFirebase: EloisaFirebaseApi;
 declare var EloisaReliability: Window["EloisaReliability"];
 declare var EloisaDom: any;
