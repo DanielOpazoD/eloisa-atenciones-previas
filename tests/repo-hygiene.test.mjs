@@ -201,21 +201,13 @@ test("static secret-leak guard across all tracked non-vendor source, test, and d
   }
 });
 
-test("module line-budget ratchet: no new production module > 850 lines and legacy modules cannot grow", () => {
-  const DEFAULT_MAX_LINES = 850;
-  /** Ratcheted high-water marks for existing modules currently over 850 lines (reduce over time, never increase). */
-  const LEGACY_CAPS = Object.freeze({
-    "inpage/rayen-action-handlers.js": 1065,
-    "content.js": 1040,
-    "sidepanel.js": 990,
-  });
-
+test("module line-budget invariant: every production JS module is <= 850 lines (zero legacy exceptions)", () => {
+  const MAX_LINES = 850;
   for (const rel of PRODUCTION_JS) {
     const lines = readRel(rel).split("\n").length;
-    const cap = Object.hasOwn(LEGACY_CAPS, rel) ? LEGACY_CAPS[rel] : DEFAULT_MAX_LINES;
     assert.ok(
-      lines <= cap,
-      `${rel} has ${lines} lines (budget <= ${cap}). Extract pure domain logic or a cohesive subview into a sibling module instead of growing a monolith.`
+      lines <= MAX_LINES,
+      `${rel} has ${lines} lines (budget <= ${MAX_LINES}). Extract pure domain logic or a cohesive subview into a sibling module instead of growing a monolith.`
     );
   }
 });
@@ -294,11 +286,11 @@ test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no no
   }
 });
 
-test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 825", () => {
+test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 804", () => {
   // Replaces per-file magic numbers with two low-maintenance invariants:
   // 1) Any clean or newly created production JS file MUST stay at 0 explicit `any`.
-  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 825).
-  const GLOBAL_EXPLICIT_ANY_CAP = 825;
+  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 804).
+  const GLOBAL_EXPLICIT_ANY_CAP = 804;
   const LEGACY_ANY_FILES = new Set([
     "background.js", "content.js", "sidepanel.js",
     "inpage/diagnosis-copier.js", "inpage/dom.js", "inpage/encounter-quick-nav.js",

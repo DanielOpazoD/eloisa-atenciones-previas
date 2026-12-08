@@ -50,7 +50,7 @@ import { createPatientExtrasManager } from "./ui/patient-extras.js";
 import { createFollowPatientController } from "./ui/follow-patient.js";
 import { buildExtensionHealthReport } from "./ui/health-status.js";
 import { createSessionController } from "./ui/session-controller.js";
-import { bindSplitResize, bindKeyboardShortcuts } from "./ui/shortcuts.js";
+import { createSidePanelSelection, bindSidePanelEvents } from "./ui/sidepanel-events.js";
 
 const { LruCache, RequestGate } = window.EloisaReliability;
 
@@ -474,19 +474,12 @@ const detailView = createDetailView({
   },
 });
 
-function getViewportAttentionIds() {
-  const listRect = dom.attentionList.getBoundingClientRect();
-  if (!(listRect.height > 0)) return [];
-  const ids = [];
-  const cards = dom.attentionList.querySelectorAll(".att-card[data-id]");
-  for (const card of cards) {
-    const r = card.getBoundingClientRect();
-    if (r.bottom >= listRect.top - 120 && r.top <= listRect.bottom + 240) {
-      ids.push(Number(/** @type {HTMLElement} */ (card).dataset.id));
-    }
-  }
-  return ids;
-}
+const selection = createSidePanelSelection({
+  attentionListEl: dom.attentionList,
+  store,
+  listView,
+  dataLoader: { ensureAttentionDetail: (att) => dataLoader.ensureAttentionDetail(att) },
+});
 
 const refreshFiltersAfterHydration = debounce(() => {
   filterBar.sync();
@@ -503,7 +496,7 @@ const hydrator = createHydrator({
   clinical: C,
   RequestGate,
   encryptedVault,
-  getViewportAttentionIds,
+  getViewportAttentionIds: selection.getViewportAttentionIds,
   onRowUpdated: (att) => {
     listView.updateRow(att);
     rxTextModal.refreshIfOpen(att);
@@ -748,154 +741,34 @@ function handleExpandAttention(att) {
   dataLoader.ensureAttentionDetail(att);
 }
 
-function selectVisibleAt(index) {
-  const visible = store.getVisibleAttentions();
-  if (!visible.length) return;
-  const clamped = Math.max(0, Math.min(visible.length - 1, index));
-  const nextAtt = visible[clamped];
-  if (!nextAtt) return;
-  listView.ensureRendered(nextAtt.id);
-  store.pinAttention(nextAtt.id);
-  dataLoader.ensureAttentionDetail(nextAtt);
-  const card = dom.attentionList.querySelector(`.att-card[data-id="${nextAtt.id}"]`);
-  if (card) card.scrollIntoView({ block: "nearest" });
-}
-
-function stepSelection(delta) {
-  const visible = store.getVisibleAttentions();
-  if (!visible.length) return;
-  const currentId = store.getDisplayedAttentionId();
-  const idx = visible.findIndex((a) => a.id === currentId);
-  selectVisibleAt(idx === -1 ? 0 : idx + delta);
-}
-
-function jumpSelection(where) {
-  const visible = store.getVisibleAttentions();
-  if (!visible.length) return;
-  selectVisibleAt(where === "end" ? visible.length - 1 : 0);
-}
-
-function getSelectedAttentionForShortcut() {
-  const displayed = store.findAttentionById(store.getDisplayedAttentionId());
-  if (displayed) return displayed;
-  const visible = store.getVisibleAttentions();
-  return visible[0] || null;
-}
-
-function handleKeyboardQuickAction(action) {
-  if (!state.session?.loggedIn) return;
-  const att = getSelectedAttentionForShortcut();
-  if (!att) return;
-  if (action === "history") {
-    if (state.mode === "patientHistory") {
-      store.togglePatientHistoryView();
-    } else {
-      openPatientFullHistory(att);
-    }
-    return;
-  }
-  if (action === "edit-anamnesis") {
-    if (!C.canEditAttentionAnamnesis(att, state.session)) return;
-  }
-  modalRegistry.handleClinicalAction(att, action);
-}
-
-const handleActivePatientSignal = debounce(() => {
-  if (state.followActivePatient || state.mode === "mine") {
-    sessionController.syncActivePatientOnce();
-  }
-}, 120);
-
 function bindEvents() {
-  if (dom.btnFollowPatient) {
-    dom.btnFollowPatient.addEventListener("click", () => toggleFollowActivePatient());
-  }
-
-  dom.btnRefresh.addEventListener("click", () => {
-    if (!state.session?.loggedIn) return sessionController.initializeConnection();
-    return state.mode === "patientHistory" ? dataLoader.loadPatientHistory() : refreshMyList();
-  });
-
-  dom.btnOpenEloisa.addEventListener("click", () => {
-    openOrFocusEloisaTab().catch(() => {});
-  });
-
-  dom.btnRetryConnect.addEventListener("click", () => sessionController.initializeConnection());
-
-  dom.btnFilterActivePatient.addEventListener("click", () => {
-    const ap = state.activePatientOnScreen;
-    if (!ap) return;
-    const q = ap.rutRaw ? C.formatRut(ap.rutRaw) : ap.name || "";
-    searchBar.setQuery(q);
-    store.setSearchQuery(q);
-    const first = store.getVisibleAttentions()[0];
-    if (first) {
-      store.pinAttention(first.id);
-      dataLoader.ensureAttentionDetail(first);
-    }
-  });
-
-  dom.btnDismissActivePatient.addEventListener("click", () => store.dismissActivePatient());
-
-  dom.btnBackToMine.addEventListener("click", () => {
-    hydrator.cancel();
-    searchBar.clear();
-    store.exitPatientHistory();
-    hydrator.hydrateVisible(25);
-  });
-
-  dom.btnHistorySummary.addEventListener("click", () => {
-    const seed =
-      store.findAttentionById(store.getDisplayedAttentionId()) ||
-      state.patientAttentions[0] ||
-      state.patientContext;
-    patientSummaryModal.open(seed);
-    if (seed) patientExtras.load(seed).catch(() => {});
-  });
-  dom.btnHistoryTimeline.addEventListener("click", () => store.togglePatientHistoryView());
-  dom.btnHistoryOnlyMine.addEventListener("click", () => store.togglePatientHistoryOnlyMine());
-
-  dom.selectPatientRange.addEventListener("change", () => {
-    store.setPatientHistoryRange(Number(dom.selectPatientRange.value) || 365);
-    dataLoader.loadPatientHistory();
-  });
-
-  const applySearch = debounce(() => {
-    store.setSearchQuery(dom.searchInput.value);
-    hydrator.hydrateVisible(20);
-  }, 110);
-
-  const onListScrollHydrate = debounce(() => {
-    hydrator.hydrateVisible(20);
-  }, 240);
-  dom.attentionList.addEventListener(
-    "scroll",
-    () => {
-      listView.appendMoreIfNearBottom();
-      onListScrollHydrate();
-    },
-    { passive: true }
-  );
-
-  searchBar.bind({
-    onInput: applySearch,
-    onCleared: () => {
-      store.setSearchQuery("");
-      hydrator.hydrateVisible(20);
-    },
-  });
-
-  filterBar.bind({
+  bindSidePanelEvents({
+    dom,
+    store,
+    clinical: C,
+    selection,
+    listView,
+    detailView,
+    searchBar,
+    filterBar,
     hydrator,
-    reloadMine: () => dataLoader.loadMyAttentions(),
-    showToast,
-  });
-  if (dom.btnPrivacyMode) {
-    dom.btnPrivacyMode.addEventListener("click", () => togglePrivacyMode());
-  }
-  pdfViewer.bindEvents();
-  sessionController.bindLifecycleEvents({
-    onPageHide: () => {
+    dataLoader,
+    sessionController,
+    pdfViewer,
+    commandPalette,
+    clinicalModals,
+    patientSummaryModal,
+    patientExtras,
+    openOrFocusEloisaTab,
+    subscribeSessionBroadcast,
+    subscribeActivePatientBroadcast,
+    onRefreshMyList: refreshMyList,
+    onOpenFullHistory: openPatientFullHistory,
+    onClinicalAction: handleClinicalAction,
+    onToggleFollowPatient: toggleFollowActivePatient,
+    onTogglePrivacyMode: togglePrivacyMode,
+    onApplySplitRatio: applySplitRatio,
+    onPageHideCleanup: () => {
       if (toastTimer != null) {
         clearTimeout(toastTimer);
         toastTimer = null;
@@ -904,42 +777,8 @@ function bindEvents() {
         clearInterval(accountTickTimer);
         accountTickTimer = null;
       }
-      listView.destroy();
-      detailView.destroy();
     },
-  });
-  bindSplitResize({
-    dom,
-    onDragRatio: (ratio) => store.setSplitRatio(ratio),
-    onCommit: () => store.commitSplitRatio(),
-    onWindowResize: applySplitRatio,
-  });
-  bindKeyboardShortcuts({
-    dom,
-    getState: () => state,
-    pdfViewer,
-    commandPalette,
-    orderModals: clinicalModals,
-    listView,
-    detailView,
-    onStepSelection: stepSelection,
-    onJumpSelection: jumpSelection,
-    onExpandSelected: () => {
-      const att = getSelectedAttentionForShortcut();
-      if (att && !state.readerExpanded) store.expandAttention(att.id);
-    },
-    onQuickAction: handleKeyboardQuickAction,
-    onExitTimeline: () => store.setPatientHistoryView("individual"),
-    onCollapseReader: () => store.setReaderExpanded(false),
-    onTogglePrivacyMode: togglePrivacyMode,
-  });
-
-  subscribeSessionBroadcast((s) => {
-    sessionController.handleSessionBroadcast(s).catch(() => {});
-  });
-
-  subscribeActivePatientBroadcast(() => {
-    handleActivePatientSignal();
+    showToast,
   });
 }
 
