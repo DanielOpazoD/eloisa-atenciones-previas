@@ -11,35 +11,21 @@ import {
   DENSITIES,
   nextTheme,
 } from "./preferences.js";
+import {
+  memoizeLast,
+  createInitialStoreState,
+  applyCachedAttentionData,
+  buildMergedUpcomingList,
+  buildReconciledRecentList,
+  buildLiveScheduledMerge,
+  buildResetOpenHydrationList,
+  buildPatientContextFromAttention,
+  computeStoreDateRange,
+} from "./store-reconcilers.js";
+
+/** @import { StoreAttention } from "./store-reconcilers.js" */
 
 export const ELOISA_SERVER_CAP = 600;
-
-/**
- * Remembers the last result and recomputes only when an input changed (compared with ===).
- * `clear()` forgets it, so derived lists never keep clinical data alive after the source goes.
- * @template T
- * @param {(...inputs: any[]) => T} compute
- */
-function memoizeLast(compute) {
-  /** @type {any[] | null} */
-  let last = null;
-  /** @type {T | undefined} */
-  let value;
-  /** @param {...any} inputs @returns {T} */
-  const memo = (...inputs) => {
-    const prev = last;
-    if (!prev || prev.length !== inputs.length || inputs.some((v, i) => v !== prev[i])) {
-      value = compute(...inputs);
-      last = inputs;
-    }
-    return /** @type {T} */ (value);
-  };
-  memo.clear = () => {
-    last = null;
-    value = undefined;
-  };
-  return memo;
-}
 
 /** @param {{ LruCache: any, RequestGate: any, clinical: any }} deps */
 export function createStore({ LruCache, RequestGate, clinical }) {
@@ -48,12 +34,23 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   const listeners = new Set();
 
   // An appointment that has since become a real row of the list is not shown twice.
-  const mergeUpcoming = memoizeLast((/** @type {any[]} */ mine, /** @type {any[]} */ upcoming) => {
-    const known = new Set(mine.map((att) => att.id));
-    return [...upcoming.filter((att) => !known.has(att.id)), ...mine];
-  });
+  const mergeUpcoming = memoizeLast(
+    (/** @type {StoreAttention[]} */ mine, /** @type {StoreAttention[]} */ upcoming) => {
+      const known = new Set(mine.map((att) => att.id));
+      return [...upcoming.filter((att) => !known.has(att.id)), ...mine];
+    }
+  );
   const filterVisible = memoizeLast(
-    (src, _length, searchQuery, openOnly, statusFilter, attentionTypeFilter, icFilter, onlyMineFnpId) =>
+    (
+      /** @type {StoreAttention[]} */ src,
+      /** @type {number} */ _length,
+      /** @type {string} */ searchQuery,
+      /** @type {boolean} */ openOnly,
+      /** @type {string} */ statusFilter,
+      /** @type {string} */ attentionTypeFilter,
+      /** @type {string} */ icFilter,
+      /** @type {number} */ onlyMineFnpId
+    ) =>
       clinical.filterAttentions(src, searchQuery, {
         openOnly,
         statusFilter,
@@ -62,7 +59,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
         onlyMineFnpId,
       })
   );
-  const facetsOf = memoizeLast((src, _length) => clinical.getFilterFacets(src));
+  const facetsOf = memoizeLast(
+    (/** @type {StoreAttention[]} */ src, /** @type {number} */ _length) =>
+      clinical.getFilterFacets(src)
+  );
 
   /**
    * Every change to the records of a list (new array or a record replaced in place)
@@ -74,84 +74,10 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     facetsOf.clear();
   }
 
-  const state = {
-    /** @type {any} */
-    session: null,
-    /** @type {{rutRaw?: string, name?: string}|null} */
-    activePatientOnScreen: null,
-    activePatientDismissed: false,
-    followActivePatient: false,
-
-    /** @type {"mine"|"patientHistory"} */
-    mode: "mine",
-
-    // My attentions
-    datePresetDays: 30,
-    customFrom: "",
-    customTo: "",
-    /** @type {any[]} */
-    myAttentions: [],
-    myRawCount: 0,
-    myHitCap: false,
-    /** Some 90-day windows failed on the last load: the list has a date gap. */
-    myPartial: false,
-    /** Session cache is on screen and the background revalidation failed. */
-    myStale: false,
-    myLoading: false,
-    myError: "",
-
-    // Own future agenda, loaded on demand above the list (memory only, never cached)
-    /** @type {any[]} */
-    upcomingAttentions: [],
-    /** Exclusive end of the future window already loaded (0 = nothing loaded). */
-    upcomingThroughTs: 0,
-    upcomingLoading: false,
-    /** The "load the next two weeks?" question is on screen. */
-    upcomingPrompt: false,
-
-    // Patient full history drill-down
-    /** @type {any} */
-    patientContext: null,
-    patientHistoryRangeDays: 365,
-    patientHistoryOnlyMine: false,
-    timelineOnlyMedical: false,
-    /** @type {"individual"|"timeline"} */
-    patientHistoryView: "individual",
-    /** @type {any[]} */
-    patientAttentions: [],
-    patientRawCount: 0,
-    patientHitCap: false,
-    patientPartial: false,
-    patientLoading: false,
-    patientError: "",
-
-    // Filters & view
-    searchQuery: "",
-    /** @type {"chrono"|"patients"} */
-    viewMode: "chrono",
-    statusFilter: "",
-    attentionTypeFilter: "",
-    icFilter: "",
-    openOnlyFilter: false,
-    /** @type {Set<string>} */
-    expandedPatients: new Set(),
-
-    // Selection & Reader
-    /** @type {number|null} */
-    pinnedId: null,
-    readerExpanded: false,
-    privacyMode: false,
-    /** @type {"light"|"dark"|"auto"} */
-    theme: "light",
-    /** @type {"compact"|"comfortable"} */
-    density: "compact",
-    splitRatio: 0.36,
-    historySplitRatio: 0.30,
-
-    // Bounded in-memory LRU caches (never persisted to disk)
+  const state = createInitialStoreState({
     detailCache: new LruCache(80),
     fullAttCache: new LruCache(160),
-  };
+  });
 
   /**
    * Writes one field and emits its slices, only when the value really changes.
@@ -256,25 +182,23 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /**
    * Adds one loaded window `[fromTs, throughTs)` of the own future agenda.
    * `replace` starts over (used when the list is refreshed).
-   * @param {any[]} rawAppointments
+   * @param {unknown[]} rawAppointments
    * @param {{ fromTs: number, throughTs: number, replace?: boolean }} win
    * @returns {number} appointments added
    */
   function applyUpcomingAppointments(rawAppointments, { fromTs, throughTs, replace = false }) {
-    const incoming = clinical
-      .mergeAttentionsWithScheduled([], rawAppointments, state.session)
-      .filter((/** @type {any} */ att) => att.isScheduledOnly && att.fechaTs >= fromTs && att.fechaTs < throughTs)
-      .map((/** @type {any} */ att) => ({ ...att, isUpcoming: true }));
-    const kept = replace ? [] : state.upcomingAttentions;
-    const seen = new Set(kept.map((att) => att.id));
-    const added = incoming.filter((/** @type {any} */ att) => !seen.has(att.id));
-    state.upcomingAttentions = [...kept, ...added].sort((a, b) => b.fechaTs - a.fechaTs);
+    const { nextUpcoming, addedCount } = buildMergedUpcomingList(
+      state.upcomingAttentions,
+      rawAppointments,
+      { clinical, session: state.session, fromTs, throughTs, replace }
+    );
+    state.upcomingAttentions = nextUpcoming;
     state.upcomingThroughTs = Math.max(replace ? 0 : state.upcomingThroughTs, throughTs);
     state.upcomingLoading = false;
     state.upcomingPrompt = false;
     invalidateDerivedCaches();
     emit("header", "list", "upcoming");
-    return added.length;
+    return addedCount;
   }
 
   function clearUpcoming() {
@@ -341,23 +265,13 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     if (changed) invalidateDerivedCaches();
   }
 
-  /** @param {any} att */
+  /** @param {StoreAttention | null | undefined} att */
   function applyCachedDataToAttention(att) {
-    if (!att) return null;
-    let out = att;
-    if (state.fullAttCache.has(out.id)) {
-      const fullCached = state.fullAttCache.get(out.id);
-      out = clinical.mergeFullAttention(
-        out,
-        fullCached.fullAttention,
-        fullCached.idUsuario || 0
-      );
-    }
-    if (state.detailCache.has(out.id)) {
-      const detCached = state.detailCache.get(out.id);
-      out = clinical.mergeAttentionDetail(out, detCached.detail, detCached.idUsuario || 0);
-    }
-    return out;
+    return applyCachedAttentionData(att, {
+      clinical,
+      fullAttCache: state.fullAttCache,
+      detailCache: state.detailCache,
+    });
   }
 
   // --- Explicit State Actions (zero external state.* writes) ---
@@ -457,7 +371,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     const list = (Array.isArray(cachedAttentions) ? cachedAttentions : [])
       .filter(Boolean)
       .sort((a, b) => b.fechaTs - a.fechaTs)
-      .map((att) => applyCachedDataToAttention(att));
+      .map((att) => applyCachedDataToAttention(att))
+      .filter(/** @returns {att is StoreAttention} */ (att) => Boolean(att));
     state.myAttentions = list;
     state.myRawCount = Number(rawCount || list.length);
     state.myHitCap = Boolean(hitCap);
@@ -486,34 +401,14 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       state.activePatientOnScreen = activePatient || null;
     }
 
-    const existingById = new Map();
-    for (const att of state.myAttentions) {
-      if (att && att.id > 0) existingById.set(att.id, att);
-    }
-
-    const freshNormalized = (Array.isArray(rawAttentions) ? rawAttentions : [])
-      .map(clinical.normalizeAttention)
-      .filter(Boolean);
-
-    const freshIds = new Set();
-    const mergedRecent = freshNormalized.map((fresh) => {
-      freshIds.add(fresh.id);
-      return applyCachedDataToAttention(
-        clinical.reconcileRevalidatedAttention(existingById.get(fresh.id), fresh)
-      );
-    });
-
-    // Keep historical records strictly older than the revalidated recent window
-    const preservedOlder = state.myAttentions.filter(
-      (att) => att && !freshIds.has(att.id) && att.fechaTs < windowFromTs
-    );
-
-    const combinedBase = [...mergedRecent, ...preservedOlder];
-    const combined = clinical.mergeAttentionsWithScheduled(
-      combinedBase,
+    const combined = buildReconciledRecentList(state.myAttentions, {
+      clinical,
+      session: session || state.session,
+      rawAttentions,
       rawAppointments,
-      session || state.session
-    );
+      windowFromTs,
+      hydrate: applyCachedDataToAttention,
+    });
     state.myAttentions = combined;
     state.myRawCount = Math.max(combined.length, state.myRawCount);
     state.myHitCap = Boolean(state.myHitCap || hitCap);
@@ -526,37 +421,18 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /**
    * Silently reconciles live DOM-read "Pacientes citados" rows into `myAttentions`
    * when their day falls within the currently displayed date range.
-   * @param {any[]} rawAppointments
+   * @param {unknown[]} rawAppointments
    * @param {{ rangeFromTs?: number, rangeToTs?: number }} [bounds]
    */
   function mergeLiveScheduledAppointments(rawAppointments, { rangeFromTs = 0, rangeToTs = Infinity } = {}) {
-    const incoming = (Array.isArray(rawAppointments) ? rawAppointments : []).filter(Boolean);
-    if (!incoming.length || state.mode !== "mine" || state.myLoading) return false;
-
-    const inRange = incoming.filter((raw) => {
-      const dt = clinical.parseRayenDate(raw?.FechaHoraInicio || raw?.fechaHoraInicio || "");
-      if (!dt) return false;
-      const ts = dt.getTime();
-      return ts >= rangeFromTs && ts <= rangeToTs;
+    if (state.mode !== "mine" || state.myLoading) return false;
+    const merged = buildLiveScheduledMerge(state.myAttentions, rawAppointments, {
+      clinical,
+      session: state.session,
+      rangeFromTs,
+      rangeToTs,
     });
-    if (!inRange.length) return false;
-
-    /** @param {any[]} list */
-    const fingerprintOf = (list) =>
-      list
-        .map(
-          (/** @type {any} */ a) =>
-            `${a.id}|${a.appointmentStatus || ""}|${a.rutRaw || ""}|${a.patientName || ""}|${a.horaShort || ""}`
-        )
-        .join("\n");
-
-    const beforeFp = fingerprintOf(state.myAttentions);
-    const merged = clinical.mergeAttentionsWithScheduled(
-      state.myAttentions,
-      inRange,
-      state.session
-    );
-    if (fingerprintOf(merged) === beforeFp) return false;
+    if (!merged) return false;
 
     state.myAttentions = merged;
     invalidateDerivedCaches();
@@ -569,25 +445,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
    * current closed/open padlock and emitted docs stay clinically accurate.
    */
   function resetHydrationForOpenAttentions() {
-    /** @type {any[]} */
-    const openTargets = [];
-    let changed = false;
-    state.myAttentions = state.myAttentions.map((att) => {
-      const canReset =
-        att &&
-        att.flags?.abierta &&
-        (!att.isScheduledOnly ||
-          (typeof clinical.isHydratableScheduledOpen === "function" &&
-            clinical.isHydratableScheduledOpen(att)));
-      if (canReset && att.docsHydrated) {
-        changed = true;
-        const next = { ...att, docsHydrated: false };
-        openTargets.push(next);
-        return next;
-      }
-      if (canReset) openTargets.push(att);
-      return att;
-    });
+    const { nextMine, openTargets, changed } = buildResetOpenHydrationList(
+      state.myAttentions,
+      clinical
+    );
+    state.myAttentions = nextMine;
     if (changed) {
       invalidateDerivedCaches();
       emit("list");
@@ -617,21 +479,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     }
   }
 
-  /** @param {any} att */
+  /** @param {StoreAttention | null | undefined} att */
   function enterPatientHistory(att) {
     if (!att) return;
     patientGate.invalidate();
     state.mode = "patientHistory";
-    state.patientContext = {
-      idUsuario: att.idUsuario || 0,
-      attentionId: att.id,
-      idCita: att.idCita,
-      patientName: att.patientName,
-      rutFormatted: att.rutFormatted,
-      rutRaw: att.rutRaw,
-      ageText: att.ageText,
-      sexLabel: att.sexLabel,
-    };
+    state.patientContext = buildPatientContextFromAttention(att);
     state.patientHistoryOnlyMine = false;
     state.patientHistoryView = "individual";
     resetPatientHistoryData();
@@ -693,7 +546,9 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
         if (state.detailCache.has(hydrated.id)) {
           const cached = state.detailCache.get(hydrated.id);
-          return clinical.mergeAttentionDetail(hydrated, cached.detail, cached.idUsuario);
+          if (cached) {
+            return clinical.mergeAttentionDetail(hydrated, cached.detail, cached.idUsuario || 0);
+          }
         }
         return hydrated;
       })
@@ -1080,15 +935,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   /** @param {number} days @param {Date} [now] */
   function computeDateRange(days, now = new Date()) {
-    const to = new Date(now.getTime());
-    const from = new Date(to.getFullYear(), to.getMonth(), to.getDate());
-    if (days > 0) from.setDate(from.getDate() - days);
-    return {
-      fromDate: clinical.formatRayenDateParam(from, false),
-      toDate: clinical.formatRayenDateParam(to, true),
-      fromInput: clinical.formatInputDate(from),
-      toInput: clinical.formatInputDate(to),
-    };
+    return computeStoreDateRange(days, clinical, now);
   }
 
   /** @param {any} prefs */

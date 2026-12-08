@@ -41,6 +41,7 @@ export function classifyTimelineTier(att, clinical) {
   return "clinical";
 }
 
+/** @param {import("../lib/clinical/types.js").Attention | null | undefined} att */
 function extractYearLabel(att) {
   const raw = String(att?.fechaRaw || "");
   const m = raw.match(/^(\d{4})/);
@@ -93,6 +94,7 @@ export function buildTimelineNodes({
     ];
   }
 
+  /** @type {(att: import("../lib/clinical/types.js").Attention) => boolean} */
   const isMedFn =
     typeof clinical?.isMedicalAttention === "function"
       ? (att) => clinical.isMedicalAttention(att)
@@ -204,12 +206,13 @@ export function buildTimelineNodes({
 
     const isMedical = isMedFn(att);
     const diagText = att.diagnosticos
-      .map((d) => clinical.getPrimaryDiagnosisLabel(d))
+      .map((/** @type {{ descripcion?: unknown, clasificacion?: unknown }} */ d) => clinical.getPrimaryDiagnosisLabel(d))
       .filter(Boolean)
       .join(" · ");
     const activeRx = att.prescripciones
-      .filter((p) => !p.suspendido)
-      .map((p) => clinical.formatSimplifiedPrescription(p));
+      .filter((/** @type {{ suspendido?: boolean }} */ p) => !p.suspendido)
+      .map((/** @type {{ descripcion?: unknown, observacion?: unknown }} */ p) => clinical.formatSimplifiedPrescription(p));
+    /** @type {import("../lib/clinical/types.js").EmittedDocument[]} */
     const docs = clinical.getEmittedDocuments(att);
     const rxDocs = docs.filter((d) => d.kind === "receta");
     const nonRxDocs = docs.filter((d) => d.kind !== "receta");
@@ -255,22 +258,29 @@ export function buildTimelineNodes({
       );
     }
 
+    /** @type {Map<string, import("../lib/clinical/types.js").EmittedDocument[]>} */
     const nonRxByKind = new Map();
     for (const doc of nonRxDocs) {
-      if (!nonRxByKind.has(doc.kind)) nonRxByKind.set(doc.kind, []);
-      nonRxByKind.get(doc.kind).push(doc);
+      let bucket = nonRxByKind.get(doc.kind);
+      if (!bucket) {
+        bucket = [];
+        nonRxByKind.set(doc.kind, bucket);
+      }
+      bucket.push(doc);
     }
 
-    const kindCls = {
+    /** @type {Readonly<Record<string, string>>} */
+    const kindCls = Object.freeze({
       orden: "doc-icon-oa",
       interconsulta: "doc-icon-ic",
       examen: "doc-icon-ex",
-    };
-    const kindNames = {
+    });
+    /** @type {Readonly<Record<string, string>>} */
+    const kindNames = Object.freeze({
       orden: "Orden de atención",
       interconsulta: "Interconsulta",
       examen: "Exámenes",
-    };
+    });
 
     for (const [kind, group] of nonRxByKind.entries()) {
       const code = kind === "examen" ? "Ex" : group[0]?.code || "Doc";
@@ -403,7 +413,7 @@ export function buildTimelineNodes({
               type: "button",
               text: "Abrir",
               title: "Abrir detalle completo de esta atención",
-              onClick: (e) => {
+              onClick: (/** @type {MouseEvent} */ e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 callbacks.onSelectFromTimeline(att);

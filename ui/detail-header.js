@@ -9,15 +9,18 @@
  */
 import { el, svgIcon, createDropdownMenu } from "./dom.js";
 
-/** Exceptions only: "completado" is the state of almost every attention, so it draws nothing. */
-const STATUS_ICON_META = {
+/**
+ * Exceptions only: "completado" is the state of almost every attention, so it draws nothing.
+ * @type {Readonly<Record<string, { icon: string, size: number, title: string }>>}
+ */
+const STATUS_ICON_META = Object.freeze({
   iniciado: { icon: "unlock", size: 11, title: "Iniciado (atención abierta)" },
   inasistente: { icon: "userX", size: 11.5, title: "Inasistente" },
   agendado: { icon: "calendar", size: 11, title: "Agendado" },
   espera: { icon: "clock", size: 11, title: "En espera" },
   pendiente: { icon: "clock", size: 11, title: "Pendiente" },
   cancelado: { icon: "ban", size: 11, title: "Cancelado" },
-};
+});
 
 const QUIET_STATUS_KEYS = new Set(["completado"]);
 
@@ -61,6 +64,7 @@ export function buildActionsMenuWrap(
 ) {
   if (!onClinicalAction || !att) return null;
 
+  /** @param {{ icon: string, label: string, sub?: string, action: string }} item */
   const makeActionItem = ({ icon, label, sub, action }) => ({
     className: "print-menu-item actions-menu-item",
     dataset: { clinicalAction: action },
@@ -165,6 +169,19 @@ export function buildActionsMenuWrap(
   });
 }
 
+/**
+ * @param {import("../lib/clinical/types.js").Attention} att
+ * @param {{
+ *   state: ReturnType<typeof import("./store.js").createStore>["state"],
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   onCopy: (text: string, msg: string) => void,
+ *   onOpenHistory?: ((att: import("../lib/clinical/types.js").Attention) => void) | null,
+ *   onPrintOption?: ((att: import("../lib/clinical/types.js").Attention, option: string) => void) | null,
+ *   onClinicalAction?: ((att: import("../lib/clinical/types.js").Attention, action: string) => void) | null,
+ *   onCollapseReader?: (() => void) | null,
+ *   registerOpenMenu?: ((entry: { wrap: HTMLElement, close: () => void } | null) => void) | null,
+ * }} ctx
+ */
 export function renderPatientBanner(
   att,
   {
@@ -208,7 +225,7 @@ export function renderPatientBanner(
         type: "button",
         text: att.rutFormatted || rutConDv,
         title: `Clic para copiar RUT sin puntos ni guion (${rutConDv})`,
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           e.stopPropagation();
           onCopy(rutConDv, `RUT copiado (${rutConDv})`);
         },
@@ -230,20 +247,22 @@ export function renderPatientBanner(
   if (att.flags.enmendada) encBadges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));
 
   const printItems = [];
-  if (!att.isScheduledOnly && att.id > 0) {
-    printItems.push({
-      text: "Imprimir atención actual",
-      onSelect: () => onPrintOption(att, "current"),
-    });
+  if (onPrintOption) {
+    if (!att.isScheduledOnly && att.id > 0) {
+      printItems.push({
+        text: "Imprimir atención actual",
+        onSelect: () => onPrintOption(att, "current"),
+      });
+    }
+    printItems.push(
+      {
+        text: "Imprimir todas las atenciones médicas",
+        onSelect: () => onPrintOption(att, "medical"),
+      },
+      { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") },
+      { text: "Ficha completa en un PDF…", onSelect: () => onPrintOption(att, "record-pdf") }
+    );
   }
-  printItems.push(
-    {
-      text: "Imprimir todas las atenciones médicas",
-      onSelect: () => onPrintOption(att, "medical"),
-    },
-    { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") },
-    { text: "Ficha completa en un PDF…", onSelect: () => onPrintOption(att, "record-pdf") }
-  );
 
   const printMenuWrap = onPrintOption
     ? createDropdownMenu({
@@ -267,6 +286,7 @@ export function renderPatientBanner(
     actionsMenuWrap,
     printMenuWrap,
     state.mode !== "patientHistory" &&
+      onOpenHistory &&
       el(
         "button",
         {
@@ -314,7 +334,7 @@ export function renderPatientBanner(
           type: "button",
           title: "Volver a vista dividida con la lista (Esc)",
           iconText: ["arrowLeft", "Lista", 11],
-          onClick: (e) => {
+          onClick: (/** @type {MouseEvent} */ e) => {
             e.stopPropagation();
             onCollapseReader();
           },

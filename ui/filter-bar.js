@@ -5,26 +5,77 @@
  */
 import { el, svgIcon } from "./dom.js";
 
+/**
+ * @typedef {{ value: string, label: string, count: number }} FilterFacetOption
+ * @typedef {{
+ *   statuses?: FilterFacetOption[],
+ *   tlmTotal: number,
+ *   teleSpecialties: FilterFacetOption[],
+ *   exactTypes: FilterFacetOption[],
+ *   icTotal: number,
+ *   icSpecialties: FilterFacetOption[],
+ *   openCount?: number,
+ * }} FilterFacets
+ * @typedef {{
+ *   selectStatusFilter?: HTMLSelectElement | null,
+ *   selectAttentionType: HTMLSelectElement,
+ *   selectIcFilter: HTMLSelectElement,
+ *   selectDatePreset: HTMLSelectElement,
+ *   btnClearFilters: HTMLButtonElement,
+ *   activeFiltersStrip: HTMLElement,
+ *   optionsDrawer: HTMLElement,
+ *   btnToggleOptions: HTMLButtonElement,
+ *   customDateRow: HTMLElement,
+ *   btnApplyDates: HTMLButtonElement,
+ *   inputFromDate: HTMLInputElement,
+ *   inputToDate: HTMLInputElement,
+ *   btnViewChrono: HTMLButtonElement,
+ *   btnViewPatients: HTMLButtonElement,
+ *   icHydrationHint: HTMLElement,
+ * }} FilterBarDom
+ * @typedef {{
+ *   state: ReturnType<typeof import("./store.js").createStore>["state"],
+ *   getFilterFacets: () => FilterFacets,
+ *   toggleOpenOnlyFilter: () => void,
+ *   setStatusFilter: (val: string) => void,
+ *   setAttentionTypeFilter: (val: string) => void,
+ *   setIcFilter: (val: string) => void,
+ *   setDatePreset: (days: number) => void,
+ *   setCustomDateRange: (fromVal: string, toVal: string) => void,
+ *   setViewMode: (mode: "chrono" | "patients") => void,
+ *   clearClinicalFilters: () => void,
+ * }} FilterBarStore
+ * @typedef {{
+ *   hydrateVisible: (limit?: number) => void,
+ *   hydrateAllRemaining: () => void,
+ *   getHydrationProgress: () => { hydrated: number, total: number, pending: number, active: boolean },
+ * }} FilterBarHydrator
+ */
+
+/** @type {Readonly<Record<string, string>>} */
+const STATUS_FALLBACK_LABELS = Object.freeze({
+  agendado: "Agendado",
+  espera: "En espera",
+  iniciado: "Iniciado",
+  completado: "Completado",
+  inasistente: "Inasistente",
+  pendiente: "Pendiente",
+  cancelado: "Cancelado",
+});
+
 function pillRemoveIcon() {
   return el("span", { className: "pill-x", "aria-hidden": "true" }, [svgIcon("close", 9)]);
 }
 
+/** @param {string} value @param {FilterFacets | null | undefined} facets */
 export function describeStatusFilter(value, facets) {
   if (!value) return "";
   const hit = (facets?.statuses || []).find((s) => s.value === value);
   if (hit) return hit.label;
-  const fallbackLabels = {
-    agendado: "Agendado",
-    espera: "En espera",
-    iniciado: "Iniciado",
-    completado: "Completado",
-    inasistente: "Inasistente",
-    pendiente: "Pendiente",
-    cancelado: "Cancelado",
-  };
-  return fallbackLabels[value] || value;
+  return STATUS_FALLBACK_LABELS[value] || value;
 }
 
+/** @param {string} value @param {FilterFacets} facets */
 export function describeAttentionTypeFilter(value, facets) {
   if (!value) return "";
   if (value === "__TLM_ALL__") return "Telemedicina (todas)";
@@ -35,6 +86,7 @@ export function describeAttentionTypeFilter(value, facets) {
   return value.replace(/^(?:tlm|type):/, "");
 }
 
+/** @param {string} value @param {FilterFacets} facets */
 export function describeIcFilter(value, facets) {
   if (!value) return "";
   if (value === "__ANY__") return "Con IC emitida";
@@ -43,15 +95,19 @@ export function describeIcFilter(value, facets) {
   return `IC: ${value.replace(/^ic:/, "")}`;
 }
 
+/** @param {{ dom: FilterBarDom, store: FilterBarStore }} deps */
 export function createFilterBar({ dom, store }) {
-  /** @type {any} */
+  /** @type {FilterFacets | null} */
   let lastStatusFacets = null;
+  /** @type {string | null} */
   let lastStatusVal = null;
-  /** @type {any} */
+  /** @type {FilterFacets | null} */
   let lastTypeFacets = null;
+  /** @type {string | null} */
   let lastTypeVal = null;
-  /** @type {any} */
+  /** @type {FilterFacets | null} */
   let lastIcFacets = null;
+  /** @type {string | null} */
   let lastIcVal = null;
 
   function sync() {
@@ -251,6 +307,7 @@ export function createFilterBar({ dom, store }) {
     return { hasClinicalFilter };
   }
 
+  /** @param {{ hydrated: number, total: number, pending: number, active: boolean } | null | undefined} progress */
   function updateHydrationHint(progress) {
     const { state } = store;
     const drawerOpen = !dom.optionsDrawer.classList.contains("hidden");
@@ -272,7 +329,7 @@ export function createFilterBar({ dom, store }) {
   /**
    * Wires the filter controls and the options drawer (dates, view mode,
    * status / type / IC selects, clear button).
-   * @param {{ hydrator: any, reloadMine: () => void, showToast: (msg: string) => void }} deps
+   * @param {{ hydrator: FilterBarHydrator, reloadMine: () => void, showToast: (msg: string) => void }} deps
    */
   function bind({ hydrator, reloadMine, showToast }) {
     dom.selectDatePreset.addEventListener("change", () => {
@@ -308,8 +365,8 @@ export function createFilterBar({ dom, store }) {
 
     dom.btnViewChrono.addEventListener("click", () => store.setViewMode("chrono"));
     dom.btnViewPatients.addEventListener("click", () => store.setViewMode("patients"));
-    dom.selectStatusFilter.addEventListener("change", () => {
-      store.setStatusFilter(dom.selectStatusFilter.value);
+    dom.selectStatusFilter?.addEventListener("change", () => {
+      store.setStatusFilter(dom.selectStatusFilter?.value || "");
       hydrator.hydrateVisible(20);
     });
     dom.selectAttentionType.addEventListener("change", () => {
