@@ -82,6 +82,7 @@ const dom = {
   btnFollowPatient: $("btnFollowPatient"),
   btnPrivacyMode: $("btnPrivacyMode"),
   btnRefresh: $("btnRefresh"),
+  bridgeStatusSlot: $("bridgeStatusSlot"),
   topbarMenuSlot: $("topbarMenuSlot"),
 
   activePatientBar: $("activePatientBar"),
@@ -330,6 +331,7 @@ const modalRegistry = createModalRegistry({
     if (itemIds.includes(VIEW_PREFS_ITEM_ID)) applySyncedPreferences();
   },
   onPreconsultNavigate: (att) => handleSelectAttention(att),
+  onCopyDiagnostics: () => void showPanelHealthStatus(),
 });
 const preconsult = modalRegistry.preconsult;
 
@@ -825,6 +827,7 @@ async function boot() {
   }, ACCOUNT_TICK_MS);
   bindEvents();
   updateHeaderUI();
+  void modalRegistry.bridgeStatus.probe({ silent: true });
   await sessionController.initializeConnection();
   sessionController.startPolling(8000);
 }

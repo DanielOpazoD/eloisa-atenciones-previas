@@ -45,6 +45,7 @@ import {
  *   } | null,
  *   configStore?: ReturnType<typeof import("./exalab-config-store.js").createExalabConfigStore> | null,
  *   onConfigChanged?: (() => void) | null,
+ *   onBridgeEvent?: ((event: { ok: boolean, configured?: boolean, code?: string, detail?: string }) => void) | null,
  *   showToast?: ((msg: string) => void) | null,
  * }} deps
  */
@@ -57,6 +58,7 @@ export function createExalabModal({
   client = null,
   configStore = null,
   onConfigChanged = null,
+  onBridgeEvent = null,
   showToast = null,
 }) {
   const exalabClient = {
@@ -270,10 +272,11 @@ export function createExalabModal({
     focus.restore();
   }
 
-  /** @param {ExalabAttentionLike} [att] */
-  function open(att = null) {
+  /** @param {ExalabAttentionLike} [att] @param {unknown} [_session] @param {{ openConfig?: boolean }} [opts] */
+  function open(att = null, _session = null, { openConfig = false } = {}) {
     close();
     focus.capture();
+    if (openConfig && configStore) configExpanded = true;
     selection = { id: att?.id, rut: patientRut(att), lifetime: new AbortController() };
     const active = selection;
     form.closest("search")?.classList.toggle("hidden", !att);
@@ -527,6 +530,7 @@ export function createExalabModal({
       if (selection !== active) return;
       configHealthTone = "ok";
       configHealthMsg = "Puente Mac mini conectado y sesión de Exalab activa.";
+      onBridgeEvent?.({ ok: true, configured: true, code: "OK", detail: "Sesión activa" });
       if (closeOnOk) configExpanded = false;
       if (autoSearch && active.rut && validExalabDate(fromInput.value) && validExalabDate(toInput.value) && fromInput.value <= toInput.value) {
         say("Puente Mac mini conectado · Consultando folios…");
@@ -541,8 +545,18 @@ export function createExalabModal({
     } catch (error) {
       if (selection !== active) return;
       const msg = exalabErrorMessage(error);
+      const code =
+        typeof exalabClient.exalabErrorCode === "function"
+          ? exalabClient.exalabErrorCode(error)
+          : "";
       configHealthTone = "error";
       configHealthMsg = msg;
+      onBridgeEvent?.({
+        ok: false,
+        configured: true,
+        code: code || "EXALAB_ERROR",
+        detail: code === "EXALAB_SESSION_EXPIRED" ? "Sesión caducada (ClaveÚnica)" : "Sin conexión",
+      });
       say(configExpanded ? "" : msg, !configExpanded);
     } finally {
       if (selection === active) {
@@ -577,12 +591,28 @@ export function createExalabModal({
         return;
       }
       await action(active);
+      if (selection === active && activeMode() === "bridge") {
+        onBridgeEvent?.({ ok: true, configured: true, code: "OK", detail: "Sesión activa" });
+      }
     } catch (error) {
       if (selection === active) {
         const msg = exalabErrorMessage(error);
         const code = typeof exalabClient.exalabErrorCode === "function"
           ? exalabClient.exalabErrorCode(error)
           : "";
+        if (activeMode() === "bridge") {
+          onBridgeEvent?.({
+            ok: false,
+            configured: true,
+            code: code || "EXALAB_ERROR",
+            detail:
+              code === "EXALAB_SESSION_EXPIRED"
+                ? "Sesión caducada (ClaveÚnica)"
+                : code === "EXALAB_AUTH_ERROR"
+                  ? "Token inválido"
+                  : "Sin conexión",
+          });
+        }
         if (configStore && (code === "EXALAB_AUTH_ERROR" || code === "EXALAB_INVALID_CONFIG")) {
           configExpanded = true;
           configHealthTone = "error";

@@ -51,6 +51,7 @@ export { SYSLAB_CONFIG_META_KEY, SYSLAB_TOKEN_KEY };
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
  *   openMergedPdf?: ((opts: Record<string, unknown>) => unknown) | null,
  *   onSendToAnamnesisEditor?: ((att: Attention | null, draftText: string, sourceLabel?: string) => void) | null,
+ *   onBridgeEvent?: ((event: { ok: boolean, configured?: boolean, code?: string, detail?: string }) => void) | null,
  *   onCopy: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
  * }} deps
@@ -74,6 +75,7 @@ export function createSyslabModal({
   openPdfBytes,
   openMergedPdf = null,
   onSendToAnamnesisEditor = null,
+  onBridgeEvent = null,
   onCopy,
   showToast,
 }) {
@@ -250,6 +252,12 @@ export function createSyslabModal({
     healthBusy = false;
     healthTone = res.ok ? "ok" : "error";
     healthMsg = res.message;
+    onBridgeEvent?.({
+      ok: Boolean(res.ok),
+      configured: true,
+      code: res.ok ? "OK" : "SYSLAB_ERROR",
+      detail: res.ok ? "Conectado" : "Sin conexión",
+    });
     render();
   }
 
@@ -332,16 +340,20 @@ export function createSyslabModal({
 
     if (res.kind === "needsPermission") {
       needsPermission = true;
+      onBridgeEvent?.({ ok: false, configured: true, code: "PERMISSION_MISSING", detail: "Sin permiso de host" });
     } else if (res.kind === "authError") {
       flagAuthError(res.message);
       errorMsg = "";
+      onBridgeEvent?.({ ok: false, configured: true, code: "SYSLAB_AUTH_ERROR", detail: "Token inválido" });
     } else if (res.kind === "error") {
       errorMsg = res.error || "No se pudieron consultar los exámenes en SYSLAB.";
+      onBridgeEvent?.({ ok: false, configured: true, code: "SYSLAB_ERROR", detail: "Sin conexión" });
     } else {
       orders = res.orders || [];
       const liveKeys = new Set(orders.map(orderKey));
       selectedKeys = new Set([...selectedKeys].filter((k) => liveKeys.has(k)));
       if (selectedKeys.size < 2) comparisonOpen = false;
+      onBridgeEvent?.({ ok: true, configured: true, code: "OK", detail: "Conectado" });
     }
     render();
   }
@@ -748,22 +760,35 @@ export function createSyslabModal({
     }
   }
 
-  /** @param {Attention | null | undefined} att @param {SanitizedSession | null} [session] */
-  async function open(att, session = null) {
-    if (!modalEl || !att) return;
+  /**
+   * @param {Attention | null | undefined} att
+   * @param {SanitizedSession | null} [session]
+   * @param {{ openConfig?: boolean }} [opts]
+   */
+  async function open(att, session = null, { openConfig = false } = {}) {
+    if (!modalEl || (!att && !openConfig)) return;
     if (!openFlag) focusRestorer.capture();
-    const formatted = att.rutFormatted || (att.rutRaw ? clinical.formatRut(att.rutRaw) : "");
-    const nextRutBody = extractRutBodyForSyslab(formatted || att.rutRaw || "");
-    const rutChanged = nextRutBody !== currentRutBody;
+    if (att) {
+      const formatted = att.rutFormatted || (att.rutRaw ? clinical.formatRut(att.rutRaw) : "");
+      const nextRutBody = extractRutBodyForSyslab(formatted || att.rutRaw || "");
+      const rutChanged = nextRutBody !== currentRutBody;
 
-    currentAtt = att;
-    currentSession = session || currentSession;
-    currentRutBody = nextRutBody;
-    currentRutDisplay = formatted;
-    currentPatientName = att.patientName || "";
+      currentAtt = att;
+      currentSession = session || currentSession;
+      currentRutBody = nextRutBody;
+      currentRutDisplay = formatted;
+      currentPatientName = att.patientName || "";
 
-    if (rutChanged) resetPatientViewState();
+      if (rutChanged) resetPatientViewState();
+    } else {
+      currentAtt = null;
+      currentSession = session || currentSession;
+      currentRutBody = "";
+      currentRutDisplay = "";
+      currentPatientName = "";
+    }
 
+    if (openConfig) configExpanded = true;
     openFlag = true;
     modalEl.classList.remove("hidden");
     if (!configStore.getSnapshot().loaded) {
@@ -780,7 +805,7 @@ export function createSyslabModal({
       }
     }
 
-    await runSearch({ forceRefresh: false });
+    if (att) await runSearch({ forceRefresh: false });
   }
 
   async function getExportConfig() {

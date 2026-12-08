@@ -72,6 +72,10 @@ import { createRecordExportModal } from "./record-export-modal.js";
 import { createClinicalSources } from "./clinical-sources.js";
 import { createReferralReportAction } from "./referral-report.js";
 import { createClinicalSnippetsStore } from "./snippet-picker.js";
+import {
+  createBridgeStatusIndicator,
+  createMacMiniBridgeProber,
+} from "./bridge-status-indicator.js";
 
 /**
  * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
@@ -102,6 +106,7 @@ import { createClinicalSnippetsStore } from "./snippet-picker.js";
  *   getCommandPalette: () => { close: () => void } | null,
  *   onAccountApplied?: (itemIds: string[]) => void,
  *   onPreconsultNavigate?: (att: Attention) => void,
+ *   onCopyDiagnostics?: () => void,
  * }} deps
  */
 export function createModalRegistry({
@@ -123,6 +128,7 @@ export function createModalRegistry({
   getCommandPalette,
   onAccountApplied = () => {},
   onPreconsultNavigate = () => {},
+  onCopyDiagnostics = () => {},
 }) {
   const { state } = store;
   const signingStore = createDocumentSigningStore();
@@ -360,6 +366,9 @@ export function createModalRegistry({
     showToast,
   });
 
+  /** @type {ReturnType<typeof createBridgeStatusIndicator> | null} */
+  let bridgeStatusRef = null;
+
   const syslabModal = createSyslabModal({
     modalEl: dom.syslabModal,
     LruCache,
@@ -380,6 +389,7 @@ export function createModalRegistry({
       pdfViewer.openPdfBlob({ bytes, title, fileName }),
     openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
     onSendToAnamnesisEditor: sendDraftToAnamnesis,
+    onBridgeEvent: (ev) => bridgeStatusRef?.recordEvent("syslab", ev),
     onCopy: copyWithToast,
     showToast,
   });
@@ -392,9 +402,39 @@ export function createModalRegistry({
     openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
     client: exalabClient,
     configStore: exalabConfigStore,
-    onConfigChanged: () => clinicalSources.clear(),
+    onConfigChanged: () => {
+      clinicalSources.clear();
+      void bridgeStatusRef?.probe({ silent: true });
+    },
+    onBridgeEvent: (ev) => bridgeStatusRef?.recordEvent("exalab", ev),
     showToast,
   });
+
+  const bridgeStatus = createBridgeStatusIndicator({
+    mount: dom.bridgeStatusSlot || null,
+    probeBridges: createMacMiniBridgeProber({
+      getSyslabConfig: () => syslabModal.getExportConfig(),
+      hasSyslabPermission,
+      checkSyslabHealth,
+      getExalabConfig: () => exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
+      hasExalabPermission,
+      checkExalabSession: () => exalabClient.checkExalabSession(),
+      exalabErrorCode: exalabClient.exalabErrorCode,
+    }),
+    onOpenSyslab: () => {
+      const att = store.findAttentionById(store.getDisplayedAttentionId()) || null;
+      closeAllModals({ except: syslabModal });
+      void syslabModal.open(att, state.session, { openConfig: true });
+    },
+    onOpenExalab: () => {
+      const att = store.findAttentionById(store.getDisplayedAttentionId()) || null;
+      closeAllModals({ except: exalabModal });
+      exalabModal.open(att, state.session, { openConfig: true });
+    },
+    onCopyDiagnostics,
+    showToast,
+  });
+  bridgeStatusRef = bridgeStatus;
 
   const recordExportModal = createRecordExportModal({
     modalEl: dom.recordExportModal,
@@ -546,6 +586,7 @@ export function createModalRegistry({
 
   /** @param {{ except?: unknown, includePdf?: boolean }} [opts] */
   function closeAllModals({ except = null, includePdf = false } = {}) {
+    bridgeStatus.close();
     for (const modal of clinicalModals) {
       if (modal !== except) modal.close();
     }
@@ -677,5 +718,6 @@ export function createModalRegistry({
     openAccount,
     clearExternalCaches,
     getConnectionHealthSummary,
+    bridgeStatus,
   };
 }

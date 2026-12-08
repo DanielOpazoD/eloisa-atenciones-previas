@@ -164,3 +164,182 @@
 .icon-btn.spinning .btn-glyph {
   animation: spin 0.75s linear infinite;
 }
+
+/* Discreet Mac mini bridge status indicator + popover — ui/bridge-status-indicator.js */
+.bridge-status-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.bridge-status-slot:empty {
+  display: none;
+}
+
+.bridge-status-btn {
+  padding: 0 5px;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.bridge-status-btn.is-warn {
+  border-color: var(--tone-amber-hover-border);
+}
+
+.bridge-status-btn.is-error {
+  border-color: var(--tone-err-accent);
+}
+
+.bridge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--slate-400);
+}
+
+.bridge-dot.is-ok {
+  background: var(--tone-ok-solid);
+  box-shadow: 0 0 0 2px var(--tone-ok-hover-bg);
+}
+
+.bridge-dot.is-warn {
+  background: var(--tone-amber-hover-border);
+  box-shadow: 0 0 0 2px var(--tone-amber-bg);
+}
+
+.bridge-dot.is-error {
+  background: var(--tone-err-accent);
+  box-shadow: 0 0 0 2px var(--tone-err-bg);
+}
+
+.bridge-dot.is-checking {
+  background: var(--tone-blue-hover-border);
+  animation: spin 1s linear infinite;
+}
+
+.bridge-status-popover {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  width: min(296px, calc(100vw - 16px));
+  background: var(--white);
+  color: var(--slate-800);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: 8px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bridge-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bridge-pop-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bridge-pop-title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--slate-900);
+}
+
+.bridge-pop-pill {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--slate-600);
+}
+
+.bridge-pop-pill.is-ok {
+  color: var(--tone-ok-fg);
+}
+
+.bridge-pop-pill.is-warn {
+  color: var(--tone-amber-fg);
+}
+
+.bridge-pop-pill.is-error {
+  color: var(--tone-err-fg);
+}
+
+.bridge-pop-check-btn,
+.bridge-pop-open-btn,
+.bridge-pop-diag-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-200);
+  background: var(--surface-card-soft);
+  color: var(--slate-700);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+
+.bridge-pop-check-btn:hover,
+.bridge-pop-open-btn:hover,
+.bridge-pop-diag-btn:hover {
+  background: var(--slate-100);
+  border-color: var(--slate-300);
+}
+
+.bridge-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bridge-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-card-soft);
+  border: 1px solid var(--slate-200);
+}
+
+.bridge-pop-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.bridge-pop-name {
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  color: var(--slate-800);
+}
+
+.bridge-pop-detail {
+  font-size: var(--fs-xs);
+  color: var(--slate-500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bridge-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--slate-100);
+  padding-top: 6px;
+}
+
+.bridge-pop-diag-btn {
+  width: 100%;
+}
