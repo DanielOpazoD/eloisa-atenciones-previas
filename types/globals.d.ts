@@ -302,6 +302,47 @@ interface EloisaMmradApi {
   fetchMmradPdf(opts: Record<string, any>): Promise<any>;
 }
 
+interface EloisaMacBridgeHttpApi {
+  readonly DEFAULT_MAC_BRIDGE_BASE_URL: string;
+  readonly DEFAULT_MAC_BRIDGE_ORIGIN_PATTERN: string;
+  readonly MAC_BRIDGE_MIN_TOKEN_LENGTH: number;
+  uint8ToBase64(bytes: Uint8Array): string;
+  normalizeBridgeBaseUrl(rawUrl: unknown): string | null;
+  getBridgeOriginPattern(baseUrl?: unknown): string | null;
+  validateBridgeToken(
+    rawToken: unknown,
+    opts?: { missingError?: string; shortError?: string }
+  ): { ok: boolean; token: string; error?: string };
+  sanitizeBridgeError(message: unknown, token?: string, fallback?: string): string;
+  buildBridgeHeaders(token: string, extra?: Record<string, string>): Record<string, string>;
+  timedBridgeFetch(
+    fetchImpl: typeof fetch,
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+    defaultTimeoutMs?: number
+  ): Promise<Response>;
+  looksLikeHtmlInterstitial(contentType: unknown, bodyText: unknown): boolean;
+  parseBridgeJsonResponse(
+    res: Response,
+    token: string,
+    opts?: { htmlError?: string; invalidJsonError?: string }
+  ): Promise<{ ok: true; json: Record<string, unknown> } | { ok: false; isHtml: boolean; error: string }>;
+  validateBridgeTransportArgs(
+    fetchImpl: typeof fetch | null | undefined,
+    baseUrl: unknown,
+    token: unknown,
+    opts: {
+      errorCode: string;
+      invalidConfigCode: string;
+      invalidUrlError: string;
+      missingTokenError: string;
+      shortTokenError: string;
+    }
+  ): { ok: true; fetchFn: typeof fetch; cleanBase: string; token: string } | { ok: false; errorRes: Record<string, unknown> };
+  hasPdfMagic(bytes: Uint8Array, requireDash?: boolean): boolean;
+}
+
 interface EloisaSyslabApi {
   readonly DEFAULT_SYSLAB_BASE_URL: string;
   readonly DEFAULT_SYSLAB_ORIGIN_PATTERN: string;
@@ -352,6 +393,7 @@ interface Window {
   EloisaAiProviders: EloisaAiProvidersApi;
   EloisaMmradParser?: any;
   EloisaMmrad: EloisaMmradApi;
+  EloisaMacBridgeHttp: EloisaMacBridgeHttpApi;
   EloisaSyslab: EloisaSyslabApi;
   EloisaExalabBridge: EloisaExalabBridgeApi;
   EloisaFirebase: EloisaFirebaseApi;
@@ -379,6 +421,7 @@ declare var EloisaContracts: EloisaContractsApi;
 declare var EloisaAiProviders: EloisaAiProvidersApi;
 declare var EloisaMmradParser: any;
 declare var EloisaMmrad: EloisaMmradApi;
+declare var EloisaMacBridgeHttp: EloisaMacBridgeHttpApi;
 declare var EloisaSyslab: EloisaSyslabApi;
 declare var EloisaExalabBridge: EloisaExalabBridgeApi;
 declare var EloisaFirebase: EloisaFirebaseApi;

@@ -298,18 +298,18 @@ test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no no
   }
 });
 
-test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 886", () => {
+test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 854", () => {
   // Replaces per-file magic numbers with two low-maintenance invariants:
   // 1) Any clean or newly created production JS file MUST stay at 0 explicit `any`.
-  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 886).
-  const GLOBAL_EXPLICIT_ANY_CAP = 886;
+  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 854).
+  const GLOBAL_EXPLICIT_ANY_CAP = 854;
   const LEGACY_ANY_FILES = new Set([
     "background.js", "content.js", "sidepanel.js",
     "inpage/diagnosis-copier.js", "inpage/dom.js", "inpage/encounter-quick-nav.js",
     "inpage/rayen-action-handlers.js", "inpage/rayen-dom-reader.js", "inpage/rayen-write-handlers.js",
     "inpage/recipe-copier-view.js", "inpage/recipe-copier.js", "inpage/recipe-form-driver.js",
     "lib/firebase.js", "lib/lru.js", "lib/mmrad-parser.js", "lib/mmrad.js",
-    "lib/rayen-catalogs.js", "lib/rayen-contracts.js", "lib/syslab.js", "lib/ai/providers.js",
+    "lib/rayen-catalogs.js", "lib/rayen-contracts.js", "lib/ai/providers.js",
     "lib/clinical/ai-context.js", "lib/clinical/ai-sources.js", "lib/clinical/document-generator.js",
     "lib/clinical/lab-trends.js", "lib/clinical/mmrad.js", "lib/clinical/order-signing.js",
     "lib/clinical/orders-common.js", "lib/clinical/orders-imaging.js", "lib/clinical/orders-lab.js",
@@ -327,7 +327,7 @@ test("global explicit-any ratchet: zero explicit `any` in clean/new files and gl
     "ui/detail-header.js", "ui/doc-menus.js", "ui/document-generator.js",
     "ui/document-sheet-view.js", "ui/document-signing-assets.js", "ui/dom.js",
     "ui/encrypted-vault.js", "ui/exalab-modal.js", "ui/export-actions.js",
-    "ui/follow-patient.js", "ui/header-bar.js", "ui/health-status.js",
+    "ui/follow-patient.js", "ui/header-bar.js",
     "ui/hydrator.js", "ui/icons.js", "ui/imaging-order-modal.js",
     "ui/lab-order-modal.js", "ui/lab-trends-view.js", "ui/list-row.js",
     "ui/mmrad-modal.js", "ui/mmrad-results-view.js", "ui/modal-registry.js",
@@ -338,7 +338,7 @@ test("global explicit-any ratchet: zero explicit `any` in clean/new files and gl
     "ui/print-document.js", "ui/record-export-modal.js", "ui/referral-report.js",
     "ui/rx-text-modal.js", "ui/search-bar.js", "ui/section-print.js",
     "ui/session-cache.js", "ui/session-controller.js", "ui/shortcuts.js",
-    "ui/snippet-picker.js", "ui/store.js", "ui/syslab-config-store.js",
+    "ui/snippet-picker.js", "ui/store.js",
     "ui/syslab-data-controller.js", "ui/syslab-modal.js", "ui/syslab-panels-view.js",
     "ui/syslab-pdf-menu.js", "ui/timeline-view.js", "ui/topbar-menu.js",
     "ui/upcoming-agenda.js",
