@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeAttention,
+  mergeAttentionDetail,
   extractKnownIdentifiers,
   generalizeAge,
   formatRelativeClinicalOffset,
@@ -232,4 +233,54 @@ test("verifyDeidentifiedText fails closed on residual RUT, email, DOB, or patien
   const leakyDob = verifyDeidentifiedText("Nacida el 18-05-1974 sin alergias.", knownIds);
   assert.equal(leakyDob.safe, false);
   assert.ok(!leakyDob.violations.join(" ").includes("18-05-1974"));
+});
+
+test("deidentifyAttention preserves nested normalized FormulariosRealizados fields while redacting embedded PHI", () => {
+  const base = makeSyntheticAttention();
+  const withForm = mergeAttentionDetail(base, {
+    FormulariosRealizados: [
+      {
+        NombreFormulario: "EMPAM Control Cardiovascular",
+        FechaRegistro: "20261120 103000",
+        Categoria: {
+          SubCategorias: [
+            {
+              Nombre: "Antropometría",
+              Campos: [
+                { Etiqueta: "Presión arterial", Valor: "132/78 mmHg", TipoDato: 1 },
+                { Etiqueta: "IMC", Valor: "26.4 kg/m2", TipoDato: 1 },
+              ],
+              SubCategorias: [
+                {
+                  Nombre: "Observación",
+                  Campos: [
+                    {
+                      Etiqueta: "Nota",
+                      Valor: "Acompañada por Carolina Fuenzalida (RUT 14.567.890-K), riesgo moderado",
+                      TipoDato: 1,
+                    },
+                  ],
+                  SubCategorias: [],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  });
+
+  const knownIds = extractKnownIdentifiers([withForm]);
+  const out = deidentifyAttention(withForm, { knownIds });
+  assert.ok(out);
+  assert.equal(out.formularios.length, 1);
+  const formText = out.formularios[0];
+  assert.ok(formText.includes("EMPAM Control Cardiovascular"));
+  assert.ok(formText.includes("Presión arterial: 132/78 mmHg"));
+  assert.ok(formText.includes("IMC: 26.4 kg/m2"));
+  assert.ok(formText.includes("riesgo moderado"));
+  assert.ok(!formText.includes("Carolina"), "patient name in form field must be scrubbed");
+  assert.ok(!formText.includes("Fuenzalida"), "patient surname in form field must be scrubbed");
+  assert.ok(!formText.includes("14.567.890-K"), "RUT in form field must be scrubbed");
+  assert.equal(verifyDeidentifiedText(formText, knownIds).safe, true);
 });

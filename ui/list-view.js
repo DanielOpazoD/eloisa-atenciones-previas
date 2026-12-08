@@ -445,7 +445,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
 
     if (!visible.length && !loading) {
       const hasClinicalFilter = Boolean(
-        state.statusFilter || state.attentionTypeFilter || state.icFilter
+        state.statusFilter || state.attentionTypeFilter || state.icFilter || state.openOnlyFilter
       );
       const canGlobalRutLookup =
         typeof clinical.isLikelyRutQuery === "function" &&
