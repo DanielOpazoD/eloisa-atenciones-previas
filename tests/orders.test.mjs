@@ -905,3 +905,513 @@ test("Lab & Imaging orders print directly in 1 click and open preview modal via 
     env.restore();
   }
 });
+
+function makeSyntheticImagingAttention(overrides = {}) {
+  return makeSampleAttention({
+    RutPaciente: "12345678-5",
+    NombreCompleto: "Ana María López Soto",
+    FechaNacimiento: "19860410 000000",
+    Diagnosticos: [{ DescripcionDiagnostico: "Dolor abdominal en estudio (Sospecha)", EsAuge: false }],
+    ...overrides,
+  });
+}
+
+function makeRealTemplateResponse(relPath) {
+  const buf = fs.readFileSync(path.join(ROOT_DIR, String(relPath)));
+  return {
+    ok: true,
+    async arrayBuffer() {
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+  };
+}
+
+async function flushTicks(n = 4) {
+  for (let i = 0; i < n; i += 1) {
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
+
+test("imaging-order-modal template fetch failures show error feedback and evict cache so retries succeed", async () => {
+  const env = installFakeDom();
+  const PDFLib = loadBundledPdfLib();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const printed = [];
+    let resolvePrint = null;
+    const waitPrint = () => new Promise((r) => { resolvePrint = r; });
+
+    let failSolicitud = true;
+    let failEncuesta = true;
+    const fetchCounts = new Map();
+
+    const modal = createImagingOrderModal({
+      modalEl,
+      clinical,
+      pdfViewer: {
+        printPdfBlob: async (payload) => {
+          printed.push(payload);
+          if (resolvePrint) {
+            const fn = resolvePrint;
+            resolvePrint = null;
+            fn(payload);
+          }
+          return true;
+        },
+        openPdfBlob: () => {},
+      },
+      getAssetUrl: (rel) => rel,
+      loadPdfLib: async () => PDFLib,
+      fetchImpl: /** @type {typeof fetch} */ (/** @type {unknown} */ (async (relPath) => {
+        const key = String(relPath);
+        fetchCounts.set(key, (fetchCounts.get(key) || 0) + 1);
+        if (key.includes("solicitud-imagen.pdf") && failSolicitud) {
+          return { ok: false, status: 404 };
+        }
+        if (key.includes("encuesta-contraste.pdf") && failEncuesta) {
+          throw "sin red";
+        }
+        return makeRealTemplateResponse(key);
+      })),
+    });
+
+    modal.open(makeSyntheticImagingAttention(), { doctorName: "Dr. Clinico Prueba" });
+
+    const feedback = modalEl.querySelector(".order-feedback");
+    const printBtn = modalEl.querySelector('[data-order-action="print"]');
+    const printAllBtn = modalEl.querySelector('[data-order-action="print-all"]');
+
+    // 1. Single-form template !res.ok surfaces error feedback and re-enables buttons
+    printBtn.click();
+    await flushTicks();
+    assert.equal(printed.length, 0);
+    assert.equal(feedback.classList.contains("hidden"), false);
+    assert.equal(feedback.classList.contains("is-error"), true);
+    assert.ok(feedback.textContent.includes("Error generando PDF:"));
+    assert.ok(feedback.textContent.includes("forms/solicitud-imagen.pdf"));
+    assert.equal(printBtn.disabled, false);
+
+    // 2. Failed promise was evicted from templateBufferCache -> retry succeeds
+    failSolicitud = false;
+    const retrySingle = waitPrint();
+    printBtn.click();
+    await retrySingle;
+    await flushTicks();
+    assert.equal(printed.length, 1);
+    assert.equal(fetchCounts.get("forms/solicitud-imagen.pdf"), 2);
+    assert.equal(feedback.classList.contains("is-error"), false);
+    assert.ok(feedback.textContent.includes("enviado a impresión"));
+
+    // 3. 3-in-1 merged PDF failure on one template surfaces combined error and resets button
+    printAllBtn.click();
+    await flushTicks();
+    assert.equal(printed.length, 1);
+    assert.equal(feedback.classList.contains("is-error"), true);
+    assert.ok(feedback.textContent.includes("Error generando PDF combinado: sin red"));
+    assert.equal(printAllBtn.textContent, "3 en 1");
+    assert.equal(printAllBtn.disabled, false);
+
+    // 4. Retry 3-in-1 after recovery succeeds via printPdfBlob with 3 merged pages
+    failEncuesta = false;
+    const retryAll = waitPrint();
+    printAllBtn.click();
+    await retryAll;
+    await flushTicks();
+    assert.equal(printed.length, 2);
+    assert.equal(feedback.classList.contains("is-error"), false);
+    assert.ok(feedback.textContent.includes("PDF combinado de los 3 formularios enviado a impresión"));
+    assert.equal(printAllBtn.textContent, "3 en 1");
+    const mergedDoc = await PDFLib.PDFDocument.load(printed[1].bytes);
+    assert.equal(mergedDoc.getPageCount(), 3);
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("imaging-order-modal gates unprintable empty patient, supports Sin ID blank mode, and live patient edits", async () => {
+  const env = installFakeDom();
+  const PDFLib = loadBundledPdfLib();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const previews = [];
+    let resolvePreview = null;
+    const waitPreview = () => new Promise((r) => { resolvePreview = r; });
+
+    const modal = createImagingOrderModal({
+      modalEl,
+      clinical,
+      pdfViewer: {
+        openPdfBlob: (payload) => {
+          previews.push(payload);
+          if (resolvePreview) {
+            const fn = resolvePreview;
+            resolvePreview = null;
+            fn(payload);
+          }
+        },
+      },
+      getAssetUrl: (rel) => rel,
+      loadPdfLib: async () => PDFLib,
+      fetchImpl: /** @type {typeof fetch} */ (/** @type {unknown} */ (async (relPath) =>
+        makeRealTemplateResponse(relPath)
+      )),
+    });
+
+    // Open without any patient data -> fail-closed: printing & marking disabled
+    modal.open(null, null);
+    const headerPatient = modalEl.querySelector(".order-modal-patient");
+    const summary = modalEl.querySelector(".order-patient-summary");
+    const printBtn = modalEl.querySelector('[data-order-action="print"]');
+    const previewBtn = modalEl.querySelector('[data-order-action="preview"]');
+    const printAllBtn = modalEl.querySelector('[data-order-action="print-all"]');
+    const canvas = modalEl.querySelector(".imaging-canvas");
+    const [btnPatientMode, btnBlankMode] = modalEl.querySelectorAll(".seg-btn");
+
+    assert.equal(headerPatient.textContent, "Paciente");
+    assert.equal(summary.textContent, "Completa al menos un campo del paciente.");
+    assert.equal(printBtn.disabled, true);
+    assert.equal(previewBtn.disabled, true);
+    assert.equal(printAllBtn.disabled, true);
+
+    // Clicking or pressing Enter on unprintable form must NOT place marks or print
+    canvas.click({ clientX: 120, clientY: 180 });
+    canvas.dispatch("keydown", { key: "Enter" });
+    assert.equal(modalEl.querySelectorAll(".imaging-mark").length, 0);
+    printBtn.click();
+    printAllBtn.click();
+    await flushTicks();
+    assert.equal(previews.length, 0);
+
+    // Toggle "Sin ID" (blank mode) -> enables printing without patient PHI overlays
+    btnBlankMode.click();
+    assert.equal(headerPatient.textContent, "Sin identificación");
+    assert.ok(summary.textContent.includes("Formularios en blanco"));
+    assert.equal(printBtn.disabled, false);
+    assert.equal(previewBtn.disabled, false);
+    assert.equal(printAllBtn.disabled, false);
+    assert.equal(modalEl.querySelectorAll(".imaging-overlay").length, 0);
+
+    // Entering physician in blank mode renders non-PHI physician/date overlays only
+    const physicianInput = modalEl.querySelector(".imaging-physician-input");
+    physicianInput.value = "Dr. Turno Blanco";
+    physicianInput.dispatch("input");
+    const blankOverlays = modalEl.querySelectorAll(".imaging-overlay");
+    assert.ok(blankOverlays.length > 0);
+    assert.ok(blankOverlays.some((n) => n.textContent.includes("DR. TURNO BLANCO")));
+    assert.equal(blankOverlays.some((n) => n.classList.contains("phi")), false);
+
+    // Single preview & 3-in-1 PDF in blank mode use "Sin identificación" title and generic filename
+    const pSingle = waitPreview();
+    previewBtn.click();
+    await pSingle;
+    await flushTicks();
+    assert.equal(previews[0].title, "Solicitud de Imagenología · Sin identificación");
+    assert.equal(previews[0].fileName, "Solicitud_Imagenologia_paciente.pdf");
+
+    const pAll = waitPreview();
+    printAllBtn.click();
+    await pAll;
+    await flushTicks();
+    assert.equal(previews[1].title, "Orden de imágenes (3 formularios) · Sin identificación");
+    assert.equal(previews[1].fileName, "Orden_Imagenes_Completa_paciente.pdf");
+    const mergedBlank = await PDFLib.PDFDocument.load(previews[1].bytes);
+    assert.equal(mergedBlank.getPageCount(), 3);
+
+    // Switch back to Paciente -> disabled again until user fills a patient field inline
+    btnPatientMode.click();
+    assert.equal(printBtn.disabled, true);
+
+    const editBtn = modalEl.querySelector(".order-mini-btn");
+    const editorFields = modalEl.querySelector(".order-patient-fields");
+    editBtn.click();
+    assert.equal(editorFields.classList.contains("hidden"), false);
+
+    const runInput = modalEl.querySelector('[data-draft-field="run"]');
+    runInput.value = "11111111-1";
+    runInput.dispatch("input");
+    assert.equal(headerPatient.textContent, "11111111-1");
+    assert.equal(printBtn.disabled, false);
+    assert.ok(modalEl.querySelectorAll(".imaging-overlay").some((n) => n.textContent.includes("11111111-1")));
+
+    // Marking the form auto-collapses the open inline patient editor
+    canvas.click({ clientX: 80, clientY: 120 });
+    assert.equal(modalEl.querySelectorAll(".imaging-mark").length, 1);
+    assert.equal(editorFields.classList.contains("hidden"), true);
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("imaging-order-modal supports fit toggle, keyboard cursor, text annotations, and per-tab undo/clear", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const toasts = [];
+
+    const modal = createImagingOrderModal({
+      modalEl,
+      clinical,
+      pdfViewer: { openPdfBlob: () => {} },
+      getAssetUrl: (rel) => rel,
+      loadPdfLib: async () => ({}),
+      showToast: (msg) => toasts.push(msg),
+    });
+
+    modal.open(makeSyntheticImagingAttention(), { doctorName: "Dr. Clinico Prueba" });
+
+    const stage = modalEl.querySelector(".imaging-stage");
+    const canvas = modalEl.querySelector(".imaging-canvas");
+    const btnFitWidth = modalEl.querySelector('[aria-label="Ajustar al ancho"]');
+    const btnFitPage = modalEl.querySelector('[aria-label="Hoja completa"]');
+    const btnToolCross = modalEl.querySelector('[data-tool="cross"]');
+    const btnToolText = modalEl.querySelector('[data-tool="text"]');
+    const btnUndo = modalEl.querySelector('[aria-label="Deshacer"]');
+    const btnClearMarks = modalEl.querySelector('[aria-label="Limpiar marcas"]');
+    const [tabSolicitud, tabEncuesta] = modalEl.querySelectorAll(".imaging-tab-btn");
+
+    // 1. Fit mode toggle (width <-> page) resets scrollTop and updates aria-pressed
+    assert.equal(stage.dataset.fit, "width");
+    stage.scrollTop = 140;
+    btnFitPage.click();
+    assert.equal(stage.dataset.fit, "page");
+    assert.equal(stage.scrollTop, 0);
+    assert.equal(btnFitPage.getAttribute("aria-pressed"), "true");
+    assert.equal(btnFitWidth.getAttribute("aria-pressed"), "false");
+
+    btnFitWidth.click();
+    assert.equal(stage.dataset.fit, "width");
+    assert.equal(btnFitWidth.getAttribute("aria-pressed"), "true");
+    assert.equal(btnFitPage.getAttribute("aria-pressed"), "false");
+
+    // 2. Keyboard navigation (Arrow*, Shift+Arrow*, Enter, Space, unhandled Backspace, focus/blur)
+    canvas.dispatch("focus");
+    let cursor = modalEl.querySelector(".imaging-keyboard-cursor");
+    assert.ok(cursor);
+    assert.equal(cursor.style.left, "50%");
+    assert.equal(cursor.style.top, "50%");
+
+    canvas.dispatch("keydown", { key: "ArrowRight", shiftKey: false }); // x: 51
+    canvas.dispatch("keydown", { key: "ArrowDown", shiftKey: true });   // y: 55
+    canvas.dispatch("keydown", { key: "ArrowLeft", shiftKey: true });   // x: 46
+    canvas.dispatch("keydown", { key: "ArrowUp", shiftKey: false });    // y: 54
+    cursor = modalEl.querySelector(".imaging-keyboard-cursor");
+    assert.equal(cursor.style.left, "46%");
+    assert.equal(cursor.style.top, "54%");
+
+    // Unhandled key (Backspace) does not preventDefault or add marks
+    let backspacePrevented = false;
+    canvas.dispatch("keydown", {
+      key: "Backspace",
+      preventDefault() {
+        backspacePrevented = true;
+      },
+    });
+    assert.equal(backspacePrevented, false);
+    assert.equal(modalEl.querySelectorAll(".imaging-mark").length, 0);
+
+    // Enter & Space place cross marks at keyboardPoint
+    canvas.dispatch("keydown", { key: "Enter" });
+    canvas.dispatch("keydown", { key: " " });
+    assert.equal(modalEl.querySelectorAll(".imaging-mark").length, 2);
+    assert.equal(btnUndo.disabled, false);
+    assert.equal(btnClearMarks.disabled, false);
+
+    // Blur away from canvas hides keyboard cursor
+    canvas.dispatch("blur", { relatedTarget: null });
+    assert.equal(modalEl.querySelector(".imaging-keyboard-cursor"), null);
+
+    // 3. Text annotation mode: Enter commit (+ double-commit guard & editor collapse), Escape cancel, blur commit, blank ignore
+    btnToolText.click();
+    assert.equal(btnToolText.getAttribute("aria-pressed"), "true");
+    assert.equal(btnToolCross.getAttribute("aria-pressed"), "false");
+
+    // Open patient editor so we verify text commit auto-collapses it
+    modalEl.querySelector(".order-mini-btn").click();
+    assert.equal(modalEl.querySelector(".order-patient-fields").classList.contains("hidden"), false);
+
+    canvas.dispatch("focus");
+    canvas.dispatch("keydown", { key: "Enter" });
+    let editor = modalEl.querySelector(".imaging-text-editor");
+    assert.ok(editor);
+
+    // Clicking inside open editor or blurring canvas onto editor does not spawn duplicate editor or drop cursor
+    canvas.click({ target: editor, clientX: 20, clientY: 20 });
+    assert.equal(modalEl.querySelectorAll(".imaging-text-editor").length, 1);
+    canvas.dispatch("blur", { relatedTarget: editor });
+    assert.ok(modalEl.querySelector(".imaging-keyboard-cursor"));
+
+    let focusCount = 0;
+    canvas.focus = () => { focusCount += 1; };
+    editor.value = "Ayuno 6h";
+    editor.dispatch("keydown", { key: "Enter" });
+    editor.dispatch("blur"); // must not double-commit
+    await flushTicks();
+    assert.equal(focusCount, 1);
+    assert.equal(modalEl.querySelector(".imaging-text-editor"), null);
+    assert.equal(modalEl.querySelector(".order-patient-fields").classList.contains("hidden"), true);
+    const textMarksAfterEnter = modalEl.querySelectorAll(".imaging-mark.is-text");
+    assert.equal(textMarksAfterEnter.length, 1);
+    assert.equal(textMarksAfterEnter[0].textContent, "AYUNO 6H");
+
+    // Escape cancels text entry without adding a mark
+    canvas.click({ clientX: 100, clientY: 200 });
+    editor = modalEl.querySelector(".imaging-text-editor");
+    editor.value = "Texto descartado";
+    editor.dispatch("keydown", { key: "Escape" });
+    await flushTicks();
+    assert.equal(modalEl.querySelectorAll(".imaging-mark.is-text").length, 1);
+
+    // Blur commits trimmed text and clears keyboardActive
+    canvas.click({ clientX: 120, clientY: 240 });
+    editor = modalEl.querySelector(".imaging-text-editor");
+    editor.value = "  crea 0.8  ";
+    editor.dispatch("blur");
+    assert.equal(modalEl.querySelectorAll(".imaging-mark.is-text").length, 2);
+    assert.equal(modalEl.querySelectorAll(".imaging-mark.is-text")[1].textContent, "CREA 0.8");
+    assert.equal(modalEl.querySelector(".imaging-keyboard-cursor"), null);
+
+    // Whitespace-only blur adds nothing
+    canvas.click({ clientX: 140, clientY: 260 });
+    editor = modalEl.querySelector(".imaging-text-editor");
+    editor.value = "   ";
+    editor.dispatch("blur");
+    assert.equal(modalEl.querySelectorAll(".imaging-mark.is-text").length, 2);
+
+    // Switch back to cross tool
+    btnToolCross.click();
+    assert.equal(btnToolCross.getAttribute("aria-pressed"), "true");
+
+    // 4. Undo & clear marks stay isolated per tab (clicking active tab is a no-op)
+    tabEncuesta.click();
+    tabEncuesta.click();
+    canvas.click({ clientX: 90, clientY: 180 });
+    assert.equal(tabEncuesta.querySelector(".imaging-tab-badge").textContent, "1");
+
+    tabSolicitud.click();
+    assert.equal(modalEl.querySelectorAll(".imaging-mark").length, 4);
+    btnUndo.click();
+    assert.equal(modalEl.querySelectorAll(".imaging-mark").length, 3);
+    assert.equal(tabSolicitud.querySelector(".imaging-tab-badge").textContent, "3");
+
+    btnClearMarks.click();
+    assert.equal(modalEl.querySelectorAll(".imaging-mark").length, 0);
+    assert.equal(btnUndo.disabled, true);
+    assert.equal(btnClearMarks.disabled, true);
+    assert.equal(tabSolicitud.querySelector(".imaging-tab-badge").classList.contains("hidden"), true);
+    assert.equal(tabEncuesta.querySelector(".imaging-tab-badge").textContent, "1");
+    assert.ok(toasts.includes("Marcas borradas en este formulario"));
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("imaging-order-modal blocks concurrent print re-entry and aborts safely if closed mid-flight", async () => {
+  const env = installFakeDom();
+  const PDFLib = loadBundledPdfLib();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const viewerCalls = [];
+    let fetchCalls = 0;
+    /** @type {Array<{ resolve: (v: unknown) => void, reject: (e: unknown) => void }>} */
+    const pendingFetches = [];
+
+    const modal = createImagingOrderModal({
+      modalEl,
+      clinical,
+      pdfViewer: {
+        printPdfBlob: async (p) => {
+          viewerCalls.push({ kind: "print", p });
+          return true;
+        },
+        openPdfBlob: (p) => {
+          viewerCalls.push({ kind: "open", p });
+        },
+      },
+      getAssetUrl: (rel) => rel,
+      loadPdfLib: async () => PDFLib,
+      fetchImpl: /** @type {typeof fetch} */ (/** @type {unknown} */ ((_relPath) => {
+        fetchCalls += 1;
+        return new Promise((resolve, reject) => {
+          pendingFetches.push({ resolve, reject });
+        });
+      })),
+    });
+
+    // 1. In-flight guard + close before single-form fetch resolves
+    modal.open(makeSyntheticImagingAttention(), { doctorName: "Dr. Clinico Prueba" });
+    const printBtn = modalEl.querySelector('[data-order-action="print"]');
+    const printAllBtn = modalEl.querySelector('[data-order-action="print-all"]');
+
+    printBtn.click();
+    printBtn.click();
+    printAllBtn.click();
+    assert.equal(fetchCalls, 1);
+    assert.equal(printBtn.disabled, true);
+    assert.equal(printAllBtn.disabled, true);
+
+    modal.close();
+    pendingFetches.shift().resolve(makeRealTemplateResponse("forms/solicitud-imagen.pdf"));
+    await flushTicks();
+    assert.equal(viewerCalls.length, 0);
+
+    // 2. Close before uncached single-form fetch rejects -> no error feedback or uncaught rejection
+    modal.open(makeSyntheticImagingAttention(), { doctorName: "Dr. Clinico Prueba" });
+    modalEl.querySelector('[data-doc="encuesta"]').click();
+    modalEl.querySelector('[data-order-action="preview"]').click();
+    assert.equal(pendingFetches.length, 1);
+    modal.close();
+    pendingFetches.shift().reject(new Error("aborted"));
+    await flushTicks();
+    assert.equal(viewerCalls.length, 0);
+
+    // 3. Close mid-flight during 3-in-1 merge (uncached encuesta + consentimiento resolve after close)
+    modal.open(makeSyntheticImagingAttention(), { doctorName: "Dr. Clinico Prueba" });
+    modalEl.querySelector('[data-order-action="print-all"]').click();
+    assert.equal(pendingFetches.length, 2);
+    modal.close();
+    const [encFetch, consFetch] = pendingFetches.splice(0, 2);
+    encFetch.resolve(makeRealTemplateResponse("forms/encuesta-contraste.pdf"));
+    consFetch.resolve(makeRealTemplateResponse("forms/consentimiento.pdf"));
+    await flushTicks();
+    assert.equal(viewerCalls.length, 0);
+
+    // 4. Close mid-flight during 3-in-1 when loadPdfLib rejects -> fail-closed without error write
+    let rejectPdfLib = null;
+    const modalReject = createImagingOrderModal({
+      modalEl,
+      clinical,
+      pdfViewer: {
+        printPdfBlob: async (p) => {
+          viewerCalls.push({ kind: "print", p });
+          return true;
+        },
+        openPdfBlob: (p) => {
+          viewerCalls.push({ kind: "open", p });
+        },
+      },
+      getAssetUrl: (rel) => rel,
+      loadPdfLib: () => new Promise((_, reject) => { rejectPdfLib = reject; }),
+      fetchImpl: /** @type {typeof fetch} */ (/** @type {unknown} */ (async (relPath) =>
+        makeRealTemplateResponse(relPath)
+      )),
+    });
+    modalReject.open(makeSyntheticImagingAttention(), { doctorName: "Dr. Clinico Prueba" });
+    modalEl.querySelector('[data-order-action="print-all"]').click();
+    modalReject.close();
+    rejectPdfLib(new Error("aborted-all"));
+    await flushTicks();
+    assert.equal(viewerCalls.length, 0);
+  } finally {
+    env.restore();
+  }
+});

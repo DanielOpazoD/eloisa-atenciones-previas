@@ -647,3 +647,447 @@ test("background.js and sidepanel.html load lib/mmrad-parser.js strictly before 
   const htmlMmradIdx = html.indexOf('src="lib/mmrad.js"');
   assert.ok(htmlParserIdx > 0 && htmlMmradIdx > htmlParserIdx, "sidepanel.html must load mmrad-parser.js before mmrad.js");
 });
+
+test("ui/mmrad-modal guards missing/invalid RUT, permission denial, search/network errors with retry, and stale async cancellation", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+
+    let permGranted = false;
+    let reqGrantResult = false;
+    let searchMode = "perm-denied";
+    let searchCalls = 0;
+    let resolveDeferredSearch = null;
+    const toasts = [];
+
+    const modal = createMmradModal({
+      modalEl,
+      LruCache,
+      clinical,
+      hasPermission: async () => permGranted,
+      requestPermission: async () => {
+        if (reqGrantResult) permGranted = true;
+        return reqGrantResult;
+      },
+      searchExams: async ({ rut }) => {
+        searchCalls += 1;
+        if (searchMode === "perm-denied") {
+          return { ok: false, code: Contracts.ERROR_CODES.MMRAD_PERMISSION_DENIED };
+        }
+        if (searchMode === "api-error") {
+          return { ok: false, error: "RIS temporalmente caído" };
+        }
+        if (searchMode === "throw") {
+          throw new Error("timeout red");
+        }
+        if (searchMode === "deferred") {
+          return await new Promise((resolve) => {
+            resolveDeferredSearch = () => resolve({ ok: true, rut, examenes: [] });
+          });
+        }
+        return {
+          ok: true,
+          rut,
+          examenes: [
+            {
+              nombre_examen: "TC CEREBRO",
+              fecha_examen: "02/12/2026",
+              mod: "CT",
+              estado: "Validado",
+            },
+          ],
+        };
+      },
+      fetchReport: async () => ({ ok: false }),
+      fetchPdf: async () => ({ ok: false }),
+      openPdfBytes: () => {},
+      openExternalUrl: () => {},
+      onCopy: () => {},
+      showToast: (msg) => toasts.push(msg),
+    });
+
+    // No-op guards
+    await modal.open(null);
+    assert.equal(modal.isOpen(), false);
+    modal.close();
+
+    // Missing/blank RUT fails closed without calling searchExams
+    await modal.open({ rutRaw: "   ", patientName: "Paciente Prueba" });
+    assert.equal(modal.isOpen(), true);
+    assert.equal(searchCalls, 0);
+    assert.ok(collectText(modalEl).includes("RUT válido"));
+
+    // Valid RUT via rutFormatted fallback; denying permission shows toast and stays gated
+    await modal.open({ rutFormatted: "11.111.111-1" });
+    const grantBtn = modalEl.querySelector('[data-mmrad-action="grant-permission"]');
+    assert.ok(grantBtn);
+    await grantBtn.click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(toasts.some((t) => t.includes("no otorgado")));
+    assert.ok(modalEl.querySelector('[data-mmrad-state="permission"]'));
+
+    // Grant permission -> background returns MMRAD_PERMISSION_DENIED -> returns to permission gate
+    reqGrantResult = true;
+    modalEl.querySelector('[data-mmrad-action="grant-permission"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(searchCalls, 1);
+    assert.ok(modalEl.querySelector('[data-mmrad-state="permission"]'));
+
+    // API error -> inline error with retry
+    searchMode = "api-error";
+    modalEl.querySelector('[data-mmrad-action="grant-permission"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(modalEl.querySelector('[data-mmrad-state="error"]'));
+    assert.ok(collectText(modalEl).includes("RIS temporalmente caído"));
+
+    // Network throw -> error banner -> retry recovers
+    searchMode = "throw";
+    modalEl.querySelector('[data-mmrad-action="retry"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(collectText(modalEl).includes("timeout red"));
+
+    searchMode = "ok";
+    modalEl.querySelector('[data-mmrad-action="retry"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(collectText(modalEl).includes("TC CEREBRO"));
+
+    // Closing while refresh is in-flight discards stale resolution cleanly
+    searchMode = "deferred";
+    modalEl.querySelector('[data-mmrad-action="refresh"]').click();
+    await new Promise((r) => setTimeout(r, 5));
+    modal.close();
+    assert.equal(modal.isOpen(), false);
+    resolveDeferredSearch?.();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(modal.isOpen(), false);
+  } finally {
+    env.restore();
+  }
+});
+
+test("ui/mmrad-modal handles alt-DV lookup (partial & complete), cached reopen, clearCache(), and patient switch reset", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+
+    const searchCalls = [];
+    let altDvStatus = "partial";
+
+    const exactExam = {
+      nombre_examen: "TC TORAX",
+      fecha_examen: "02/12/2026",
+      mod: "CT",
+      estado: "Validado",
+    };
+    const altDvExam = {
+      nombre_examen: "RADIOGRAFIA DE TORAX",
+      fecha_examen: "15/11/2026",
+      mod: "CR",
+      estado: "Informado",
+      registered_patient_id: "12345678-9",
+      registered_patient_name: "PEREZ GOMEZ JUAN",
+    };
+
+    const modal = createMmradModal({
+      modalEl,
+      LruCache,
+      clinical,
+      hasPermission: async () => true,
+      requestPermission: async () => true,
+      searchExams: async ({ rut, includeAltDv }) => {
+        searchCalls.push({ rut, includeAltDv: Boolean(includeAltDv) });
+        if (rut === "22222222-2") {
+          return { ok: true, rut, examenes: [] };
+        }
+        return {
+          ok: true,
+          rut,
+          check_digit_search: includeAltDv ? altDvStatus : undefined,
+          examenes: includeAltDv ? [exactExam, altDvExam] : [exactExam],
+        };
+      },
+      fetchReport: async () => ({ ok: true, report: null }),
+      fetchPdf: async () => ({ ok: false }),
+      openPdfBytes: () => {},
+      openExternalUrl: () => {},
+      onCopy: () => {},
+      showToast: () => {},
+    });
+
+    const attA = { rutRaw: "12345678-5", patientName: "Juan Pérez Gómez" };
+    await modal.open(attA);
+    assert.equal(searchCalls.length, 1);
+    assert.equal(searchCalls[0].includeAltDv, false);
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 1);
+
+    // Alt-DV search with partial status shows partial badge and merges alt-DV study
+    modalEl.querySelector('[data-mmrad-action="search-alt-dv"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(searchCalls.length, 2);
+    assert.equal(searchCalls[1].includeAltDv, true);
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 2);
+    assert.ok(collectText(modalEl).includes("Otros DV: parcial"));
+
+    // Refresh preserves includeAltDv and updates badge to complete
+    altDvStatus = "complete";
+    modalEl.querySelector('[data-mmrad-action="refresh"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(searchCalls.length, 3);
+    assert.equal(searchCalls[2].includeAltDv, true);
+    assert.ok(collectText(modalEl).includes("Otros DV revisados"));
+
+    // Close and reopen same patient serves from cache with zero new search calls
+    modal.close();
+    await modal.open(attA);
+    assert.equal(searchCalls.length, 3);
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 2);
+    assert.ok(collectText(modalEl).includes("Otros DV revisados"));
+
+    // clearCache() purges RAM cache and resets alt-DV state on reopen
+    modal.close();
+    modal.clearCache();
+    await modal.open(attA);
+    assert.equal(searchCalls.length, 4);
+    assert.equal(searchCalls[3].includeAltDv, false);
+    assert.ok(modalEl.querySelector('[data-mmrad-action="search-alt-dv"]'));
+
+    // Switching to another patient resets prior patient's exams cleanly
+    await modal.open({ rutRaw: "22222222-2", patientName: "María Pérez Gómez" });
+    assert.equal(searchCalls.length, 5);
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 0);
+    assert.equal(collectText(modalEl).includes("TC TORAX"), false);
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("ui/mmrad-modal handles report fetch errors + retry + cache, PDF open errors, sendToAnamnesis authorization, and filter + modality tabs", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+
+    let reportMode = "api-error";
+    let reportCalls = 0;
+    let pdfMode = "api-error";
+    let pdfCalls = 0;
+    let resolveSlowPdf = null;
+    const openedPdfs = [];
+    const sentToAnamnesis = [];
+    const toasts = [];
+    const fakePdfB64 = Buffer.from("%PDF-1.4\n%%EOF").toString("base64");
+
+    const ctRemote = {
+      nombre_examen: "TC TORAX CON CONTRASTE",
+      fecha_examen: "",
+      mod: "CT",
+      estado: "Validado",
+      pdf_url: "https://ris.mmrad.cl/informePDF?id=8001",
+      informe_html_url: "https://ris.mmrad.cl/ingrad-ris-informehtml/UtilServlet?a=1&id=8001",
+    };
+    const ctPreloaded = {
+      nombre_examen: "TC ABDOMEN Y PELVIS",
+      fecha_examen: "01/12/2026",
+      mod: "CT",
+      estado: "Validado",
+      informe_html_url: "https://ris.mmrad.cl/ingrad-ris-informehtml/UtilServlet?a=1&id=8002",
+      report: {
+        title: "TC ABDOMEN Y PELVIS",
+        findings: "Hígado y vía biliar sin alteraciones.",
+        impression: "Abdomen sin patología aguda.",
+      },
+    };
+    const fiveStudies = [
+      ctRemote,
+      ctPreloaded,
+      { nombre_examen: "RADIOGRAFIA DE TORAX", fecha_examen: "30/11/2026", mod: "CR", estado: "Informado" },
+      { nombre_examen: "ECOGRAFIA ABDOMINAL", fecha_examen: "29/11/2026", mod: "US", estado: "Informado" },
+      { nombre_examen: "MAMOGRAFIA BILATERAL", fecha_examen: "28/11/2026", mod: "MG", estado: "Informado" },
+    ];
+
+    const modal = createMmradModal({
+      modalEl,
+      LruCache,
+      clinical,
+      hasPermission: async () => true,
+      requestPermission: async () => true,
+      searchExams: async ({ rut }) => ({
+        ok: true,
+        rut,
+        examenes: rut === "10000013-K" ? [ctPreloaded] : fiveStudies,
+      }),
+      fetchReport: async () => {
+        reportCalls += 1;
+        if (reportMode === "api-error") return { ok: false, error: "Error 500 informe" };
+        if (reportMode === "throw") throw new Error("caída red");
+        if (reportMode === "login") return { ok: false, code: Contracts.ERROR_CODES.MMRAD_NOT_LOGGED_IN };
+        return {
+          ok: true,
+          report: {
+            title: "TC TORAX CON CONTRASTE",
+            findings: "Sin TEP agudo.",
+            impression: "AngioTAC negativo para TEP.",
+          },
+        };
+      },
+      fetchPdf: async () => {
+        pdfCalls += 1;
+        if (pdfMode === "api-error") return { ok: false, error: "PDF expirado" };
+        if (pdfMode === "throw") throw new Error("socket reset");
+        if (pdfMode === "login") return { ok: false, code: Contracts.ERROR_CODES.MMRAD_NOT_LOGGED_IN };
+        if (pdfMode === "slow-ok") {
+          return await new Promise((resolve) => {
+            resolveSlowPdf = () => resolve({ ok: true, base64: fakePdfB64 });
+          });
+        }
+        return { ok: true, base64: fakePdfB64 };
+      },
+      openPdfBytes: (p) => openedPdfs.push(p),
+      openExternalUrl: () => {},
+      onSendToAnamnesisEditor: (att, text, label) => sentToAnamnesis.push({ id: att.id, text, label }),
+      onCopy: () => {},
+      showToast: (msg) => toasts.push(msg),
+    });
+
+    const session = { loggedIn: true, fnpId: 42, nodeId: 5576, doctorName: "Dr. Prueba" };
+    const ownOpenAtt = clinical.normalizeAttention({
+      Id: 501,
+      RutPaciente: "12345678-5",
+      NombreCompleto: "Juan Pérez Gómez",
+      Fecha: "20261204 090000",
+      EstadoAtencion: 1,
+      FuncionariosPrestadores: [{ Id: 42, NombreCompleto: "Dr. Prueba" }],
+    });
+
+    await modal.open(ownOpenAtt, session);
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 5);
+
+    // 1. Report fetch error -> collapse -> throw -> collapse -> session expired -> retry -> success + cache + sendToAnamnesis
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[0].click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(collectText(modalEl).includes("Error 500 informe"));
+
+    // Collapse & retry with thrown error
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[0].click();
+    assert.equal(collectText(modalEl).includes("Error 500 informe"), false);
+    reportMode = "throw";
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[0].click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(collectText(modalEl).includes("Error al leer informe: caída red"));
+
+    // Collapse & retry with expired RIS session -> switches to login gate
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[0].click();
+    reportMode = "login";
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[0].click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(modalEl.querySelector('[data-mmrad-state="login"]'));
+
+    // Recover from login gate -> expand report successfully -> sendToAnamnesis works on own open encounter
+    reportMode = "ok";
+    modalEl.querySelector('[data-mmrad-action="retry"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    // Collapse still-expanded key and reopen to fetch fresh report
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[0].click();
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[0].click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(collectText(modalEl).includes("AngioTAC negativo para TEP."));
+    const sendBtn = modalEl.querySelector('[data-mmrad-action="send-anamnesis"]');
+    assert.ok(sendBtn, "Own open encounter must expose sendToAnamnesis button");
+    sendBtn.click();
+    assert.equal(sentToAnamnesis.length, 1);
+    assert.equal(sentToAnamnesis[0].id, 501);
+    assert.equal(sentToAnamnesis[0].label, "Informe MMRAD");
+    assert.ok(sentToAnamnesis[0].text.includes("AngioTAC negativo para TEP."));
+
+    // Collapse & re-expand cached report -> zero extra fetchReport calls
+    const callsAfterSuccess = reportCalls;
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[0].click();
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[0].click();
+    assert.equal(reportCalls, callsAfterSuccess);
+
+    // Preloaded report expands immediately with zero network fetch
+    modalEl.querySelectorAll('[data-mmrad-exam-action="report"]')[1].click();
+    assert.equal(reportCalls, callsAfterSuccess);
+    assert.ok(collectText(modalEl).includes("Abdomen sin patología aguda."));
+
+    // 2. PDF errors (API error, throw, concurrent-click guard + fallback filename, session expired)
+    modalEl.querySelector('[data-mmrad-exam-action="pdf"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(toasts.includes("PDF expirado"));
+    assert.equal(openedPdfs.length, 0);
+
+    pdfMode = "throw";
+    modalEl.querySelector('[data-mmrad-exam-action="pdf"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(toasts.some((t) => t.includes("socket reset")));
+
+    pdfMode = "slow-ok";
+    const callsBeforeSlow = pdfCalls;
+    modalEl.querySelector('[data-mmrad-exam-action="pdf"]').click();
+    modalEl.querySelector('[data-mmrad-exam-action="pdf"]').click();
+    assert.equal(pdfCalls, callsBeforeSlow + 1, "In-flight PDF click must not trigger duplicate fetch");
+    resolveSlowPdf();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(openedPdfs.length, 1);
+    assert.equal(openedPdfs[0].fileName, "TC_TORAX_CON_CONTRASTE.pdf");
+    assert.equal(openedPdfs[0].title, "TC TORAX CON CONTRASTE");
+
+    pdfMode = "login";
+    modalEl.querySelector('[data-mmrad-exam-action="pdf"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(modalEl.querySelector('[data-mmrad-state="login"]'));
+    modalEl.querySelector('[data-mmrad-action="retry"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+
+    // 3. Filter text + modality tabs + focus/scroll retention
+    const bodyEl = modalEl.querySelector(".mmrad-body");
+    bodyEl.scrollTop = 28;
+    const filterInput = modalEl.querySelector('[data-mmrad-input="filter"]');
+    assert.ok(filterInput, "Filter input must render when > 4 studies exist");
+    filterInput.selectionStart = 5;
+    filterInput.selectionEnd = 5;
+    env.fakeDoc.activeElement = filterInput;
+    filterInput.value = "torax";
+    filterInput.dispatch("input", { target: filterInput });
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 2);
+    assert.equal(modalEl.querySelector(".mmrad-body").scrollTop, 28);
+
+    // Same-tab click is a no-op; switching to CT narrows filter to CT + torax only
+    modalEl.querySelector('[data-mmrad-tab="ALL"]').click();
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 2);
+    modalEl.querySelector('[data-mmrad-tab="CT"]').click();
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 1);
+    assert.ok(collectText(modalEl.querySelector('[data-mmrad-exam="1"]')).includes("TC TORAX CON CONTRASTE"));
+
+    // Clearing filter while on CT shows both CT studies; switching to US shows only US
+    const nextFilter = modalEl.querySelector('[data-mmrad-input="filter"]');
+    nextFilter.value = "";
+    nextFilter.dispatch("input", { target: nextFilter });
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 2);
+    modalEl.querySelector('[data-mmrad-tab="US"]').click();
+    assert.equal(modalEl.querySelectorAll('[data-mmrad-exam="1"]').length, 1);
+    assert.ok(collectText(modalEl.querySelector('[data-mmrad-exam="1"]')).includes("ECOGRAFIA ABDOMINAL"));
+
+    // 4. Fail-closed: closed encounter MUST NOT show sendToAnamnesis button
+    const closedAtt = clinical.normalizeAttention({
+      Id: 502,
+      RutPaciente: "10000013-K",
+      NombreCompleto: "Paciente Prueba",
+      Fecha: "20261204 090000",
+      EstadoAtencion: 2,
+      FuncionariosPrestadores: [{ Id: 42, NombreCompleto: "Dr. Prueba" }],
+    });
+    await modal.open(closedAtt, session);
+    modalEl.querySelector('[data-mmrad-exam-action="report"]').click();
+    assert.ok(collectText(modalEl).includes("Abdomen sin patología aguda."));
+    assert.equal(modalEl.querySelector('[data-mmrad-action="send-anamnesis"]'), null);
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
