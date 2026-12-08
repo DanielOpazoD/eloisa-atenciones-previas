@@ -254,9 +254,19 @@ test("lib/exalab-bridge validates URLs, tokens, RUTs, headers, session-expired v
 });
 
 test("background handleExalabRequest enforces optional_host_permissions, keepalive, sender checks, and token scrubbing", async () => {
-  assert.match(
-    fs.readFileSync(new URL("../background.js", import.meta.url), "utf8"),
-    /importScripts\([^)]*"lib\/exalab-bridge\.js"/
+  const bgSrc = fs.readFileSync(new URL("../background.js", import.meta.url), "utf8");
+  const spHtml = fs.readFileSync(new URL("../sidepanel.html", import.meta.url), "utf8");
+  assert.ok(
+    bgSrc.indexOf('"lib/mac-bridge-http.js"') > 0 &&
+      bgSrc.indexOf('"lib/mac-bridge-http.js"') < bgSrc.indexOf('"lib/syslab.js"') &&
+      bgSrc.indexOf('"lib/mac-bridge-http.js"') < bgSrc.indexOf('"lib/exalab-bridge.js"'),
+    "background.js must importScripts mac-bridge-http.js before syslab.js and exalab-bridge.js"
+  );
+  assert.ok(
+    spHtml.indexOf('src="lib/mac-bridge-http.js"') > 0 &&
+      spHtml.indexOf('src="lib/mac-bridge-http.js"') < spHtml.indexOf('src="lib/syslab.js"') &&
+      spHtml.indexOf('src="lib/mac-bridge-http.js"') < spHtml.indexOf('src="lib/exalab-bridge.js"'),
+    "sidepanel.html must load mac-bridge-http.js before syslab.js and exalab-bridge.js"
   );
 
   let permissionGranted = false;

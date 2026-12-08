@@ -769,6 +769,7 @@
       "lib/ai/providers.js",
       "lib/mmrad-parser.js",
       "lib/mmrad.js",
+      "lib/mac-bridge-http.js",
       "lib/syslab.js",
       "lib/exalab-bridge.js",
       "lib/firebase.js"
