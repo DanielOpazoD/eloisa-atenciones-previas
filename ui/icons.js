@@ -13,7 +13,7 @@ const ROUNDED_FRAME = "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a
 const LOCK_BODY = "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z";
 
 /** @type {Readonly<Record<string, readonly string[]>>} */
-export const ICON_PATHS = Object.freeze({
+const ICON_PATHS = Object.freeze({
   // --- Clinical actions & documents ---
   actions: [
     "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2",

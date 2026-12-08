@@ -11,7 +11,7 @@
  * Strictly XSS-safe (createElement/textContent only — zero innerHTML/document.write),
  * zero direct extension API calls, zero direct store mutations.
  */
-import { el, svgIcon, createFocusRestorer } from "./dom.js";
+import { el, svgIcon, createModalShell } from "./dom.js";
 import {
   buildOrderPatientCard,
   buildOrderModalTopbar,
@@ -53,8 +53,7 @@ export function createImagingOrderModal({
   /** @type {Map<string, Promise<ArrayBuffer>>} */
   const templateBufferCache = new Map();
 
-  const focusRestorer = createFocusRestorer();
-  let openState = false;
+  const shell = createModalShell(modalEl);
   /** @type {import("../lib/clinical/types.js").OrderPatientDraft & Record<string, unknown> | null} */
   let draft = null;
   let blankMode = false;
@@ -75,22 +74,16 @@ export function createImagingOrderModal({
   /** @type {Record<string, any>} */
   let refs = {};
 
-  function isOpen() {
-    return openState && !modalEl.classList.contains("hidden");
-  }
+  const isOpen = shell.isOpen;
 
   function close() {
-    const wasOpen = openState;
-    openState = false;
     refs.signingPanel?.destroy?.();
     draft = null;
     printing = false;
     keyboardActive = false;
     marksByDoc = { solicitud: [], encuesta: [], consentimiento: [] };
-    modalEl.classList.add("hidden");
-    modalEl.replaceChildren();
     refs = {};
-    if (wasOpen) focusRestorer.restore();
+    shell.hide();
   }
 
   function getPrintablePatient() {
@@ -145,7 +138,7 @@ export function createImagingOrderModal({
   }
 
   function updatePatientSummary() {
-    if (!openState || !refs.printBtn) return;
+    if (!isOpen() || !refs.printBtn) return;
     const printable = getPrintablePatient();
     refs.printBtn.disabled = printing || !printable;
     if (refs.previewBtn) refs.previewBtn.disabled = printing || !printable;
@@ -384,7 +377,7 @@ export function createImagingOrderModal({
         loadPdfLib(),
         loadTemplateBytes(selectedDoc),
       ]);
-      if (!openState) return;
+      if (!isOpen()) return;
       const view = blankMode
         ? clinical.buildImagingPatientView({})
         : clinical.buildImagingPatientView(printable);
@@ -397,7 +390,7 @@ export function createImagingOrderModal({
         marks: marksByDoc[selectedDoc],
         signing: refs.signingPanel ? refs.signingPanel.getSigningForDoc(selectedDoc) : null,
       });
-      if (!openState) return;
+      if (!isOpen()) return;
       const orderName = clinical.formatOrderPatientName(printable.name);
       const nameSlug = clinical.sanitizeFilePart(orderName || "paciente") || "paciente";
       const payload = {
@@ -413,14 +406,14 @@ export function createImagingOrderModal({
         setFeedback("Vista previa lista. Puedes imprimir y volver aquí para completar otro formulario.");
       }
     } catch (err) {
-      if (!openState) return;
+      if (!isOpen()) return;
       setFeedback(
         `Error generando PDF: ${err && err.message ? err.message : String(err)}`,
         true
       );
     } finally {
       printing = false;
-      if (openState && refs.printBtnLabel) {
+      if (isOpen() && refs.printBtnLabel) {
         refs.printBtnLabel.textContent = "Imprimir";
         updatePatientSummary();
       }
@@ -443,7 +436,7 @@ export function createImagingOrderModal({
         loadTemplateBytes("encuesta"),
         loadTemplateBytes("consentimiento"),
       ]);
-      if (!openState) return;
+      if (!isOpen()) return;
       const view = blankMode
         ? clinical.buildImagingPatientView({})
         : clinical.buildImagingPatientView(printable);
@@ -462,7 +455,7 @@ export function createImagingOrderModal({
           ? refs.signingPanel.getSigningByDoc(clinical.IMAGING_DOC_ORDER)
           : {},
       });
-      if (!openState) return;
+      if (!isOpen()) return;
       const orderName = clinical.formatOrderPatientName(printable.name);
       const nameSlug = clinical.sanitizeFilePart(orderName || "paciente") || "paciente";
       const payload = {
@@ -478,14 +471,14 @@ export function createImagingOrderModal({
         setFeedback("Vista previa del PDF combinado lista para imprimir.");
       }
     } catch (err) {
-      if (!openState) return;
+      if (!isOpen()) return;
       setFeedback(
         `Error generando PDF combinado: ${err && err.message ? err.message : String(err)}`,
         true
       );
     } finally {
       printing = false;
-      if (openState && refs.printAllBtn) {
+      if (isOpen() && refs.printAllBtn) {
         refs.printAllBtn.textContent = "3 en 1";
         updatePatientSummary();
       }
@@ -816,7 +809,7 @@ export function createImagingOrderModal({
    * @param {import("../lib/clinical/types.js").SanitizedSession | null} [session]
    */
   function open(att, session = null) {
-    if (!openState) focusRestorer.capture();
+    shell.show();
     const nextDraft = clinical.buildOrderPatientDraft(att, session);
     draft = nextDraft;
     blankMode = false;
@@ -829,10 +822,8 @@ export function createImagingOrderModal({
     marksByDoc = { solicitud: [], encuesta: [], consentimiento: [] };
     keyboardPoint = { x: 50, y: 50 };
     keyboardActive = false;
-    openState = true;
 
     buildModalDom();
-    modalEl.classList.remove("hidden");
     updatePatientSummary();
     renderDocument();
     void refs.signingPanel?.load(resolveOrderClinicianScope(getClinicianScope, session));

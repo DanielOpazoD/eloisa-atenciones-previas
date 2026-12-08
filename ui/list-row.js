@@ -30,7 +30,7 @@ export function buildOpenLockNode(title = "Atención abierta (aún no cerrada)")
  *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
  * }} opts
  */
-export function buildDocMiniButtons(
+function buildDocMiniButtons(
   att,
   {
     clinical,
@@ -259,7 +259,7 @@ const DRAFT_MARKS = {
  * Pre-consultation draft mark of an agenda row (nothing for rows that hold no draft).
  * @param {"none" | "ready" | "outdated" | null} draftState
  */
-export function buildDraftMarkNodes(draftState) {
+function buildDraftMarkNodes(draftState) {
   const meta = draftState ? DRAFT_MARKS[draftState] : null;
   if (!meta) return [];
   return [

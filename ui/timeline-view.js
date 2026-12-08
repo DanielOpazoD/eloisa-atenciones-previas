@@ -22,7 +22,7 @@ const ADMIN_STUB_RE =
  * @param {any} clinical
  * @returns {"urgent" | "clinical" | "compact"}
  */
-export function classifyTimelineTier(att, clinical) {
+function classifyTimelineTier(att, clinical) {
   if (!att) return "clinical";
   if (att.flags?.esUrgencia || (Array.isArray(att.evolucionUrgencia) && att.evolucionUrgencia.length > 0)) {
     return "urgent";

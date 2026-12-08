@@ -579,7 +579,7 @@ export function populatePrintableClinicalDocument({
  * using browser DOM + XMLSerializer (strictly zero innerHTML/outerHTML).
  * @param {Omit<Parameters<typeof populatePrintableClinicalDocument>[0], "doc">} opts
  */
-export function buildPrintableHtmlString(opts) {
+function buildPrintableHtmlString(opts) {
   const htmlDoc = document.implementation.createHTMLDocument(opts.title || "Ficha Clínica");
   populatePrintableClinicalDocument({ ...opts, doc: htmlDoc });
   const serialized = new XMLSerializer().serializeToString(htmlDoc);

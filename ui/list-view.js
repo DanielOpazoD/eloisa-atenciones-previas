@@ -21,7 +21,7 @@ import {
 import { formatUpcomingDayLabel } from "./upcoming-agenda.js";
 
 export const INITIAL_RENDER_LIMIT = 80;
-export const RENDER_INCREMENT = 80;
+const RENDER_INCREMENT = 80;
 
 /** Where the first loaded future agenda leaves "today" inside the list viewport (0–1). */
 const UPCOMING_REVEAL_RATIO = 0.6;

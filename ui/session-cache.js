@@ -5,9 +5,9 @@
  */
 
 export const SESSION_CACHE_KEY = "eloisa_ap_session_ram_v1";
-export const SESSION_CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
-export const MAX_CACHED_RANGES = 2;
-export const MAX_CACHE_BYTES = 4_500_000; // safe margin under Chrome's 10 MB session quota
+const SESSION_CACHE_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
+const MAX_CACHED_RANGES = 2;
+const MAX_CACHE_BYTES = 4_500_000; // safe margin under Chrome's 10 MB session quota
 
 /** @param {number | string} n */
 function pad2(n) {
@@ -21,7 +21,7 @@ function getLocalDayStamp(ts) {
 }
 
 /** @param {any} session */
-export function buildScopeKey(session) {
+function buildScopeKey(session) {
   if (!session || !session.loggedIn) return "";
   const nodeId = Number(session.nodeId || 0);
   const fnpId = Number(session.fnpId || 0);
@@ -30,7 +30,7 @@ export function buildScopeKey(session) {
 }
 
 /** @param {{ datePresetDays: number, fromDate?: string, toDate?: string }} range @param {number} [nowTs] */
-export function buildRangeKey({ datePresetDays, fromDate, toDate }, nowTs = Date.now()) {
+function buildRangeKey({ datePresetDays, fromDate, toDate }, nowTs = Date.now()) {
   const preset = Number(datePresetDays);
   if (preset >= 0) {
     return `preset:${preset}:${getLocalDayStamp(nowTs)}`;

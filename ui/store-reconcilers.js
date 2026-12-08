@@ -46,7 +46,7 @@
  * @param {(...inputs: Args) => T} compute
  * @returns {((...inputs: Args) => T) & { clear: () => void }}
  */
-export function memoizeLast(compute) {
+function memoizeLast(compute) {
   /** @type {Args | null} */
   let last = null;
   /** @type {T | undefined} */

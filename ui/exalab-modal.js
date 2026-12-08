@@ -5,6 +5,11 @@ import {
   validateExalabBridgeToken,
 } from "../lib/clinical/exalab-bridge.js";
 import { createFocusRestorer, el } from "./dom.js";
+import {
+  resolveMacBridgeTokenBadge,
+  buildMacBridgeFields,
+  buildMacBridgeConfigCard,
+} from "./mac-bridge-config-card.js";
 import { PDF_BUNDLE_MAX_DOCS } from "./pdf-bundle.js";
 import {
   EXALAB_HOME_URL,
@@ -122,9 +127,12 @@ export function createExalabModal({
 
     const snap = configStore.getSnapshot();
     const isBridge = snap.mode === "bridge";
-    const tokLen = String(snap.tokenValue || "").trim().length;
-    const tokValid = validateExalabBridgeToken(snap.tokenValue).ok;
-    const looksDuplicated = tokLen > 100;
+    const badge = isBridge
+      ? resolveMacBridgeTokenBadge({
+          tokenValue: snap.tokenValue,
+          tokenValid: validateExalabBridgeToken(snap.tokenValue).ok,
+        })
+      : { text: "Chrome local", badgeClass: "badge-teal" };
 
     const modeSelect = /** @type {HTMLSelectElement} */ (
       el(
@@ -147,24 +155,8 @@ export function createExalabModal({
     );
     modeSelect.value = snap.mode;
 
-    const badgeText = !isBridge
-      ? "Chrome local"
-      : !tokValid
-        ? "Sin token"
-        : looksDuplicated
-          ? `${tokLen} car. · ¿duplicado?`
-          : `${tokLen} car. · OK`;
-    const badgeClass = !isBridge
-      ? "badge-teal"
-      : !tokValid || looksDuplicated
-        ? "badge-amber"
-        : "badge-teal";
-
-    const children = [
-      el("div", { className: "syslab-config-head" }, [
-        el("span", { className: "syslab-config-title", text: "Conexión Exalab SSMO" }),
-        el("span", { className: `badge ${badgeClass}`, text: badgeText }),
-      ]),
+    /** @type {Array<HTMLElement | false | null | undefined>} */
+    const bodyNodes = [
       el("label", { className: "syslab-field" }, [
         el("span", { className: "syslab-field-label", text: "Modo de conexión" }),
         modeSelect,
@@ -172,7 +164,7 @@ export function createExalabModal({
     ];
 
     if (!isBridge) {
-      children.push(
+      bodyNodes.push(
         el("p", {
           className: "syslab-config-note",
           text: "Usa la sesión activa con ClaveÚnica en una pestaña de este perfil de Chrome.",
@@ -189,145 +181,46 @@ export function createExalabModal({
         ])
       );
     } else {
-      const tokenInput = /** @type {HTMLInputElement} */ (
-        el("input", {
-          className: "syslab-input",
-          type: "password",
-          placeholder: `Pega EXALAB_EXTENSION_TOKEN (≥ ${EXALAB_BRIDGE_MIN_TOKEN_LENGTH} caracteres)`,
-          autocomplete: "off",
-          spellcheck: "false",
-          dataset: { exalabInput: "token" },
-          value: snap.tokenValue,
-          onInput: (/** @type {Event} */ e) => {
-            const target = /** @type {HTMLInputElement} */ (e.target);
-            configStore.setTokenValue(target.value);
+      bodyNodes.push(
+        ...buildMacBridgeFields({
+          prefix: "exalab",
+          tokenEnvName: "EXALAB_EXTENSION_TOKEN",
+          minTokenLength: EXALAB_BRIDGE_MIN_TOKEN_LENGTH,
+          defaultBaseUrl: DEFAULT_EXALAB_BRIDGE_BASE_URL,
+          note: "La sesión con ClaveÚnica se mantiene en tu Mac mini (uso personal). El token nunca se sincroniza ni se guarda en código.",
+          saveLabel: "Guardar y comprobar",
+          tokenValue: snap.tokenValue,
+          baseUrl: snap.baseUrl,
+          storageMode: snap.storageMode,
+          saveDisabled: busy,
+          healthDisabled: busy,
+          healthBusy: busy,
+          clearDisabled: busy,
+          onTokenChange: (val) => configStore.setTokenValue(val),
+          onBaseUrlChange: (val) => configStore.setBaseUrl(val),
+          onStorageModeChange: (mode) => configStore.setStorageMode(mode),
+          onRestoreDefaultUrl: () => {
+            configStore.restoreDefaultUrl();
+            renderConfigDrawer();
           },
-        })
-      );
-      tokenInput.value = snap.tokenValue;
-
-      const storageSelect = /** @type {HTMLSelectElement} */ (
-        el(
-          "select",
-          {
-            className: "syslab-select",
-            dataset: { exalabInput: "storage-mode" },
-            onChange: (/** @type {Event} */ e) => {
-              const target = /** @type {HTMLSelectElement} */ (e.target);
-              configStore.setStorageMode(target.value === "local" ? "local" : "session");
-            },
-          },
-          [
-            el("option", { value: "session", text: "Solo RAM de sesión (recomendado)" }),
-            el("option", { value: "local", text: "Guardar en este navegador (local)" }),
-          ]
-        )
-      );
-      storageSelect.value = snap.storageMode;
-
-      const urlInput = /** @type {HTMLInputElement} */ (
-        el("input", {
-          className: "syslab-input",
-          type: "url",
-          placeholder: DEFAULT_EXALAB_BRIDGE_BASE_URL,
-          autocomplete: "off",
-          spellcheck: "false",
-          dataset: { exalabInput: "base-url" },
-          value: snap.baseUrl,
-          onInput: (/** @type {Event} */ e) => {
-            const target = /** @type {HTMLInputElement} */ (e.target);
-            configStore.setBaseUrl(target.value);
-          },
-        })
-      );
-      urlInput.value = snap.baseUrl;
-
-      const hostLabel = String(snap.baseUrl || DEFAULT_EXALAB_BRIDGE_BASE_URL).replace(/^https?:\/\//i, "");
-      children.push(
-        el("p", {
-          className: "syslab-config-note",
-          text: "La sesión con ClaveÚnica se mantiene en tu Mac mini (uso personal). El token nunca se sincroniza ni se guarda en código.",
-        }),
-        el("label", { className: "syslab-field" }, [
-          el("span", { className: "syslab-field-label", text: "Token Bearer (EXALAB_EXTENSION_TOKEN)" }),
-          tokenInput,
-        ]),
-        el("label", { className: "syslab-field" }, [
-          el("span", { className: "syslab-field-label", text: "Persistencia del token" }),
-          storageSelect,
-        ]),
-        el(
-          "details",
-          {
-            className: "syslab-adv-details",
-            open: snap.baseUrl !== DEFAULT_EXALAB_BRIDGE_BASE_URL ? true : undefined,
-          },
-          [
-            el("summary", {
-              className: "syslab-adv-summary",
-              text: `Avanzado · ${hostLabel}`,
-            }),
-            el("label", { className: "syslab-field", style: "margin-top:6px" }, [
-              el("span", { className: "syslab-field-label" }, [
-                "URL del puente",
-                snap.baseUrl !== DEFAULT_EXALAB_BRIDGE_BASE_URL &&
-                  el("button", {
-                    className: "syslab-link-btn",
-                    type: "button",
-                    text: "Restaurar predeterminada",
-                    onClick: () => {
-                      configStore.restoreDefaultUrl();
-                      renderConfigDrawer();
-                    },
-                  }),
-              ]),
-              urlInput,
-            ]),
-          ]
-        ),
-        el("div", { className: "syslab-config-actions" }, [
-          el("button", {
-            className: "primary-sm-btn",
-            type: "button",
-            disabled: busy,
-            dataset: { exalabAction: "save-config" },
-            text: "Guardar y comprobar",
-            onClick: () => void handleSaveAndCheckConfig(),
-          }),
-          el("button", {
-            className: "chip-btn",
-            type: "button",
-            disabled: busy,
-            dataset: { exalabAction: "test-health" },
-            text: busy ? "Probando…" : "Probar /health",
-            onClick: () => void handleTestBridgeHealth(),
-          }),
-          snap.tokenValue &&
-            el("button", {
-              className: "chip-btn",
-              type: "button",
-              disabled: busy,
-              dataset: { exalabAction: "clear-token" },
-              text: "Borrar token",
-              onClick: () => void handleClearToken(),
-            }),
-        ])
-      );
-    }
-
-    if (configHealthMsg) {
-      children.push(
-        el("div", {
-          className: `syslab-health-status is-${configHealthTone}`,
-          dataset: { exalabHealthTone: configHealthTone },
-          text: configHealthMsg,
+          onSave: () => void handleSaveAndCheckConfig(),
+          onTestHealth: () => void handleTestBridgeHealth(),
+          onClearToken: () => void handleClearToken(),
         })
       );
     }
 
     configHost.classList.remove("hidden");
     configHost.replaceChildren(
-      el("section", { className: "syslab-config-card", dataset: { exalabConfig: "1" } }, children)
+      buildMacBridgeConfigCard({
+        prefix: "exalab",
+        title: "Conexión Exalab SSMO",
+        badgeText: badge.text,
+        badgeClass: badge.badgeClass,
+        bodyNodes,
+        healthMsg: configHealthMsg,
+        healthTone: configHealthTone,
+      })
     );
   }
 

@@ -113,7 +113,7 @@ function originBadgeTone(shortOrigin) {
  * @param {{ totalCount: number, essentialCount: number, abnormalCount: number }} counts
  * @param {(mode: SyslabFilterMode) => void} onChange
  */
-export function buildSyslabFilterPills(
+function buildSyslabFilterPills(
   currentMode,
   { totalCount, essentialCount, abnormalCount },
   onChange

@@ -17,7 +17,7 @@ import {
 import { createAccountSync, ACCOUNT_SYNC_STATE_KEY } from "./account-sync.js";
 
 export const ACCOUNT_META_DOC_ID = "account-meta";
-export const ACCOUNT_SYNC_DRAFTS_KEY = "eloisa_ap_account_sync_drafts_v1";
+const ACCOUNT_SYNC_DRAFTS_KEY = "eloisa_ap_account_sync_drafts_v1";
 const COLLECTION = "sync";
 const DRAFTS_COLLECTION = "drafts";
 const FULL_SYNC_EVERY_TICKS = 5;

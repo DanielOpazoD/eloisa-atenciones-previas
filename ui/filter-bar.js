@@ -68,7 +68,7 @@ function pillRemoveIcon() {
 }
 
 /** @param {string} value @param {FilterFacets | null | undefined} facets */
-export function describeStatusFilter(value, facets) {
+function describeStatusFilter(value, facets) {
   if (!value) return "";
   const hit = (facets?.statuses || []).find((s) => s.value === value);
   if (hit) return hit.label;
@@ -76,7 +76,7 @@ export function describeStatusFilter(value, facets) {
 }
 
 /** @param {string} value @param {FilterFacets} facets */
-export function describeAttentionTypeFilter(value, facets) {
+function describeAttentionTypeFilter(value, facets) {
   if (!value) return "";
   if (value === "__TLM_ALL__") return "Telemedicina (todas)";
   const tele = facets.teleSpecialties.find((f) => f.value === value);
@@ -87,7 +87,7 @@ export function describeAttentionTypeFilter(value, facets) {
 }
 
 /** @param {string} value @param {FilterFacets} facets */
-export function describeIcFilter(value, facets) {
+function describeIcFilter(value, facets) {
   if (!value) return "";
   if (value === "__ANY__") return "Con IC emitida";
   const spec = facets.icSpecialties.find((f) => f.value === value);

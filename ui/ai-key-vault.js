@@ -13,10 +13,10 @@
  */
 
 export const AI_VAULT_STORAGE_KEY = "eloisa_ap_ai_vault_v1";
-export const AI_VAULT_SCHEMA_VERSION = 1;
+const AI_VAULT_SCHEMA_VERSION = 1;
 export const AI_VAULT_PBKDF2_ITERATIONS = 210_000;
-export const AI_VAULT_MIN_ITERATIONS = 100_000;
-export const AI_VAULT_MAX_ITERATIONS = 2_000_000;
+const AI_VAULT_MIN_ITERATIONS = 100_000;
+const AI_VAULT_MAX_ITERATIONS = 2_000_000;
 export const AI_VAULT_MIN_PIN_LENGTH = 4;
 
 const AI_VAULT_AAD = "eloisa-ap-ai-vault-v1";
@@ -59,7 +59,7 @@ function hexToBytes(hex) {
  * @param {any} rawKeys
  * @returns {Record<string, string>}
  */
-export function sanitizeVaultApiKeys(rawKeys) {
+function sanitizeVaultApiKeys(rawKeys) {
   /** @type {Record<string, string>} */
   const clean = {};
   if (!rawKeys || typeof rawKeys !== "object" || Array.isArray(rawKeys)) return clean;

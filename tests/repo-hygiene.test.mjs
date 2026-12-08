@@ -286,11 +286,11 @@ test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no no
   }
 });
 
-test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 606", () => {
+test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 592", () => {
   // Replaces per-file magic numbers with two low-maintenance invariants:
   // 1) Any clean or newly created production JS file MUST stay at 0 explicit `any`.
-  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 606).
-  const GLOBAL_EXPLICIT_ANY_CAP = 606;
+  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 592).
+  const GLOBAL_EXPLICIT_ANY_CAP = 592;
   const LEGACY_ANY_FILES = new Set([
     "background.js", "content.js", "sidepanel.js",
     "inpage/dom.js", "inpage/rayen-action-handlers.js", "inpage/rayen-dom-reader.js",
@@ -311,7 +311,7 @@ test("global explicit-any ratchet: zero explicit `any` in clean/new files and gl
     "ui/imaging-order-modal.js", "ui/lab-trends-view.js", "ui/list-row.js",
     "ui/preconsult-card.js", "ui/preconsult-drafts.js", "ui/preferences.js",
     "ui/section-print.js", "ui/session-cache.js", "ui/snippet-picker.js",
-    "ui/syslab-data-controller.js", "ui/syslab-panels-view.js", "ui/timeline-view.js",
+    "ui/syslab-data-controller.js", "ui/timeline-view.js",
     "ui/upcoming-agenda.js",
   ]);
   const explicitAnyRe = /@(?:param|type|returns?)\s*\{[^}]*\bany\b[^}]*\}/g;

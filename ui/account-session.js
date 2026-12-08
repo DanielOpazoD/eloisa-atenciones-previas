@@ -10,7 +10,7 @@
  */
 import { normalizeFirebaseConfig } from "../lib/clinical/firebase.js";
 
-export const ACCOUNT_CONFIG_KEY = "eloisa_ap_account_config_v1";
+const ACCOUNT_CONFIG_KEY = "eloisa_ap_account_config_v1";
 export const ACCOUNT_SESSION_KEY = "eloisa_ap_account_session_v1";
 /** Refresh the ID token this long before Firebase would reject it. */
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;

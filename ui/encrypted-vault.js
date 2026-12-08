@@ -17,10 +17,10 @@
 import Contracts from "../lib/clinical/contracts.js";
 
 export const VAULT_DB_NAME = Contracts.VAULT_DB_NAME;
-export const VAULT_SCHEMA_VERSION = 1;
+const VAULT_SCHEMA_VERSION = 1;
 export const VAULT_TTL_MS = 72 * 60 * 60 * 1000;
-export const VAULT_MAX_ENTRIES = 250;
-export const RECENT_UNVERIFIED_GUARD_MS = 24 * 60 * 60 * 1000;
+const VAULT_MAX_ENTRIES = 250;
+const RECENT_UNVERIFIED_GUARD_MS = 24 * 60 * 60 * 1000;
 
 const STORE_KEYS = "keys";
 const STORE_ENCOUNTERS = "encounters";
@@ -102,7 +102,7 @@ export function isEligibleForVault(att, nowMs = Date.now()) {
  * @param {IDBFactory | null | undefined} [idb]
  * @returns {Promise<boolean>}
  */
-export function deleteVaultDatabase(
+function deleteVaultDatabase(
   idb = typeof indexedDB !== "undefined" ? indexedDB : null
 ) {
   if (!idb || typeof idb.deleteDatabase !== "function") {
@@ -121,7 +121,7 @@ export function deleteVaultDatabase(
 }
 
 /** Longest the panel waits for the vault database to open before working without it. */
-export const VAULT_OPEN_TIMEOUT_MS = 1500;
+const VAULT_OPEN_TIMEOUT_MS = 1500;
 
 /**
  * Creates a browser IndexedDB backend for `VAULT_DB_NAME`.
