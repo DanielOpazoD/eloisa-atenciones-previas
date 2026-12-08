@@ -540,20 +540,16 @@ test("CSS dark/auto tokens stay in exact parity and Side Panel stylesheets avoid
     assert.equal(autoVars.get(k), v, `Token ${k} must match between data-theme=dark and auto-dark`);
   }
 
-  // Zero hardcoded hex colors across tokenized Side Panel stylesheets
-  const strictZeroHexSheets = [
-    "../styles/topbar.css",
-    "../styles/layout.css",
-    "../styles/list.css",
-    "../styles/detail.css",
-    "../styles/detail-header.css",
-    "../styles/timeline.css",
-    "../styles/modal.css",
-    "../styles/mmrad.css",
-    "../styles/syslab.css",
-    "../styles/ai.css",
-    "../styles/export.css",
-  ];
+  // Zero hardcoded hex colors across ALL tokenized Side Panel stylesheets (auto-discovered so
+  // new CSS files cannot silently bypass the guard; tokens.css defines tokens and
+  // document-generator.css / orders.css style white printable paper surfaces).
+  const paperOrTokenSheets = new Set(["tokens.css", "document-generator.css", "orders.css"]);
+  const strictZeroHexSheets = fs
+    .readdirSync(new URL("../styles/", import.meta.url))
+    .filter((name) => name.endsWith(".css") && !paperOrTokenSheets.has(name))
+    .sort()
+    .map((name) => `../styles/${name}`);
+  assert.ok(strictZeroHexSheets.length >= 14, "Scanner must cover all tokenized Side Panel CSS files");
   for (const rel of strictZeroHexSheets) {
     const css = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
     const hexHits = css.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
