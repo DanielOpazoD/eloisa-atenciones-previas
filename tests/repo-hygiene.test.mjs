@@ -205,13 +205,9 @@ test("module line-budget ratchet: no new production module > 850 lines and legac
   const DEFAULT_MAX_LINES = 850;
   /** Ratcheted high-water marks for existing modules currently over 850 lines (reduce over time, never increase). */
   const LEGACY_CAPS = Object.freeze({
-    "ui/store.js": 1070,
     "inpage/rayen-action-handlers.js": 1065,
     "content.js": 1040,
     "sidepanel.js": 990,
-    "ui/order-signing-panel.js": 930,
-    "ui/lab-order-modal.js": 925,
-    "ui/document-sheet-view.js": 900,
   });
 
   for (const rel of PRODUCTION_JS) {
@@ -298,11 +294,11 @@ test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no no
   }
 });
 
-test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 854", () => {
+test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 825", () => {
   // Replaces per-file magic numbers with two low-maintenance invariants:
   // 1) Any clean or newly created production JS file MUST stay at 0 explicit `any`.
-  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 854).
-  const GLOBAL_EXPLICIT_ANY_CAP = 854;
+  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 825).
+  const GLOBAL_EXPLICIT_ANY_CAP = 825;
   const LEGACY_ANY_FILES = new Set([
     "background.js", "content.js", "sidepanel.js",
     "inpage/diagnosis-copier.js", "inpage/dom.js", "inpage/encounter-quick-nav.js",
@@ -338,7 +334,7 @@ test("global explicit-any ratchet: zero explicit `any` in clean/new files and gl
     "ui/print-document.js", "ui/record-export-modal.js", "ui/referral-report.js",
     "ui/rx-text-modal.js", "ui/search-bar.js", "ui/section-print.js",
     "ui/session-cache.js", "ui/session-controller.js", "ui/shortcuts.js",
-    "ui/snippet-picker.js", "ui/store.js",
+    "ui/snippet-picker.js",
     "ui/syslab-data-controller.js", "ui/syslab-modal.js", "ui/syslab-panels-view.js",
     "ui/syslab-pdf-menu.js", "ui/timeline-view.js", "ui/topbar-menu.js",
     "ui/upcoming-agenda.js",

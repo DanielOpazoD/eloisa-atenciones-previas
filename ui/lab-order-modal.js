@@ -3,7 +3,7 @@
  * Strictly XSS-safe (createElement/textContent only — zero innerHTML/document.write),
  * zero direct extension API calls (storage & assets injected), zero direct store mutations.
  */
-import { el, svgIcon, createFocusRestorer } from "./dom.js";
+import { el, createFocusRestorer } from "./dom.js";
 import {
   buildOrderPatientCard,
   buildOrderModalTopbar,
@@ -11,10 +11,16 @@ import {
   applyOrderFeedback,
 } from "./order-patient-card.js";
 import {
-  createDraggableSigningOverlay,
   createOrderSigningPanel,
   resolveOrderClinicianScope,
 } from "./order-signing-panel.js";
+import {
+  buildLabExamGrid,
+  renderLabSelectedChips,
+  applyLabExamSearchFilter,
+  buildLabFirmaPreviewCard,
+  renderLabFirmaPreviewNodes,
+} from "./lab-order-grid.js";
 
 /**
  * @param {{
@@ -92,41 +98,14 @@ export function createLabOrderModal({
   }
 
   function renderLabFirmaPreview() {
-    if (!refs.labFirmaPreview || !refs.labFirmaSlot || !refs.signingPanel) return;
-    const signing = refs.signingPanel.getSigningForDoc("lab");
-    const hasAny = Boolean(signing?.signature || signing?.stamp);
-    refs.labFirmaPreview.classList.toggle("hidden", !hasAny);
-    if (refs.labFirmaDoctor) {
-      refs.labFirmaDoctor.textContent = clinical.cleanText(medico).toUpperCase();
-    }
-    if (!hasAny) {
-      refs.labFirmaSlot.replaceChildren();
-      return;
-    }
-    const bounds = clinical.getOrderSigningBounds("lab");
-    const nodes = [];
-    /** @type {readonly ("stamp" | "signature")[]} */
-    const kinds = ["stamp", "signature"];
-    for (const kind of kinds) {
-      const item = signing[kind];
-      if (!item) continue;
-      nodes.push(
-        createDraggableSigningOverlay({
-          kind,
-          dataUrl: item.dataUrl,
-          box: item.placement,
-          bounds,
-          className: "lab-firma-overlay",
-          maxHeightStyle: "32cqw",
-          getContainerRect: () =>
-            typeof refs.labFirmaSlot.getBoundingClientRect === "function"
-              ? refs.labFirmaSlot.getBoundingClientRect()
-              : { width: 320, height: 22 },
-          onCommit: (next) => refs.signingPanel?.updatePlacement(kind, next),
-        })
-      );
-    }
-    refs.labFirmaSlot.replaceChildren(...nodes);
+    renderLabFirmaPreviewNodes({
+      labFirmaPreview: refs.labFirmaPreview,
+      labFirmaDoctor: refs.labFirmaDoctor,
+      labFirmaSlot: refs.labFirmaSlot,
+      signingPanel: refs.signingPanel,
+      clinical,
+      medico,
+    });
   }
 
   function getPrintablePatient() {
@@ -208,63 +187,27 @@ export function createLabOrderModal({
   }
 
   function renderSelectedChips() {
-    if (!refs.selectedChips) return;
-    if (selectedKeys.size === 0) {
-      refs.selectedChips.classList.add("hidden");
-      refs.selectedChips.replaceChildren();
-      return;
-    }
-    refs.selectedChips.classList.remove("hidden");
-    const chips = [...selectedKeys].map((key) => {
-      const label = key.split("|").slice(1).join("|") || key;
-      return el(
-        "button",
-        {
-          className: "lab-selected-chip",
-          type: "button",
-          "aria-label": `Quitar ${label}`,
-          onClick: () => {
-            selectedKeys.delete(key);
-            const checkbox = refs.checkboxByKey?.get(key);
-            if (checkbox) checkbox.checked = false;
-            renderSelectedChips();
-            updateSummaryAndCounts();
-          },
-        },
-        [el("span", { text: label }), el("span", { className: "chip-x" }, [svgIcon("close", 9)])]
-      );
+    renderLabSelectedChips({
+      container: refs.selectedChips,
+      selectedKeys,
+      checkboxByKey: refs.checkboxByKey,
+      onRemove: (key) => {
+        selectedKeys.delete(key);
+        renderSelectedChips();
+        updateSummaryAndCounts();
+      },
     });
-    refs.selectedChips.replaceChildren(...chips);
   }
 
   function applySearchFilter() {
-    if (!refs.examRows || !refs.categoryCards) return;
-    let visible = 0;
-    for (const row of refs.examRows) {
-      const match = clinical.matchesLabExamSearch(row.label, searchQuery);
-      row.node.classList.toggle("hidden", !match);
-      if (match) visible += 1;
-    }
-    for (const card of refs.categoryCards) {
-      const hasVisible = card.rows.some((r) => !r.node.classList.contains("hidden"));
-      card.node.classList.toggle("hidden", !hasVisible);
-    }
-    for (const col of refs.columns || []) {
-      const hasVisible = col.cards.some((c) => !c.node.classList.contains("hidden"));
-      col.node.classList.toggle("hidden", !hasVisible);
-    }
-    if (refs.searchStatus) {
-      const hasQ = Boolean(clinical.normalizeLabSearchText(searchQuery));
-      if (!hasQ) {
-        refs.searchStatus.textContent = "";
-        refs.searchStatus.classList.add("hidden");
-      } else {
-        refs.searchStatus.textContent = visible
-          ? `${visible} ${visible === 1 ? "examen coincide" : "exámenes coinciden"}`
-          : "Sin coincidencias. Prueba otro nombre o abreviatura (ej. cbc, crea, pcr, elp, tsh).";
-        refs.searchStatus.classList.remove("hidden");
-      }
-    }
+    applyLabExamSearchFilter({
+      clinical,
+      examRows: refs.examRows,
+      categoryCards: refs.categoryCards,
+      columns: refs.columns,
+      searchStatus: refs.searchStatus,
+      searchQuery,
+    });
   }
 
   function renderGroupsSelect() {
@@ -686,52 +629,20 @@ export function createLabOrderModal({
     ]);
 
     // 3-Column Official HHR Exam Grid
-    const byId = Object.fromEntries(clinical.EXAM_CATEGORIES.map((c) => [c.id, c]));
-    const columnNodes = clinical.LAB_FORM_COLUMNS.map((colIds) => {
-      const cardsInCol = colIds.map((catId) => {
-        const category = byId[catId];
-        const rowsInCat = category.exams.map((examLabel) => {
-          const key = `${category.id}|${examLabel}`;
-          const checkbox = el("input", {
-            type: "checkbox",
-            checked: selectedKeys.has(key) ? true : null,
-            dataset: { examKey: key },
-            onChange: (e) => {
-              const checked = /** @type {HTMLInputElement} */ (e.target).checked;
-              if (checked) selectedKeys.add(key);
-              else selectedKeys.delete(key);
-              renderSelectedChips();
-              updateSummaryAndCounts();
-            },
-          });
-          refs.checkboxByKey.set(key, checkbox);
-          const rowNode = el("label", { className: "lab-exam-row" }, [
-            checkbox,
-            el("span", { text: examLabel }),
-          ]);
-          const rowEntry = { key, label: examLabel, node: rowNode };
-          refs.examRows.push(rowEntry);
-          return rowEntry;
-        });
-
-        const cardNode = el("section", { className: "lab-cat-card" }, [
-          el("header", { className: "lab-cat-header" }, [
-            el("span", { text: category.name }),
-            category.tube && el("small", { text: category.tube }),
-          ]),
-          el("div", { className: "lab-cat-body" }, rowsInCat.map((r) => r.node)),
-        ]);
-        const cardEntry = { id: catId, node: cardNode, rows: rowsInCat };
-        refs.categoryCards.push(cardEntry);
-        return cardEntry;
-      });
-
-      const colNode = el("div", { className: "lab-grid-col" }, cardsInCol.map((c) => c.node));
-      refs.columns.push({ node: colNode, cards: cardsInCol });
-      return colNode;
+    const { examGrid, checkboxByKey, examRows, categoryCards, columns } = buildLabExamGrid({
+      clinical,
+      selectedKeys,
+      onToggle: (key, checked) => {
+        if (checked) selectedKeys.add(key);
+        else selectedKeys.delete(key);
+        renderSelectedChips();
+        updateSummaryAndCounts();
+      },
     });
-
-    const examGrid = el("div", { className: "lab-exam-grid" }, columnNodes);
+    refs.checkboxByKey = checkboxByKey;
+    refs.examRows = examRows;
+    refs.categoryCards = categoryCards;
+    refs.columns = columns;
 
     // Footer fields (Otros + Médico tratante)
     const otrosInput = el("input", {
@@ -786,21 +697,7 @@ export function createLabOrderModal({
     });
     refs.signingPanel = signingPanel;
 
-    const labFirmaDoctor = el("span", { className: "lab-firma-preview-val" });
-    const labFirmaSlot = el("span", { className: "lab-firma-preview-slot" });
-    const labFirmaPreview = el("div", { className: "lab-firma-preview hidden" }, [
-      el("div", { className: "lab-firma-preview-caption", text: "Vista previa del pie de firma (arrastra para ajustar)" }),
-      el("div", { className: "lab-firma-preview-sheet" }, [
-        el("div", { className: "lab-firma-preview-line" }, [
-          el("b", { text: "MEDICO TRATANTE:" }),
-          labFirmaDoctor,
-        ]),
-        el("div", { className: "lab-firma-preview-line is-firma" }, [
-          el("b", { text: "FIRMA:" }),
-          labFirmaSlot,
-        ]),
-      ]),
-    ]);
+    const { labFirmaPreview, labFirmaDoctor, labFirmaSlot } = buildLabFirmaPreviewCard();
     refs.labFirmaDoctor = labFirmaDoctor;
     refs.labFirmaSlot = labFirmaSlot;
     refs.labFirmaPreview = labFirmaPreview;
