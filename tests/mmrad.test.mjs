@@ -1091,3 +1091,75 @@ test("ui/mmrad-modal handles report fetch errors + retry + cache, PDF open error
     env.restore();
   }
 });
+
+test("MMRAD offers 1-click impression-only send to Anamnesis when findings and impression are distinct", async () => {
+  const imp = Mmrad.buildMMRADImpressionClipboardText({
+    examName: "TC TORAX",
+    examDate: "2026-12-04",
+    impression: "Sin condensaciones ni derrame pleural.",
+  });
+  assert.match(imp || "", /Impresión: Sin condensaciones ni derrame pleural\./);
+  assert.equal(Mmrad.buildMMRADImpressionClipboardText({ examName: "TC TORAX", impression: "   " }), null);
+
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+    const sent = [];
+
+    const modal = createMmradModal({
+      modalEl,
+      LruCache,
+      clinical,
+      hasPermission: async () => true,
+      requestPermission: async () => true,
+      searchExams: async () => ({
+        ok: true,
+        examenes: [
+          {
+            id: 901,
+            mod: "CT",
+            nombre_examen: "TC CEREBRO SIN CONTRASTE",
+            fecha_examen: "2026-12-05",
+            informe_html_url: "https://mmrad.example.test/inf/901",
+            report: {
+              title: "TC Cerebro",
+              findings: "Parénquima cerebral de densidad habitual sin hemorragia.",
+              impression: "Estudio sin hallazgos agudos.",
+            },
+          },
+        ],
+      }),
+      fetchReport: async () => ({ ok: true, report: {} }),
+      fetchPdf: async () => ({ ok: false }),
+      openPdfBytes: () => {},
+      openExternalUrl: () => {},
+      onSendToAnamnesisEditor: (att, text, label) => sent.push({ att, text, label }),
+      onCopy: () => {},
+      showToast: () => {},
+    });
+
+    const openAtt = clinical.normalizeAttention({
+      Id: 509,
+      RutPaciente: "10000013-K",
+      NombreCompleto: "Paciente Prueba",
+      Fecha: "20261205 100000",
+      EstadoAtencion: 1,
+      FuncionariosPrestadores: [{ Id: 42, NombreCompleto: "Dr. Prueba" }],
+    });
+    await modal.open(openAtt, { loggedIn: true, fnpId: 42 });
+    modalEl.querySelector('[data-mmrad-exam-action="report"]').click();
+
+    const impBtn = modalEl.querySelector('[data-mmrad-action="send-impression-anamnesis"]');
+    assert.ok(impBtn, "Conclusión → Anamnesis button appears when both findings and impression exist");
+    impBtn.click();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].label, "Conclusión MMRAD");
+    assert.match(sent[0].text, /Impresión: Estudio sin hallazgos agudos\./);
+    assert.ok(!sent[0].text.includes("Parénquima cerebral"), "only impression is sent, not full findings");
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});

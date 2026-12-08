@@ -252,6 +252,7 @@
 
 .exalab-folio {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -259,6 +260,24 @@
   background: var(--white);
   border: 1px solid var(--slate-200);
   border-radius: var(--radius-md);
+}
+
+.exalab-folio-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.exalab-folio .pdf-btn.primary {
+  background: var(--teal-600);
+  border-color: var(--teal-600);
+  color: var(--cta-fg);
+}
+
+.exalab-folio .pdf-btn.primary:hover {
+  background: var(--teal-700);
 }
 
 .exalab-folio-info {

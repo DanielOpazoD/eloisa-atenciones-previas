@@ -3,6 +3,7 @@ import {
   DEFAULT_EXALAB_BRIDGE_BASE_URL,
   EXALAB_BRIDGE_MIN_TOKEN_LENGTH,
   validateExalabBridgeToken,
+  buildExalabAnamnesisExcerpt,
 } from "../lib/clinical/exalab-bridge.js";
 import { createFocusRestorer, el } from "./dom.js";
 import {
@@ -19,6 +20,7 @@ import {
   exalabErrorMessage,
   exalabRut,
   fetchExalabPdf,
+  fetchExalabReport,
   searchExalab,
   validExalabDate,
 } from "./exalab-client.js";
@@ -41,9 +43,13 @@ import {
  *     searchExalab?: (opts: { rut: string, from: string, to: string, signal: AbortSignal }) => Promise<ExalabExam[]>,
  *     searchExalabAll?: (opts: { rut: string, signal: AbortSignal }) => Promise<ExalabExam[]>,
  *     fetchExalabPdf?: (opts: { exam: ExalabExam, rut: string, signal: AbortSignal }) => Promise<Uint8Array>,
+ *     fetchExalabReport?: (opts: { exam: ExalabExam, rut: string, signal: AbortSignal }) => Promise<{ bytes: Uint8Array, text: string }>,
  *     exalabErrorCode?: (error: unknown) => string,
  *   } | null,
  *   configStore?: ReturnType<typeof import("./exalab-config-store.js").createExalabConfigStore> | null,
+ *   clinical?: { canEditAttentionAnamnesis?: (att: unknown, session: unknown) => boolean } | null,
+ *   onSendToAnamnesisEditor?: ((att: ExalabAttentionLike, draftText: string, sourceLabel?: string) => void) | null,
+ *   onCopy?: ((text: string, msg: string) => Promise<void> | void) | null,
  *   onConfigChanged?: (() => void) | null,
  *   onBridgeEvent?: ((event: { ok: boolean, configured?: boolean, code?: string, detail?: string }) => void) | null,
  *   showToast?: ((msg: string) => void) | null,
@@ -57,6 +63,9 @@ export function createExalabModal({
   openMergedPdf = null,
   client = null,
   configStore = null,
+  clinical = null,
+  onSendToAnamnesisEditor = null,
+  onCopy = null,
   onConfigChanged = null,
   onBridgeEvent = null,
   showToast = null,
@@ -65,6 +74,7 @@ export function createExalabModal({
     checkExalabSession,
     searchExalab,
     fetchExalabPdf,
+    fetchExalabReport,
     exalabErrorCode,
     ...(client || {}),
   };
@@ -88,6 +98,12 @@ export function createExalabModal({
   const results = /** @type {HTMLUListElement} */ (modalEl.querySelector("ul"));
   /** @type {ExalabSelection | null} */
   let selection = null;
+  /** @type {ExalabAttentionLike} */
+  let currentAtt = null;
+  /** @type {unknown} */
+  let currentSession = null;
+  /** @type {Map<string, string>} */
+  const verifiedExcerptCache = new Map();
   let busy = false;
   let configExpanded = false;
   let configHealthMsg = "";
@@ -254,10 +270,22 @@ export function createExalabModal({
     renderConfigDrawer();
   }
 
+  function canSendToAnamnesis() {
+    return Boolean(
+      typeof onSendToAnamnesisEditor === "function" &&
+        currentAtt &&
+        typeof clinical?.canEditAttentionAnamnesis === "function" &&
+        clinical.canEditAttentionAnamnesis(currentAtt, currentSession)
+    );
+  }
+
   function close() {
     if (!selection) return;
     selection.lifetime.abort();
     selection = null;
+    currentAtt = null;
+    currentSession = null;
+    verifiedExcerptCache.clear();
     busy = false;
     configExpanded = false;
     configHealthMsg = "";
@@ -272,11 +300,13 @@ export function createExalabModal({
     focus.restore();
   }
 
-  /** @param {ExalabAttentionLike} [att] @param {unknown} [_session] @param {{ openConfig?: boolean }} [opts] */
-  function open(att = null, _session = null, { openConfig = false } = {}) {
+  /** @param {ExalabAttentionLike} [att] @param {unknown} [session] @param {{ openConfig?: boolean }} [opts] */
+  function open(att = null, session = null, { openConfig = false } = {}) {
     close();
     focus.capture();
     if (openConfig && configStore) configExpanded = true;
+    currentAtt = att || null;
+    currentSession = session || null;
     selection = { id: att?.id, rut: patientRut(att), lifetime: new AbortController() };
     const active = selection;
     form.closest("search")?.classList.toggle("hidden", !att);
@@ -311,6 +341,49 @@ export function createExalabModal({
     if (selection?.id == null || (selection.id === att?.id && selection.rut === patientRut(att))) return false;
     close();
     return true;
+  }
+
+  /** @param {ExalabExam} exam @param {"copy" | "anamnesis"} mode */
+  async function extractFolioToDestination(exam, mode) {
+    if (busy || !selection) return;
+    if (mode === "anamnesis" && !canSendToAnamnesis()) return;
+    const active = selection;
+    const cacheKey = `${active.rut}|${exam.id}|${exam.date}`;
+    const cached = verifiedExcerptCache.get(cacheKey);
+    if (cached) {
+      if (mode === "anamnesis") {
+        onSendToAnamnesisEditor?.(currentAtt, cached, "Exalab SSMO");
+      } else {
+        await onCopy?.(cached, `Folio Exalab ${exam.id} copiado`);
+      }
+      return;
+    }
+    busy = true;
+    syncControls();
+    say("Verificando identidad y extrayendo texto del PDF…");
+    try {
+      const report = await exalabClient.fetchExalabReport({
+        exam,
+        rut: active.rut,
+        signal: active.lifetime.signal,
+      });
+      if (selection !== active) return;
+      const excerpt = buildExalabAnamnesisExcerpt(exam, report?.text || "");
+      verifiedExcerptCache.set(cacheKey, excerpt);
+      say("");
+      if (mode === "anamnesis") {
+        onSendToAnamnesisEditor?.(currentAtt, excerpt, "Exalab SSMO");
+      } else {
+        await onCopy?.(excerpt, `Folio Exalab ${exam.id} copiado`);
+      }
+    } catch (error) {
+      if (selection === active) say(exalabErrorMessage(error), true);
+    } finally {
+      if (selection === active) {
+        busy = false;
+        syncControls();
+      }
+    }
   }
 
   /** @param {ExalabExam} exam */
@@ -376,6 +449,8 @@ export function createExalabModal({
     listedFolios = Array.isArray(folios) ? folios : [];
     outOfRangeFolios = listedFolios.length === 0 && Array.isArray(outOfRange) ? outOfRange : [];
     const rows = document.createDocumentFragment();
+    const allowAnamnesis = canSendToAnamnesis();
+    const allowCopy = typeof onCopy === "function";
     for (const exam of listedFolios) {
       const date = exam.date.split("-").reverse().join("-");
       rows.append(el("li", { className: "exalab-folio" }, [
@@ -384,13 +459,34 @@ export function createExalabModal({
           el("span", { className: "exalab-folio-meta", text: [date, exam.time, exam.laboratory].filter(Boolean).join(" · ") }),
           exam.exams && el("span", { className: "exalab-folio-exams", text: exam.exams }),
         ]),
-        el("button", {
-          className: "pdf-btn",
-          type: "button",
-          text: "Ver PDF",
-          "aria-label": `Ver PDF del folio ${exam.id}`,
-          onClick: () => openReport(exam),
-        }),
+        el("div", { className: "exalab-folio-actions" }, [
+          el("button", {
+            className: "pdf-btn",
+            type: "button",
+            text: "Ver PDF",
+            "aria-label": `Ver PDF del folio ${exam.id}`,
+            onClick: () => openReport(exam),
+          }),
+          allowCopy &&
+            el("button", {
+              className: "pdf-btn",
+              type: "button",
+              dataset: { exalabAction: "copy-folio", folioId: exam.id },
+              text: "Copiar",
+              "aria-label": `Copiar texto verificado del folio ${exam.id}`,
+              onClick: () => extractFolioToDestination(exam, "copy"),
+            }),
+          allowAnamnesis &&
+            el("button", {
+              className: "pdf-btn primary",
+              type: "button",
+              dataset: { exalabAction: "send-anamnesis", folioId: exam.id },
+              text: "A Anamnesis",
+              title: "Verificar identidad del PDF e insertar hallazgos en la Anamnesis abierta",
+              "aria-label": `Insertar folio ${exam.id} en Anamnesis`,
+              onClick: () => extractFolioToDestination(exam, "anamnesis"),
+            }),
+        ]),
       ]));
     }
     results.replaceChildren(rows);

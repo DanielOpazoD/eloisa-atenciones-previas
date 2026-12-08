@@ -9,6 +9,7 @@ import {
   MMRAD_DASHBOARD_URL,
   isReportedCtModality,
   buildMMRADReportClipboardText,
+  buildMMRADImpressionClipboardText,
   getMmradCtReportItems,
 } from "../lib/clinical/mmrad.js";
 
@@ -70,7 +71,7 @@ import {
  *   onToggleReport: (exam: MmradExam, rep: MmradReportItem) => void,
  *   onOpenPdf: (exam: MmradExam, rep: MmradReportItem) => void,
  *   onCopy: (text: string, msg: string) => void,
- *   onSendToAnamnesis: (text: string) => void,
+ *   onSendToAnamnesis: (text: string, sourceLabel?: string) => void,
  *   onTabChange: (tabId: MmradModalityTab) => void,
  *   onFilterChange: (val: string) => void,
  * }} MmradViewActions
@@ -227,6 +228,17 @@ function buildReportCard(exam, reportItem, view, actions) {
     impression: report.impression,
     rawText: report.rawText,
   });
+  const impressionText = report.impression
+    ? buildMMRADImpressionClipboardText({
+        examName: reportLabel,
+        examDate: exam.fecha_examen,
+        title: report.title,
+        impression: report.impression,
+      })
+    : null;
+  const showImpressionOnlyBtn = Boolean(
+    impressionText && report.findings && impressionText !== copyText
+  );
 
   const blocks = [];
   if (report.technique) {
@@ -269,6 +281,17 @@ function buildReportCard(exam, reportItem, view, actions) {
             iconText: ["copy", "Copiar informe", 10],
             onClick: () => actions.onCopy(copyText, "Informe radiológico copiado (formato ficha)"),
           }),
+        showImpressionOnlyBtn &&
+          view.canSendToAnamnesis &&
+          el("button", {
+            className: "syslab-mini-btn is-accent",
+            type: "button",
+            dataset: { mmradAction: "send-impression-anamnesis" },
+            title: "Llevar solo la impresión/conclusión al editor de Anamnesis abierta en Eloísa",
+            iconText: ["edit", "Conclusión → Anamnesis", 10],
+            onClick: () =>
+              actions.onSendToAnamnesis(/** @type {string} */ (impressionText), "Conclusión MMRAD"),
+          }),
         copyText &&
           view.canSendToAnamnesis &&
           el("button", {
@@ -277,7 +300,7 @@ function buildReportCard(exam, reportItem, view, actions) {
             dataset: { mmradAction: "send-anamnesis" },
             title: "Llevar este informe al editor de Anamnesis abierta en Eloísa",
             iconText: ["edit", "A Anamnesis", 10],
-            onClick: () => actions.onSendToAnamnesis(copyText),
+            onClick: () => actions.onSendToAnamnesis(copyText, "Informe MMRAD"),
           }),
       ]),
     ]),

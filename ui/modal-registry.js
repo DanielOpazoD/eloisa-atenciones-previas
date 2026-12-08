@@ -402,6 +402,9 @@ export function createModalRegistry({
     openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
     client: exalabClient,
     configStore: exalabConfigStore,
+    clinical,
+    onSendToAnamnesisEditor: sendDraftToAnamnesis,
+    onCopy: copyWithToast,
     onConfigChanged: () => {
       clinicalSources.clear();
       void bridgeStatusRef?.probe({ silent: true });

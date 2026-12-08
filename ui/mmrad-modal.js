@@ -361,8 +361,8 @@ export function createMmradModal({
     onOpenPdf: (/** @type {MmradExam} */ exam, /** @type {MmradReportItem} */ rep) =>
       handleOpenPdf(exam, rep),
     onCopy: (/** @type {string} */ text, /** @type {string} */ msg) => onCopy(text, msg),
-    onSendToAnamnesis: (/** @type {string} */ text) =>
-      onSendToAnamnesisEditor?.(currentAtt, text, "Informe MMRAD"),
+    onSendToAnamnesis: (/** @type {string} */ text, /** @type {string} */ sourceLabel = "Informe MMRAD") =>
+      onSendToAnamnesisEditor?.(currentAtt, text, sourceLabel),
     onTabChange: (/** @type {MmradModalityTab} */ tabId) => {
       if (activeModalityTab === tabId) return;
       activeModalityTab = tabId;
