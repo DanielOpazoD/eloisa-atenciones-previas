@@ -368,6 +368,13 @@ test("list-view renders progressively in 80-row slices and expands on ensureRend
     listView.ensureRendered(lastAtt.id);
     assert.equal(dom.attentionList.querySelectorAll(".att-card").length, 105);
     assert.equal(dom.attentionList.querySelector(".list-load-more"), null);
+
+    // Active openOnlyFilter with 0 matching encounters reports active-filter empty state
+    store.setOpenOnlyFilter(true);
+    listView.render();
+    assert.ok(
+      collectText(dom.attentionList).includes("Sin atenciones que coincidan con los filtros activos.")
+    );
   } finally {
     env.restore();
   }

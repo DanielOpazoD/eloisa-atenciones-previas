@@ -149,4 +149,19 @@ test("types/rayen-wire.d.ts declares all 5 executable Rayen PUT envelopes and ma
   assert.equal(body[0].EsNuevo, false);
   assert.equal(body[0].EsModificado, true);
   assert.equal(body[0].TimeStamp, "SYNTHETIC_TS==");
+
+  // Strict fail-closed rejection on coerced traps in buildSaveAnamnesisPayload
+  assert.equal(buildSaveAnamnesisPayload(/** @type {any} */ ([])), null);
+  assert.equal(
+    buildSaveAnamnesisPayload({ id: /** @type {any} */ (true), timeStamp: "SYNTHETIC_TS==" }),
+    null
+  );
+  assert.equal(
+    buildSaveAnamnesisPayload({ id: 1001, timeStamp: "   " }),
+    null
+  );
+  assert.equal(
+    buildSaveAnamnesisPayload({ id: 1001, timeStamp: /** @type {any} */ ({}) }),
+    null
+  );
 });
