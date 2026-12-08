@@ -276,7 +276,7 @@ export function renderPopoverMenuItems(items, onBeforeSelect) {
         role: "menuitem",
         disabled: item.disabled ? true : undefined,
         dataset: item.dataset,
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           e.preventDefault();
           e.stopPropagation();
           if (item.disabled) return;

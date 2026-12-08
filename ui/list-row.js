@@ -46,10 +46,15 @@ export function buildDocMiniButtons(
   const attachments = resolveEncounterAttachments(att, clinical, getPatientExtras);
   if (!docs.length && !attachments.length) return [];
 
+  /** @type {Map<string, import("../lib/clinical/types.js").EmittedDocument[]>} */
   const byKind = new Map();
   for (const d of docs) {
-    if (!byKind.has(d.kind)) byKind.set(d.kind, []);
-    byKind.get(d.kind).push(d);
+    let bucket = byKind.get(d.kind);
+    if (!bucket) {
+      bucket = [];
+      byKind.set(d.kind, bucket);
+    }
+    bucket.push(d);
   }
 
   const buttons = [];
@@ -84,7 +89,7 @@ export function buildDocMiniButtons(
           : useDocMenu
             ? { docListTrigger: `${meta.kind}:${att.id}` }
             : undefined,
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           e.stopPropagation();
           if (useRxMenu) {
             onOpenRxMenu(att, group, e.currentTarget);
@@ -102,7 +107,7 @@ export function buildDocMiniButtons(
     const useAttachMenu = attachments.length > 1 && typeof onOpenAttachmentMenu === "function";
     const first = attachments[0];
     const summary = attachments
-      .map((a) =>
+      .map((/** @type {{ studyType?: { isSpecific?: boolean, label?: string }, fileName?: string }} */ a) =>
         a.studyType?.isSpecific ? `${a.studyType.label}: ${a.fileName}` : a.fileName
       )
       .join(" | ");
@@ -119,7 +124,7 @@ export function buildDocMiniButtons(
           : `Abrir archivo adjunto ${first.studyType?.label || ""}`.trim(),
         "aria-haspopup": useAttachMenu ? "menu" : undefined,
         dataset: { attachListTrigger: att.id },
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           e.stopPropagation();
           if (useAttachMenu) {
             onOpenAttachmentMenu(att, attachments, e.currentTarget);
@@ -133,6 +138,10 @@ export function buildDocMiniButtons(
   return buttons;
 }
 
+/**
+ * @param {import("../lib/clinical/types.js").Attention | null | undefined} att
+ * @param {typeof import("../lib/clinical/index.js")} clinical
+ */
 function resolveRowStatus(att, clinical) {
   if (!att) return null;
   if (att.appointmentStatus && att.appointmentStatusLabel) {
@@ -156,6 +165,7 @@ function resolveRowStatus(att, clinical) {
  */
 const QUIET_STATUS_KEYS = new Set(["completado"]);
 
+/** @type {Readonly<Record<string, { icon: string, size: number, title: string }>>} */
 const ICON_STATUS_META = Object.freeze({
   iniciado: { icon: "unlock", size: 10.5, title: "Iniciado (atención abierta)" },
   inasistente: { icon: "userX", size: 11, title: "Inasistente" },
@@ -165,6 +175,10 @@ const ICON_STATUS_META = Object.freeze({
   cancelado: { icon: "ban", size: 10.5, title: "Cancelado" },
 });
 
+/**
+ * @param {import("../lib/clinical/types.js").Attention | null | undefined} att
+ * @param {typeof import("../lib/clinical/index.js")} clinical
+ */
 function buildStatusBadgeNode(att, clinical) {
   const status = resolveRowStatus(att, clinical);
   if (!status || !status.label) return null;
@@ -223,6 +237,10 @@ function buildAmendedBadgeNode() {
   });
 }
 
+/**
+ * @param {import("../lib/clinical/types.js").Attention | null | undefined} att
+ * @param {typeof import("../lib/clinical/index.js")} clinical
+ */
 function shouldShowSeparateLock(att, clinical) {
   if (!att?.flags?.abierta) return false;
   const status = resolveRowStatus(att, clinical);
@@ -330,6 +348,10 @@ export function updateRowIndicators(
   }
 }
 
+/**
+ * @param {HTMLElement} listEl
+ * @param {{ pinnedId: number | null }} state
+ */
 export function syncListSelectionClasses(listEl, state) {
   const cards = listEl.querySelectorAll(".att-card[data-id]");
   for (const card of cards) {

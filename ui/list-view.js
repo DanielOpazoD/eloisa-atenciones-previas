@@ -26,8 +26,10 @@ export const RENDER_INCREMENT = 80;
 /** Where the first loaded future agenda leaves "today" inside the list viewport (0–1). */
 const UPCOMING_REVEAL_RATIO = 0.6;
 
+/** @param {number} n @param {string} one @param {string} many */
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+/** @param {number} ts */
 const dayKeyOf = (ts) => {
   const d = new Date(ts);
   return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
@@ -46,8 +48,40 @@ export function formatResultCount(attentionCount, patientCount, isHistory) {
   return `${attentions} · ${plural(patientCount, "paciente", "pacientes")}`;
 }
 
+/**
+ * @typedef {import("../lib/clinical/types.js").Attention & { isUpcoming?: boolean }} ListAttention
+ * @typedef {import("../lib/clinical/types.js").EmittedDocument} EmittedDocument
+ * @typedef {{
+ *   attentionList: HTMLElement,
+ *   listLoading: HTMLElement,
+ *   listLoadingText: HTMLElement,
+ *   listCapWarning: HTMLElement,
+ *   listError: HTMLElement,
+ *   resultCount?: HTMLElement | null,
+ * }} ListViewDom
+ * @typedef {{
+ *   onPin: (att: ListAttention) => void,
+ *   onExpand: (att: ListAttention) => void,
+ *   onOpenDocGroup?: ((att: ListAttention, docs: EmittedDocument[]) => void) | null,
+ *   onOpenRxText?: ((att: ListAttention, docs: EmittedDocument[]) => void) | null,
+ *   onOpenAttachment?: ((att: ListAttention, attachment: unknown) => void) | null,
+ *   onTogglePatientGroup: (key: string) => void,
+ *   onLookupRut?: ((query: string) => void) | null,
+ *   getPatientExtras?: ((att: ListAttention) => unknown) | null,
+ *   getDraftState?: ((att: ListAttention) => "none" | "ready" | "outdated" | null) | null,
+ * }} ListViewCallbacks
+ */
+
+/**
+ * @param {{
+ *   dom: ListViewDom,
+ *   store: ReturnType<typeof import("./store.js").createStore>,
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   callbacks: ListViewCallbacks,
+ * }} deps
+ */
 export function createListView({ dom, store, clinical, callbacks }) {
-  /** @type {{items: any[], renderedCount: number, rowBase: any, compactPatient: boolean, dayKey: number, sawUpcoming: boolean, todayMarked: boolean}} */
+  /** @type {{ items: ListAttention[], renderedCount: number, rowBase: Parameters<typeof buildCompactRow>[1] | null, compactPatient: boolean, dayKey: number, sawUpcoming: boolean, todayMarked: boolean }} */
   let progressive = {
     items: [],
     renderedCount: 0,
@@ -75,7 +109,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
 
   /**
    * Day dividers of the future agenda: one per future day and one where today begins.
-   * @param {any} att @param {DocumentFragment} frag
+   * @param {ListAttention} att @param {DocumentFragment} frag
    */
   function appendDayDividerIfNeeded(att, frag) {
     if (att.isUpcoming) {
@@ -118,6 +152,11 @@ export function createListView({ dom, store, clinical, callbacks }) {
     return true;
   }
 
+  /**
+   * @param {HTMLElement} menuEl
+   * @param {HTMLElement | null | undefined} anchorEl
+   * @param {{ minW?: number, estH?: number }} [opts]
+   */
   function positionAndMountPopover(menuEl, anchorEl, { minW = 196, estH = 74 } = {}) {
     if (anchorEl && typeof anchorEl.getBoundingClientRect === "function") {
       const rect = anchorEl.getBoundingClientRect();
@@ -138,6 +177,11 @@ export function createListView({ dom, store, clinical, callbacks }) {
     openRxPopover = { el: menuEl, anchor: anchorEl || null };
   }
 
+  /**
+   * @param {ListAttention} att
+   * @param {EmittedDocument[]} group
+   * @param {HTMLElement | null} anchorEl
+   */
   function openRxMenu(att, group, anchorEl) {
     if (typeof callbacks.onOpenRxText !== "function" && group.length <= 1) {
       if (callbacks.onOpenDocGroup) callbacks.onOpenDocGroup(att, group);
@@ -175,6 +219,12 @@ export function createListView({ dom, store, clinical, callbacks }) {
     });
   }
 
+  /**
+   * @param {ListAttention} att
+   * @param {{ kind: string, name: string }} meta
+   * @param {EmittedDocument[]} group
+   * @param {HTMLElement | null} anchorEl
+   */
   function openDocGroupMenu(att, meta, group, anchorEl) {
     if (openRxPopover && openRxPopover.anchor === anchorEl) {
       closeMenus();
@@ -208,6 +258,11 @@ export function createListView({ dom, store, clinical, callbacks }) {
     });
   }
 
+  /**
+   * @param {ListAttention} att
+   * @param {unknown[]} attachments
+   * @param {HTMLElement | null} anchorEl
+   */
   function openAttachmentsMenu(att, attachments, anchorEl) {
     if (openRxPopover && openRxPopover.anchor === anchorEl) {
       closeMenus();
@@ -234,6 +289,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     });
   }
 
+  /** @param {PointerEvent} e */
   function onDocPointerDown(e) {
     if (!openRxPopover) return;
     const target = /** @type {Node | null} */ (e.target);
@@ -310,6 +366,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     return appendNextFlatSlice(RENDER_INCREMENT);
   }
 
+  /** @param {number} attId */
   function ensureRendered(attId) {
     if (!progressive.items.length || progressive.renderedCount >= progressive.items.length) {
       return;
@@ -411,7 +468,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
               className: "list-rut-lookup-btn",
               type: "button",
               iconText: ["search", `Buscar RUN ${formatted} en todo Eloísa`],
-              onClick: () => callbacks.onLookupRut(state.searchQuery),
+              onClick: () => callbacks.onLookupRut?.(state.searchQuery),
             }),
             el("p", {
               className: "list-empty-sub",
@@ -428,6 +485,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     const rowBase = {
       state,
       clinical,
+      compactPatient: isHistory,
       getPatientExtras: callbacks.getPatientExtras || null,
       onPin: callbacks.onPin,
       onExpand: callbacks.onExpand,
@@ -447,7 +505,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
         const shortGroupName =
           clinical.formatOrderPatientName(group.patientName) || group.patientName;
         const compactAge = clinical.formatCompactAge(group.ageText);
-        const hasOpen = group.attentions.some((a) => a.flags.abierta);
+        const hasOpen = group.attentions.some((/** @type {ListAttention} */ a) => a.flags.abierta);
 
         const header = el(
           "button",
@@ -501,7 +559,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
             el(
               "div",
               { className: "patient-group-items" },
-              group.attentions.map((att) =>
+              group.attentions.map((/** @type {ListAttention} */ att) =>
                 buildCompactRow(att, { ...rowBase, compactPatient: true })
               )
             )
@@ -530,7 +588,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
    * The future agenda grows above the list, so a re-render must not move what the
    * clinician is reading: "today" stays where it was, and the first load leaves it
    * in the lower part of the viewport with the nearest future days just above.
-   * @param {any[]} visible @param {number | null} previousOffset @param {boolean} reveal
+   * @param {ListAttention[]} visible @param {number | null} previousOffset @param {boolean} reveal
    */
   function keepTodayInPlace(visible, previousOffset, reveal) {
     if (previousOffset == null && !reveal) return;
@@ -556,6 +614,7 @@ export function createListView({ dom, store, clinical, callbacks }) {
     syncListSelectionClasses(dom.attentionList, store.state);
   }
 
+  /** @param {ListAttention} att */
   function updateRow(att) {
     updateRowIndicators(dom.attentionList, att, {
       clinical,

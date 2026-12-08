@@ -19,6 +19,11 @@ export function clearNetworkTelemetry() {
   netTelemetry.clear();
 }
 
+/**
+ * @param {"eloisa"|"ai"|"mmrad"|"syslab"|"firebase"} service
+ * @param {string} op
+ * @param {Record<string, unknown>} message
+ */
 async function trackedRuntimeCall(service, op, message) {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   try {
@@ -48,11 +53,13 @@ async function trackedRuntimeCall(service, op, message) {
   }
 }
 
+/** @param {typeof chrome | null | undefined} [override] */
 function resolveChromeApi(override) {
   if (override) return override;
   return typeof chrome !== "undefined" ? chrome : null;
 }
 
+/** @param {{ action?: string, [key: string]: unknown } | null | undefined} payload */
 export async function callEloisaBridge(payload) {
   return await trackedRuntimeCall("eloisa", payload?.action || "BRIDGE", {
     type: RUNTIME_EVENTS.BRIDGE_CALL,
@@ -66,6 +73,7 @@ export async function openOrFocusEloisaTab() {
   });
 }
 
+/** @param {string} url */
 export function openUrlInNewTab(url) {
   if (!url) return;
   try {
@@ -77,6 +85,7 @@ export function openUrlInNewTab(url) {
   }
 }
 
+/** @param {string} key */
 export async function loadStoredValue(key) {
   try {
     const stored = await chrome.storage.local.get(key);
@@ -86,6 +95,7 @@ export async function loadStoredValue(key) {
   }
 }
 
+/** @param {string} key @param {unknown} value */
 export function saveStoredValue(key, value) {
   try {
     chrome.storage.local.set({ [key]: value });
@@ -94,6 +104,7 @@ export function saveStoredValue(key, value) {
   }
 }
 
+/** @param {string} key */
 export async function removeStoredValue(key) {
   try {
     if (chrome.storage?.local?.remove) {
@@ -108,6 +119,8 @@ export async function removeStoredValue(key) {
  * Loads a zero-PHI personal clinician preference (UI prefs, lab exam groups)
  * from `chrome.storage.sync` first, falling back to `chrome.storage.local` and
  * seamlessly migrating existing local preferences into sync on first read.
+ * @param {string} key
+ * @param {{ chromeApi?: typeof chrome | null }} [opts]
  */
 export async function loadSyncedValue(key, { chromeApi = null } = {}) {
   const api = resolveChromeApi(chromeApi);
@@ -150,6 +163,9 @@ export async function loadSyncedValue(key, { chromeApi = null } = {}) {
 /**
  * Persists a zero-PHI personal preference locally AND mirrors it to `chrome.storage.sync`
  * when it passes the zero-PHI + quota guard (never syncs patient identifiers or API keys).
+ * @param {string} key
+ * @param {unknown} value
+ * @param {{ chromeApi?: typeof chrome | null }} [opts]
  */
 export async function saveSyncedValue(key, value, { chromeApi = null } = {}) {
   const api = resolveChromeApi(chromeApi);
@@ -180,6 +196,8 @@ export async function saveSyncedValue(key, value, { chromeApi = null } = {}) {
 
 /**
  * Removes a synced key from BOTH `chrome.storage.local` and `chrome.storage.sync`.
+ * @param {string} key
+ * @param {{ chromeApi?: typeof chrome | null }} [opts]
  */
 export async function removeSyncedValue(key, { chromeApi = null } = {}) {
   const api = resolveChromeApi(chromeApi);
@@ -207,6 +225,9 @@ export async function removeSyncedValue(key, { chromeApi = null } = {}) {
 /**
  * Subscribes to live `chrome.storage.sync` changes for specific zero-PHI preference keys
  * so changes made on another PC update open Side Panels seamlessly.
+ * @param {string | string[]} keys
+ * @param {(key: string, value: unknown) => void} handler
+ * @param {{ chromeApi?: typeof chrome | null }} [opts]
  */
 export function subscribeSyncedChanges(keys, handler, { chromeApi = null } = {}) {
   const api = resolveChromeApi(chromeApi);
@@ -214,6 +235,7 @@ export function subscribeSyncedChanges(keys, handler, { chromeApi = null } = {})
     return () => {};
   }
   const keySet = new Set(Array.isArray(keys) ? keys : [keys]);
+  /** @param {Record<string, { oldValue?: unknown, newValue?: unknown }>} changes @param {string} areaName */
   const listener = (changes, areaName) => {
     if (areaName !== "sync" || !changes) return;
     for (const key of keySet) {
@@ -233,6 +255,7 @@ export function subscribeSyncedChanges(keys, handler, { chromeApi = null } = {})
   };
 }
 
+/** @param {string} key */
 export async function loadSessionValue(key) {
   try {
     if (!chrome.storage?.session?.get) return undefined;
@@ -243,6 +266,7 @@ export async function loadSessionValue(key) {
   }
 }
 
+/** @param {string} key @param {unknown} value */
 export async function saveSessionValue(key, value) {
   try {
     if (!chrome.storage?.session?.set) return false;
@@ -263,6 +287,7 @@ export async function clearSessionStorage() {
   }
 }
 
+/** @param {string} key */
 export async function removeSessionValue(key) {
   try {
     if (chrome.storage?.session?.remove) {
@@ -273,6 +298,7 @@ export async function removeSessionValue(key) {
   }
 }
 
+/** @param {string} originPattern */
 export async function hasAiHostPermission(originPattern) {
   if (!originPattern) return false;
   try {
@@ -283,6 +309,7 @@ export async function hasAiHostPermission(originPattern) {
   }
 }
 
+/** @param {string} originPattern */
 export async function requestAiHostPermission(originPattern) {
   if (!originPattern) return false;
   try {
@@ -293,6 +320,7 @@ export async function requestAiHostPermission(originPattern) {
   }
 }
 
+/** @param {Record<string, unknown>} payload */
 export async function callAiCompletion(payload) {
   return await trackedRuntimeCall("ai", "COMPLETE", {
     type: RUNTIME_EVENTS.AI_COMPLETE,
@@ -300,6 +328,7 @@ export async function callAiCompletion(payload) {
   });
 }
 
+/** @param {Record<string, unknown>} payload */
 export async function testAiConnection(payload) {
   return await trackedRuntimeCall("ai", "TEST", {
     type: RUNTIME_EVENTS.AI_TEST_CONNECTION,
@@ -323,6 +352,7 @@ export async function requestExalabPermission() {
   return await requestAiHostPermission(EXALAB_ORIGIN_PATTERN);
 }
 
+/** @param {Record<string, unknown>} payload */
 export async function searchMmradExams(payload) {
   return await trackedRuntimeCall("mmrad", "SEARCH", {
     type: RUNTIME_EVENTS.MMRAD_SEARCH,
@@ -330,6 +360,7 @@ export async function searchMmradExams(payload) {
   });
 }
 
+/** @param {Record<string, unknown>} payload */
 export async function fetchMmradReport(payload) {
   return await trackedRuntimeCall("mmrad", "REPORT", {
     type: RUNTIME_EVENTS.MMRAD_REPORT,
@@ -337,6 +368,7 @@ export async function fetchMmradReport(payload) {
   });
 }
 
+/** @param {Record<string, unknown>} payload */
 export async function fetchMmradPdf(payload) {
   return await trackedRuntimeCall("mmrad", "PDF", {
     type: RUNTIME_EVENTS.MMRAD_PDF,
@@ -356,6 +388,7 @@ export async function requestSyslabPermission(
   return await requestAiHostPermission(originPattern);
 }
 
+/** @param {Record<string, unknown>} payload */
 export async function checkSyslabHealth(payload) {
   return await trackedRuntimeCall("syslab", "HEALTH", {
     type: RUNTIME_EVENTS.SYSLAB_HEALTH,
@@ -363,6 +396,7 @@ export async function checkSyslabHealth(payload) {
   });
 }
 
+/** @param {Record<string, unknown>} payload */
 export async function searchSyslabExams(payload) {
   return await trackedRuntimeCall("syslab", "SEARCH", {
     type: RUNTIME_EVENTS.SYSLAB_SEARCH,
@@ -370,6 +404,7 @@ export async function searchSyslabExams(payload) {
   });
 }
 
+/** @param {Record<string, unknown>} payload */
 export async function fetchSyslabDetails(payload) {
   return await trackedRuntimeCall("syslab", "DETAILS", {
     type: RUNTIME_EVENTS.SYSLAB_DETAILS,
@@ -377,6 +412,7 @@ export async function fetchSyslabDetails(payload) {
   });
 }
 
+/** @param {Record<string, unknown>} payload */
 export async function fetchSyslabPdf(payload) {
   return await trackedRuntimeCall("syslab", "PDF", {
     type: RUNTIME_EVENTS.SYSLAB_PDF,
@@ -394,7 +430,10 @@ export async function requestHostPermissions(origins) {
   }
 }
 
-/** Optional extension account: one operation against the Firebase REST gateway. */
+/**
+ * Optional extension account: one operation against the Firebase REST gateway.
+ * @param {{ op?: string, [key: string]: unknown } | null | undefined} payload
+ */
 export async function callFirebase(payload) {
   return await trackedRuntimeCall("firebase", payload?.op || "CALL", {
     type: RUNTIME_EVENTS.FIREBASE_CALL,
@@ -402,7 +441,9 @@ export async function callFirebase(payload) {
   });
 }
 
+/** @param {(session: unknown, tabId: number | null) => void} handler */
 export function subscribeSessionBroadcast(handler) {
+  /** @param {{ type?: string, session?: unknown, tabId?: number | null } | null | undefined} message */
   const listener = (message) => {
     if (!message || message.type !== RUNTIME_EVENTS.SESSION_BROADCAST) return;
     handler(message.session || null, message.tabId ?? null);
@@ -411,7 +452,9 @@ export function subscribeSessionBroadcast(handler) {
   return () => chrome.runtime.onMessage.removeListener(listener);
 }
 
+/** @param {(tabId: number | null) => void} handler */
 export function subscribeActivePatientBroadcast(handler) {
+  /** @param {{ type?: string, tabId?: number | null } | null | undefined} message */
   const listener = (message) => {
     if (!message || message.type !== RUNTIME_EVENTS.ACTIVE_PATIENT_BROADCAST) return;
     handler(message.tabId ?? null);
@@ -423,6 +466,7 @@ export function subscribeActivePatientBroadcast(handler) {
 /**
  * Resolves a packaged extension asset path cleanly through the single chrome.* boundary.
  * Falls back to the relative path in Node tests or standalone pages.
+ * @param {string} relativePath
  */
 export function getExtensionAssetUrl(relativePath) {
   const clean = String(relativePath || "").replace(/^\/+/, "");

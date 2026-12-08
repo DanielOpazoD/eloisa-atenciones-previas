@@ -20,8 +20,11 @@ export const WHEEL_GESTURE_GAP_MS = 320;
 export const PROMPT_DISMISS_SCROLL_PX = 40;
 
 const WEEKDAYS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+/** @param {number} n */
 const pad2 = (n) => String(n).padStart(2, "0");
+/** @param {Date} date */
 const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+/** @param {Date} date @param {number} days */
 const addDays = (date, days) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 
 /** @param {number} ts */

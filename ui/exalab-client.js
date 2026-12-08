@@ -22,24 +22,28 @@ const sessionRequired = () => new ExalabError("Abre Exalab e ingresa con ClaveÚ
 const sourceChanged = () => new ExalabError("No se pudo verificar la respuesta de Exalab. Revisa el portal original.");
 const patientMismatch = () => new ExalabError("El RUT del listado o del PDF no coincide con el paciente seleccionado, o no se pudo verificar.");
 
+/** @param {unknown} error */
 export function exalabErrorMessage(error) {
   return error instanceof ExalabError
     ? error.message
     : "No se pudo completar la consulta. Revisa tu conexión y vuelve a intentar.";
 }
 
+/** @param {unknown} value */
 export function exalabRut(value) {
   if (!isValidChileanRut(value)) return "";
   const compact = normalizeRut(value);
   return `${compact.slice(0, -1)}-${compact.slice(-1)}`;
 }
 
+/** @param {unknown} value */
 export function validExalabDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 }
 
+/** @param {string} value @param {string} folio */
 function sourceParameter(value, folio) {
   let url;
   try {
@@ -59,6 +63,7 @@ function sourceParameter(value, folio) {
   return url.href;
 }
 
+/** @param {string} html */
 function parseMarkup(html) {
   // Parse in a detached document. The fragment and its nodes are never inserted into the panel.
   const documentWithoutWindow = document.implementation.createHTMLDocument();
@@ -67,8 +72,14 @@ function parseMarkup(html) {
   return range.createContextualFragment(html);
 }
 
+/** @param {Node} node */
 const cellText = (node) => (node.textContent || "").replace(/\s+/g, " ").trim();
 
+/**
+ * @typedef {{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }} ExalabExam
+ */
+
+/** @param {string} html @param {string} rut @returns {ExalabExam[]} */
 function parseExalabList(html, rut) {
   if (!html.trim()) return [];
   const fragment = parseMarkup(html);
@@ -77,8 +88,10 @@ function parseExalabList(html, rut) {
     action: element.getAttribute("onclick"),
     cells: [...element.querySelectorAll(":scope > td, :scope > th")].map(cellText),
   }));
+  /** @param {{ cells: string[] }} row */
   const isHeader = ({ cells }) => cells.length === LIST_HEADERS.length &&
     cells.every((cell, index) => cell === LIST_HEADERS[index]);
+  /** @type {Map<string, ExalabExam>} */
   const folios = new Map();
   const reportTables = new Set();
   for (const { element, action, cells } of rows) {
@@ -89,7 +102,7 @@ function parseExalabList(html, rut) {
     if (exalabRut(cells[4]) !== rut || rutBody !== rut.split("-")[0]) throw patientMismatch();
     if (cells[1] !== id) throw sourceChanged();
     const stamp = /^(\d{2})-(\d{2})-(\d{4})$/.exec(cells[2]);
-    const date = stamp && `${stamp[3]}-${stamp[2]}-${stamp[1]}`;
+    const date = stamp ? `${stamp[3]}-${stamp[2]}-${stamp[1]}` : "";
     const [, , , time, , , laboratory, exams] = cells;
     if (!validExalabDate(date) || !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time)) throw sourceChanged();
     reportTables.add(element.closest("table"));
@@ -108,6 +121,7 @@ function parseExalabList(html, rut) {
   throw sourceChanged();
 }
 
+/** @param {string} html */
 function parsePdfUrl(html) {
   if (LOGIN_MARKER.test(html)) throw sessionRequired();
   const frames = parseMarkup(html).querySelectorAll("object[data], iframe[src], embed[src]");
@@ -126,6 +140,7 @@ function parsePdfUrl(html) {
   return url;
 }
 
+/** @param {Response} response @param {number} limit */
 async function readBody(response, limit) {
   const tooLarge = () => new ExalabError("La respuesta excede el tamaño admitido. Revisa el informe en el portal Exalab.");
   if (Number(response.headers.get("Content-Length")) > limit) {
@@ -199,6 +214,7 @@ export async function checkExalabSession() {
   throw sourceChanged();
 }
 
+/** @param {{ rut: string, from: string, to: string, signal: AbortSignal }} opts */
 export async function searchExalab({ rut, from, to, signal }) {
   const patient = exalabRut(rut);
   if (!patient) throw patientMismatch();
@@ -217,6 +233,7 @@ export async function searchExalab({ rut, from, to, signal }) {
   });
 }
 
+/** @param {string} text @param {string} rut */
 export function verifyExalabPdfRut(text, rut) {
   const formatted = text.normalize("NFKC").replace(/[\u2010-\u2015\u2212]/g, "-");
   const identified = [...formatted.matchAll(/(?<![\d.])(\d{1,2}(?:\.?\d{3}){2}|\d{3}\.?\d{3})\s*-\s*([0-9K])\b/gi)];
@@ -229,6 +246,7 @@ export function verifyExalabPdfRut(text, rut) {
   }
 }
 
+/** @param {Uint8Array} bytes @param {string} rut @param {AbortSignal} signal */
 async function verifyPdf(bytes, rut, signal) {
   const decoder = new TextDecoder();
   if (decoder.decode(bytes.subarray(0, 5)) !== "%PDF-" ||
@@ -254,7 +272,7 @@ async function verifyPdf(bytes, rut, signal) {
     for (let index = 1; index <= report.numPages; index += 1) {
       signal.throwIfAborted();
       const page = await report.getPage(index);
-      const content = await page.getTextContent();
+      const content = /** @type {{ items: Array<{ str?: string, hasEOL?: boolean }> }} */ (await page.getTextContent());
       pages.push(content.items.map((item) => item.str || "").join(" "));
       // Same text with the report's own line breaks, for readers that need its rows.
       lines.push(content.items.map((item) => `${item.str || ""}${item.hasEOL ? "\n" : " "}`).join(""));
@@ -271,6 +289,7 @@ async function verifyPdf(bytes, rut, signal) {
 /**
  * The original PDF of one folio plus its text, line by line. The text is only
  * returned after the same patient-identity check that guards "Ver PDF".
+ * @param {{ exam: ExalabExam, rut: string, signal: AbortSignal }} opts
  * @returns {Promise<{ bytes: Uint8Array, text: string }>}
  */
 export async function fetchExalabReport({ exam, rut, signal }) {
@@ -299,6 +318,7 @@ export async function fetchExalabReport({ exam, rut, signal }) {
   }
 }
 
+/** @param {{ exam: ExalabExam, rut: string, signal: AbortSignal }} opts */
 export async function fetchExalabPdf({ exam, rut, signal }) {
   return (await fetchExalabReport({ exam, rut, signal })).bytes;
 }

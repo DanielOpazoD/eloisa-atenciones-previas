@@ -546,6 +546,10 @@ export function createPatientSummaryModal({
     modalEl.replaceChildren(backdrop);
   }
 
+  /**
+   * @param {import("../lib/clinical/types.js").Attention | null} [att]
+   * @param {import("../lib/clinical/types.js").Attention[] | null} [explicitList]
+   */
   function open(att = null, explicitList = null) {
     if (!modalEl) return;
     if (!openFlag) focusRestorer.capture();

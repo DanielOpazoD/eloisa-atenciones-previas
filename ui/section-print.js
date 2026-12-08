@@ -23,6 +23,13 @@ const SECTION_NAMES = {
   attachments: "adjuntos",
 };
 
+/**
+ * @param {string} action
+ * @param {string} icon
+ * @param {string} main
+ * @param {string} sub
+ * @param {() => void} onSelect
+ */
 function menuItem(action, icon, main, sub, onSelect) {
   return {
     className: "print-menu-item doc-group-menu-item",
@@ -98,7 +105,7 @@ export function buildSectionPrintItems(att, kind, { clinical, attachments = [], 
   if (typeof openJoinedDocs === "function" && !att.isScheduledOnly) {
     const emitted = clinical.getEmittedDocuments(att);
     for (const group of groups) {
-      const docs = emitted.filter((doc) => doc.kind === group.kind);
+      const docs = emitted.filter((/** @type {{ kind?: string }} */ doc) => doc.kind === group.kind);
       if (!docs.length) continue;
       items.push(
         menuItem(

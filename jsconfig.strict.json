@@ -13,7 +13,11 @@
     "ui/data-loader.js",
     "ui/hydrator.js",
     "ui/session-cache.js",
-    "ui/health-status.js"
+    "ui/health-status.js",
+    "ui/bridge.js",
+    "ui/filter-bar.js",
+    "ui/list-view.js",
+    "ui/detail-view.js"
   ],
   "exclude": [
     "node_modules"

@@ -36,8 +36,10 @@ export function truncateChipLabel(raw, max = SINGLE_LABEL_MAX) {
   return `${cut || text.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
 }
 
+/** @param {string} code */
 const chipCode = (code) => el("span", { className: "doc-chip-code", text: code });
 const chipCaret = () => el("span", { className: "print-caret", text: "▾" });
+/** @param {Event} e */
 const stop = (e) => {
   e.preventDefault();
   e.stopPropagation();
@@ -74,7 +76,15 @@ function menuChip({
   });
 }
 
-/** One row of the per-document list: text, print and download where they apply. */
+/**
+ * One row of the per-document list: text, print and download where they apply.
+ * @param {import("../lib/clinical/types.js").Attention} att
+ * @param {import("../lib/clinical/types.js").EmittedDocument} doc
+ * @param {{
+ *   onOpenDoc: (doc: import("../lib/clinical/types.js").EmittedDocument, mode?: string) => void,
+ *   onOpenRxText?: ((att: import("../lib/clinical/types.js").Attention, docs?: import("../lib/clinical/types.js").EmittedDocument[]) => void) | null,
+ * }} opts
+ */
 function buildDocRow(att, doc, { onOpenDoc, onOpenRxText }) {
   return el("li", { className: "doc-row" }, [
     el("span", {
@@ -159,7 +169,7 @@ export function renderEmittedDocumentsSection(
       : [];
   const encounterAttachPaths = new Set(
     (Array.isArray(mergedAttachments?.encounter) ? mergedAttachments.encounter : attachList).map(
-      (a) => String(a?.pathAzure || "").toLowerCase()
+      (/** @type {{ pathAzure?: string }} */ a) => String(a?.pathAzure || "").toLowerCase()
     )
   );
 
@@ -178,13 +188,20 @@ export function renderEmittedDocumentsSection(
     return null;
   }
 
+  /** @type {Map<string, import("../lib/clinical/types.js").EmittedDocument[]>} */
   const byKind = new Map();
   for (const d of docs) {
-    if (!byKind.has(d.kind)) byKind.set(d.kind, []);
-    byKind.get(d.kind).push(d);
+    let bucket = byKind.get(d.kind);
+    if (!bucket) {
+      bucket = [];
+      byKind.set(d.kind, bucket);
+    }
+    bucket.push(d);
   }
+  /** @param {import("../lib/clinical/types.js").EmittedDocument[]} docsList */
   const openAll = (docsList) =>
     onOpenDocGroup ? onOpenDocGroup(docsList) : onOpenDoc(docsList[0], "preview");
+  /** @param {import("../lib/clinical/types.js").EmittedDocument} doc */
   const openSingle = (doc) => onOpenDoc(doc, "preview");
 
   const statusChips = [];
@@ -251,7 +268,7 @@ export function renderEmittedDocumentsSection(
           className: `doc-status-chip active ${def.cls}`,
           type: "button",
           title: `Imprimir ${def.name}: ${labels}`,
-          onClick: (e) => {
+          onClick: (/** @type {MouseEvent} */ e) => {
             stop(e);
             openAll(group);
           },
@@ -273,7 +290,7 @@ export function renderEmittedDocumentsSection(
           disabled: Boolean(first.restricted),
           dataset: { detailAttachChip: first.pathAzure },
           title: `Archivo adjunto (${first.studyType?.label || "Adjunto"}): ${first.fileName}`,
-          onClick: (e) => {
+          onClick: (/** @type {MouseEvent} */ e) => {
             stop(e);
             onOpenAttachment(att, first);
           },
@@ -300,7 +317,8 @@ export function renderEmittedDocumentsSection(
     );
   }
 
-  const hasExpandableDetails = docs.length > 1 || docs.some((d) => d.kind !== "receta");
+  const hasExpandableDetails =
+    docs.length > 1 || docs.some((/** @type {import("../lib/clinical/types.js").EmittedDocument} */ d) => d.kind !== "receta");
 
   if (!hasExpandableDetails) {
     return el("section", { className: "docs-bar is-minimal" }, [
@@ -329,7 +347,9 @@ export function renderEmittedDocumentsSection(
       el(
         "ul",
         { className: "doc-list" },
-        docs.map((doc) => buildDocRow(att, doc, { onOpenDoc, onOpenRxText }))
+        docs.map((/** @type {import("../lib/clinical/types.js").EmittedDocument} */ doc) =>
+          buildDocRow(att, doc, { onOpenDoc, onOpenRxText })
+        )
       ),
     ]),
   ]);
