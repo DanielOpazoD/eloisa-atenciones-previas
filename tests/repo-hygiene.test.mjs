@@ -225,3 +225,46 @@ test("module line-budget ratchet: no new production module > 850 lines and legac
     );
   }
 });
+
+test("explicit-any ratchet in lib/clinical/ and lib/rayen-contracts.js: zero new explicit `any` annotations (use `unknown` + narrowing or types.js)", () => {
+  // Added directly from blinded ablation eval: 15/18 replicates (6/9 T1, 9/9 T2) bypassed noImplicitAny with explicit `any`.
+  const LEGACY_ANY_CAPS = Object.freeze({
+    "lib/rayen-contracts.js": 17,
+    "lib/clinical/ai-context.js": 4,
+    "lib/clinical/ai-sources.js": 3,
+    "lib/clinical/deidentify.js": 3,
+    "lib/clinical/document-generator.js": 8,
+    "lib/clinical/formatters.js": 23,
+    "lib/clinical/lab-trends.js": 14,
+    "lib/clinical/mmrad.js": 8,
+    "lib/clinical/normalizer.js": 32,
+    "lib/clinical/order-signing.js": 14,
+    "lib/clinical/orders-common.js": 7,
+    "lib/clinical/orders-imaging.js": 13,
+    "lib/clinical/orders-lab.js": 8,
+    "lib/clinical/patient-profile.js": 10,
+    "lib/clinical/patient-summary.js": 5,
+    "lib/clinical/pdf-merge.js": 5,
+    "lib/clinical/pdf-text.js": 6,
+    "lib/clinical/preconsult.js": 12,
+    "lib/clinical/prescriptions.js": 20,
+    "lib/clinical/queries.js": 7,
+    "lib/clinical/record-export.js": 23,
+    "lib/clinical/record-updates.js": 4,
+    "lib/clinical/referral-report.js": 10,
+    "lib/clinical/scheduled.js": 16,
+    "lib/clinical/snippets.js": 6,
+    "lib/clinical/syslab-clinical.js": 20,
+    "lib/clinical/syslab-format.js": 20,
+  });
+  const explicitAnyRe = /@(?:param|type|returns?)\s*\{[^}]*\bany\b[^}]*\}/g;
+
+  for (const rel of ["lib/rayen-contracts.js", ...CLINICAL_DOMAIN_JS]) {
+    const count = (readRel(rel).match(explicitAnyRe) || []).length;
+    const cap = Object.hasOwn(LEGACY_ANY_CAPS, rel) ? LEGACY_ANY_CAPS[rel] : 0;
+    assert.ok(
+      count <= cap,
+      `${rel} has ${count} explicit \`any\` JSDoc annotations (ratchet cap <= ${cap}). Use \`unknown\` + narrowing or typedefs in lib/clinical/types.js instead.`
+    );
+  }
+});
