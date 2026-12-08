@@ -883,6 +883,343 @@
   box-shadow: var(--shadow-md);
 }
 
+/* Clinician Signature & Stamp Panel (shared across Lab + 3 Imaging forms) */
+.order-signing-card {
+  gap: 6px;
+}
+
+.order-signing-card.is-compact {
+  padding: 5px 8px;
+  flex-shrink: 0;
+}
+
+.order-signing-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+}
+
+.order-signing-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--slate-800);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.order-signing-quick {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1 1 auto;
+}
+
+.order-signing-chip.is-empty {
+  border-style: dashed;
+  color: var(--slate-600);
+  background: var(--slate-50);
+  cursor: default;
+}
+
+.order-signing-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.order-signing-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--slate-200);
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.order-signing-card:not(.is-compact) .order-signing-drawer {
+  max-height: none;
+  overflow: visible;
+}
+
+.order-signing-notice {
+  margin: 0;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--surface-warning-border);
+  background: var(--surface-warning-bg);
+  color: var(--amber-800);
+  font-size: var(--fs-xs);
+}
+
+.order-signing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 7px;
+}
+
+.order-signing-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 7px;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  background: var(--surface-card-soft);
+  min-width: 0;
+}
+
+.order-signing-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.order-signing-slot-title {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--slate-800);
+}
+
+.order-signing-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  color: var(--slate-700);
+  cursor: pointer;
+  user-select: none;
+}
+
+.order-signing-inline-check input {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  accent-color: var(--teal-600);
+}
+
+.order-signing-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  padding: 3px 6px;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.order-signing-thumb-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.order-signing-thumb-empty {
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+  text-align: center;
+}
+
+.order-signing-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.order-signing-upload-btn {
+  border-color: var(--teal-600);
+  color: var(--teal-700);
+  background: var(--teal-50);
+}
+
+.order-signing-sliders {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--slate-200);
+}
+
+.order-signing-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--slate-600);
+}
+
+.order-signing-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+}
+
+.order-signing-val {
+  color: var(--teal-700);
+  font-variant-numeric: tabular-nums;
+}
+
+.order-signing-slider-row input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--teal-600);
+}
+
+.order-signing-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--slate-200);
+}
+
+.order-signing-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.order-signing-doc-badge {
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--slate-100);
+  color: var(--slate-600);
+  border: 1px solid var(--slate-200);
+}
+
+.order-signing-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+}
+
+.order-signing-status {
+  padding: 4px 7px;
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--teal-600);
+  background: var(--teal-50);
+  color: var(--teal-700);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.order-signing-status.is-error {
+  border-left-color: var(--red-700);
+  background: var(--red-100);
+  color: var(--red-700);
+}
+
+/* Live interactive Lab Request `FIRMA:` line preview */
+.lab-firma-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 5px;
+  border-top: 1px solid var(--slate-200);
+}
+
+.lab-firma-preview-caption {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--slate-600);
+}
+
+.lab-firma-preview-sheet {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  border: 1.5px solid #111111;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #111111;
+  font: 11px/1.3 Arial, Helvetica, sans-serif;
+}
+
+.lab-firma-preview-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.lab-firma-preview-line b {
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+}
+
+.lab-firma-preview-val {
+  flex: 1;
+  border-bottom: 1px solid #111111;
+  min-height: 15px;
+  padding: 0 3px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.lab-firma-preview-line.is-firma {
+  align-items: flex-end;
+}
+
+.lab-firma-preview-slot {
+  position: relative;
+  flex: 1;
+  border-bottom: 1px solid #111111;
+  min-height: 26px;
+  overflow: visible;
+}
+
+.lab-firma-overlay,
+.imaging-signing-item {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  cursor: grab;
+  touch-action: none;
+  border: 1px dashed transparent;
+  border-radius: 3px;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.lab-firma-overlay:hover,
+.imaging-signing-item:hover {
+  border-color: var(--teal-600);
+  background: rgba(0, 151, 136, 0.06);
+}
+
+.lab-firma-overlay.is-dragging,
+.imaging-signing-item.is-dragging {
+  cursor: grabbing;
+  border-color: var(--teal-600);
+  background: rgba(0, 151, 136, 0.12);
+  z-index: 5;
+}
+
+.order-signing-overlay-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  user-select: none;
+}
+
 @media (max-width: 440px) {
   .order-field.is-wide {
     grid-column: span 1;

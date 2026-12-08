@@ -4,6 +4,10 @@ Extensión de Google Chrome / Opera (Manifest V3) para **`https://clinicohangaro
 
 ## Funcionalidades principales
 
+- **Firma y timbre del médico en los 4 formularios oficiales de órdenes (`v6.15.0`):**
+  - **Cobertura completa (4 formularios):** inserta firma y/o timbre directamente en la **Solicitud de exámenes de laboratorio** (HTML oficial, mantiene 1 página Carta en todas las copias), **Solicitud de imagenología**, **Encuesta de medio de contraste** y **Consentimiento informado** (PDF oficiales generados con `pdf-lib`, individual y en el botón **3 en 1**).
+  - **Biblioteca personal por profesional (aislada en boxes compartidos):** cada médico sube sus archivos de firma y timbre (PNG/JPG hasta 5 MB) bajo su sesión Eloísa (`nodeId:fnpId`), con **remoción automática de fondo blanco** al subir (para firmas/timbres escaneados o fotografiados en papel), selector de imagen predeterminada, biblioteca compartida con *Generar documento* y respaldo cifrado automático si usas **Cuenta y sincronización**.
+  - **Ajuste milimétrico y vista WYSIWYG en vivo:** barra compacta **Firma y timbre** con casillas rápidas de 1 clic (`Firma` / `Timbre`), vista previa interactiva en vivo y **arrastre directo sobre la hoja** (y en la vista previa del pie `FIRMA:` de laboratorio) más controles de posición/tamaño y botón **Restablecer posición** calibrado para cada formulario.
 - **Curvas de laboratorio + CKD-EPI 2021, plantillas `/`, UX clínica y telemetría RAM (`v6.14.0`):**
   - **Tendencias SYSLAB + VFG (CKD-EPI 2021 sin raza) en 1 clic:** botón **Tendencias** en el modal SYSLAB con sparklines SVG puros (cero librerías externas, banda de referencia sombreada, estadios KDIGO G1–G5, aislamiento sangre/orina), copia de resumen longitudinal y envío directo a la anamnesis abierta.
   - **Plantillas rápidas con `/` (`snippets` sin PHI):** autocompletado flotante navegable por teclado (`↑`/`↓`/`Enter`/`Tab`/`Esc`) y cajón **Plantillas `/`** en el editor de anamnesis y el generador de documentos, con variables dinámicas en RAM (`{edad}`, `{sexo}`, `{dx}`, `{farmacos}`, `{fecha}`) y sincronización opcional entre equipos.

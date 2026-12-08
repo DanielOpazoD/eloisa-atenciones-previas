@@ -29,8 +29,8 @@ flowchart TB
     BR["ui/bridge.js\nFrontera única chrome.* (runtime, storage local/sync/session, tabs, permissions)"]
     ST["ui/store.js\nEstado reactivo + slices sucios (privacyMode, theme, density, followActivePatient, openOnlyFilter)"]
     DL["ui/data-loader.js + session-cache.js + encrypted-vault.js + ai-key-vault.js + hydrator.js + patient-extras.js\nSWR RAM (<50 ms) + Bóveda local AES-GCM (72h) + Bóveda nube IA PBKDF2/AES-GCM + extras RAM LRU"]
-    DOM["lib/clinical/* (fachada lib/clinical/index.js)\nformatters · prescriptions · normalizer (+ record-updates) · scheduled · documents · queries · patient-summary\npatient-profile · orders-{common,lab,imaging} · document-generator · deidentify · ai-context\nai-providers · mmrad · syslab (+ syslab-clinical, syslab-format, lab-trends) · snippets · write-contracts · types · contracts"]
-    UI["Vistas, Menús y Registro de Modales XSS-safe (ui/modal-registry.js)\nlist-view · detail-header · detail-view · timeline-view · doc-menus · binary · filter-bar · header-bar · search-bar · follow-patient\nsession-controller · health-status · command-palette · shortcuts · pdf-viewer · print-document · print-host · snippet-picker\norder-patient-card · lab/imaging-order-modal · document-generator (+ sheet-view, signing-assets)\nrx-text-modal · patient-summary-modal · mmrad-modal (+ results-view) · syslab-modal (+ config-store, data-controller, results-view, panels-view, lab-trends-view) · exalab-{client,modal}\nai-assistant-modal (+ ai-assistant-view, ai-config-store, ai-config-panel, ai-source-picker, safe-markdown) · anamnesis-editor-modal\npdf-bundle · export-actions · section-print · syslab-pdf-menu · record-export-modal · clinical-sources · referral-report\naccount (+ account-session, account-crypto, account-sync, account-sync-items, account-modal)"]
+    DOM["lib/clinical/* (fachada lib/clinical/index.js)\nformatters · prescriptions · normalizer (+ record-updates) · scheduled · documents · queries · patient-summary\npatient-profile · orders-{common,lab,imaging} · order-signing · document-generator · deidentify · ai-context\nai-providers · mmrad · syslab (+ syslab-clinical, syslab-format, lab-trends) · snippets · write-contracts · types · contracts"]
+    UI["Vistas, Menús y Registro de Modales XSS-safe (ui/modal-registry.js)\nlist-view · detail-header · detail-view · timeline-view · doc-menus · binary · filter-bar · header-bar · search-bar · follow-patient\nsession-controller · health-status · command-palette · shortcuts · pdf-viewer · print-document · print-host · snippet-picker\norder-patient-card · order-signing-panel · lab/imaging-order-modal · document-generator (+ sheet-view, signing-assets)\nrx-text-modal · patient-summary-modal · mmrad-modal (+ results-view) · syslab-modal (+ config-store, data-controller, results-view, panels-view, lab-trends-view) · exalab-{client,modal}\nai-assistant-modal (+ ai-assistant-view, ai-config-store, ai-config-panel, ai-source-picker, safe-markdown) · anamnesis-editor-modal\npdf-bundle · export-actions · section-print · syslab-pdf-menu · record-export-modal · clinical-sources · referral-report\naccount (+ account-session, account-crypto, account-sync, account-sync-items, account-modal)"]
     BR <--> ST
     DL <--> ST
     DOM --> ST
@@ -86,7 +86,7 @@ flowchart TB
 │       ├── queries.js       # Filtros, facetas Telemedicina/IC, agrupación por paciente, resúmenes
 │       ├── patient-summary.js # Agregador determinístico longitudinal sin IA (alergias, Dx, fármacos, OA/IC)
 │       ├── patient-profile.js # Normalizador de previsión (FONASA/PRAIS), teléfonos y adjuntos externos (GestorDocumento)
-│       ├── orders-common.js / orders-lab.js / orders-imaging.js / orders.js
+│       ├── orders-common.js / order-signing.js / orders-lab.js / orders-imaging.js / orders.js
 │       ├── document-generator.js # Modelo de documentos clínicos HHR/neutros, plantillas y prerrelleno
 │       ├── deidentify.js    # Motor de desidentificación clínica (doble capa + verificador fail-closed)
 │       ├── ai-context.js    # Empaquetador ClinicalCaseV1, presupuesto de tokens y 5 presets clínicos
@@ -125,7 +125,7 @@ flowchart TB
 │   ├── clinical-sources.js  # Lecturas fail-closed de SYSLAB, MMRAD y Exalab para exportación, derivación, IA y moldes (nunca pide token, permiso ni sesión)
 │   ├── referral-report.js   # Acción «Informe de derivación» del Resumen clínico
 │   ├── ai-source-picker.js / safe-markdown.js # Fila «Fuentes» del Asistente IA y render seguro de Markdown
-│   ├── order-patient-card.js / lab-order-modal.js / imaging-order-modal.js
+│   ├── order-patient-card.js / order-signing-panel.js / lab-order-modal.js / imaging-order-modal.js
 │   ├── document-generator.js / document-sheet-view.js / document-signing-assets.js # Hoja viva editable A4/Carta + firma/timbre en IndexedDB
 │   ├── ai-assistant-modal.js / ai-assistant-view.js / ai-config-store.js / ai-config-panel.js # Asistente IA sin ID + vista + bóveda Sync + prompts guardados
 │   ├── anamnesis-editor-modal.js / snippet-picker.js # Editor directo de Anamnesis + selector/gestor de plantillas rápidas (/) sin PHI

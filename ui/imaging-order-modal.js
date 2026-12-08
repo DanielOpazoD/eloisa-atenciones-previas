@@ -18,6 +18,11 @@ import {
   resolvePrintableOrderPatient,
   applyOrderFeedback,
 } from "./order-patient-card.js";
+import {
+  createDraggableSigningOverlay,
+  createOrderSigningPanel,
+  resolveOrderClinicianScope,
+} from "./order-signing-panel.js";
 
 /**
  * @param {{
@@ -27,6 +32,9 @@ import {
  *   getAssetUrl: (path: string) => string,
  *   loadPdfLib: () => Promise<any>,
  *   fetchImpl?: typeof fetch,
+ *   signingStore?: any,
+ *   getClinicianScope?: ((session?: any) => string) | null,
+ *   readSigningImageImpl?: any,
  *   showToast?: (msg: string) => void,
  * }} opts
  */
@@ -37,6 +45,9 @@ export function createImagingOrderModal({
   getAssetUrl,
   loadPdfLib,
   fetchImpl = (...args) => fetch(...args),
+  signingStore = null,
+  getClinicianScope = null,
+  readSigningImageImpl = undefined,
   showToast = () => {},
 }) {
   /** @type {Map<string, Promise<ArrayBuffer>>} */
@@ -70,6 +81,7 @@ export function createImagingOrderModal({
   function close() {
     const wasOpen = openState;
     openState = false;
+    refs.signingPanel?.destroy?.();
     draft = null;
     printing = false;
     keyboardActive = false;
@@ -208,6 +220,34 @@ export function createImagingOrderModal({
       node.style.left = `${mark.x}%`;
       node.style.top = `${mark.y}%`;
       nodes.push(node);
+    }
+
+    const activeSigning = refs.signingPanel ? refs.signingPanel.getSigningForDoc(selectedDoc) : null;
+    if (activeSigning && (activeSigning.stamp || activeSigning.signature)) {
+      const bounds = clinical.getOrderSigningBounds(selectedDoc);
+      const ratio = clinical.parseAspectRatio(doc.aspectRatio);
+      const maxHeightCqw = Math.round((clinical.ORDER_SIGNING_MAX_HEIGHT_PCT / ratio) * 100) / 100;
+      /** @type {readonly ("stamp" | "signature")[]} */
+      const kinds = ["stamp", "signature"];
+      for (const kind of kinds) {
+        const item = activeSigning[kind];
+        if (!item) continue;
+        nodes.push(
+          createDraggableSigningOverlay({
+            kind,
+            dataUrl: item.dataUrl,
+            box: item.placement,
+            bounds,
+            className: "imaging-signing-item",
+            maxHeightStyle: `${maxHeightCqw}cqw`,
+            getContainerRect: () =>
+              typeof refs.canvas?.getBoundingClientRect === "function"
+                ? refs.canvas.getBoundingClientRect()
+                : { width: 100, height: 100 },
+            onCommit: (next) => refs.signingPanel?.updatePlacement(kind, next),
+          })
+        );
+      }
     }
 
     if (keyboardActive) {
@@ -354,6 +394,7 @@ export function createImagingOrderModal({
         view,
         physician,
         marks: marksByDoc[selectedDoc],
+        signing: refs.signingPanel ? refs.signingPanel.getSigningForDoc(selectedDoc) : null,
       });
       if (!openState) return;
       const orderName = clinical.formatOrderPatientName(printable.name);
@@ -416,6 +457,9 @@ export function createImagingOrderModal({
         view,
         physician,
         marksByDoc,
+        signingByDoc: refs.signingPanel
+          ? refs.signingPanel.getSigningByDoc(clinical.IMAGING_DOC_ORDER)
+          : {},
       });
       if (!openState) return;
       const orderName = clinical.formatOrderPatientName(printable.name);
@@ -495,6 +539,7 @@ export function createImagingOrderModal({
           onClick: () => {
             if (selectedDoc === docId) return;
             selectedDoc = docId;
+            refs.signingPanel?.setDocId(selectedDoc);
             renderDocument();
           },
         },
@@ -672,7 +717,11 @@ export function createImagingOrderModal({
         onClick: (e) => {
           if (!getPrintablePatient()) return;
           const target = /** @type {HTMLElement|null} */ (e.target);
-          if (target && typeof target.closest === "function" && target.closest(".imaging-text-editor")) {
+          if (
+            target &&
+            typeof target.closest === "function" &&
+            (target.closest(".imaging-text-editor") || target.closest(".imaging-signing-item"))
+          ) {
             return;
           }
           const rect =
@@ -729,6 +778,18 @@ export function createImagingOrderModal({
     const stage = el("div", { className: "imaging-stage", dataset: { fit: fitMode } }, [canvas]);
     refs.stage = stage;
 
+    const signingPanel = createOrderSigningPanel({
+      clinical,
+      signingStore,
+      initialDocId: /** @type {any} */ (selectedDoc),
+      compact: true,
+      draggableHint: true,
+      ...(readSigningImageImpl ? { readImageImpl: readSigningImageImpl } : {}),
+      onChange: renderOverlays,
+      showToast,
+    });
+    refs.signingPanel = signingPanel;
+
     const feedback = el("div", {
       className: "order-feedback hidden",
       role: "status",
@@ -740,6 +801,7 @@ export function createImagingOrderModal({
       tabsBar,
       patientCard,
       controlsBar,
+      signingPanel.el,
       stage,
       feedback,
     ]);
@@ -772,6 +834,7 @@ export function createImagingOrderModal({
     modalEl.classList.remove("hidden");
     updatePatientSummary();
     renderDocument();
+    void refs.signingPanel?.load(resolveOrderClinicianScope(getClinicianScope, session));
   }
 
   return {

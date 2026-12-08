@@ -128,6 +128,8 @@ export function createModalRegistry({
       const extras = await patientExtras.load(att);
       return extras ? extras.profile : null;
     },
+    signingStore,
+    getClinicianScope: () => computeClinicianScope(state.session),
     showToast,
   });
 
@@ -137,6 +139,8 @@ export function createModalRegistry({
     pdfViewer,
     getAssetUrl: getExtensionAssetUrl,
     loadPdfLib,
+    signingStore,
+    getClinicianScope: () => computeClinicianScope(state.session),
     showToast,
   });
 

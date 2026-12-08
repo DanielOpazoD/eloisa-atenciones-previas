@@ -2,6 +2,7 @@ import {
   isDocumentImageAllowed,
   normalizeImagePlacement,
 } from "../lib/clinical/document-generator.js";
+import { normalizeOrderSigningPrefs } from "../lib/clinical/order-signing.js";
 
 const DB_NAME = "eloisa-document-signing";
 const STORE = "professionalProfiles";
@@ -17,6 +18,7 @@ const MAX_SUBTITLE_LEN = 160;
  *   assets: SigningImage[],
  *   defaults: Record<string, string>,
  *   placement: SigningPlacement,
+ *   orderSigning: import("../lib/clinical/order-signing.js").OrderSigningPrefs,
  *   professionalSubtitle: string,
  *   preferredVariant: "hhr" | "neutral",
  *   preferredPageSize: "a4" | "letter",
@@ -29,6 +31,7 @@ export function emptySigningProfile() {
     assets: [],
     defaults: {},
     placement: normalizeImagePlacement(),
+    orderSigning: normalizeOrderSigningPrefs(),
     professionalSubtitle: "",
     preferredVariant: "hhr",
     preferredPageSize: "a4",
@@ -43,6 +46,7 @@ export function normalizeSigningProfile(raw) {
     assets: Array.isArray(raw.assets) ? raw.assets : [],
     defaults: raw.defaults && typeof raw.defaults === "object" ? { ...raw.defaults } : {},
     placement: normalizeImagePlacement(raw.placement),
+    orderSigning: normalizeOrderSigningPrefs(raw.orderSigning),
     professionalSubtitle:
       typeof raw.professionalSubtitle === "string"
         ? raw.professionalSubtitle.replace(/\s+/g, " ").trim().slice(0, MAX_SUBTITLE_LEN)
@@ -57,8 +61,58 @@ export function signingAssetSlot(kind, variant) {
   return variant === "neutral" ? "neutralStamp" : "stamp";
 }
 
-/** @param {File} file @param {"signature" | "stamp"} kind @param {boolean} neutral */
-export async function readSigningImage(file, kind, neutral) {
+/**
+ * Softly knocks out near-white paper backgrounds from scanned/photographed signatures
+ * and stamps so ink blends cleanly over official PDF form borders without opaque white boxes.
+ * Leaves already-transparent PNGs untouched (>5% transparent pixels).
+ * @param {Uint8ClampedArray} rgba
+ * @returns {boolean} true if modified
+ */
+export function removeNearWhiteBackground(rgba) {
+  if (!rgba || rgba.length < 4) return false;
+  const totalPixels = Math.floor(rgba.length / 4);
+  let transparentCount = 0;
+  for (let i = 3; i < rgba.length; i += 4) {
+    if (rgba[i] < 245) transparentCount += 1;
+  }
+  if (transparentCount / Math.max(1, totalPixels) > 0.05) {
+    return false;
+  }
+
+  let modified = false;
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    const r = rgba[i];
+    const g = rgba[i + 1];
+    const b = rgba[i + 2];
+    const a = rgba[i + 3];
+    if (a === 0) continue;
+    const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+    const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+    const chroma = maxC - minC;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum >= 242 && chroma < 28) {
+      rgba[i + 3] = 0;
+      modified = true;
+    } else if (lum > 208 && chroma < 35) {
+      const factor = (242 - lum) / (242 - 208);
+      const nextAlpha = Math.max(0, Math.min(a, Math.round(a * factor)));
+      if (nextAlpha !== a) {
+        rgba[i + 3] = nextAlpha;
+        modified = true;
+      }
+    }
+  }
+  return modified;
+}
+
+/**
+ * @param {File} file
+ * @param {"signature" | "stamp"} kind
+ * @param {boolean} neutral
+ * @param {{ removeWhiteBg?: boolean }} [options]
+ */
+export async function readSigningImage(file, kind, neutral, options = {}) {
+  const removeWhiteBg = options?.removeWhiteBg !== false;
   if (!file?.size || file.size > MAX_IMAGE_BYTES) {
     throw new Error("Elige una imagen PNG o JPG de hasta 5 MB.");
   }
@@ -81,6 +135,16 @@ export async function readSigningImage(file, kind, neutral) {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("No se pudo preparar la imagen.");
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    if (
+      removeWhiteBg &&
+      typeof context.getImageData === "function" &&
+      typeof context.putImageData === "function"
+    ) {
+      const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+      if (imageData?.data && removeNearWhiteBackground(imageData.data)) {
+        context.putImageData(imageData, 0, 0);
+      }
+    }
     return {
       id: crypto.randomUUID(),
       kind,
@@ -179,11 +243,15 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
         }
       }),
     /**
-     * Persists non-PHI clinician preferences (signature/stamp placement, optional
-     * professional subtitle, preferred header variant, preferred page size).
+     * Persists non-PHI clinician preferences (signature/stamp placement, order-signing
+     * placement & toggles, optional professional subtitle, preferred header variant, page size).
      * @param {string} scope
      * @param {{
      *   placement?: SigningPlacement,
+     *   orderSigning?: {
+     *     enabled?: Partial<{ signature: boolean, stamp: boolean }>,
+     *     placements?: Record<string, any>,
+     *   },
      *   professionalSubtitle?: string,
      *   preferredVariant?: "hhr" | "neutral",
      *   preferredPageSize?: "a4" | "letter",
@@ -192,6 +260,27 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
     savePreferences: (scope, patch) =>
       accessProfile(scope, (profile) => {
         if (patch.placement) profile.placement = normalizeImagePlacement(patch.placement);
+        if (patch.orderSigning && typeof patch.orderSigning === "object") {
+          const current = normalizeOrderSigningPrefs(profile.orderSigning);
+          const nextEnabled = patch.orderSigning.enabled
+            ? { ...current.enabled, ...patch.orderSigning.enabled }
+            : current.enabled;
+          const nextPlacements = { ...current.placements };
+          if (patch.orderSigning.placements && typeof patch.orderSigning.placements === "object") {
+            for (const [docKey, docPatch] of Object.entries(patch.orderSigning.placements)) {
+              if (Object.hasOwn(nextPlacements, docKey) && docPatch && typeof docPatch === "object") {
+                nextPlacements[docKey] = {
+                  ...nextPlacements[docKey],
+                  ...docPatch,
+                };
+              }
+            }
+          }
+          profile.orderSigning = normalizeOrderSigningPrefs({
+            enabled: nextEnabled,
+            placements: nextPlacements,
+          });
+        }
         if (typeof patch.professionalSubtitle === "string") {
           profile.professionalSubtitle = patch.professionalSubtitle
             .replace(/\s+/g, " ")
