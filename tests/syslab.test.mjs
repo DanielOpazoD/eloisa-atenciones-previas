@@ -1009,3 +1009,658 @@ test("lib/syslab transport handles config validation, HTTP 503/500, malformed JS
   assert.equal(pNet.ok, false);
   assert.equal(pNet.error.includes(TEST_TOKEN), false);
 });
+
+test("ui/syslab-modal handles invalid RUT, config drawer (/health ok/error, restoreDefaultUrl, local storage, clearToken), permission gate, and search errors/cache", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+
+    const localStore = new Map();
+    const sessionStore = new Map();
+    let permGranted = false;
+    let reqGrantResult = false;
+    let healthMode = "error";
+    let searchMode = "perm-denied";
+    let searchCalls = 0;
+    let healthCalls = 0;
+    const toasts = [];
+
+    const modal = createSyslabModal({
+      modalEl,
+      LruCache,
+      clinical,
+      hasPermission: async () => permGranted,
+      requestPermission: async () => {
+        if (reqGrantResult) permGranted = true;
+        return reqGrantResult;
+      },
+      checkHealth: async () => {
+        healthCalls += 1;
+        if (healthMode === "error") return { ok: false, error: "Bridge offline" };
+        return { ok: true, connected: true, service: "syslab-bridge", version: "2.1.0" };
+      },
+      searchExams: async ({ rut }) => {
+        searchCalls += 1;
+        if (searchMode === "perm-denied") {
+          return { ok: false, code: Contracts.ERROR_CODES.SYSLAB_PERMISSION_DENIED };
+        }
+        if (searchMode === "auth-error") {
+          return { ok: false, code: Contracts.ERROR_CODES.SYSLAB_AUTH_ERROR, error: "Token rechazado" };
+        }
+        if (searchMode === "api-error") {
+          return { ok: false, error: "Timeout SYSLAB" };
+        }
+        return {
+          ok: true,
+          rut,
+          data: [
+            {
+              id: "ord-1",
+              link: "opaque_1",
+              date: "04/12/2026",
+              time: "08:30",
+              origin: "Urgencia",
+              exams: ["Creatinina"],
+            },
+          ],
+        };
+      },
+      fetchDetails: async () => ({ ok: true, data: [], omittedUrls: [] }),
+      fetchPdf: async () => ({ ok: false }),
+      loadStoredValue: async (k) => localStore.get(k),
+      saveStoredValue: (k, v) => localStore.set(k, v),
+      removeStoredValue: async (k) => localStore.delete(k),
+      loadSessionValue: async (k) => sessionStore.get(k),
+      saveSessionValue: async (k, v) => {
+        sessionStore.set(k, v);
+        return true;
+      },
+      removeSessionValue: async (k) => sessionStore.delete(k),
+      openPdfBytes: () => {},
+      onCopy: () => {},
+      showToast: (msg) => toasts.push(msg),
+    });
+
+    // No-op guards and getExportConfig before opening
+    await modal.open(null);
+    assert.equal(modal.isOpen(), false);
+    modal.close();
+    const initialCfg = await modal.getExportConfig();
+    assert.equal(initialCfg.baseUrl, Syslab.DEFAULT_SYSLAB_BASE_URL);
+    assert.equal(initialCfg.token, "");
+
+    // Invalid RUT fails closed without calling searchExams
+    await modal.open({ rutRaw: "123", patientName: "Paciente Prueba" });
+    assert.equal(searchCalls, 0);
+    assert.ok(collectText(modalEl).includes("RUT válido"));
+
+    // Valid synthetic RUT with no token -> shows config drawer
+    const validAtt = { rutRaw: "12345678-5", patientName: "Juan Pérez Gómez" };
+    await modal.open(validAtt);
+    assert.ok(modalEl.querySelector('[data-syslab-config="1"]'));
+
+    // /health with empty token -> error tone without calling checkHealth
+    modalEl.querySelector('[data-syslab-action="test-health"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(healthCalls, 0);
+    assert.ok(modalEl.querySelector('[data-syslab-health-tone="error"]'));
+
+    // Invalid custom URL -> save-config fails closed and renders "Restaurar predeterminada"
+    const tokInput = modalEl.querySelector('[data-syslab-input="token"]');
+    tokInput.value = TEST_TOKEN;
+    tokInput.dispatch("input", { target: tokInput });
+    const urlInput = modalEl.querySelector('[data-syslab-input="base-url"]');
+    urlInput.value = "http://insecure.example.com";
+    urlInput.dispatch("input", { target: urlInput });
+    modalEl.querySelector('[data-syslab-action="save-config"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(modalEl.querySelector('[data-syslab-health-tone="error"]'));
+
+    // Restore default URL button resets URL back to default
+    const restoreBtn = modalEl.querySelector(".syslab-link-btn");
+    assert.ok(restoreBtn, "Restore default URL button must appear when URL differs from default");
+    restoreBtn.click();
+    assert.equal(modalEl.querySelector('[data-syslab-input="base-url"]').value, Syslab.DEFAULT_SYSLAB_BASE_URL);
+
+    // Switch persistence to local; denied permission blocks /health and save-config transitions to permission gate
+    const storageSelect = modalEl.querySelector('[data-syslab-input="storage-mode"]');
+    storageSelect.value = "local";
+    storageSelect.dispatch("change", { target: storageSelect });
+
+    modalEl.querySelector('[data-syslab-action="test-health"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(healthCalls, 0);
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-health-tone="error"]')).includes("Autoriza primero"));
+
+    modalEl.querySelector('[data-syslab-action="save-config"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(localStore.get(SYSLAB_TOKEN_KEY), TEST_TOKEN);
+    assert.equal(sessionStore.has(SYSLAB_TOKEN_KEY), false);
+    assert.ok(modalEl.querySelector('[data-syslab-state="permission"]'));
+
+    // Reopening with a saved valid token while host permission is still missing lands directly on permission gate
+    modal.close();
+    await modal.open(validAtt);
+    assert.equal(searchCalls, 0);
+    assert.ok(modalEl.querySelector('[data-syslab-state="permission"]'));
+
+    // Permission denied on gate stays gated
+    modalEl.querySelector('[data-syslab-action="grant-permission"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(modalEl.querySelector('[data-syslab-state="permission"]'));
+
+    // Grant permission -> background returns SYSLAB_PERMISSION_DENIED -> returns to gate
+    reqGrantResult = true;
+    modalEl.querySelector('[data-syslab-action="grant-permission"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(searchCalls, 1);
+    assert.ok(modalEl.querySelector('[data-syslab-state="permission"]'));
+
+    // Auth error (401) -> opens config drawer with error tone
+    searchMode = "auth-error";
+    modalEl.querySelector('[data-syslab-action="grant-permission"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(modalEl.querySelector('[data-syslab-config="1"]'));
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-health-tone="error"]')).includes("Token rechazado"));
+
+    // /health error tone then success tone
+    modalEl.querySelector('[data-syslab-action="test-health"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-health-tone="error"]')).includes("Bridge offline"));
+
+    healthMode = "ok";
+    modalEl.querySelector('[data-syslab-action="test-health"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-health-tone="ok"]')).includes("syslab-bridge v2.1.0"));
+
+    // Close config drawer -> refresh fails with API error -> retry succeeds
+    modalEl.querySelector('[data-syslab-action="toggle-config"]').click();
+    assert.equal(modalEl.querySelector('[data-syslab-config="1"]'), null);
+    searchMode = "api-error";
+    modalEl.querySelector('[data-syslab-action="refresh"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(modalEl.querySelector('[data-syslab-state="error"]'));
+    assert.ok(collectText(modalEl).includes("Timeout SYSLAB"));
+
+    searchMode = "ok";
+    modalEl.querySelector('[data-syslab-action="retry"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(modalEl.querySelectorAll('[data-syslab-order="1"]').length, 1);
+
+    // Close & reopen same patient serves from ordersCache with zero extra search calls
+    const callsBeforeReopen = searchCalls;
+    modal.close();
+    await modal.open(validAtt);
+    assert.equal(searchCalls, callsBeforeReopen);
+    assert.equal(modalEl.querySelectorAll('[data-syslab-order="1"]').length, 1);
+
+    // Open config drawer -> clearToken wipes stores, resets orders, shows info banner
+    modalEl.querySelector('[data-syslab-action="toggle-config"]').click();
+    modalEl.querySelector('[data-syslab-action="clear-token"]').click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(localStore.has(SYSLAB_TOKEN_KEY), false);
+    assert.equal(sessionStore.has(SYSLAB_TOKEN_KEY), false);
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-health-tone="info"]')).includes("Token SYSLAB eliminado"));
+    assert.ok(toasts.includes("Token SYSLAB eliminado"));
+
+    // Toggling config open when token is invalid focuses token input
+    modalEl.querySelector('[data-syslab-action="toggle-config"]').click();
+    modalEl.querySelector('[data-syslab-action="toggle-config"]').click();
+    assert.ok(modalEl.querySelector('[data-syslab-config="1"]'));
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("ui/syslab-modal handles details errors, toggleTable/openTableAbnormal, quickCopy error recovery, PDF errors, and sendToAnamnesis guards", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+
+    const sessionStore = new Map([[SYSLAB_TOKEN_KEY, TEST_TOKEN]]);
+    let detailsMode = "api-error";
+    let detailCalls = 0;
+    let pdfMode = "api-error";
+    const copied = [];
+    const sentToAnamnesis = [];
+    const openedPdfs = [];
+    const toasts = [];
+
+    const orders = [
+      { id: "o1", link: "lnk_abn", date: "04/12/2026", time: "08:00", origin: "Urgencia", exams: ["Creatinina", "Hemograma"] },
+      { id: "o2", link: "lnk_pend", date: "03/12/2026", time: "08:00", origin: "Urgencia", exams: ["Troponina"] },
+      { id: "o3", link: "lnk_supp", date: "02/12/2026", time: "08:00", origin: "Policlínico", exams: ["Orina"] },
+      { id: "o4", link: "lnk_det", date: "01/12/2026", time: "08:00", origin: "Hospitalizados", exams: ["Creatinina", "Hemograma"] },
+    ];
+
+    const modal = createSyslabModal({
+      modalEl,
+      LruCache,
+      clinical,
+      hasPermission: async () => true,
+      requestPermission: async () => true,
+      checkHealth: async () => ({ ok: true, connected: true }),
+      searchExams: async ({ rut }) => ({ ok: true, rut, data: orders }),
+      fetchDetails: async ({ links }) => {
+        detailCalls += 1;
+        if (detailsMode === "api-error") return { ok: false, error: "Bridge 502" };
+        if (detailsMode === "throw") throw new Error("socket reset");
+        if (detailsMode === "auth-error") {
+          return { ok: false, code: Contracts.ERROR_CODES.SYSLAB_AUTH_ERROR, error: "401 quickCopy" };
+        }
+        const data = [];
+        const omittedUrls = [];
+        for (const l of links) {
+          if (l === "lnk_pend") {
+            omittedUrls.push(l);
+          } else if (l === "lnk_supp") {
+            data.push({
+              url: l,
+              findings: [
+                { section: "UREMIA-BUN", analysis: "Uremia", result: "80", unit: "mg/dL", refValue: "15 - 45" },
+                { section: "QUIMICA/ORINA", analysis: "Creatininuria", result: "40", unit: "mg/dL", refValue: "70 - 140" },
+              ],
+            });
+          } else {
+            data.push({
+              url: l,
+              findings: [
+                { section: "Bioquímica", analysis: "Creatinina", result: "1.85", unit: "mg/dL", refValue: "0.60 - 1.10" },
+                { section: "Hematología", analysis: "Hemoglobina", result: "13.2", unit: "g/dL", refValue: "12.0 - 16.0" },
+              ],
+            });
+          }
+        }
+        return { ok: true, data, omittedUrls };
+      },
+      fetchPdf: async () => {
+        if (pdfMode === "auth-error") {
+          return { ok: false, code: Contracts.ERROR_CODES.SYSLAB_AUTH_ERROR, error: "401 PDF" };
+        }
+        return { ok: false, error: "Enlace PDF expirado" };
+      },
+      loadSessionValue: async (k) => sessionStore.get(k),
+      openPdfBytes: (p) => openedPdfs.push(p),
+      onSendToAnamnesisEditor: (att, text, label) => sentToAnamnesis.push({ id: att.id, text, label }),
+      onCopy: (text, msg) => copied.push({ text, msg }),
+      showToast: (msg) => toasts.push(msg),
+    });
+
+    const session = { loggedIn: true, fnpId: 42, nodeId: 5576, doctorName: "Dr. Prueba" };
+    const ownOpenAtt = clinical.normalizeAttention({
+      Id: 601,
+      RutPaciente: "11111111-1",
+      NombreCompleto: "Paciente Prueba",
+      Fecha: "20261204 090000",
+      EstadoAtencion: 1,
+      FuncionariosPrestadores: [{ Id: 42, NombreCompleto: "Dr. Prueba" }],
+    });
+
+    await modal.open(ownOpenAtt, session);
+    assert.equal(modalEl.querySelectorAll('[data-syslab-order="1"]').length, 4);
+
+    // 1. quickCopy error recovery: API error -> throw -> auth error -> pending -> non-summarizable -> retry success
+    modalEl.querySelectorAll('[data-syslab-order-action="quick-copy"]')[0].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(toasts.includes("Bridge 502"));
+
+    detailsMode = "throw";
+    modalEl.querySelectorAll('[data-syslab-order-action="quick-copy"]')[0].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(toasts.some((t) => t.includes("socket reset")));
+
+    detailsMode = "auth-error";
+    modalEl.querySelectorAll('[data-syslab-order-action="quick-copy"]')[0].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(modalEl.querySelector('[data-syslab-config="1"]'));
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-health-tone="error"]')).includes("401 quickCopy"));
+    modalEl.querySelector('[data-syslab-action="toggle-config"]').click();
+
+    detailsMode = "ok";
+    modalEl.querySelectorAll('[data-syslab-order-action="quick-copy"]')[1].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(toasts.includes("Orden pendiente de validación en SYSLAB"));
+
+    modalEl.querySelectorAll('[data-syslab-order-action="quick-copy"]')[2].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(toasts.includes("Sin resultados resumibles en esta orden"));
+
+    modalEl.querySelectorAll('[data-syslab-order-action="quick-copy"]')[0].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(copied.length, 1);
+    assert.ok(copied[0].text.includes("Creat 1.85"));
+
+    // 2. Order detail errors + throw + recovery + openTableAbnormal + detail filter + toggleTable + sendToAnamnesis + cache
+    detailsMode = "api-error";
+    modalEl.querySelectorAll('[data-syslab-order-action="details"]')[3].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(collectText(modalEl).includes("Bridge 502"));
+
+    // Collapse & retry with thrown error
+    modalEl.querySelectorAll('[data-syslab-order-action="details"]')[3].click();
+    detailsMode = "throw";
+    modalEl.querySelectorAll('[data-syslab-order-action="details"]')[3].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(collectText(modalEl).includes("Error al leer resultados: socket reset"));
+
+    // Collapse & retry with valid data
+    modalEl.querySelectorAll('[data-syslab-order-action="details"]')[3].click();
+    detailsMode = "ok";
+    modalEl.querySelectorAll('[data-syslab-order-action="details"]')[3].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(modalEl.querySelector('[data-syslab-table="1"]'), null, "Table starts collapsed");
+
+    // openTableAbnormal expands table directly in abnormal mode (Creatinina ↑ only, normal Hemoglobina hidden)
+    const abnChip = modalEl.querySelector('[data-syslab-action="open-table-abnormal"]');
+    assert.ok(abnChip);
+    abnChip.click();
+    const abnTable = modalEl.querySelector('[data-syslab-table="1"]');
+    assert.ok(abnTable);
+    assert.ok(collectText(abnTable).includes("Creatinina"));
+    assert.equal(collectText(abnTable).includes("Hemoglobina"), false);
+
+    // Switch filter pill to all -> Hemoglobina appears; toggleTable collapses and re-expands
+    modalEl.querySelector('[data-syslab-filter-mode="all"]').click();
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-table="1"]')).includes("Hemoglobina"));
+    modalEl.querySelector('[data-syslab-action="toggle-table"]').click();
+    assert.equal(modalEl.querySelector('[data-syslab-table="1"]'), null);
+    modalEl.querySelector('[data-syslab-action="toggle-table"]').click();
+    assert.ok(modalEl.querySelector('[data-syslab-table="1"]'));
+
+    // sendToAnamnesis works on own open encounter
+    modalEl.querySelector('[data-syslab-action="send-anamnesis"]').click();
+    assert.equal(sentToAnamnesis.length, 1);
+    assert.equal(sentToAnamnesis[0].id, 601);
+    assert.equal(sentToAnamnesis[0].label, "Laboratorio SYSLAB");
+
+    // Collapse & reopen cached order -> zero extra fetchDetails call
+    const callsBeforeCachedExpand = detailCalls;
+    modalEl.querySelectorAll('[data-syslab-order-action="details"]')[3].click();
+    modalEl.querySelectorAll('[data-syslab-order-action="details"]')[3].click();
+    assert.equal(detailCalls, callsBeforeCachedExpand);
+
+    // 3. PDF open errors (generic toast & 401 auth error opens config drawer)
+    modalEl.querySelectorAll('[data-syslab-order-action="pdf"]')[0].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(toasts.includes("Enlace PDF expirado"));
+    assert.equal(openedPdfs.length, 0);
+
+    pdfMode = "auth-error";
+    modalEl.querySelectorAll('[data-syslab-order-action="pdf"]')[0].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(modalEl.querySelector('[data-syslab-config="1"]'));
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-health-tone="error"]')).includes("401 PDF"));
+
+    // 4. Fail-closed: closed encounter MUST NOT render sendToAnamnesis button
+    const closedAtt = clinical.normalizeAttention({
+      Id: 602,
+      RutPaciente: "22222222-2",
+      NombreCompleto: "María Pérez Gómez",
+      Fecha: "20261204 090000",
+      EstadoAtencion: 2,
+      FuncionariosPrestadores: [{ Id: 42, NombreCompleto: "Dr. Prueba" }],
+    });
+    await modal.open(closedAtt, session);
+    modalEl.querySelectorAll('[data-syslab-order-action="details"]')[0].click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(modalEl.querySelector('[data-syslab-compact-box="1"]'));
+    assert.equal(modalEl.querySelector('[data-syslab-action="send-anamnesis"]'), null);
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("ui/syslab-modal handles trends (errors, CKD-EPI overrides, cache), multi-order copy with omitted orders, PDF bundle menu, and filter focus", async () => {
+  const env = installFakeDom();
+  try {
+    const modalEl = createFakeElement("div");
+    modalEl.classList.add("hidden");
+
+    const sessionStore = new Map([[SYSLAB_TOKEN_KEY, TEST_TOKEN]]);
+    let detailsMode = "api-error";
+    let detailCalls = 0;
+    let shrinkOrders = false;
+    const copied = [];
+    const sentToAnamnesis = [];
+    const mergedPdfRequests = [];
+    const toasts = [];
+    const fakePdfB64 = Buffer.from("%PDF-1.4\n%bundle\n%%EOF").toString("base64");
+
+    const fiveOrders = [
+      { id: "o1", link: "lnk_1", date: "04/12/2026", time: "08:30", origin: "Hospitalizados", exams: ["Creatinina", "TSH"] },
+      { id: "o2", link: "lnk_2", date: "01/12/2026", time: "09:00", origin: "Urgencia", exams: ["Creatinina", "Hemograma"] },
+      { id: "o3", link: "lnk_pend_a", date: "03/12/2026", time: "10:00", origin: "Urgencia", exams: ["Troponina"] },
+      { id: "o4", link: "lnk_pend_b", date: "02/12/2026", time: "10:00", origin: "Urgencia", exams: ["PCR"] },
+      { id: "o5", link: "lnk_5", date: "25/11/2026", time: "08:00", origin: "Policlínico", exams: ["TSH"] },
+    ];
+
+    const modal = createSyslabModal({
+      modalEl,
+      LruCache,
+      clinical,
+      hasPermission: async () => true,
+      requestPermission: async () => true,
+      checkHealth: async () => ({ ok: true, connected: true }),
+      searchExams: async ({ rut }) => ({
+        ok: true,
+        rut,
+        data: shrinkOrders ? [fiveOrders[0]] : fiveOrders,
+      }),
+      fetchDetails: async ({ links }) => {
+        detailCalls += 1;
+        if (detailsMode === "api-error") return { ok: false, error: "Fallo batch" };
+        if (detailsMode === "throw") throw new Error("timeout batch");
+        const data = [];
+        const omittedUrls = [];
+        for (const l of links) {
+          if (l === "lnk_pend_a" || l === "lnk_pend_b") {
+            omittedUrls.push(l);
+          } else if (l === "lnk_1") {
+            data.push({
+              url: l,
+              findings: [
+                { section: "Bioquímica", analysis: "Creatinina", result: "1.45", unit: "mg/dL", refValue: "0.60 - 1.10" },
+                { section: "Tiroides", analysis: "TSH", result: "3.2", unit: "uUI/mL", refValue: "0.27 - 4.20" },
+              ],
+            });
+          } else if (l === "lnk_2") {
+            data.push({
+              url: l,
+              findings: [
+                { section: "Bioquímica", analysis: "Creatinina", result: "0.95", unit: "mg/dL", refValue: "0.60 - 1.10" },
+                { section: "Hematología", analysis: "Hemoglobina", result: "13.5", unit: "g/dL", refValue: "12.0 - 16.0" },
+              ],
+            });
+          } else if (l === "lnk_5") {
+            data.push({
+              url: l,
+              findings: [
+                { section: "Tiroides", analysis: "TSH", result: "3.8", unit: "uUI/mL", refValue: "0.27 - 4.20" },
+              ],
+            });
+          }
+        }
+        return { ok: true, data, omittedUrls };
+      },
+      fetchPdf: async ({ fileName }) => ({
+        ok: true,
+        base64: fakePdfB64,
+        mimeType: "application/pdf",
+        fileName,
+      }),
+      loadSessionValue: async (k) => sessionStore.get(k),
+      openPdfBytes: () => {},
+      openMergedPdf: (req) => mergedPdfRequests.push(req),
+      onSendToAnamnesisEditor: (att, text, label) => sentToAnamnesis.push({ id: att.id, text, label }),
+      onCopy: (text, msg) => copied.push({ text, msg }),
+      showToast: (msg) => toasts.push(msg),
+    });
+
+    const session = { loggedIn: true, fnpId: 42, nodeId: 5576, doctorName: "Dr. Prueba" };
+    const ownOpenAtt = clinical.normalizeAttention({
+      Id: 603,
+      RutPaciente: "10000004-0",
+      NombreCompleto: "Paciente Prueba",
+      Fecha: "20261204 090000",
+      EstadoAtencion: 1,
+      FuncionariosPrestadores: [{ Id: 42, NombreCompleto: "Dr. Prueba" }],
+    });
+
+    await modal.open(ownOpenAtt, session);
+    assert.equal(modalEl.querySelectorAll('[data-syslab-order="1"]').length, 5);
+
+    // 1. copySelectedParagraphs with omitted/pending orders & error recovery
+    modalEl.querySelectorAll(".syslab-check")[2].dispatch("change");
+    modalEl.querySelectorAll(".syslab-check")[3].dispatch("change");
+
+    modalEl.querySelector('[data-syslab-action="copy-selected-paragraphs"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(toasts.includes("Fallo batch"));
+
+    detailsMode = "throw";
+    modalEl.querySelector('[data-syslab-action="copy-selected-paragraphs"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(toasts.some((t) => t.includes("timeout batch")));
+
+    detailsMode = "ok";
+    modalEl.querySelector('[data-syslab-action="copy-selected-paragraphs"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(toasts.includes("Sin resultados validados para resumir en las órdenes seleccionadas"));
+    assert.equal(copied.length, 0);
+
+    // Unselect 2nd pending order -> select valid ord_1 -> copies valid paragraph cleanly even with 1 pending selected
+    modalEl.querySelectorAll(".syslab-check")[3].dispatch("change");
+    assert.equal(modalEl.querySelector('[data-syslab-action="copy-selected-paragraphs"]'), null);
+    modalEl.querySelectorAll(".syslab-check")[0].dispatch("change");
+    modalEl.querySelector('[data-syslab-action="copy-selected-paragraphs"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(copied.length, 1);
+    assert.ok(copied[0].text.includes("Lab HHR (04-12-2026):"));
+
+    // Selection cap (max 3): adding 3rd succeeds, attempting 4th shows toast
+    modalEl.querySelectorAll(".syslab-check")[1].dispatch("change");
+    modalEl.querySelectorAll(".syslab-check")[4].dispatch("change");
+    assert.ok(toasts.some((t) => t.includes("hasta 3 órdenes")));
+
+    // Comparison error + throw + recovery + omitted notice + filter pills + sendToAnamnesis + close + clear-selection
+    detailsMode = "api-error";
+    modalEl.querySelector('[data-syslab-action="compare"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(collectText(modalEl).includes("Fallo batch"));
+
+    detailsMode = "throw";
+    modalEl.querySelector('[data-syslab-action="compare"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(collectText(modalEl).includes("Error al comparar resultados: timeout batch"));
+
+    detailsMode = "ok";
+    modalEl.querySelector('[data-syslab-action="compare"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(collectText(modalEl).includes("omitida(s) por estar pendiente(s) de validación"));
+
+    modalEl.querySelector('[data-syslab-filter-mode="abnormal"]').click();
+    modalEl.querySelector('[data-syslab-action="send-compare-anamnesis"]').click();
+    assert.equal(sentToAnamnesis.length, 1);
+    assert.equal(sentToAnamnesis[0].id, 603);
+    modalEl.querySelector('[data-syslab-action="close-compare"]').click();
+    assert.equal(modalEl.querySelector('[data-syslab-compare="1"]'), null);
+    modalEl.querySelector('[data-syslab-action="clear-selection"]').click();
+    assert.equal(modalEl.querySelector('[data-syslab-action="compare"]'), null);
+
+    // 2. handleToggleTrends: error -> toggle off -> throw -> close-trends -> success + CKD-EPI overrides + copy/send + cached reopen
+    detailsMode = "api-error";
+    modalEl.querySelector('[data-syslab-action="toggle-trends"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-trends="1"]')).includes("Fallo batch"));
+    modalEl.querySelector('[data-syslab-action="toggle-trends"]').click();
+    assert.equal(modalEl.querySelector('[data-syslab-trends="1"]'), null);
+
+    detailsMode = "throw";
+    modalEl.querySelector('[data-syslab-action="toggle-trends"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(collectText(modalEl.querySelector('[data-syslab-trends="1"]')).includes("Error al cargar tendencias: timeout batch"));
+    modalEl.querySelector('[data-syslab-action="close-trends"]').click();
+    assert.equal(modalEl.querySelector('[data-syslab-trends="1"]'), null);
+
+    detailsMode = "ok";
+    modalEl.querySelector('[data-syslab-action="toggle-trends"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(modalEl.querySelector('[data-syslab-trends="1"]'));
+    assert.ok(modalEl.querySelector('[data-lab-trends-demo-fallback="1"]'));
+
+    // Provide missing demographics -> switching sex & entering age computes CKD-EPI 2021 eGFR card
+    modalEl.querySelector('[data-lab-trends-sex="Hombre"]').click();
+    modalEl.querySelector('[data-lab-trends-sex="Mujer"]').click();
+    const ageInput = modalEl.querySelector(".lab-trends-age-input");
+    ageInput.value = "54";
+    ageInput.dispatch("input", { target: ageInput });
+    assert.ok(modalEl.querySelector('[data-lab-trend-id="egfr"]'));
+
+    modalEl.querySelector('[data-syslab-action="copy-trends"]').click();
+    assert.equal(copied.length, 2);
+    modalEl.querySelector('[data-syslab-action="trends-to-anamnesis"]').click();
+    assert.equal(sentToAnamnesis.length, 2);
+
+    // Toggle trends off & reopen when all candidate details are cached -> zero extra fetchDetails call
+    const callsBeforeCachedTrends = detailCalls;
+    modalEl.querySelector('[data-syslab-action="toggle-trends"]').click();
+    modalEl.querySelector('[data-syslab-action="toggle-trends"]').click();
+    assert.equal(detailCalls, callsBeforeCachedTrends);
+    modalEl.querySelector('[data-syslab-action="close-trends"]').click();
+
+    // 3. Multi-order PDF bundle menu (abnormal & visible)
+    const abnormalBundleBtn = modalEl.querySelector('[data-syslab-pdf-bundle="abnormal"]');
+    assert.ok(abnormalBundleBtn);
+    abnormalBundleBtn.click();
+    assert.equal(mergedPdfRequests.length, 1);
+    const progressMsgs = [];
+    const abnItems = await mergedPdfRequests[0].items({ setProgress: (m) => progressMsgs.push(m) });
+    assert.equal(abnItems.length, 1, "Only ord_1 has out-of-range Creatinina");
+    assert.ok(progressMsgs.length >= 1);
+    const pdfBytes = await abnItems[0].load();
+    assert.ok(pdfBytes instanceof Uint8Array);
+    assert.ok(new TextDecoder("utf-8").decode(pdfBytes).startsWith("%PDF-1.4"));
+
+    modalEl.querySelector('[data-syslab-pdf-bundle="visible"]').click();
+    assert.equal(mergedPdfRequests.length, 2);
+    const visItems = await mergedPdfRequests[1].items({ setProgress: () => {} });
+    assert.equal(visItems.length, 5);
+
+    // 4. Filter text input (>4 orders) + focus & scroll retention
+    const bodyEl = modalEl.querySelector(".mmrad-body");
+    bodyEl.scrollTop = 36;
+    const filterInput = modalEl.querySelector('[data-syslab-input="filter"]');
+    assert.ok(filterInput);
+    filterInput.selectionStart = 3;
+    filterInput.selectionEnd = 3;
+    env.fakeDoc.activeElement = filterInput;
+    filterInput.value = "TSH";
+    filterInput.dispatch("input", { target: filterInput });
+    assert.equal(modalEl.querySelectorAll('[data-syslab-order="1"]').length, 2);
+    assert.equal(modalEl.querySelector(".mmrad-body").scrollTop, 36);
+
+    // 5. Refresh pruning selected orders closes comparison automatically when < 2 remain
+    const clearFilter = modalEl.querySelector('[data-syslab-input="filter"]');
+    clearFilter.value = "";
+    clearFilter.dispatch("input", { target: clearFilter });
+    modalEl.querySelectorAll(".syslab-check")[0].dispatch("change");
+    modalEl.querySelectorAll(".syslab-check")[1].dispatch("change");
+    modalEl.querySelector('[data-syslab-action="compare"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(modalEl.querySelector('[data-syslab-compare="1"]'));
+    shrinkOrders = true;
+    modalEl.querySelector('[data-syslab-action="refresh"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(modalEl.querySelector('[data-syslab-compare="1"]'), null);
+
+    modal.close();
+  } finally {
+    env.restore();
+  }
+});
