@@ -523,6 +523,9 @@ export function createExalabClient({
     getRequiredOriginPattern,
     checkExalabSession: checkSession,
     searchExalab: search,
+    searchExalabAll: async (/** @type {{ rut: string, signal: AbortSignal }} */ { rut, signal }) => {
+      return await search({ rut, from: "1900-01-01", to: "2999-12-31", signal });
+    },
     fetchExalabReport: fetchReport,
     fetchExalabPdf: fetchPdf,
   };

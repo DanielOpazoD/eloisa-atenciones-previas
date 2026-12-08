@@ -588,6 +588,34 @@ export function createModalRegistry({
     clinicalSources.clear();
   }
 
+  async function getConnectionHealthSummary() {
+    const [sysCfg, exSnap, mmradPerm] = await Promise.all([
+      Promise.resolve(syslabModal.getExportConfig?.()).catch(() => null),
+      exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
+      hasMmradPermission().catch(() => false),
+    ]);
+    const syslabReady = Boolean(sysCfg && sysCfg.token);
+    const syslabPerm = syslabReady
+      ? await hasSyslabPermission(sysCfg?.originPattern || undefined).catch(() => false)
+      : false;
+    const exBridge = exSnap?.mode === "bridge";
+    const exHasTok = Boolean(exBridge && exSnap?.tokenValue && exSnap.tokenValue.length >= 32);
+    const exPerm = await hasExalabPermission(exSnap?.originPattern).catch(() => false);
+    return {
+      syslab: !syslabReady ? "Sin token" : syslabPerm ? "Mac mini OK" : "Sin permiso",
+      exalab: exBridge
+        ? !exHasTok
+          ? "Mac mini (sin token)"
+          : exPerm
+            ? "Mac mini OK"
+            : "Mac mini (sin permiso)"
+        : exPerm
+          ? "Chrome local OK"
+          : "Chrome local (sin permiso)",
+      mmrad: mmradPerm ? "Permiso OK" : "Sin permiso",
+    };
+  }
+
   return {
     modals: {
       labOrderModal,
@@ -620,5 +648,6 @@ export function createModalRegistry({
     handleClinicalAction,
     openAccount,
     clearExternalCaches,
+    getConnectionHealthSummary,
   };
 }

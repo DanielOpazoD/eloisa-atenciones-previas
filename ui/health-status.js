@@ -9,7 +9,7 @@ const ALLOWED_SERVICES = new Set(["eloisa", "syslab", "mmrad", "exalab", "ai", "
 const MAX_SAMPLES = 60;
 const MAX_ERRORS = 10;
 
-/** @param {any} raw @param {string} fallback */
+/** @param {unknown} raw @param {string} fallback */
 function sanitizeToken(raw, fallback) {
   const clean = String(raw || "")
     .trim()
@@ -21,7 +21,7 @@ function sanitizeToken(raw, fallback) {
   return clean || fallback;
 }
 
-/** @param {any} raw */
+/** @param {unknown} raw */
 function sanitizeService(raw) {
   const s = String(raw || "").trim().toLowerCase();
   return ALLOWED_SERVICES.has(s) ? s : "other";
@@ -127,7 +127,7 @@ export function createNetTelemetry({
   return { record, getSnapshot, clear };
 }
 
-/** @param {any} datePresetDays */
+/** @param {unknown} datePresetDays */
 function formatRangeLabel(datePresetDays) {
   const d = Number(datePresetDays);
   if (d === 0) return "Hoy";
@@ -148,6 +148,12 @@ function formatRangeLabel(datePresetDays) {
  *   syncAvailable?: boolean,
  *   followActivePatient?: boolean,
  *   privacyMode?: boolean,
+ *   connections?: {
+ *     syslab?: string,
+ *     exalab?: string,
+ *     mmrad?: string,
+ *     ai?: string,
+ *   } | null,
  *   telemetry?: {
  *     totalCalls?: number,
  *     totalErrors?: number,
@@ -196,6 +202,17 @@ export function buildExtensionHealthReport(info = {}) {
       privacyOn ? "Sí" : "No"
     }`,
   ];
+
+  if (info.connections && typeof info.connections === "object") {
+    const connParts = [];
+    if (info.connections.syslab) connParts.push(`SYSLAB=${String(info.connections.syslab).slice(0, 48)}`);
+    if (info.connections.exalab) connParts.push(`Exalab=${String(info.connections.exalab).slice(0, 48)}`);
+    if (info.connections.mmrad) connParts.push(`MMRAD=${String(info.connections.mmrad).slice(0, 48)}`);
+    if (info.connections.ai) connParts.push(`IA=${String(info.connections.ai).slice(0, 48)}`);
+    if (connParts.length) {
+      lines.push(`Integraciones: ${connParts.join(" · ")}`);
+    }
+  }
 
   const tel = info.telemetry;
   if (tel && Number(tel.totalCalls || 0) > 0) {

@@ -93,6 +93,12 @@ function buildFullExalabModalShell() {
   const configLabel = createFakeElement("span");
   configLabel.dataset.exalabConfigLabel = "";
   configToggleBtn.append(configLabel);
+  const showAllBtn = createFakeElement("button");
+  showAllBtn.classList.add("hidden");
+  showAllBtn.dataset.exalabShowAll = "";
+  const showAllLabel = createFakeElement("span");
+  showAllLabel.dataset.exalabShowAllLabel = "";
+  showAllBtn.append(showAllLabel);
   const configHost = createFakeElement("div");
   configHost.classList.add("exalab-config-host", "hidden");
   configHost.dataset.exalabConfigHost = "";
@@ -107,6 +113,7 @@ function buildFullExalabModalShell() {
     portalBtn,
     checkBtn,
     configToggleBtn,
+    showAllBtn,
     configHost,
     statusEl,
     resultsList
@@ -123,6 +130,8 @@ function buildFullExalabModalShell() {
     checkBtn,
     configToggleBtn,
     configLabel,
+    showAllBtn,
+    showAllLabel,
     configHost,
     statusEl,
     resultsList,
@@ -485,6 +494,8 @@ test("exalab-modal bridge config flow + clinical-sources permission routing work
       removeSessionValue: async (k) => sessionStore.delete(k),
     });
 
+    let searchCalls = 0;
+    let bridgeFolios = [];
     const client = createExalabClient({
       configStore,
       checkBridgeHealth: async () => {
@@ -502,10 +513,11 @@ test("exalab-modal bridge config flow + clinical-sources permission routing work
         return { ok: true, connected: true, sessionActive: true };
       },
       searchBridgeExams: async () => {
+        searchCalls += 1;
         if (healthMode === "auth") {
           return { ok: false, code: "EXALAB_AUTH_ERROR", error: "Token Exalab rechazado (HTTP 401)." };
         }
-        return { ok: true, rut: "12345678-5", data: [] };
+        return { ok: true, rut: "12345678-5", data: bridgeFolios };
       },
       fetchBridgePdf: async () => ({ ok: false, code: "EXALAB_ERROR", error: "No usado" }),
     });
@@ -551,9 +563,37 @@ test("exalab-modal bridge config flow + clinical-sources permission routing work
 
     assert.equal(requestedOrigins.at(-1), `${CUSTOM_TUNNEL}/*`);
     assert.equal(configChangeCount, 1);
+    assert.equal(searchCalls, 1, "Save & Check should auto-query folios once bridge connects");
     assert.equal(parts.configLabel.textContent, "Puente Mac mini");
     assert.match(parts.statusEl.textContent, /Puente Mac mini conectado y sesión de Exalab activa/i);
     assert.equal(parts.configHost.classList.contains("hidden"), true);
+
+    // Out-of-range folios show explicit hint + 1-click "Ver todos" without extra network call
+    bridgeFolios = [
+      {
+        id: "770101",
+        rut: "12345678-5",
+        date: "2023-05-14",
+        time: "08:45:00",
+        laboratory: "H. Salvador",
+        exams: "Perfil bioquímico",
+        source: "https://localhost/web_ssmo/proactive/getexamen.php?id=770101",
+      },
+    ];
+    parts.fromInput.value = "2026-01-01";
+    parts.toInput.value = "2026-12-31";
+    parts.form.dispatch("submit", { preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(searchCalls, 2);
+    assert.match(parts.statusEl.textContent, /hay 1 folio fuera del rango; más reciente: 14-05-2023/i);
+    assert.equal(parts.showAllBtn.classList.contains("hidden"), false);
+    assert.equal(parts.showAllLabel.textContent, "Ver todos (1)");
+    parts.showAllBtn.click();
+    assert.equal(searchCalls, 2, "Ver todos reveals already-fetched folios with zero extra requests");
+    assert.equal(parts.fromInput.value, "2023-05-14");
+    assert.match(collectText(parts.resultsList), /Folio 770101/);
+    assert.equal(parts.showAllBtn.classList.contains("hidden"), true);
+    bridgeFolios = [];
 
     // clinicalSources uses bridge origin pattern dynamically when bridge mode is active
     const sources = createClinicalSources({
@@ -577,7 +617,7 @@ test("exalab-modal bridge config flow + clinical-sources permission routing work
     assert.equal(access.ok, true);
     assert.equal(checkedOrigins.at(-1), `${CUSTOM_TUNNEL}/*`);
 
-    // Auth 401 error during search auto-opens config drawer so clinician can fix token
+    // Auth 401 error during search auto-opens config drawer without duplicating status text
     healthMode = "auth";
     parts.fromInput.value = "2026-01-01";
     parts.toInput.value = "2026-12-31";
@@ -585,13 +625,15 @@ test("exalab-modal bridge config flow + clinical-sources permission routing work
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(parts.configHost.classList.contains("hidden"), false);
     assert.match(collectText(parts.configHost), /Token Exalab rechazado/i);
+    assert.equal(parts.statusEl.textContent, "", "Avoid duplicate error message outside open config drawer");
 
-    // ClaveÚnica expired on Mac Mini reports distinct session-expired error
+    // ClaveÚnica expired on Mac Mini reports distinct session-expired error inside open config card
     healthMode = "expired";
     const healthBtn = parts.configHost.querySelector('[data-exalab-action="test-health"]');
     healthBtn.click();
     await new Promise((r) => setTimeout(r, 20));
-    assert.match(parts.statusEl.textContent, /expirada en el puente Mac mini/i);
+    assert.match(collectText(parts.configHost), /expirada en el puente Mac mini/i);
+    assert.equal(parts.statusEl.textContent, "");
     assert.equal(exalabErrorCode(new Error("plain")), "");
     assert.match(exalabErrorMessage(new Error("plain")), /No se pudo completar/i);
   } finally {
