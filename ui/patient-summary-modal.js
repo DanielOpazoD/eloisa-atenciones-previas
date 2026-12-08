@@ -8,24 +8,36 @@ import { el, svgIcon, createFocusRestorer } from "./dom.js";
 const INITIAL_DX_LIMIT = 10;
 
 /**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {ReturnType<ClinicalDomainApi["buildPatientLongitudinalSummary"]>} PatientLongitudinalSummary
+ * @typedef {NonNullable<Attention["archivosAdjuntos"]>[number]} ClinicalAttachmentItem
+ * @typedef {{
+ *   previsionLabel?: string,
+ *   phones?: Array<{ digits?: string, display: string, label?: string }>,
+ * } | null} PatientProfileSummary
+ * @typedef {{
+ *   attentions: Attention[],
+ *   patientContext?: Attention | null,
+ *   isFullHistory?: boolean,
+ *   rangeDays?: number,
+ *   loading?: boolean,
+ *   profile?: PatientProfileSummary,
+ *   attachments?: ClinicalAttachmentItem[],
+ *   farmacosEnUso?: unknown[],
+ *   extrasLoading?: boolean,
+ * }} LiveSummaryContext
+ */
+
+/**
  * @param {{
  *   modalEl: HTMLElement | null,
- *   clinical: any,
+ *   clinical: ClinicalDomainApi,
  *   onCopy: (text: string, toastMsg: string) => void | Promise<void>,
- *   onOpenFullHistory?: ((att: any) => void) | null,
- *   onOpenAttachment?: ((doc: any) => void) | null,
- *   onOpenReferral?: ((att: any, summary: any) => void) | null,
- *   getLiveContext?: ((seedAtt: any) => {
- *     attentions: any[],
- *     patientContext?: any,
- *     isFullHistory?: boolean,
- *     rangeDays?: number,
- *     loading?: boolean,
- *     profile?: any,
- *     attachments?: any[],
- *     farmacosEnUso?: any[],
- *     extrasLoading?: boolean,
- *   }) | null,
+ *   onOpenFullHistory?: ((att: Attention) => void) | null,
+ *   onOpenAttachment?: ((doc: ClinicalAttachmentItem) => void) | null,
+ *   onOpenReferral?: ((att: Attention | null, summary: PatientLongitudinalSummary) => void) | null,
+ *   getLiveContext?: ((seedAtt: Attention | null) => LiveSummaryContext) | null,
  * }} opts
  */
 export function createPatientSummaryModal({
@@ -39,9 +51,9 @@ export function createPatientSummaryModal({
 }) {
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
-  /** @type {any} */
+  /** @type {Attention | null} */
   let seedAtt = null;
-  /** @type {any[] | null} */
+  /** @type {Attention[] | null} */
   let explicitAttentions = null;
   /** @type {"clinical" | "brief"} */
   let copyFormat = "clinical";
@@ -64,6 +76,7 @@ export function createPatientSummaryModal({
     if (wasOpen) focusRestorer.restore();
   }
 
+  /** @returns {LiveSummaryContext} */
   function resolveContext() {
     if (typeof getLiveContext === "function") {
       return getLiveContext(seedAtt);
@@ -77,6 +90,10 @@ export function createPatientSummaryModal({
     };
   }
 
+  /**
+   * @param {PatientLongitudinalSummary["patient"]} patient
+   * @param {PatientLongitudinalSummary["meta"]} meta
+   */
   function buildSummaryHeader(patient, meta) {
     const subParts = [
       patient.cleanName,
@@ -112,7 +129,7 @@ export function createPatientSummaryModal({
             dataset: { psAction: "load-full-history" },
             title: "Cargar historial completo del paciente (1–5 años)",
             onClick: () => {
-              onOpenFullHistory(seedAtt);
+              if (seedAtt) onOpenFullHistory(seedAtt);
               render();
             },
           },
@@ -121,6 +138,7 @@ export function createPatientSummaryModal({
     ]);
   }
 
+  /** @param {PatientProfileSummary} profile @param {boolean} extrasLoading */
   function buildContactSection(profile, extrasLoading) {
     const contactChips = [];
     if (profile?.previsionLabel) {
@@ -158,6 +176,11 @@ export function createPatientSummaryModal({
     return null;
   }
 
+  /**
+   * @param {PatientLongitudinalSummary["allergies"]} allergies
+   * @param {PatientLongitudinalSummary["antecedentes"]} antecedentes
+   * @param {boolean} loading
+   */
   function buildAllergiesAndAntecedents(allergies, antecedentes, loading) {
     const nodes = [];
     if (allergies.length > 0) {
@@ -166,7 +189,7 @@ export function createPatientSummaryModal({
           el("span", { className: "ps-allergy-label", text: "Alergias:" }),
           el("span", {
             className: "ps-allergy-text phi",
-            text: allergies.map((a) => a.text).join(" · "),
+            text: allergies.map((/** @type {{ text: string }} */ a) => a.text).join(" · "),
           }),
         ])
       );
@@ -180,8 +203,8 @@ export function createPatientSummaryModal({
     }
 
     const antItems = [
-      ...antecedentes.medicos.map((a) => ({ kind: "Mórbido", text: a.text })),
-      ...antecedentes.quirurgicos.map((a) => ({ kind: "Qx", text: a.text })),
+      ...antecedentes.medicos.map((/** @type {{ text: string }} */ a) => ({ kind: "Mórbido", text: a.text })),
+      ...antecedentes.quirurgicos.map((/** @type {{ text: string }} */ a) => ({ kind: "Qx", text: a.text })),
     ];
     if (antItems.length > 0) {
       nodes.push(
@@ -202,11 +225,12 @@ export function createPatientSummaryModal({
     return nodes;
   }
 
+  /** @param {PatientLongitudinalSummary["diagnoses"]} diagnoses */
   function buildDiagnosesSection(diagnoses) {
     if (!diagnoses.length) return null;
     const visibleDx = showAllDx ? diagnoses : diagnoses.slice(0, INITIAL_DX_LIMIT);
     const hiddenCount = Math.max(0, diagnoses.length - visibleDx.length);
-    const dxCopyText = diagnoses.map((d) => d.label).join(", ");
+    const dxCopyText = diagnoses.map((/** @type {{ label: string }} */ d) => d.label).join(", ");
 
     return el("div", { className: "rx-text-group", dataset: { psSection: "diagnoses" } }, [
       el("div", { className: "rx-text-group-head" }, [
@@ -251,9 +275,10 @@ export function createPatientSummaryModal({
     ]);
   }
 
+  /** @param {PatientLongitudinalSummary["medications"]} medications */
   function buildMedicationsSection(medications) {
     if (!medications.active.length && !medications.suspended.length) return null;
-    const medsCopyText = medications.active.map((m) => m.compact).join(", ");
+    const medsCopyText = medications.active.map((/** @type {{ compact: string }} */ m) => m.compact).join(", ");
 
     return el("div", { className: "rx-text-group", dataset: { psSection: "medications" } }, [
       el("div", { className: "rx-text-group-head" }, [
@@ -274,7 +299,7 @@ export function createPatientSummaryModal({
         el(
           "ul",
           { className: "rx-text-list" },
-          medications.active.map((m) =>
+          medications.active.map((/** @type {{ compact: string, fromFarmacoEnUso?: boolean, isExternal?: boolean, date?: string }} */ m) =>
             el("li", { className: "rx-text-row ps-compact-row" }, [
               el("span", { className: "rx-text-row-main phi", text: m.compact }),
               el("span", { className: "ps-row-meta" }, [
@@ -296,12 +321,13 @@ export function createPatientSummaryModal({
         el("div", { className: "ps-suspended-note phi" }, [
           el("span", { className: "badge badge-red", text: "Suspendidos" }),
           el("span", {
-            text: medications.suspended.map((s) => s.compact).join(" · "),
+            text: medications.suspended.map((/** @type {{ compact: string }} */ s) => s.compact).join(" · "),
           }),
         ]),
     ]);
   }
 
+  /** @param {PatientLongitudinalSummary["followUp"]} followUp */
   function buildFollowUpSection(followUp) {
     if (!followUp.latestControl && !followUp.interconsultations.length) return null;
     const followRows = [];
@@ -345,6 +371,7 @@ export function createPatientSummaryModal({
     ]);
   }
 
+  /** @param {ClinicalAttachmentItem[]} attachments */
   function buildAttachmentsSection(attachments) {
     if (!attachments.length) return null;
     return el("div", { className: "rx-text-group", dataset: { psSection: "attachments" } }, [
@@ -399,6 +426,7 @@ export function createPatientSummaryModal({
     ]);
   }
 
+  /** @param {string} formattedText */
   function buildCopyPreviewSection(formattedText) {
     if (!formattedText) return null;
     const previewArea = /** @type {HTMLTextAreaElement} */ (
@@ -530,7 +558,7 @@ export function createPatientSummaryModal({
       "div",
       {
         className: "rx-text-backdrop",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           if (e.target === backdrop) close();
         },
       },

@@ -24,25 +24,33 @@ import {
 export { SYSLAB_CONFIG_META_KEY, SYSLAB_TOKEN_KEY };
 
 /**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {import("../lib/clinical/types.js").SanitizedSession} SanitizedSession
+ * @typedef {import("./syslab-results-view.js").SyslabOrder} SyslabOrder
+ * @typedef {import("./syslab-results-view.js").SyslabFilterMode} SyslabFilterMode
+ * @typedef {import("./bridge-config-store.js").BridgeTokenStorageMode} BridgeTokenStorageMode
+ */
+
+/**
  * @param {{
  *   modalEl: HTMLElement | null,
- *   LruCache: any,
- *   clinical: any,
+ *   LruCache: new (maxEntries?: number) => { has: (key: string) => boolean, get: (key: string) => unknown, set: (key: string, value: unknown) => void, clear: () => void },
+ *   clinical: typeof import("../lib/clinical/index.js"),
  *   hasPermission: (originPattern?: string) => Promise<boolean>,
  *   requestPermission: (originPattern?: string) => Promise<boolean>,
- *   checkHealth: (payload: any) => Promise<any>,
- *   searchExams: (payload: any) => Promise<any>,
- *   fetchDetails: (payload: any) => Promise<any>,
- *   fetchPdf: (payload: any) => Promise<any>,
- *   loadStoredValue?: (key: string) => Promise<any>,
- *   saveStoredValue?: (key: string, val: any) => any,
- *   removeStoredValue?: (key: string) => Promise<any>,
- *   loadSessionValue?: (key: string) => Promise<any>,
- *   saveSessionValue?: (key: string, val: any) => Promise<any>,
- *   removeSessionValue?: (key: string) => Promise<any>,
+ *   checkHealth: (payload: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
+ *   searchExams: (payload: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
+ *   fetchDetails: (payload: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
+ *   fetchPdf: (payload: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
+ *   loadStoredValue?: (key: string) => Promise<unknown>,
+ *   saveStoredValue?: (key: string, val: unknown) => unknown,
+ *   removeStoredValue?: (key: string) => Promise<unknown>,
+ *   loadSessionValue?: (key: string) => Promise<unknown>,
+ *   saveSessionValue?: (key: string, val: unknown) => Promise<unknown>,
+ *   removeSessionValue?: (key: string) => Promise<unknown>,
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
- *   openMergedPdf?: ((opts: any) => any) | null,
- *   onSendToAnamnesisEditor?: ((att: any, draftText: string, sourceLabel?: string) => void) | null,
+ *   openMergedPdf?: ((opts: Record<string, unknown>) => unknown) | null,
+ *   onSendToAnamnesisEditor?: ((att: Attention | null, draftText: string, sourceLabel?: string) => void) | null,
  *   onCopy: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
  * }} deps
@@ -93,9 +101,9 @@ export function createSyslabModal({
   });
 
   let openFlag = false;
-  /** @type {any} */
+  /** @type {Attention | null} */
   let currentAtt = null;
-  /** @type {any} */
+  /** @type {SanitizedSession | null} */
   let currentSession = null;
   let currentRutBody = "";
   let currentRutDisplay = "";
@@ -114,9 +122,9 @@ export function createSyslabModal({
   let needsConfig = false;
   let errorMsg = "";
   let filterText = "";
-  /** @type {"essential"|"abnormal"|"all"} */
+  /** @type {SyslabFilterMode} */
   let detailViewFilter = "essential";
-  /** @type {any[]} */
+  /** @type {SyslabOrder[]} */
   let orders = [];
   /** @type {Set<string>} */
   let expandedOrderKeys = new Set();
@@ -199,7 +207,7 @@ export function createSyslabModal({
     focusRestorer.restore();
   }
 
-  function flagAuthError(msg) {
+  function flagAuthError(/** @type {string | undefined} */ msg) {
     configExpanded = true;
     healthTone = "error";
     healthMsg = msg || "Token SYSLAB rechazado.";
@@ -345,13 +353,13 @@ export function createSyslabModal({
     await runSearch({ forceRefresh: true });
   }
 
-  async function ensureLinksLoaded(links) {
+  async function ensureLinksLoaded(/** @type {string[]} */ links) {
     const outcome = await data.fetchMissingDetails(links);
     if (outcome.authError) flagAuthError(outcome.error);
     return outcome;
   }
 
-  async function handleToggleOrderDetails(order) {
+  async function handleToggleOrderDetails(/** @type {SyslabOrder} */ order) {
     const k = orderKey(order);
     if (!k) return;
     if (expandedOrderKeys.has(k)) {
@@ -383,7 +391,7 @@ export function createSyslabModal({
     }
   }
 
-  async function handleQuickCopyCompact(order) {
+  async function handleQuickCopyCompact(/** @type {SyslabOrder} */ order) {
     const k = orderKey(order);
     if (!k || !order.link || loadingQuickCopyKeys.has(k)) return;
 
@@ -419,7 +427,7 @@ export function createSyslabModal({
     await onCopy(compactText, "Párrafo clínico ultra-resumido copiado");
   }
 
-  function handleToggleSelect(order) {
+  function handleToggleSelect(/** @type {SyslabOrder} */ order) {
     const k = orderKey(order);
     if (!k || !order.link) return;
     if (selectedKeys.has(k)) {
@@ -445,7 +453,7 @@ export function createSyslabModal({
     render();
 
     try {
-      const outcome = await ensureLinksLoaded(chosen.map((o) => o.link));
+      const outcome = await ensureLinksLoaded(chosen.map((o) => o.link).filter((link) => typeof link === "string"));
       if (outcome.stale) return;
       comparisonLoading = false;
       if (!outcome.ok) {
@@ -472,9 +480,13 @@ export function createSyslabModal({
     comparisonOpen = false;
     trendsError = "";
 
-    const missing = candidates
-      .map((o) => o.link)
-      .filter((link) => !data.detailsCache.has(link) && !data.getOmittedLinks().has(link));
+    const missing = /** @type {string[]} */ (
+      candidates
+        .map((o) => o.link)
+        .filter(
+          (link) => typeof link === "string" && !data.detailsCache.has(link) && !data.getOmittedLinks().has(link)
+        )
+    );
     if (!missing.length) {
       trendsLoading = false;
       render();
@@ -509,7 +521,7 @@ export function createSyslabModal({
       multiCopyLoading = true;
       render();
       try {
-        const outcome = await ensureLinksLoaded(chosen.map((o) => o.link));
+        const outcome = await ensureLinksLoaded(chosen.map((o) => o.link).filter((link) => typeof link === "string"));
         if (outcome.stale) return;
         multiCopyLoading = false;
         render();
@@ -537,7 +549,7 @@ export function createSyslabModal({
     await onCopy(text, `${chosen.length} párrafos Lab HHR copiados`);
   }
 
-  async function handleOpenPdf(order) {
+  async function handleOpenPdf(/** @type {SyslabOrder} */ order) {
     if (!order.link) return;
     const k = orderKey(order);
     if (loadingPdfKeys.has(k)) return;
@@ -632,9 +644,9 @@ export function createSyslabModal({
         focusTokenInput();
       }
     },
-    onTokenChange: (val) => configStore.setTokenValue(val),
-    onBaseUrlChange: (val) => configStore.setBaseUrl(val),
-    onStorageModeChange: (mode) => configStore.setStorageMode(mode),
+    onTokenChange: (/** @type {string} */ val) => configStore.setTokenValue(val),
+    onBaseUrlChange: (/** @type {string} */ val) => configStore.setBaseUrl(val),
+    onStorageModeChange: (/** @type {BridgeTokenStorageMode} */ mode) => configStore.setStorageMode(mode),
     onRestoreDefaultUrl: () => {
       configStore.restoreDefaultUrl();
       render();
@@ -653,11 +665,11 @@ export function createSyslabModal({
       trendsError = "";
       render();
     },
-    onTrendsAgeChange: (val) => {
+    onTrendsAgeChange: (/** @type {string} */ val) => {
       trendsAgeOverride = String(val || "").replace(/[^\d]/g, "").slice(0, 3);
       render();
     },
-    onTrendsSexChange: (val) => {
+    onTrendsSexChange: (/** @type {string} */ val) => {
       trendsSexOverride = val === "Mujer" || val === "Hombre" ? val : "";
       render();
     },
@@ -670,35 +682,35 @@ export function createSyslabModal({
       comparisonOpen = false;
       render();
     },
-    onCompareFilterChange: (nextMode) => {
+    onCompareFilterChange: (/** @type {SyslabFilterMode} */ nextMode) => {
       compareViewFilter = nextMode;
       render();
     },
-    onDetailFilterChange: (nextMode) => {
+    onDetailFilterChange: (/** @type {SyslabFilterMode} */ nextMode) => {
       detailViewFilter = nextMode;
       render();
     },
-    onFilterChange: (val) => {
+    onFilterChange: (/** @type {string} */ val) => {
       filterText = val;
       render();
     },
-    onToggleSelect: (order) => handleToggleSelect(order),
-    onQuickCopy: (order) => handleQuickCopyCompact(order),
-    onToggleOrderDetails: (order) => handleToggleOrderDetails(order),
-    onOpenPdf: (order) => handleOpenPdf(order),
+    onToggleSelect: (/** @type {SyslabOrder} */ order) => handleToggleSelect(order),
+    onQuickCopy: (/** @type {SyslabOrder} */ order) => handleQuickCopyCompact(order),
+    onToggleOrderDetails: (/** @type {SyslabOrder} */ order) => handleToggleOrderDetails(order),
+    onOpenPdf: (/** @type {SyslabOrder} */ order) => handleOpenPdf(order),
     onOpenPdfBundle: typeof openMergedPdf === "function" ? handleOpenPdfBundle : null,
-    onToggleTable: (k) => {
+    onToggleTable: (/** @type {string} */ k) => {
       if (expandedTableKeys.has(k)) expandedTableKeys.delete(k);
       else expandedTableKeys.add(k);
       render();
     },
-    onOpenTableAbnormal: (k) => {
+    onOpenTableAbnormal: (/** @type {string} */ k) => {
       expandedTableKeys.add(k);
       detailViewFilter = "abnormal";
       render();
     },
-    onCopy: (text, msg) => onCopy(text, msg),
-    onSendToAnamnesis: (text) =>
+    onCopy: (/** @type {string} */ text, /** @type {string} */ msg) => onCopy(text, msg),
+    onSendToAnamnesis: (/** @type {string} */ text) =>
       onSendToAnamnesisEditor?.(currentAtt, text, "Laboratorio SYSLAB"),
   };
 
@@ -707,10 +719,10 @@ export function createSyslabModal({
     const prevBody = modalEl.querySelector?.(".mmrad-body");
     const prevScrollTop = prevBody && typeof prevBody.scrollTop === "number" ? prevBody.scrollTop : 0;
     const activeEl =
-      typeof document !== "undefined" ? /** @type {any} */ (document.activeElement) : null;
+      typeof document !== "undefined" ? /** @type {HTMLInputElement | null} */ (document.activeElement) : null;
     const filterWasFocused = Boolean(activeEl?.dataset?.syslabInput === "filter");
-    const filterSelStart = filterWasFocused ? activeEl.selectionStart : null;
-    const filterSelEnd = filterWasFocused ? activeEl.selectionEnd : null;
+    const filterSelStart = filterWasFocused && activeEl ? activeEl.selectionStart : null;
+    const filterSelEnd = filterWasFocused && activeEl ? activeEl.selectionEnd : null;
 
     const view = buildViewSnapshot();
     const nextBody = buildSyslabBody(view, viewActions);
@@ -720,8 +732,8 @@ export function createSyslabModal({
       nextBody.scrollTop = prevScrollTop;
     }
     if (filterWasFocused) {
-      const nextFilter = /** @type {any} */ (
-        nextBody?.querySelector?.('[data-syslab-input="filter"]')
+      const nextFilter = /** @type {HTMLInputElement | null} */ (
+        nextBody?.querySelector?.('[data-syslab-input="filter"]') ?? null
       );
       if (nextFilter && typeof nextFilter.focus === "function") {
         nextFilter.focus();
@@ -736,6 +748,7 @@ export function createSyslabModal({
     }
   }
 
+  /** @param {Attention | null | undefined} att @param {SanitizedSession | null} [session] */
   async function open(att, session = null) {
     if (!modalEl || !att) return;
     if (!openFlag) focusRestorer.capture();

@@ -29,7 +29,17 @@ export const ACCOUNT_KV_ITEMS = Object.freeze([
   { id: "ai-key-vault", label: "Claves API (bóveda cifrada)", key: AI_VAULT_STORAGE_KEY, synced: true },
 ]);
 
-/** Asset descriptor without its image, as stored inside the profile document. */
+/**
+ * @typedef {{ id?: unknown, kind?: unknown, name?: unknown, neutral?: unknown }} RawAssetInput
+ * @typedef {{ id: string, kind: "signature" | "stamp", name: string, neutral: boolean }} AssetMeta
+ * @typedef {{ load: (scope: string) => Promise<unknown>, replace: (scope: string, profile: unknown) => Promise<unknown> }} SigningStoreLike
+ */
+
+/**
+ * Asset descriptor without its image, as stored inside the profile document.
+ * @param {RawAssetInput | null | undefined} asset
+ * @returns {AssetMeta}
+ */
 function assetMeta(asset) {
   return {
     id: String(asset?.id || ""),
@@ -41,7 +51,7 @@ function assetMeta(asset) {
 
 /**
  * @param {{
- *   signingStore: { load: (scope: string) => Promise<any>, replace: (scope: string, profile: any) => Promise<any> },
+ *   signingStore: SigningStoreLike,
  *   getScope: () => string,
  * }} deps
  * @returns {import("./account-sync.js").SyncItem}
@@ -58,10 +68,14 @@ export function createSigningSyncItem({ signingStore, getScope }) {
       const profile = await loadProfile();
       return { ...profile, assets: profile.assets.map(assetMeta).filter((a) => ASSET_ID_RE.test(a.id)) };
     },
-    blobIds: (value) =>
-      (Array.isArray(value?.assets) ? value.assets : [])
+    blobIds: (value) => {
+      const raw = /** @type {{ assets?: RawAssetInput[] } | null} */ (
+        value && typeof value === "object" ? value : null
+      );
+      return (Array.isArray(raw?.assets) ? raw.assets : [])
         .map((asset) => String(asset?.id || ""))
-        .filter((id) => ASSET_ID_RE.test(id)),
+        .filter((id) => ASSET_ID_RE.test(id));
+    },
     hasBlob: async (blobId) => (await localAssets()).some((asset) => asset.id === blobId),
     readBlob: async (blobId) => {
       const asset = (await localAssets()).find((item) => item.id === blobId);
@@ -69,25 +83,31 @@ export function createSigningSyncItem({ signingStore, getScope }) {
       return { dataUrl: asset.dataUrl };
     },
     write: async (value, blobs = {}) => {
+      const base = /** @type {{ assets?: RawAssetInput[] } & Record<string, unknown>} */ (
+        value && typeof value === "object" ? value : {}
+      );
       const local = new Map((await localAssets()).map((asset) => [asset.id, asset.dataUrl]));
-      const assets = (Array.isArray(value?.assets) ? value.assets : [])
+      const assets = (Array.isArray(base.assets) ? base.assets : [])
         .map(assetMeta)
         .filter((meta) => ASSET_ID_RE.test(meta.id))
-        .map((meta) => ({ ...meta, dataUrl: String(blobs[meta.id]?.dataUrl || local.get(meta.id) || "") }))
+        .map((meta) => {
+          const blob = /** @type {{ dataUrl?: unknown } | undefined} */ (blobs[meta.id]);
+          return { ...meta, dataUrl: String(blob?.dataUrl || local.get(meta.id) || "") };
+        })
         // Images are rendered into printable HTML: only real PNG/JPEG data URLs get in.
         .filter((asset) => IMAGE_DATA_URL_RE.test(asset.dataUrl));
-      await signingStore.replace(getScope(), { ...value, assets });
+      await signingStore.replace(getScope(), { ...base, assets });
     },
   };
 }
 
 /**
  * @param {{
- *   loadStoredValue: (key: string) => Promise<any>,
- *   saveStoredValue: (key: string, value: any) => any,
- *   loadSyncedValue: (key: string) => Promise<any>,
- *   saveSyncedValue: (key: string, value: any) => Promise<any>,
- *   signingStore?: any,
+ *   loadStoredValue: (key: string) => Promise<unknown>,
+ *   saveStoredValue: (key: string, value: unknown) => unknown,
+ *   loadSyncedValue: (key: string) => Promise<unknown>,
+ *   saveSyncedValue: (key: string, value: unknown) => Promise<unknown>,
+ *   signingStore?: SigningStoreLike | null,
  *   getScope?: () => string,
  * }} deps
  * @returns {() => import("./account-sync.js").SyncItem[]}

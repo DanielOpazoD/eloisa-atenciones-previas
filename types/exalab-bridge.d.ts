@@ -1,7 +1,7 @@
 /**
  * Executable HTTP contract for the Exalab Mac Mini Express bridge (`/api/exalab/*`).
  * Ambient TypeScript definitions validated by `tsc -p jsconfig.json` and
- * `tsc -p jsconfig.strict.json` with zero build step and zero runtime cost.
+ * `tsc -p jsconfig.json` with zero build step and zero runtime cost.
  *
  * Security & clinical identity contract:
  *  - Exalab SSMO authenticates via personal ClaveÚnica; the Mac Mini bridge holds

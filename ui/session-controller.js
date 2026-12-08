@@ -9,28 +9,70 @@ import Contracts from "../lib/clinical/contracts.js";
 const { ACTIONS, ERROR_CODES } = Contracts;
 
 /**
+ * @import { SanitizedSession } from "../lib/clinical/types.js"
+ * @typedef {ReturnType<typeof import("./store.js").createStore>} SidePanelStore
+ * @typedef {{
+ *   gateIcon: HTMLElement | null,
+ *   gateTitle: HTMLElement | null,
+ *   gateMessage: HTMLElement | null,
+ *   btnOpenEloisa: HTMLElement | null,
+ *   gateView: HTMLElement | null,
+ *   workspace: HTMLElement | null,
+ *   filtersSection: HTMLElement | null,
+ *   patientHistoryBar: HTMLElement | null,
+ *   activePatientBar: HTMLElement | null,
+ * }} SessionControllerDom
+ * @typedef {{
+ *   ok?: boolean,
+ *   code?: string,
+ *   error?: string,
+ *   session?: SanitizedSession | null,
+ *   activePatient?: { rutRaw?: string, name?: string } | null,
+ *   scheduledAppointments?: unknown[],
+ * } | null | undefined} SessionBridgeResponse
+ * @typedef {{
+ *   addEventListener?: (type: string, listener: (event: unknown) => void) => void,
+ * }} EventTargetLike
+ * @typedef {{
+ *   visibilityState?: string,
+ *   addEventListener?: (type: string, listener: () => void) => void,
+ * }} DocumentLike
+ * @typedef {{
+ *   onLine?: boolean,
+ * }} NavigatorLike
+ */
+
+/**
  * @param {{
- *   dom: any,
- *   store: any,
- *   callBridge: (payload: any) => Promise<any>,
- *   dataLoader: any,
- *   hydrator: any,
- *   sessionCache: any,
- *   encryptedVault: any,
- *   patientExtras: any,
- *   followPatientController: any,
- *   closeAllModals: (opts?: { except?: any, includePdf?: boolean }) => void,
+ *   dom: SessionControllerDom,
+ *   store: SidePanelStore,
+ *   callBridge: (payload: Record<string, unknown>) => Promise<SessionBridgeResponse>,
+ *   dataLoader: {
+ *     resetTransientState: () => void,
+ *     loadMyAttentions: () => Promise<unknown>,
+ *     getActiveRangeBounds: () => { rangeFromTs?: number, rangeToTs?: number } | undefined,
+ *     scheduleSessionCacheSync: () => void,
+ *   },
+ *   hydrator: { cancel: () => void },
+ *   sessionCache: { purge: () => unknown },
+ *   encryptedVault: { purge: () => unknown, ensureClinicianScope: (session: SanitizedSession) => unknown },
+ *   patientExtras: { clear: () => void },
+ *   followPatientController: {
+ *     reset: () => void,
+ *     applyActivePatient: (activePatient: { rutRaw?: string, name?: string } | null, opts?: { force?: boolean }) => unknown,
+ *   },
+ *   closeAllModals: (opts?: { except?: unknown, includePdf?: boolean }) => void,
  *   onClearExtraCaches?: (() => void) | null,
  *   onClinicianScopeChanged?: ((scope: string) => void | Promise<void>) | null,
  *   showToast: (msg: string) => void,
- *   setGateIcon?: (node: any, iconName: string) => void,
+ *   setGateIcon?: (node: HTMLElement | null, iconName: string) => void,
  *   delay?: (ms: number) => Promise<void>,
  *   now?: () => number,
  *   setIntervalFn?: typeof setInterval,
  *   clearIntervalFn?: typeof clearInterval,
- *   win?: any,
- *   doc?: any,
- *   nav?: any,
+ *   win?: Window | EventTargetLike | null,
+ *   doc?: Document | DocumentLike | null,
+ *   nav?: Navigator | NavigatorLike | null,
  * }} deps
  */
 export function createSessionController({
@@ -66,27 +108,30 @@ export function createSessionController({
   /** @type {ReturnType<typeof setInterval> | null} */
   let pollTimer = null;
 
+  /** @param {{ icon: string, title: string, message: string, showOpenBtn?: boolean }} opts */
   function showGate({ icon, title, message, showOpenBtn = true }) {
     setGateIcon(dom.gateIcon, icon);
-    dom.gateTitle.textContent = title;
-    dom.gateMessage.textContent = message;
-    dom.btnOpenEloisa.classList.toggle("hidden", !showOpenBtn);
-    dom.gateView.classList.remove("hidden");
-    dom.workspace.classList.add("hidden");
-    dom.filtersSection.classList.add("hidden");
-    dom.patientHistoryBar.classList.add("hidden");
-    dom.activePatientBar.classList.add("hidden");
+    if (dom.gateTitle) dom.gateTitle.textContent = title;
+    if (dom.gateMessage) dom.gateMessage.textContent = message;
+    dom.btnOpenEloisa?.classList.toggle("hidden", !showOpenBtn);
+    dom.gateView?.classList.remove("hidden");
+    dom.workspace?.classList.add("hidden");
+    dom.filtersSection?.classList.add("hidden");
+    dom.patientHistoryBar?.classList.add("hidden");
+    dom.activePatientBar?.classList.add("hidden");
   }
 
   function showWorkspace() {
-    dom.gateView.classList.add("hidden");
-    dom.workspace.classList.remove("hidden");
-    dom.filtersSection.classList.remove("hidden");
+    dom.gateView?.classList.add("hidden");
+    dom.workspace?.classList.remove("hidden");
+    dom.filtersSection?.classList.remove("hidden");
   }
 
+  /** @param {SanitizedSession | null | undefined} s */
   const scopeForSession = (s) =>
     s && s.loggedIn && Number(s.nodeId) > 0 && Number(s.fnpId) > 0 ? `${Number(s.nodeId)}:${Number(s.fnpId)}` : "";
 
+  /** @param {string} scope */
   function notifyClinicianScope(scope) {
     if (typeof onClinicianScopeChanged === "function") {
       Promise.resolve(onClinicianScopeChanged(scope)).catch(() => {});
@@ -107,6 +152,7 @@ export function createSessionController({
     closeAllModals({ includePdf: clearPdfCache });
   }
 
+  /** @param {string} [message] */
   function handleSessionLost(message) {
     resetWorkspaceSession({ purgePersistentCaches: true, clearPdfCache: true });
     store.resetForLoggedOut();
@@ -165,18 +211,17 @@ export function createSessionController({
       }
     } catch (err) {
       if (!silent) {
-        handleSessionLost(
-          `No se pudo conectar con la pestaña de Eloísa (${
-            err && err.message ? err.message : err
-          }).`
-        );
+        const msg = err instanceof Error && err.message ? err.message : String(err);
+        handleSessionLost(`No se pudo conectar con la pestaña de Eloísa (${msg}).`);
       }
     } finally {
       isConnecting = false;
     }
   }
 
-  async function handleSessionBroadcast(s) {
+  /** @param {unknown} rawSession */
+  async function handleSessionBroadcast(rawSession) {
+    const s = /** @type {SanitizedSession | null | undefined} */ (rawSession);
     if (s && s.loggedIn) {
       const wasLoggedOut = !state.session?.loggedIn;
       const userChanged = Boolean(
@@ -272,10 +317,11 @@ export function createSessionController({
           syncActivePatientOnce();
         }
       });
-      win.addEventListener("unhandledrejection", (event) => {
-        const reason = event?.reason;
+      win.addEventListener("unhandledrejection", (/** @type {unknown} */ event) => {
+        const ev = /** @type {{ reason?: { name?: string }, preventDefault?: () => void } | null | undefined} */ (event);
+        const reason = ev?.reason;
         if (reason && reason.name === "AbortError") {
-          if (typeof event.preventDefault === "function") event.preventDefault();
+          if (typeof ev?.preventDefault === "function") ev.preventDefault();
           return;
         }
         const ts = now();

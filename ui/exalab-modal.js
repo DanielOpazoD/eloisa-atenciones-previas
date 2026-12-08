@@ -19,6 +19,12 @@ import {
 } from "./exalab-client.js";
 
 /**
+ * @import { ExalabExam } from "./exalab-client.js"
+ * @typedef {{ id?: unknown, rutRaw?: string, rutFormatted?: string, patientName?: string } | null | undefined} ExalabAttentionLike
+ * @typedef {{ id: unknown, rut: string, lifetime: AbortController }} ExalabSelection
+ */
+
+/**
  * @param {{
  *   modalEl: HTMLElement,
  *   requestPermission: (originPattern?: string) => Promise<boolean>,
@@ -27,9 +33,9 @@ import {
  *   openMergedPdf?: ((opts: Record<string, unknown>) => unknown) | null,
  *   client?: {
  *     checkExalabSession?: () => Promise<void>,
- *     searchExalab?: (opts: { rut: string, from: string, to: string, signal: AbortSignal }) => Promise<Array<{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }>>,
- *     searchExalabAll?: (opts: { rut: string, signal: AbortSignal }) => Promise<Array<{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }>>,
- *     fetchExalabPdf?: (opts: { exam: { id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }, rut: string, signal: AbortSignal }) => Promise<Uint8Array>,
+ *     searchExalab?: (opts: { rut: string, from: string, to: string, signal: AbortSignal }) => Promise<ExalabExam[]>,
+ *     searchExalabAll?: (opts: { rut: string, signal: AbortSignal }) => Promise<ExalabExam[]>,
+ *     fetchExalabPdf?: (opts: { exam: ExalabExam, rut: string, signal: AbortSignal }) => Promise<Uint8Array>,
  *     exalabErrorCode?: (error: unknown) => string,
  *   } | null,
  *   configStore?: ReturnType<typeof import("./exalab-config-store.js").createExalabConfigStore> | null,
@@ -73,19 +79,21 @@ export function createExalabModal({
   const submit = /** @type {HTMLButtonElement} */ (form.querySelector("button[type=submit]"));
   const status = /** @type {HTMLElement} */ (modalEl.querySelector("[role=status]"));
   const results = /** @type {HTMLUListElement} */ (modalEl.querySelector("ul"));
-  /** @type {{ id: unknown, rut: string, lifetime: AbortController } | null} */
+  /** @type {ExalabSelection | null} */
   let selection = null;
   let busy = false;
   let configExpanded = false;
   let configHealthMsg = "";
   /** @type {"info" | "ok" | "error"} */
   let configHealthTone = "info";
-  /** @type {any[]} */
+  /** @type {ExalabExam[]} */
   let listedFolios = [];
-  /** @type {Array<{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }>} */
+  /** @type {ExalabExam[]} */
   let outOfRangeFolios = [];
 
+  /** @param {ExalabAttentionLike} att */
   const patientRut = (att) => exalabRut(att?.rutRaw || att?.rutFormatted);
+  /** @param {string} text */
   const say = (text, isError = false) => {
     status.classList.toggle("exalab-error", isError);
     status.textContent = text;
@@ -369,7 +377,7 @@ export function createExalabModal({
     focus.restore();
   }
 
-  /** @param {any} [att] */
+  /** @param {ExalabAttentionLike} [att] */
   function open(att = null) {
     close();
     focus.capture();
@@ -402,12 +410,14 @@ export function createExalabModal({
     }
   }
 
+  /** @param {ExalabAttentionLike} att */
   function closeIfAttentionChanged(att) {
     if (selection?.id == null || (selection.id === att?.id && selection.rut === patientRut(att))) return false;
     close();
     return true;
   }
 
+  /** @param {ExalabExam} exam */
   async function openReport(exam) {
     if (busy || !selection) return;
     const active = selection;
@@ -521,6 +531,7 @@ export function createExalabModal({
     if (selection === active) showFolios(folios, { prefix });
   }
 
+  /** @param {Event} event */
   function runSearch(event) {
     event.preventDefault();
     if (busy || !selection?.rut) return;
@@ -648,6 +659,10 @@ export function createExalabModal({
     }
   }
 
+  /**
+   * @param {string} message
+   * @param {(active: ExalabSelection) => Promise<void>} action
+   */
   async function runPortalOperation(message, action) {
     const active = selection;
     if (busy || !active) return;

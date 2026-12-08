@@ -5,13 +5,16 @@
  * hands the bytes to the pure merger (`lib/clinical/pdf-merge.js`).
  */
 
+/** @import { PdfMergeCover } from "../lib/clinical/pdf-merge.js" */
+
 /**
+ * @typedef {Awaited<ReturnType<typeof import("../lib/clinical/pdf-text.js").createPdfTextFlow>>} PdfTextFlow
  * @typedef {{
  *   label: string,
  *   group?: string,
  *   detail?: string,
  *   load?: (() => Promise<Uint8Array | ArrayBuffer | null>) | null,
- *   write?: ((flow: any) => void | Promise<void>) | null,
+ *   write?: ((flow: PdfTextFlow) => void | Promise<void>) | null,
  * }} BundleItem
  */
 
@@ -43,9 +46,15 @@ export async function mapWithConcurrency(items, limit, worker) {
 
 /**
  * @param {{
- *   pdfViewer: { openAsyncPdf: (opts: any) => Promise<void> },
- *   loadPdfLib: () => Promise<any>,
- *   clinical: any,
+ *   pdfViewer: {
+ *     openAsyncPdf: (opts: {
+ *       title: string,
+ *       loadingMessage: string,
+ *       loadPdf: (ctx: { setProgress: (text: string) => void, isCurrent: () => boolean }) => Promise<Record<string, unknown> | null>,
+ *     }) => Promise<void>,
+ *   },
+ *   loadPdfLib: () => Promise<unknown>,
+ *   clinical: typeof import("../lib/clinical/index.js"),
  *   concurrency?: number,
  * }} deps
  */
@@ -55,8 +64,8 @@ export function createPdfBundler({ pdfViewer, loadPdfLib, clinical, concurrency 
    *   title: string,
    *   fileName: string,
    *   loadingMessage?: string,
-   *   items: BundleItem[] | ((ctx: { setProgress: (text: string) => void }) => Promise<BundleItem[] | { items: BundleItem[], cover?: any }>),
-   *   cover?: any,
+   *   items: BundleItem[] | ((ctx: { setProgress: (text: string) => void }) => Promise<BundleItem[] | { items: BundleItem[], cover?: PdfMergeCover | null }>),
+   *   cover?: PdfMergeCover | null,
    *   pageNumbers?: boolean,
    *   footerLabel?: string,
    *   emptyMessage?: string,

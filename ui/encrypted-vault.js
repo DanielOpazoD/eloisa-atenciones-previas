@@ -28,8 +28,24 @@ const MASTER_KEY_ID = "master";
 const SCOPE_META_ID = "scope";
 
 /**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {import("../lib/clinical/types.js").SanitizedSession} SanitizedSession
+ * @typedef {{ attId: number, fingerprint: string, savedAt: number, iv: Uint8Array<ArrayBuffer>, ciphertext: Uint8Array<ArrayBuffer> }} VaultEncounterRecord
+ * @typedef {{ attId: number, savedAt: number }} VaultEncounterMeta
+ * @typedef {{
+ *   getKey: (id: string) => Promise<unknown>,
+ *   putKey: (id: string, value: unknown) => Promise<void>,
+ *   getEncounter: (attId: number) => Promise<VaultEncounterRecord | null>,
+ *   putEncounter: (record: VaultEncounterRecord) => Promise<void>,
+ *   deleteEncounter: (attId: number) => Promise<void>,
+ *   listEncounterMeta: () => Promise<VaultEncounterMeta[]>,
+ *   purge: () => Promise<void>,
+ * }} VaultBackend
+ */
+
+/**
  * Computes a stable clinician isolation token (`<nodeId>:<fnpId>`) used as AES-GCM AAD.
- * @param {any} session
+ * @param {SanitizedSession | null | undefined} session
  * @returns {string}
  */
 export function computeClinicianScope(session) {
@@ -43,7 +59,7 @@ export function computeClinicianScope(session) {
 /**
  * Computes a deterministic header fingerprint for an encounter that remains stable between
  * list load and detail merge, yet changes immediately on post-close amendments or notes.
- * @param {any} att
+ * @param {Partial<Attention> | null | undefined} att
  * @returns {string}
  */
 export function computeEncounterFingerprint(att) {
@@ -60,7 +76,7 @@ export function computeEncounterFingerprint(att) {
  * Returns true ONLY for immutable closed clinical encounters safe to cache locally.
  * Strictly excludes open encounters, scheduled-only appointments, integrations, vaccines,
  * and recent (< 24 h) encounters whose closed state has not yet been confirmed by Rayen.
- * @param {any} att
+ * @param {Partial<Attention> | null | undefined} att
  * @param {number} [nowMs]
  * @returns {boolean}
  */
@@ -180,6 +196,12 @@ export function createIndexedDbVaultBackend(idb, { openTimeoutMs = VAULT_OPEN_TI
     return dbPromise;
   }
 
+  /**
+   * @param {string} storeName
+   * @param {IDBTransactionMode} mode
+   * @param {(store: IDBObjectStore) => IDBRequest} op
+   * @returns {Promise<unknown>}
+   */
   function runTx(storeName, mode, op) {
     return getDb().then((db) => {
       if (!db) return null;
@@ -197,20 +219,30 @@ export function createIndexedDbVaultBackend(idb, { openTimeoutMs = VAULT_OPEN_TI
     });
   }
 
+  /** @type {VaultBackend} */
   return {
+    /** @param {string} id */
     async getKey(id) {
-      const row = await runTx(STORE_KEYS, "readonly", (s) => s.get(id));
-      return row ? row.value : null;
+      const row = /** @type {{ value?: unknown } | null} */ (
+        await runTx(STORE_KEYS, "readonly", (s) => s.get(id))
+      );
+      return row ? (row.value ?? null) : null;
     },
+    /** @param {string} id @param {unknown} value */
     async putKey(id, value) {
       await runTx(STORE_KEYS, "readwrite", (s) => s.put({ id, value }));
     },
+    /** @param {number} attId */
     async getEncounter(attId) {
-      return await runTx(STORE_ENCOUNTERS, "readonly", (s) => s.get(attId));
+      return /** @type {VaultEncounterRecord | null} */ (
+        await runTx(STORE_ENCOUNTERS, "readonly", (s) => s.get(attId))
+      );
     },
+    /** @param {VaultEncounterRecord} record */
     async putEncounter(record) {
       await runTx(STORE_ENCOUNTERS, "readwrite", (s) => s.put(record));
     },
+    /** @param {number} attId */
     async deleteEncounter(attId) {
       await runTx(STORE_ENCOUNTERS, "readwrite", (s) => s.delete(attId));
     },
@@ -221,6 +253,7 @@ export function createIndexedDbVaultBackend(idb, { openTimeoutMs = VAULT_OPEN_TI
         try {
           const tx = db.transaction(STORE_ENCOUNTERS, "readonly");
           const store = tx.objectStore(STORE_ENCOUNTERS);
+          /** @type {VaultEncounterMeta[]} */
           const out = [];
           const req = store.openCursor();
           req.onsuccess = () => {
@@ -258,7 +291,7 @@ export function createIndexedDbVaultBackend(idb, { openTimeoutMs = VAULT_OPEN_TI
  * @param {{
  *   cryptoApi?: Crypto | null,
  *   idb?: IDBFactory | null,
- *   backend?: any,
+ *   backend?: VaultBackend | null,
  *   now?: () => number,
  *   ttlMs?: number,
  *   maxEntries?: number,
@@ -281,9 +314,15 @@ export function createEncryptedVault({
   /** @type {Promise<CryptoKey | null> | null} */
   let masterKeyPromise = null;
   let lastVerifiedScope = "";
-  /** @type {Map<number, Promise<any>>} */
+  /** @type {Map<number, Promise<unknown>>} */
   const writeChains = new Map();
 
+  /**
+   * @template T
+   * @param {number} attId
+   * @param {() => Promise<T>} task
+   * @returns {Promise<T>}
+   */
   function enqueueWrite(attId, task) {
     const prev = writeChains.get(attId) || Promise.resolve();
     const next = prev.then(task, task);
@@ -313,7 +352,7 @@ export function createEncryptedVault({
 
     masterKeyPromise = (async () => {
       try {
-        const existing = await storeBackend.getKey(MASTER_KEY_ID);
+        const existing = /** @type {CryptoKey | null} */ (await storeBackend.getKey(MASTER_KEY_ID));
         if (existing) {
           cachedMasterKey = existing;
           return existing;
@@ -336,6 +375,7 @@ export function createEncryptedVault({
     return masterKeyPromise;
   }
 
+  /** @param {string} scope @param {number} attId @param {string} fingerprint */
   function buildAad(scope, attId, fingerprint) {
     return encoder.encode(`eloisa-ap-v1|${scope}|${attId}|${fingerprint}`);
   }
@@ -343,7 +383,7 @@ export function createEncryptedVault({
   /**
    * Ensures the on-disk vault belongs to the currently authenticated clinician.
    * If a different clinician signs in without an explicit prior logout, purges immediately.
-   * @param {any} session
+   * @param {SanitizedSession | null | undefined} session
    * @returns {Promise<boolean>}
    */
   async function ensureClinicianScope(session) {
@@ -369,15 +409,15 @@ export function createEncryptedVault({
   /**
    * Decrypts and validates a closed encounter from the local encrypted vault.
    * Returns `null` on miss, open encounter, TTL expiration, amendment change, or AAD failure.
-   * @param {any} session
-   * @param {any} att
-   * @returns {Promise<{ detail: any, fullAttention: any, idUsuario: number, savedAt: number } | null>}
+   * @param {SanitizedSession | null | undefined} session
+   * @param {Partial<Attention> | null | undefined} att
+   * @returns {Promise<{ detail: Record<string, unknown> | null, fullAttention: Record<string, unknown> | null, idUsuario: number, savedAt: number } | null>}
    */
   async function getClosedEncounter(session, att) {
     if (!isCryptoAvailable()) return null;
     const scope = computeClinicianScope(session);
     const nowMs = now();
-    if (!scope || !isEligibleForVault(att, nowMs)) return null;
+    if (!scope || !att || !isEligibleForVault(att, nowMs)) return null;
 
     const attId = Number(att.id);
     const fingerprint = computeEncounterFingerprint(att);
@@ -399,11 +439,8 @@ export function createEncryptedVault({
       const key = await getOrCreateMasterKey();
       if (!key || !cryptoApi) return null;
 
-      const ivBytes = rec.iv instanceof Uint8Array ? rec.iv : new Uint8Array(rec.iv);
-      const cipherBytes =
-        rec.ciphertext instanceof Uint8Array
-          ? rec.ciphertext
-          : new Uint8Array(rec.ciphertext);
+      const ivBytes = new Uint8Array(rec.iv);
+      const cipherBytes = new Uint8Array(rec.ciphertext);
 
       const plainBuffer = await cryptoApi.subtle.decrypt(
         {
@@ -448,16 +485,16 @@ export function createEncryptedVault({
   /**
    * Encrypts and stores a proven closed encounter locally, merging cleanly with any
    * previously cached slice (e.g. combining `fullAttention` + `detail`) and enforcing LRU cap.
-   * @param {any} session
-   * @param {any} att
-   * @param {{ detail?: any, fullAttention?: any, idUsuario?: number }} payload
+   * @param {SanitizedSession | null | undefined} session
+   * @param {Partial<Attention> | null | undefined} att
+   * @param {{ detail?: Record<string, unknown> | null, fullAttention?: Record<string, unknown> | null, idUsuario?: number }} payload
    * @returns {Promise<boolean>}
    */
   async function putClosedEncounter(session, att, payload) {
     if (!isCryptoAvailable()) return false;
     const scope = computeClinicianScope(session);
     const nowMs = now();
-    if (!scope || !isEligibleForVault(att, nowMs)) return false;
+    if (!scope || !att || !isEligibleForVault(att, nowMs)) return false;
     if (!payload || (!payload.detail && !payload.fullAttention)) return false;
 
     const attId = Number(att.id);
@@ -520,6 +557,7 @@ export function createEncryptedVault({
     });
   }
 
+  /** @param {number | string} attId */
   async function deleteEncounter(attId) {
     const id = Number(attId || 0);
     if (!(id > 0)) return;

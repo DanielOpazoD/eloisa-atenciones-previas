@@ -18,9 +18,10 @@ const DENSITY_OPTIONS = /** @type {const} */ ([
   { value: "comfortable", label: "Densidad cómoda", icon: "arrowsVertical" },
 ]);
 
-/** Toast wording after a theme or density change (menu, palette or shortcut). */
+/** Toast wording after a theme or density change (menu, palette or shortcut). @param {string} theme */
 export const themeToast = (theme) =>
   theme === "dark" ? "Tema oscuro clínico" : theme === "auto" ? "Tema automático (sistema)" : "Tema claro";
+/** @param {string} density */
 export const densityToast = (density) =>
   density === "comfortable" ? "Densidad cómoda activada" : "Densidad compacta activada";
 
@@ -94,7 +95,7 @@ export function describeTopbarMenu({ theme, density, readerExpanded, canExpand }
 
 /**
  * @param {{
- *   mount: any,
+ *   mount: Element | null,
  *   getState: () => TopbarMenuState,
  *   actions: {
  *     toggleExpand: () => void,

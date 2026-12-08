@@ -11,10 +11,10 @@ import { el, svgIcon } from "./dom.js";
  * Resolves a sanitized patient record for printable clinical orders, returning an
  * empty blank-template object when `blankMode` is active or `null` if no fields exist.
  * @param {{
- *   draft: Record<string, any> | null,
+ *   draft: Record<string, unknown> | null,
  *   blankMode: boolean,
  *   fields: string[],
- *   cleanText: (v: any) => string,
+ *   cleanText: (v: unknown) => string,
  * }} opts
  */
 export function resolvePrintableOrderPatient({ draft, blankMode, fields, cleanText }) {
@@ -59,7 +59,7 @@ export function applyOrderFeedback(feedbackEl, text, isError = false) {
  *   titleId?: string,
  *   backAriaLabel: string,
  *   headerPatient: HTMLElement,
- *   extraActions?: any[],
+ *   extraActions?: Array<Node | string | false | null | undefined>,
  *   previewTitle: string,
  *   printTitle: string,
  *   onClose: () => void,
@@ -134,7 +134,7 @@ export function buildOrderModalTopbar({
 
 /**
  * @param {{
- *   draft: Record<string, any> | null,
+ *   draft: Record<string, unknown> | null,
  *   fields: Array<{ key: string, label: string, type?: string, maxLength?: number, wide?: boolean, placeholder?: string }>,
  *   compact?: boolean,
  *   editHideLabel?: string,
@@ -188,7 +188,7 @@ export function buildOrderPatientCard({
         autocomplete: type === "text" ? "off" : null,
         placeholder,
         dataset: { draftField: key },
-        onInput: (e) => {
+        onInput: (/** @type {Event} */ e) => {
           onFieldInput(key, /** @type {HTMLInputElement} */ (e.target).value);
         },
       });
@@ -217,6 +217,7 @@ export function buildOrderPatientCard({
     ]
   );
 
+  /** @param {{ blankMode: boolean, editingPatient: boolean, summaryText: string }} opts */
   function sync({ blankMode, editingPatient, summaryText }) {
     patientSummary.textContent = summaryText;
     patientEditor.classList.toggle("hidden", blankMode || !editingPatient);

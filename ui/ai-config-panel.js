@@ -36,15 +36,17 @@ export function buildAiConfigDrawer({
   const customCount = Object.keys(s.customPrompts).length;
 
   const buildRememberCheckbox = () => {
-    const cb = el("input", {
-      type: "checkbox",
-      dataset: { aiInput: "rememberUnlocked" },
-      checked: s.rememberUnlocked ? true : undefined,
-      onChange: (e) => {
-        s.rememberUnlocked = Boolean(e.target.checked);
-      },
-    });
-    /** @type {any} */ (cb).checked = s.rememberUnlocked;
+    const cb = /** @type {HTMLInputElement} */ (
+      el("input", {
+        type: "checkbox",
+        dataset: { aiInput: "rememberUnlocked" },
+        checked: s.rememberUnlocked ? true : undefined,
+        onChange: (/** @type {Event} */ e) => {
+          s.rememberUnlocked = Boolean(/** @type {HTMLInputElement | null} */ (e.target)?.checked);
+        },
+      })
+    );
+    cb.checked = s.rememberUnlocked;
     return el("label", { className: "ai-vault-check" }, [
       cb,
       el("span", { text: "Recordar desbloqueada en este navegador" }),
@@ -103,34 +105,38 @@ export function buildAiConfigDrawer({
         selected: s.modelId === "__custom__" || undefined,
       }),
     ];
-    const modelSelect = el(
-      "select",
-      {
-        className: "ai-select",
-        dataset: { aiInput: "model" },
-        onChange: (e) => {
-          s.modelId = e.target.value;
-          onRender();
+    const modelSelect = /** @type {HTMLSelectElement} */ (
+      el(
+        "select",
+        {
+          className: "ai-select",
+          dataset: { aiInput: "model" },
+          onChange: (/** @type {Event} */ e) => {
+            s.modelId = /** @type {HTMLSelectElement} */ (e.target).value;
+            onRender();
+          },
         },
-      },
-      modelOptions
+        modelOptions
+      )
     );
-    /** @type {any} */ (modelSelect).value = s.modelId;
+    modelSelect.value = s.modelId;
 
-    const keyInput = el("input", {
-      className: "ai-input ai-key-input",
-      type: s.showApiKey ? "text" : "password",
-      autocomplete: "off",
-      spellcheck: "false",
-      placeholder: provider.keyPlaceholder,
-      dataset: { aiInput: "apiKey" },
-      value: activeKey,
-      onInput: (e) => {
-        s.apiKeysByProvider[provider.id] = e.target.value;
-        s.keysModifiedInModal = true;
-      },
-    });
-    /** @type {any} */ (keyInput).value = activeKey;
+    const keyInput = /** @type {HTMLInputElement} */ (
+      el("input", {
+        className: "ai-input ai-key-input",
+        type: s.showApiKey ? "text" : "password",
+        autocomplete: "off",
+        spellcheck: "false",
+        placeholder: provider.keyPlaceholder,
+        dataset: { aiInput: "apiKey" },
+        value: activeKey,
+        onInput: (/** @type {Event} */ e) => {
+          s.apiKeysByProvider[provider.id] = /** @type {HTMLInputElement} */ (e.target).value;
+          s.keysModifiedInModal = true;
+        },
+      })
+    );
+    keyInput.value = activeKey;
 
     const toggleKeyBtn = el(
       "button",
@@ -147,63 +153,67 @@ export function buildAiConfigDrawer({
       [svgIcon(s.showApiKey ? "eyeOff" : "eye", 13)]
     );
 
-    const storageSelect = el(
-      "select",
-      {
-        className: "ai-select",
-        dataset: { aiInput: "storageMode" },
-        onChange: (e) => {
-          const val = e.target.value;
-          s.storageMode = val === "sync" ? "sync" : val === "local" ? "local" : "session";
-          s.confirmDeleteVault = false;
-          onRender();
+    const storageSelect = /** @type {HTMLSelectElement} */ (
+      el(
+        "select",
+        {
+          className: "ai-select",
+          dataset: { aiInput: "storageMode" },
+          onChange: (/** @type {Event} */ e) => {
+            const val = /** @type {HTMLSelectElement} */ (e.target).value;
+            s.storageMode = val === "sync" ? "sync" : val === "local" ? "local" : "session";
+            s.confirmDeleteVault = false;
+            onRender();
+          },
         },
-      },
-      [
-        el("option", {
-          value: "session",
-          text: "Solo RAM de sesión (se borra al cerrar)",
-          selected: s.storageMode === "session" || undefined,
-        }),
-        el("option", {
-          value: "local",
-          text: "Guardar en este navegador",
-          selected: s.storageMode === "local" || undefined,
-        }),
-        el("option", {
-          value: "sync",
-          text: "Bóveda cifrada en la nube (Sync + PIN)",
-          selected: s.storageMode === "sync" || undefined,
-        }),
-      ]
+        [
+          el("option", {
+            value: "session",
+            text: "Solo RAM de sesión (se borra al cerrar)",
+            selected: s.storageMode === "session" || undefined,
+          }),
+          el("option", {
+            value: "local",
+            text: "Guardar en este navegador",
+            selected: s.storageMode === "local" || undefined,
+          }),
+          el("option", {
+            value: "sync",
+            text: "Bóveda cifrada en la nube (Sync + PIN)",
+            selected: s.storageMode === "sync" || undefined,
+          }),
+        ]
+      )
     );
-    /** @type {any} */ (storageSelect).value = s.storageMode;
+    storageSelect.value = s.storageMode;
 
     const configFields = [];
 
     if (cfg.needsVaultUnlock() || cfg.hasNewerRemoteVault()) {
       const isFreshUnlock = cfg.needsVaultUnlock();
       const providersLabel = cfg.formatVaultProvidersLabel(s.syncedVault);
-      const dateLabel = formatVaultTimestamp(s.syncedVault?.updatedAt);
-      const unlockInput = el("input", {
-        className: "ai-input ai-key-input",
-        type: s.showVaultPin ? "text" : "password",
-        autocomplete: "off",
-        spellcheck: "false",
-        placeholder: "Ingresa tu PIN o frase personal…",
-        dataset: { aiInput: "unlockPin" },
-        value: s.unlockPinDraft,
-        onInput: (e) => {
-          s.unlockPinDraft = e.target.value;
-        },
-        onKeydown: (e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            cfg.unlockVault();
-          }
-        },
-      });
-      /** @type {any} */ (unlockInput).value = s.unlockPinDraft;
+      const dateLabel = formatVaultTimestamp(s.syncedVault?.updatedAt || 0);
+      const unlockInput = /** @type {HTMLInputElement} */ (
+        el("input", {
+          className: "ai-input ai-key-input",
+          type: s.showVaultPin ? "text" : "password",
+          autocomplete: "off",
+          spellcheck: "false",
+          placeholder: "Ingresa tu PIN o frase personal…",
+          dataset: { aiInput: "unlockPin" },
+          value: s.unlockPinDraft,
+          onInput: (/** @type {Event} */ e) => {
+            s.unlockPinDraft = /** @type {HTMLInputElement} */ (e.target).value;
+          },
+          onKeydown: (/** @type {KeyboardEvent} */ e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              cfg.unlockVault();
+            }
+          },
+        })
+      );
+      unlockInput.value = s.unlockPinDraft;
 
       configFields.push(
         el(
@@ -272,17 +282,19 @@ export function buildAiConfigDrawer({
     );
 
     if (s.modelId === "__custom__") {
-      const customInput = el("input", {
-        className: "ai-input",
-        type: "text",
-        placeholder: `Ej: ${provider.defaultModel}`,
-        dataset: { aiInput: "customModel" },
-        value: s.customModelId,
-        onInput: (e) => {
-          s.customModelId = e.target.value;
-        },
-      });
-      /** @type {any} */ (customInput).value = s.customModelId;
+      const customInput = /** @type {HTMLInputElement} */ (
+        el("input", {
+          className: "ai-input",
+          type: "text",
+          placeholder: `Ej: ${provider.defaultModel}`,
+          dataset: { aiInput: "customModel" },
+          value: s.customModelId,
+          onInput: (/** @type {Event} */ e) => {
+            s.customModelId = /** @type {HTMLInputElement} */ (e.target).value;
+          },
+        })
+      );
+      customInput.value = s.customModelId;
       configFields.push(
         el("label", { className: "ai-field full" }, [
           el("span", { text: "ID de modelo personalizado" }),
@@ -316,21 +328,23 @@ export function buildAiConfigDrawer({
         typeof isSyncStorageAvailable === "function" ? isSyncStorageAvailable() : true;
       const providersLabel = s.syncedVault ? cfg.formatVaultProvidersLabel(s.syncedVault) : "";
       const dateLabel = s.syncedVault ? formatVaultTimestamp(s.syncedVault.updatedAt) : "";
-      const pinInput = el("input", {
-        className: "ai-input ai-key-input",
-        type: s.showVaultPin ? "text" : "password",
-        autocomplete: "off",
-        spellcheck: "false",
-        placeholder: s.syncedVault
-          ? "Opcional: ingresa PIN para re-cifrar o cambiar PIN"
-          : `Ej: 6+ dígitos o frase corta (mín. ${AI_VAULT_MIN_PIN_LENGTH} car.)`,
-        dataset: { aiInput: "vaultPin" },
-        value: s.vaultPinDraft,
-        onInput: (e) => {
-          s.vaultPinDraft = e.target.value;
-        },
-      });
-      /** @type {any} */ (pinInput).value = s.vaultPinDraft;
+      const pinInput = /** @type {HTMLInputElement} */ (
+        el("input", {
+          className: "ai-input ai-key-input",
+          type: s.showVaultPin ? "text" : "password",
+          autocomplete: "off",
+          spellcheck: "false",
+          placeholder: s.syncedVault
+            ? "Opcional: ingresa PIN para re-cifrar o cambiar PIN"
+            : `Ej: 6+ dígitos o frase corta (mín. ${AI_VAULT_MIN_PIN_LENGTH} car.)`,
+          dataset: { aiInput: "vaultPin" },
+          value: s.vaultPinDraft,
+          onInput: (/** @type {Event} */ e) => {
+            s.vaultPinDraft = /** @type {HTMLInputElement} */ (e.target).value;
+          },
+        })
+      );
+      pinInput.value = s.vaultPinDraft;
 
       configFields.push(
         el("div", { className: "ai-vault-setup full", dataset: { aiVaultPanel: "setup" } }, [
@@ -462,20 +476,22 @@ export function buildAiConfigDrawer({
       })
     );
 
-    const promptTextarea = el("textarea", {
-      className: "ai-textarea ai-prompt-textarea",
-      dataset: { aiInput: "taskPrompt" },
-      maxlength: String(maxLen),
-      rows: "7",
-      placeholder: info.defaultInstruction,
-      value: s.promptEditorDraft,
-      onInput: (e) => {
-        s.promptEditorDraft = e.target.value;
-        s.promptEditorDirty = true;
-        charCountEl.textContent = `${s.promptEditorDraft.length}/${maxLen}`;
-      },
-    });
-    /** @type {any} */ (promptTextarea).value = s.promptEditorDraft;
+    const promptTextarea = /** @type {HTMLTextAreaElement} */ (
+      el("textarea", {
+        className: "ai-textarea ai-prompt-textarea",
+        dataset: { aiInput: "taskPrompt" },
+        maxlength: String(maxLen),
+        rows: "7",
+        placeholder: info.defaultInstruction,
+        value: s.promptEditorDraft,
+        onInput: (/** @type {Event} */ e) => {
+          s.promptEditorDraft = /** @type {HTMLTextAreaElement} */ (e.target).value;
+          s.promptEditorDirty = true;
+          charCountEl.textContent = `${s.promptEditorDraft.length}/${maxLen}`;
+        },
+      })
+    );
+    promptTextarea.value = s.promptEditorDraft;
 
     const statusBadgeText = info.isCustom
       ? s.promptEditorDirty

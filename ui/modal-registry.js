@@ -74,25 +74,34 @@ import { createReferralReportAction } from "./referral-report.js";
 import { createClinicalSnippetsStore } from "./snippet-picker.js";
 
 /**
+ * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
+ * @typedef {ReturnType<typeof import("./store.js").createStore>} SidePanelStore
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {ReturnType<typeof import("./pdf-viewer.js").createPdfViewer>} SidePanelPdfViewer
+ * @typedef {ReturnType<typeof import("./pdf-bundle.js").createPdfBundler>} SidePanelPdfBundler
+ * @typedef {ReturnType<typeof import("./patient-extras.js").createPatientExtrasManager>} SidePanelPatientExtras
+ */
+
+/**
  * @param {{
- *   dom: Record<string, any>,
- *   store: any,
- *   clinical: any,
- *   LruCache: any,
- *   pdfViewer: any,
- *   pdfBundler?: { openMerged: (opts: any) => any } | null,
- *   patientExtras: any,
- *   computeClinicianScope: (session: any) => string,
- *   callEloisaBridge: (payload: any) => Promise<any>,
+ *   dom: Record<string, HTMLElement | null>,
+ *   store: SidePanelStore,
+ *   clinical: ClinicalDomainApi,
+ *   LruCache: Window["EloisaReliability"]["LruCache"],
+ *   pdfViewer: SidePanelPdfViewer,
+ *   pdfBundler?: SidePanelPdfBundler | null,
+ *   patientExtras: SidePanelPatientExtras,
+ *   computeClinicianScope: (session: SanitizedSession | null | undefined) => string,
+ *   callEloisaBridge: typeof import("./bridge.js").callEloisaBridge,
  *   openUrlInNewTab: (url: string) => void,
  *   copyWithToast: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
  *   onSessionLost: (msg?: string) => void,
  *   onScheduleSessionCacheSync: () => void,
- *   onOpenFullHistory: (att: any) => void,
+ *   onOpenFullHistory: (att: Attention) => void,
  *   getCommandPalette: () => { close: () => void } | null,
  *   onAccountApplied?: (itemIds: string[]) => void,
- *   onPreconsultNavigate?: (att: any) => void,
+ *   onPreconsultNavigate?: (att: Attention) => void,
  * }} deps
  */
 export function createModalRegistry({
@@ -120,7 +129,7 @@ export function createModalRegistry({
   const snippetsStore = createClinicalSnippetsStore({ loadSyncedValue, saveSyncedValue });
 
   const labOrderModal = createLabOrderModal({
-    modalEl: dom.labOrderModal,
+    modalEl: /** @type {HTMLElement} */ (dom.labOrderModal),
     clinical,
     pdfViewer,
     loadLogoDataUrl: loadHhrLogoDataUrl,
@@ -138,7 +147,7 @@ export function createModalRegistry({
   });
 
   const imagingOrderModal = createImagingOrderModal({
-    modalEl: dom.imagingOrderModal,
+    modalEl: /** @type {HTMLElement} */ (dom.imagingOrderModal),
     clinical,
     pdfViewer,
     getAssetUrl: getExtensionAssetUrl,
@@ -149,7 +158,7 @@ export function createModalRegistry({
   });
 
   const documentGenerator = createDocumentGenerator({
-    dialog: dom.documentGenerator,
+    dialog: /** @type {HTMLDialogElement} */ (dom.documentGenerator),
     getContext: () => ({
       attention: store.findAttentionById(store.getDisplayedAttentionId()),
       scope: computeClinicianScope(state.session),
@@ -163,7 +172,7 @@ export function createModalRegistry({
   });
 
   const anamnesisEditorModal = createAnamnesisEditorModal({
-    modalEl: dom.anamnesisEditorModal,
+    modalEl: /** @type {HTMLElement} */ (dom.anamnesisEditorModal),
     clinical,
     callBridge: callEloisaBridge,
     snippetsStore,
@@ -182,6 +191,11 @@ export function createModalRegistry({
     showToast,
   });
 
+  /**
+   * @param {Attention} att
+   * @param {string} draftText
+   * @param {string} [draftSourceLabel]
+   */
   const sendDraftToAnamnesis = (att, draftText, draftSourceLabel) => {
     closeAllModals({ except: anamnesisEditorModal });
     anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
@@ -221,7 +235,7 @@ export function createModalRegistry({
   });
 
   const aiAssistantModal = createAiAssistantModal({
-    modalEl: dom.aiAssistantModal,
+    modalEl: /** @type {HTMLElement} */ (dom.aiAssistantModal),
     clinical,
     callBridge: callEloisaBridge,
     callAiCompletion,
@@ -264,7 +278,17 @@ export function createModalRegistry({
   });
 
   const referralReport = createReferralReportAction({
-    pdfViewer,
+    pdfViewer: {
+      openAsyncPdf: ({ title, loadingMessage, loadPdf }) =>
+        pdfViewer.openAsyncPdf({
+          title,
+          loadingMessage,
+          loadPdf: async (ctx) =>
+            /** @type {Awaited<ReturnType<Parameters<SidePanelPdfViewer["openAsyncPdf"]>[0]["loadPdf"]>>} */ (
+              await loadPdf(ctx)
+            ),
+        }),
+    },
     loadPdfLib,
     clinical,
     clinicalSources,
@@ -285,7 +309,7 @@ export function createModalRegistry({
         const extras = patientExtras.getCached(ctx);
         return {
           attentions: state.patientAttentions,
-          patientContext: ctx,
+          patientContext: /** @type {Attention | null} */ (/** @type {unknown} */ (ctx)),
           isFullHistory: true,
           rangeDays: state.patientHistoryRangeDays,
           loading: state.patientLoading,
@@ -307,7 +331,7 @@ export function createModalRegistry({
       const extras = patientExtras.getCached(target);
       return {
         attentions: matched,
-        patientContext: target,
+        patientContext: target || null,
         isFullHistory: false,
         rangeDays: state.datePresetDays,
         loading: state.myLoading,
@@ -361,7 +385,7 @@ export function createModalRegistry({
   });
 
   const exalabModal = createExalabModal({
-    modalEl: dom.exalabModal,
+    modalEl: /** @type {HTMLElement} */ (dom.exalabModal),
     requestPermission: requestExalabPermission,
     openExternalUrl: openUrlInNewTab,
     openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
@@ -520,7 +544,7 @@ export function createModalRegistry({
     preconsultModal,
   ];
 
-  /** @param {{ except?: any, includePdf?: boolean }} [opts] */
+  /** @param {{ except?: unknown, includePdf?: boolean }} [opts] */
   function closeAllModals({ except = null, includePdf = false } = {}) {
     for (const modal of clinicalModals) {
       if (modal !== except) modal.close();
@@ -534,6 +558,7 @@ export function createModalRegistry({
     return pdfViewer.isOpen() || clinicalModals.some((modal) => modal.isOpen());
   }
 
+  /** @type {Record<string, { open: (att: Attention, session?: SanitizedSession | null) => unknown, close: () => void, isOpen: () => boolean }>} */
   const CLINICAL_ACTION_MODALS = {
     lab: labOrderModal,
     imaging: imagingOrderModal,
@@ -546,6 +571,7 @@ export function createModalRegistry({
     "record-export": recordExportModal,
   };
 
+  /** @param {Attention | null | undefined} att @param {string} action */
   function handleClinicalAction(att, action) {
     if (!att) return;
     if (action === "preconsult") {
@@ -553,7 +579,9 @@ export function createModalRegistry({
       return;
     }
     if (action === "exalab" && !state.session?.loggedIn) return;
-    const target = CLINICAL_ACTION_MODALS[action];
+    const target = Object.prototype.hasOwnProperty.call(CLINICAL_ACTION_MODALS, action)
+      ? CLINICAL_ACTION_MODALS[action]
+      : null;
     if (!target) return;
     closeAllModals({ except: target });
     target.open(att, state.session);
@@ -564,7 +592,7 @@ export function createModalRegistry({
     accountModal.open();
   }
 
-  /** @param {any} att @param {{ generate?: boolean }} [opts] */
+  /** @param {Attention | null | undefined} att @param {{ generate?: boolean }} [opts] */
   function openPreconsult(att, opts = {}) {
     if (!att) return;
     closeAllModals({ except: preconsultModal });

@@ -9,16 +9,30 @@
  */
 import { el } from "./dom.js";
 
-const idle = () => ({ status: "idle", items: /** @type {any[]} */ ([]), reason: "" });
+/**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {"farmacos" | "laboratorio" | "imagenes"} ReaderId
+ * @typedef {{ id: string, label: string, hint: string }} AiContextSourceItem
+ * @typedef {{ status: string, items: unknown[], reason: string }} SourceEntryState
+ * @typedef {{ ok: true, items: unknown[] } | { ok: false, reason: string }} SourceReadResult
+ * @typedef {{ sourceTokens?: Record<string, number>, tokenEstimate?: number } | null} AiPromptBundleSummary
+ */
+
+const idle = () => ({ status: "idle", items: /** @type {unknown[]} */ ([]), reason: "" });
+/** @param {number | null | undefined} n */
 const formatTokens = (n) => `~${Number(n || 0).toLocaleString("es-CL")}`;
 
 /**
  * @param {{
- *   clinical: any,
- *   loadExtras?: (att: any) => Promise<any>,
- *   clinicalSources?: { getLabResults: (att: any, opts?: any) => Promise<any>, getImagingReports: (att: any, opts?: any) => Promise<any> } | null,
- *   loadStoredValue?: (key: string) => Promise<any>,
- *   saveStoredValue?: (key: string, value: any) => any,
+ *   clinical: ClinicalDomainApi,
+ *   loadExtras?: (att: Attention) => Promise<{ farmacosEnUso?: unknown[] } | null>,
+ *   clinicalSources?: {
+ *     getLabResults: (att: Attention, opts?: { maxOrders?: number }) => Promise<{ ok: boolean, entries?: unknown[], reason?: string } | null>,
+ *     getImagingReports: (att: Attention, opts?: { maxReports?: number }) => Promise<{ ok: boolean, entries?: unknown[], reason?: string } | null>,
+ *   } | null,
+ *   loadStoredValue?: (key: string) => Promise<unknown>,
+ *   saveStoredValue?: (key: string, value: unknown) => unknown,
  *   onChange?: (info: { userToggled: boolean }) => void,
  * }} deps
  */
@@ -34,13 +48,13 @@ export function createAiSourcePicker({
   const limits = clinical.AI_SOURCE_LIMITS;
   let selected = new Set(clinical.normalizeAiSourceSelection(undefined));
   let prefsLoaded = false;
-  /** @type {any} */
+  /** @type {Attention | null} */
   let att = null;
   let patientKey = "";
   let epoch = 0;
   /** @type {Set<Promise<void>>} */
   const inFlight = new Set();
-  /** @type {Record<string, { status: string, items: any[], reason: string }>} */
+  /** @type {Record<string, SourceEntryState>} */
   let data = { farmacos: idle(), laboratorio: idle(), imagenes: idle() };
 
   async function loadPreferences() {
@@ -54,7 +68,11 @@ export function createAiSourcePicker({
     }
   }
 
-  /** New patient → drop everything read for the previous one. */
+  /**
+   * New patient → drop everything read for the previous one.
+   * @param {Attention | null} nextAtt
+   * @param {string} key
+   */
   function setPatient(nextAtt, key) {
     att = nextAtt;
     if (key === patientKey) return;
@@ -63,6 +81,7 @@ export function createAiSourcePicker({
     data = { farmacos: idle(), laboratorio: idle(), imagenes: idle() };
   }
 
+  /** @type {Record<ReaderId, (target: Attention) => Promise<SourceReadResult>>} */
   const READERS = {
     farmacos: async (target) => {
       const extras = await loadExtras(target);
@@ -98,12 +117,15 @@ export function createAiSourcePicker({
     if (!att) return;
     const target = att;
     const callEpoch = epoch;
-    const pending = Object.keys(READERS).filter((id) => selected.has(id) && data[id].status === "idle");
+    const pending = /** @type {ReaderId[]} */ (Object.keys(READERS)).filter(
+      (id) => selected.has(id) && data[id].status === "idle"
+    );
     if (!pending.length) return;
     for (const id of pending) data[id] = { ...idle(), status: "loading" };
     onChange({ userToggled: false });
     await Promise.all(
       pending.map(async (id) => {
+        /** @type {SourceReadResult} */
         let result;
         try {
           result = await READERS[id](target);
@@ -119,6 +141,7 @@ export function createAiSourcePicker({
     );
   }
 
+  /** @param {string} id @param {boolean} on */
   function toggle(id, on) {
     if (on) selected.add(id);
     else selected.delete(id);
@@ -131,6 +154,7 @@ export function createAiSourcePicker({
     if (on) ensureLoaded();
   }
 
+  /** @param {ReaderId} id */
   const ready = (id) => (selected.has(id) && data[id].status === "ready" ? data[id].items : null);
 
   /** Options for `clinical.buildAiPromptBundle` reflecting the ticked, readable sources. */
@@ -145,6 +169,7 @@ export function createAiSourcePicker({
     return Object.keys(READERS).some((id) => selected.has(id) && data[id].status === "loading");
   }
 
+  /** @param {AiContextSourceItem} source @param {number} tokens */
   function describe(source, tokens) {
     if (!selected.has(source.id)) return { meta: "", state: "off", note: "" };
     const entry = data[source.id];
@@ -159,13 +184,13 @@ export function createAiSourcePicker({
 
   /**
    * The "Fuentes" row: checkboxes with per-source tokens and the total of the prompt.
-   * @param {any} bundle result of `buildAiPromptBundle` (may be null while loading)
+   * @param {AiPromptBundleSummary} bundle result of `buildAiPromptBundle` (may be null while loading)
    */
   function buildRow(bundle) {
     const perSource = bundle?.sourceTokens || {};
     /** @type {string[]} */
     const notes = [];
-    const chips = sources.map((source) => {
+    const chips = sources.map((/** @type {AiContextSourceItem} */ source) => {
       const { meta, state, note } = describe(source, Number(perSource[source.id] || 0));
       if (note) notes.push(note);
       return el(
@@ -179,7 +204,8 @@ export function createAiSourcePicker({
             type: "checkbox",
             checked: selected.has(source.id),
             dataset: { aiSource: source.id },
-            onChange: (event) => toggle(source.id, Boolean(event.target.checked)),
+            onChange: (/** @type {Event} */ event) =>
+              toggle(source.id, Boolean(/** @type {HTMLInputElement} */ (event.target).checked)),
           }),
           el("span", { className: "ai-source-name", text: source.label }),
           meta && el("span", { className: "ai-source-meta", text: meta }),

@@ -23,6 +23,18 @@ const CHECK_DOC_ID = "key-check";
 const CHECK_PLAINTEXT = "eloisa-ap-account-key-check";
 const KEY_STORE = "keys";
 
+/**
+ * @typedef {{
+ *   v: 1,
+ *   kdf: "PBKDF2-SHA256",
+ *   alg: "AES-GCM",
+ *   iter: number,
+ *   salt: string,
+ *   check: string,
+ * }} AccountMeta
+ */
+
+/** @param {unknown} text */
 const utf8 = (text) => new TextEncoder().encode(String(text));
 
 /** @param {Uint8Array} bytes */
@@ -48,21 +60,30 @@ export function base64ToBytes(text) {
   }
 }
 
-/** Deterministic JSON (sorted keys) so equal values always hash and compare equal. */
+/**
+ * Deterministic JSON (sorted keys) so equal values always hash and compare equal.
+ * @param {unknown} value
+ * @returns {string}
+ */
 export function canonicalJson(value) {
   if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item ?? null)).join(",")}]`;
   if (value && typeof value === "object") {
+    const record = /** @type {Record<string, unknown>} */ (value);
     const parts = [];
-    for (const key of Object.keys(value).sort()) {
-      if (value[key] === undefined) continue;
-      parts.push(`${JSON.stringify(key)}:${canonicalJson(value[key])}`);
+    for (const key of Object.keys(record).sort()) {
+      if (record[key] === undefined) continue;
+      parts.push(`${JSON.stringify(key)}:${canonicalJson(record[key])}`);
     }
     return `{${parts.join(",")}}`;
   }
   return JSON.stringify(value ?? null);
 }
 
-/** SHA-256 (hex) of the canonical JSON of a value. */
+/**
+ * SHA-256 (hex) of the canonical JSON of a value.
+ * @param {unknown} value
+ * @param {Crypto} [cryptoObj]
+ */
 export async function hashValue(value, cryptoObj = globalThis.crypto) {
   const digest = await cryptoObj.subtle.digest("SHA-256", utf8(canonicalJson(value)));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -121,7 +142,8 @@ export async function deriveAccountKey(
 
 /**
  * Encrypts a JSON value into the opaque string stored in Firestore.
- * @param {CryptoKey} key @param {string} uid @param {string} docId @param {any} value
+ * @param {CryptoKey} key @param {string} uid @param {string} docId @param {unknown} value
+ * @param {Crypto} [cryptoObj]
  */
 export async function sealJson(key, uid, docId, value, cryptoObj = globalThis.crypto) {
   const iv = new Uint8Array(12);
@@ -142,17 +164,18 @@ export async function sealJson(key, uid, docId, value, cryptoObj = globalThis.cr
  * Decrypts and authenticates a sealed payload. Throws when the key, the user, the
  * document id or the ciphertext do not match.
  * @param {CryptoKey} key @param {string} uid @param {string} docId @param {string} payload
+ * @param {Crypto} [cryptoObj]
  */
 export async function openJson(key, uid, docId, payload, cryptoObj = globalThis.crypto) {
-  /** @type {any} */
+  /** @type {{ v?: unknown, iv?: unknown, ct?: unknown } | null} */
   let envelope = null;
   try {
     envelope = JSON.parse(payload);
   } catch {
     envelope = null;
   }
-  const iv = base64ToBytes(envelope?.iv);
-  const ct = base64ToBytes(envelope?.ct);
+  const iv = typeof envelope?.iv === "string" ? base64ToBytes(envelope.iv) : null;
+  const ct = typeof envelope?.ct === "string" ? base64ToBytes(envelope.ct) : null;
   if (envelope?.v !== 1 || !iv || iv.length !== 12 || !ct || ct.length < 17) {
     throw new Error("Documento cifrado inválido.");
   }
@@ -184,20 +207,31 @@ export async function buildAccountMeta(derived, uid, cryptoObj = globalThis.cryp
   };
 }
 
-/** @param {any} meta */
+/**
+ * @param {unknown} meta
+ * @returns {meta is AccountMeta}
+ */
 export function isAccountMeta(meta) {
+  const m = /** @type {Record<string, unknown> | null | undefined} */ (meta);
   return Boolean(
-    meta &&
-      meta.v === 1 &&
-      meta.kdf === "PBKDF2-SHA256" &&
-      meta.alg === "AES-GCM" &&
-      Number.isInteger(meta.iter) &&
-      typeof meta.salt === "string" &&
-      typeof meta.check === "string"
+    m &&
+      typeof m === "object" &&
+      m.v === 1 &&
+      m.kdf === "PBKDF2-SHA256" &&
+      m.alg === "AES-GCM" &&
+      Number.isInteger(m.iter) &&
+      typeof m.salt === "string" &&
+      typeof m.check === "string"
   );
 }
 
-/** True when `key` is the account key described by `meta` (i.e. the passphrase is right). */
+/**
+ * True when `key` is the account key described by `meta` (i.e. the passphrase is right).
+ * @param {CryptoKey} key
+ * @param {string} uid
+ * @param {unknown} meta
+ * @param {Crypto} [cryptoObj]
+ */
 export async function verifyAccountKey(key, uid, meta, cryptoObj = globalThis.crypto) {
   if (!isAccountMeta(meta)) return false;
   try {

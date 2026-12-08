@@ -42,6 +42,35 @@
     afterClickMs: 180,
   });
 
+  /**
+   * @typedef {{
+   *   normalizeText: (str: unknown) => string,
+   *   makeEl: (doc: Document, tag: string, attrs?: Record<string, unknown>, children?: unknown) => HTMLElement,
+   *   sleep: (ms: number) => Promise<void>,
+   *   waitFor: <T>(predicate: () => T, timeoutMs: number, pollMs?: number) => Promise<T | null>,
+   *   dispatchSafeEvent: (target: EventTarget | null, type: string, CtorName?: string, init?: Record<string, unknown>, win?: Window | null) => void,
+   *   setReactValue: (el: Element | null, rawVal: unknown, win?: Window | null) => void,
+   *   isVisibleElement: (el: Element | null) => boolean,
+   *   readLocalPrefs: (storage: Storage | null, key: string, fallback: unknown) => unknown,
+   *   writeLocalPrefs: (storage: Storage | null, key: string, value: unknown) => boolean,
+   *   writeSyncedPrefs?: (storage: Storage | null, key: string, value: unknown, opts?: { chromeApi?: unknown }) => unknown,
+   *   hydrateSyncedPrefs?: (storage: Storage | null, key: string, onChange: (val: unknown) => void, opts?: { chromeApi?: unknown }) => () => void,
+   *   registerDomSync?: (doc: Document, win: Window | null, callback: () => void, opts?: { debounceMs?: number }) => () => void,
+   * }} ClinicalAccDomHelper
+   *
+   * @typedef {{ drawer: Element, daysInput: HTMLInputElement, motivoEl: HTMLTextAreaElement, instrSelect: HTMLSelectElement | null }} OaDrawerCtx
+   * @typedef {{ drawer: Element, actInput: HTMLTextAreaElement, qtyInput: HTMLInputElement | null }} ActivityDrawerCtx
+   * @typedef {(typeof OA_TIME_PRESETS)[number]} OaTimePreset
+   *
+   * @param {{
+   *   domHelper: ClinicalAccDomHelper,
+   *   doc?: Document | null,
+   *   win?: Window | null,
+   *   storage?: Storage | null,
+   *   chromeApi?: unknown,
+   *   timing?: Partial<typeof DEFAULT_TIMING>,
+   * }} deps
+   */
   function createClinicalAcceleratorsController({
     domHelper,
     doc = typeof document !== "undefined" ? document : null,
@@ -89,6 +118,7 @@
       };
     }
 
+    /** @param {HTMLSelectElement | null} instrSelect */
     function autoSelectClinicianInstrument(instrSelect) {
       if (!instrSelect || String(instrSelect.value || "").trim()) return;
       const options = Array.from(instrSelect.querySelectorAll("option"))
@@ -107,6 +137,7 @@
       }
     }
 
+    /** @param {OaDrawerCtx | null} oaCtx @param {OaTimePreset | null} preset */
     function applyOaTimePreset(oaCtx, preset) {
       if (!oaCtx || !preset) return;
       autoSelectClinicianInstrument(oaCtx.instrSelect);
@@ -144,7 +175,7 @@
           type: "button",
           dataset: { eapOaTime: preset.id },
           text: preset.label,
-          onClick: (e) => {
+          onClick: (/** @type {MouseEvent} */ e) => {
             e.preventDefault();
             e.stopPropagation();
             const live = findOpenOaDrawer() || oaCtx;
@@ -159,7 +190,7 @@
           type: "button",
           dataset: { eapOaMotivo: label },
           text: label,
-          onClick: (e) => {
+          onClick: (/** @type {MouseEvent} */ e) => {
             e.preventDefault();
             e.stopPropagation();
             const live = findOpenOaDrawer() || oaCtx;
@@ -222,7 +253,9 @@
       return [...DEFAULT_FAV_ACTIVITIES];
     }
 
+    /** @param {string[]} list */
     function saveFavoriteActivities(list) {
+      /** @type {string[]} */
       const clean = [];
       for (const item of list) {
         const s = String(item || "").trim();
@@ -247,6 +280,7 @@
       if (bar) renderActivityFavsBar(bar, actCtx);
     }
 
+    /** @param {ActivityDrawerCtx | null} actCtx @param {string} favName @param {HTMLElement | null} statusEl */
     async function selectFavoriteActivity(actCtx, favName, statusEl) {
       if (!actCtx || !favName) return false;
       if (statusEl) {
@@ -293,6 +327,7 @@
       return true;
     }
 
+    /** @param {Element | null} box @param {ActivityDrawerCtx} actCtx */
     function renderActivityFavsBar(box, actCtx) {
       if (!box || !doc) return;
       const favs = loadFavoriteActivities();
@@ -309,7 +344,7 @@
             dataset: { eapActFav: name },
             title: `Buscar y seleccionar «${name}»`,
             text: `★ ${name}`,
-            onClick: (e) => {
+            onClick: (/** @type {MouseEvent} */ e) => {
               e.preventDefault();
               e.stopPropagation();
               const live = findOpenActivityDrawer() || actCtx;
@@ -322,7 +357,7 @@
             dataset: { eapActDel: name },
             title: `Quitar «${name}» de favoritos`,
             text: "×",
-            onClick: (e) => {
+            onClick: (/** @type {MouseEvent} */ e) => {
               e.preventDefault();
               e.stopPropagation();
               const next = loadFavoriteActivities().filter(
@@ -341,7 +376,7 @@
         dataset: { eapActAddFav: "1" },
         title: "Guardar el texto actual del buscador como actividad favorita",
         text: "+ Guardar actual",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           e.preventDefault();
           e.stopPropagation();
           const live = findOpenActivityDrawer() || actCtx;

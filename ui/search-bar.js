@@ -9,9 +9,16 @@
 
 /**
  * @param {{
- *   dom: Record<string, any>,
- *   store: { state: any },
- *   clinical: any,
+ *   dom: {
+ *     searchInput: HTMLInputElement,
+ *     btnClearSearch: HTMLElement,
+ *     rutLookupBar?: HTMLElement | null,
+ *     btnLookupByRut: HTMLButtonElement,
+ *     rutLookupLabel: HTMLElement,
+ *     rutLookupHint?: HTMLElement | null,
+ *   },
+ *   store: { state: ReturnType<typeof import("./store.js").createStore>["state"] },
+ *   clinical: typeof import("../lib/clinical/index.js"),
  *   lookupPatient: (rawQuery: string) => Promise<{ ok?: boolean } | null | undefined>,
  *   onPatientFound?: () => void,
  * }} deps
@@ -64,7 +71,10 @@ export function createSearchBar({ dom, store, clinical: C, lookupPatient, onPati
     }
   }
 
-  /** Progress and errors of a running lookup (reported by the data loader). */
+  /**
+   * Progress and errors of a running lookup (reported by the data loader).
+   * @param {{ loading: boolean, error?: string }} status
+   */
   function setLookupStatus({ loading, error = "" }) {
     lookupLoading = Boolean(loading);
     syncLookup();

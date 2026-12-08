@@ -210,6 +210,19 @@ html, body {
 }
 `;
 
+/**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {Node | string | false | null | undefined} PrintChild
+ */
+
+/**
+ * @param {Document} doc
+ * @param {string} tag
+ * @param {string} [className]
+ * @param {string | number | null} [text]
+ * @param {PrintChild[]} [children]
+ */
 function node(doc, tag, className, text, children) {
   const el = doc.createElement(tag);
   if (className) el.className = className;
@@ -223,6 +236,7 @@ function node(doc, tag, className, text, children) {
   return el;
 }
 
+/** @param {Document} doc @param {string} label @param {PrintChild[]} contentNodes */
 function buildSectionBlock(doc, label, contentNodes) {
   const block = node(doc, "div", "sec", null, [
     node(doc, "div", "sec-label", label),
@@ -244,8 +258,8 @@ export const PRINT_SECTION_LABELS = Object.freeze({
 
 /**
  * @param {Document} doc
- * @param {any} att
- * @param {any} clinical
+ * @param {Attention} att
+ * @param {ClinicalDomainApi} clinical
  * @param {string[] | null} [onlySections] printable labels to keep; `null` keeps all
  */
 function buildEncounterCard(doc, att, clinical, onlySections = null) {
@@ -397,7 +411,7 @@ function buildEncounterCard(doc, att, clinical, onlySections = null) {
   }
 
   const shown = onlySections
-    ? sections.filter((block) => onlySections.includes(block.getAttribute("data-sec")))
+    ? sections.filter((block) => onlySections.includes(block.getAttribute("data-sec") || ""))
     : sections;
   if (!shown.length) {
     shown.push(node(doc, "div", "enc-provider", "Sin texto clínico adicional registrado."));
@@ -417,8 +431,8 @@ function buildEncounterCard(doc, att, clinical, onlySections = null) {
  *   title: string,
  *   subtitle?: string,
  *   patient: { patientName?: string, rutFormatted?: string, ageText?: string, sexLabel?: string },
- *   attentions: any[],
- *   clinical: any,
+ *   attentions: Attention[],
+ *   clinical: ClinicalDomainApi,
  *   nodeName?: string,
  *   doctorName?: string,
  *   generatedAt?: string,
@@ -563,6 +577,7 @@ export function populatePrintableClinicalDocument({
 /**
  * Generates a serialized HTML string for a standalone printable clinical report
  * using browser DOM + XMLSerializer (strictly zero innerHTML/outerHTML).
+ * @param {Omit<Parameters<typeof populatePrintableClinicalDocument>[0], "doc">} opts
  */
 export function buildPrintableHtmlString(opts) {
   const htmlDoc = document.implementation.createHTMLDocument(opts.title || "Ficha Clínica");
@@ -576,6 +591,14 @@ export function buildPrintableHtmlString(opts) {
  * - "current": Eloísa's official ImpresionAtencion PDF
  * - "medical": All medical encounters of the patient (formatted A4 clinical report)
  * - "full": Complete clinical record of the patient (formatted A4 clinical report)
+ * @param {{
+ *   store: ReturnType<typeof import("./store.js").createStore>,
+ *   pdfViewer: ReturnType<typeof import("./pdf-viewer.js").createPdfViewer>,
+ *   callBridge: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
+ *   clinical: ClinicalDomainApi,
+ *   onSessionLost: (msg?: string) => void,
+ *   buildHtml?: typeof buildPrintableHtmlString,
+ * }} deps
  */
 export function createPrintController({
   store,
@@ -586,6 +609,7 @@ export function createPrintController({
   buildHtml = buildPrintableHtmlString,
 }) {
 
+  /** @param {Attention | null | undefined} att @param {string} mode */
   function handlePrintOption(att, mode) {
     if (!att) return;
     const { state } = store;
@@ -631,7 +655,7 @@ export function createPrintController({
           onSessionLost,
         });
         if (!history.ok) return { ok: false, error: history.error };
-        const allNormalized = history.attentions;
+        const allNormalized = history.attentions || [];
 
         const selected = isMedicalOnly
           ? allNormalized.filter((a) => clinical.isMedicalAttention(a))
@@ -678,7 +702,7 @@ export function createPrintController({
   /**
    * Prints one reader section (Recetas, Indicaciones, Exámenes) of a single encounter
    * as a formatted A4 sheet, without the rest of the clinical text.
-   * @param {any} att
+   * @param {Attention | null | undefined} att
    * @param {keyof typeof PRINT_SECTION_LABELS} kind
    */
   function printSection(att, kind) {

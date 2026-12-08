@@ -15,18 +15,37 @@ import { describeSyslabOrder } from "./syslab-pdf-menu.js";
 const DEFAULT_PERIOD = "1y";
 
 /**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {import("../lib/clinical/types.js").SanitizedSession} SanitizedSession
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {ReturnType<typeof import("./clinical-sources.js").createClinicalSources>} ClinicalSourcesApi
+ * @typedef {{ id: string, label: string, hint?: string, docKind?: string, external?: string }} RecordExportSourceDef
+ * @typedef {{ id: string, label: string, days: number }} RecordExportPeriodDef
+ * @typedef {{ ok: boolean, reason?: string }} SourceAccessStatus
+ */
+
+/**
  * Bundle items + cover for the selected sources. Exported for tests: every
  * collaborator is injected, so it runs without a DOM.
  * @param {{
- *   att: any,
+ *   att: Attention,
  *   selection: string[],
  *   period: { label: string, sinceTs: number },
- *   clinical: any,
- *   loadHistory: () => Promise<any>,
- *   fetchDocBytes: (doc: any) => Promise<Uint8Array>,
- *   loadExtras: (att: any) => Promise<any>,
- *   clinicalSources: any,
- *   session?: any,
+ *   clinical: ClinicalDomainApi,
+ *   loadHistory: () => Promise<{ ok?: boolean, error?: string, attentions?: Attention[] } | null>,
+ *   fetchDocBytes: (doc: Record<string, unknown>) => Promise<Uint8Array>,
+ *   loadExtras: (att: Attention) => Promise<{ attachments?: Array<{ fechaTs?: number, fechaShort?: string, [key: string]: unknown }> } | null>,
+ *   clinicalSources: Pick<
+ *     ClinicalSourcesApi,
+ *     | "listLabOrders"
+ *     | "filterLabOrdersSince"
+ *     | "fetchLabOrderPdf"
+ *     | "listImagingReports"
+ *     | "filterImagingReportsSince"
+ *     | "fetchImagingReportPdf"
+ *     | "fetchExalabFolioPdf"
+ *   > & { listExalabFolios?: ClinicalSourcesApi["listExalabFolios"] },
+ *   session?: SanitizedSession | null,
  *   setProgress?: (text: string) => void,
  * }} opts
  */
@@ -43,9 +62,12 @@ export async function collectRecordExport({
   setProgress = () => {},
 }) {
   const limits = clinical.RECORD_EXPORT_LIMITS;
+  /** @param {string} id */
   const has = (id) => selection.includes(id);
-  const sourceLabel = (id) => clinical.RECORD_EXPORT_SOURCES.find((s) => s.id === id)?.label || id;
-  /** @type {any[]} */
+  /** @param {string} id */
+  const sourceLabel = (id) =>
+    clinical.RECORD_EXPORT_SOURCES.find((/** @type {RecordExportSourceDef} */ s) => s.id === id)?.label || id;
+  /** @type {Array<Record<string, unknown>>} */
   const items = [];
   /** @type {string[]} */
   const notes = [];
@@ -57,7 +79,7 @@ export async function collectRecordExport({
   if (!history || !history.ok) {
     throw new Error((history && history.error) || "No se pudo obtener la ficha clínica desde Eloísa.");
   }
-  const attentions = clinical.selectRecordAttentions(history.attentions, period.sinceTs);
+  const attentions = clinical.selectRecordAttentions(history.attentions || [], period.sinceTs);
 
   if (has("evoluciones")) {
     const parts = clinical.buildEncounterTextParts(attentions, { group: sourceLabel("evoluciones") });
@@ -83,7 +105,7 @@ export async function collectRecordExport({
     if (!listed || !listed.ok) {
       notes.push(`Laboratorio no incluido: ${(listed && listed.reason) || "SYSLAB no disponible"}.`);
     } else {
-      const orders = clinicalSources.filterLabOrdersSince(listed.orders, period.sinceTs);
+      const orders = clinicalSources.filterLabOrdersSince(listed.orders || [], period.sinceTs);
       const kept = orders.slice(0, limits.laboratorio);
       if (kept.length) included.push("laboratorio");
       for (const order of kept) {
@@ -128,7 +150,7 @@ export async function collectRecordExport({
       notes.push(`Informes de imágenes no incluidos: ${(listed && listed.reason) || "MMRAD no disponible"}.`);
     } else {
       const reports = clinicalSources
-        .filterImagingReportsSince(listed.reports, period.sinceTs)
+        .filterImagingReportsSince(listed.reports || [], period.sinceTs)
         .filter((report) => report.pdfUrl);
       const kept = reports.slice(0, limits.imagenes);
       if (kept.length) included.push("imagenes");
@@ -148,7 +170,8 @@ export async function collectRecordExport({
     setProgress("Consultando archivos adjuntos…");
     const extras = await loadExtras(att).catch(() => null);
     const attachments = (extras?.attachments || []).filter(
-      (doc) => !(period.sinceTs > 0) || !(doc.fechaTs > 0) || doc.fechaTs >= period.sinceTs
+      (/** @type {{ fechaTs?: number }} */ doc) =>
+        !(period.sinceTs > 0) || !((doc.fechaTs || 0) > 0) || (doc.fechaTs || 0) >= period.sinceTs
     );
     const docs = toAttachmentViewerDocs(att, attachments);
     const kept = docs.slice(0, limits.adjuntos);
@@ -185,13 +208,17 @@ export async function collectRecordExport({
 /**
  * @param {{
  *   modalEl: HTMLElement | null,
- *   clinical: any,
- *   store: any,
- *   callBridge: (payload: any) => Promise<any>,
- *   pdfViewer: { fetchDocBytes: (doc: any) => Promise<Uint8Array> },
- *   pdfBundler: { openMerged: (opts: any) => any } | null,
- *   patientExtras: { load: (att: any) => Promise<any> },
- *   clinicalSources: any,
+ *   clinical: ClinicalDomainApi,
+ *   store: ReturnType<typeof import("./store.js").createStore>,
+ *   callBridge: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
+ *   pdfViewer: { fetchDocBytes: (doc: Record<string, unknown>) => Promise<Uint8Array> },
+ *   pdfBundler: { openMerged: (opts: Record<string, unknown>) => unknown } | null,
+ *   patientExtras: { load: (att: Attention) => Promise<{ attachments?: Array<{ fechaTs?: number, fechaShort?: string, [key: string]: unknown }> } | null> },
+ *   clinicalSources: Parameters<typeof collectRecordExport>[0]["clinicalSources"] & {
+ *     checkLabAccess: () => Promise<SourceAccessStatus>,
+ *     checkExalabAccess?: () => Promise<SourceAccessStatus>,
+ *     checkImagingAccess: () => Promise<SourceAccessStatus>,
+ *   },
  *   onSessionLost?: (msg?: string) => void,
  * }} deps
  */
@@ -208,15 +235,17 @@ export function createRecordExportModal({
 }) {
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
-  /** @type {any} */
+  /** @type {Attention | null} */
   let currentAtt = null;
-  /** @type {any} */
+  /** @type {SanitizedSession | null} */
   let currentSession = null;
   let openToken = 0;
   // The choice survives while the panel stays open, so repeating an export is one click.
   let periodId = DEFAULT_PERIOD;
-  const selection = new Set(clinical.RECORD_EXPORT_SOURCES.map((source) => source.id));
-  /** @type {Record<string, { ok: boolean, reason?: string } | null>} */
+  const selection = new Set(
+    clinical.RECORD_EXPORT_SOURCES.map((/** @type {RecordExportSourceDef} */ source) => source.id)
+  );
+  /** @type {Record<string, SourceAccessStatus | null>} */
   let availability = { syslab: null, exalab: null, mmrad: null };
 
   function isOpen() {
@@ -236,6 +265,7 @@ export function createRecordExportModal({
     if (wasOpen) focusRestorer.restore();
   }
 
+  /** @param {RecordExportSourceDef} source */
   function sourceState(source) {
     if (!source.external) return { enabled: true, hint: source.hint || "" };
     const status = availability[source.external];
@@ -246,8 +276,8 @@ export function createRecordExportModal({
 
   function activeSelection() {
     return clinical.RECORD_EXPORT_SOURCES.filter(
-      (source) => selection.has(source.id) && sourceState(source).enabled
-    ).map((source) => source.id);
+      (/** @type {RecordExportSourceDef} */ source) => selection.has(source.id) && sourceState(source).enabled
+    ).map((/** @type {RecordExportSourceDef} */ source) => source.id);
   }
 
   function render() {
@@ -273,7 +303,7 @@ export function createRecordExportModal({
     const periods = el(
       "div",
       { className: "record-export-periods", role: "group", "aria-label": "Período" },
-      clinical.RECORD_EXPORT_PERIODS.map((period) =>
+      clinical.RECORD_EXPORT_PERIODS.map((/** @type {RecordExportPeriodDef} */ period) =>
         el("button", {
           className: "chip-btn",
           type: "button",
@@ -288,7 +318,7 @@ export function createRecordExportModal({
       )
     );
 
-    const options = clinical.RECORD_EXPORT_SOURCES.map((source) => {
+    const options = clinical.RECORD_EXPORT_SOURCES.map((/** @type {RecordExportSourceDef} */ source) => {
       const { enabled, hint } = sourceState(source);
       return el(
         "label",
@@ -299,8 +329,8 @@ export function createRecordExportModal({
             checked: enabled && selection.has(source.id),
             disabled: !enabled,
             dataset: { recordSource: source.id },
-            onChange: (event) => {
-              if (event.target.checked) selection.add(source.id);
+            onChange: (/** @type {Event} */ event) => {
+              if (/** @type {HTMLInputElement} */ (event.target).checked) selection.add(source.id);
               else selection.delete(source.id);
               render();
             },
@@ -348,7 +378,13 @@ export function createRecordExportModal({
     modalEl.replaceChildren(bar, body);
   }
 
+  /** @param {number} token */
   async function probeExternalSources(token) {
+    /**
+     * @param {string} key
+     * @param {() => Promise<SourceAccessStatus | null | undefined> | SourceAccessStatus | null | undefined} check
+     * @param {string} fallback
+     */
     const settle = (key, check, fallback) =>
       Promise.resolve()
         .then(check)
@@ -366,6 +402,7 @@ export function createRecordExportModal({
     ]);
   }
 
+  /** @param {Attention | null | undefined} att @param {SanitizedSession | null} [session] */
   function open(att, session = null) {
     if (!modalEl || !att) return;
     focusRestorer.capture();
@@ -394,7 +431,7 @@ export function createRecordExportModal({
       pageNumbers: true,
       footerLabel: ["Ficha clínica", att.patientName, att.rutFormatted].filter(Boolean).join(" · "),
       emptyMessage: "No se encontraron atenciones ni documentos en el período elegido.",
-      items: ({ setProgress }) =>
+      items: (/** @type {{ setProgress?: (text: string) => void }} */ { setProgress }) =>
         collectRecordExport({
           att,
           selection: chosen,

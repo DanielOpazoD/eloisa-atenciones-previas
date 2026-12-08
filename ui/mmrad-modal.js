@@ -19,6 +19,28 @@ export { getMmradModalityGroup, shouldShowMmradEstado };
 
 const { ERROR_CODES } = Contracts;
 
+/**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {import("../lib/clinical/types.js").SanitizedSession} SanitizedSession
+ * @typedef {"ALL" | "CT" | "CR" | "US" | "OTHER"} MmradModalityTab
+ * @typedef {{
+ *   key: string,
+ *   label?: string,
+ *   informe_html_url?: string,
+ *   pdf_url?: string,
+ *   preloadedReport?: Record<string, unknown> | null,
+ * }} MmradReportItem
+ * @typedef {{
+ *   nombre_examen?: string,
+ *   fecha_examen?: string,
+ *   modalidad?: string,
+ *   estado?: string,
+ *   reports?: MmradReportItem[],
+ *   [key: string]: unknown,
+ * }} MmradExam
+ */
+
+/** @param {string} raw */
 function sanitizeFileName(raw) {
   return sanitizeDownloadFileName(raw, "informe_mmrad");
 }
@@ -26,16 +48,16 @@ function sanitizeFileName(raw) {
 /**
  * @param {{
  *   modalEl: HTMLElement | null,
- *   LruCache: any,
- *   clinical: any,
+ *   LruCache: new (maxEntries?: number) => { has: (key: string) => boolean, get: (key: string) => unknown, set: (key: string, value: unknown) => void, clear: () => void },
+ *   clinical: typeof import("../lib/clinical/index.js"),
  *   hasPermission: () => Promise<boolean>,
  *   requestPermission: () => Promise<boolean>,
- *   searchExams: (payload: any) => Promise<any>,
- *   fetchReport: (payload: any) => Promise<any>,
- *   fetchPdf: (payload: any) => Promise<any>,
+ *   searchExams: (payload: { rut: string, patientName: string, includeAltDv?: boolean }) => Promise<{ ok?: boolean, code?: string, error?: string, examenes?: MmradExam[], check_digit_search?: string } | null>,
+ *   fetchReport: (payload: { reportUrl: string }) => Promise<{ ok?: boolean, code?: string, error?: string, report?: Record<string, unknown> } | null>,
+ *   fetchPdf: (payload: { pdfUrl: string, fileName: string }) => Promise<{ ok?: boolean, code?: string, error?: string, base64?: string, fileName?: string } | null>,
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
  *   openExternalUrl: (url: string) => void,
- *   onSendToAnamnesisEditor?: ((att: any, draftText: string, draftSourceLabel?: string) => void) | null,
+ *   onSendToAnamnesisEditor?: ((att: Attention | null, draftText: string, draftSourceLabel?: string) => void) | null,
  *   onCopy: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
  * }} deps
@@ -61,9 +83,9 @@ export function createMmradModal({
 
   let openFlag = false;
   let requestSeq = 0;
-  /** @type {any} */
+  /** @type {Attention | null} */
   let currentAtt = null;
-  /** @type {any} */
+  /** @type {SanitizedSession | null} */
   let currentSession = null;
   let currentRut = "";
   let currentPatientName = "";
@@ -75,9 +97,9 @@ export function createMmradModal({
   let needsLogin = false;
   let errorMsg = "";
   let filterText = "";
-  /** @type {"ALL" | "CT" | "CR" | "US" | "OTHER"} */
+  /** @type {MmradModalityTab} */
   let activeModalityTab = "ALL";
-  /** @type {any[]} */
+  /** @type {MmradExam[]} */
   let exams = [];
   /** @type {Set<string>} */
   let expandedReportKeys = new Set();
@@ -140,10 +162,12 @@ export function createMmradModal({
     const token = ++requestSeq;
     const cacheKey = `${currentRut}`;
     if (!forceRefresh && !includeAltDv && examCache.has(cacheKey)) {
-      const cached = examCache.get(cacheKey);
-      exams = cached.exams || [];
-      altDvSearched = Boolean(cached.altDvSearched);
-      altDvPartial = Boolean(cached.altDvPartial);
+      const cached = /** @type {{ exams?: MmradExam[], altDvSearched?: boolean, altDvPartial?: boolean } | undefined} */ (
+        examCache.get(cacheKey)
+      );
+      exams = cached?.exams || [];
+      altDvSearched = Boolean(cached?.altDvSearched);
+      altDvPartial = Boolean(cached?.altDvPartial);
       needsPermission = false;
       needsLogin = false;
       errorMsg = "";
@@ -220,6 +244,7 @@ export function createMmradModal({
     await runSearch({ forceRefresh: true });
   }
 
+  /** @param {MmradExam} exam @param {MmradReportItem} reportItem */
   async function handleToggleReport(exam, reportItem) {
     const k = reportItem.key;
     if (expandedReportKeys.has(k)) {
@@ -261,6 +286,7 @@ export function createMmradModal({
     }
   }
 
+  /** @param {MmradExam} exam @param {MmradReportItem} reportItem */
   async function handleOpenPdf(exam, reportItem) {
     if (!reportItem?.pdf_url) return;
     const k = reportItem.key;
@@ -329,17 +355,20 @@ export function createMmradModal({
     onRetry: () => runSearch({ forceRefresh: true }),
     onSearchAltDv: () => runSearch({ forceRefresh: true, includeAltDv: true }),
     onGrantPermission: () => handleGrantPermission(),
-    onOpenExternalUrl: (url) => openExternalUrl(url),
-    onToggleReport: (exam, rep) => handleToggleReport(exam, rep),
-    onOpenPdf: (exam, rep) => handleOpenPdf(exam, rep),
-    onCopy: (text, msg) => onCopy(text, msg),
-    onSendToAnamnesis: (text) => onSendToAnamnesisEditor?.(currentAtt, text, "Informe MMRAD"),
-    onTabChange: (tabId) => {
+    onOpenExternalUrl: (/** @type {string} */ url) => openExternalUrl(url),
+    onToggleReport: (/** @type {MmradExam} */ exam, /** @type {MmradReportItem} */ rep) =>
+      handleToggleReport(exam, rep),
+    onOpenPdf: (/** @type {MmradExam} */ exam, /** @type {MmradReportItem} */ rep) =>
+      handleOpenPdf(exam, rep),
+    onCopy: (/** @type {string} */ text, /** @type {string} */ msg) => onCopy(text, msg),
+    onSendToAnamnesis: (/** @type {string} */ text) =>
+      onSendToAnamnesisEditor?.(currentAtt, text, "Informe MMRAD"),
+    onTabChange: (/** @type {MmradModalityTab} */ tabId) => {
       if (activeModalityTab === tabId) return;
       activeModalityTab = tabId;
       render();
     },
-    onFilterChange: (val) => {
+    onFilterChange: (/** @type {string} */ val) => {
       filterText = val;
       render();
     },
@@ -351,10 +380,10 @@ export function createMmradModal({
     const prevScrollTop =
       prevBody && typeof prevBody.scrollTop === "number" ? prevBody.scrollTop : 0;
     const activeEl =
-      typeof document !== "undefined" ? /** @type {any} */ (document.activeElement) : null;
+      typeof document !== "undefined" ? /** @type {HTMLInputElement | null} */ (document.activeElement) : null;
     const filterWasFocused = Boolean(activeEl?.dataset?.mmradInput === "filter");
-    const filterSelStart = filterWasFocused ? activeEl.selectionStart : null;
-    const filterSelEnd = filterWasFocused ? activeEl.selectionEnd : null;
+    const filterSelStart = filterWasFocused && activeEl ? activeEl.selectionStart : null;
+    const filterSelEnd = filterWasFocused && activeEl ? activeEl.selectionEnd : null;
 
     const view = buildViewSnapshot();
     const nextBody = buildMmradBody(view, viewActions);
@@ -364,8 +393,8 @@ export function createMmradModal({
       nextBody.scrollTop = prevScrollTop;
     }
     if (filterWasFocused) {
-      const nextFilter = /** @type {any} */ (
-        nextBody?.querySelector?.('[data-mmrad-input="filter"]')
+      const nextFilter = /** @type {HTMLInputElement | null} */ (
+        nextBody?.querySelector?.('[data-mmrad-input="filter"]') ?? null
       );
       if (nextFilter && typeof nextFilter.focus === "function") {
         nextFilter.focus();
@@ -380,6 +409,7 @@ export function createMmradModal({
     }
   }
 
+  /** @param {Attention | null | undefined} att @param {SanitizedSession | null} [session] */
   async function open(att, session = null) {
     if (!modalEl || !att) return;
     if (!openFlag) focusRestorer.capture();

@@ -1,7 +1,7 @@
 /**
  * Executable HTTP write wire contracts for Eloísa / Rayen (`/API/api/rayen/`).
  * Ambient TypeScript definitions validated by `tsc -p jsconfig.json` and
- * `tsc -p jsconfig.strict.json` with zero build step and zero runtime cost.
+ * `tsc -p jsconfig.json` with zero build step and zero runtime cost.
  *
  * All wire payloads below were captured from live Eloísa consultations; values
  * here are 100% structural (zero PHI).

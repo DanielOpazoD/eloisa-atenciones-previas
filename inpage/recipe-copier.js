@@ -35,6 +35,103 @@
     { value: "30:4", label: "30 días para todos", duration: 30, unitId: 4 },
   ]);
 
+  /**
+   * @typedef {{
+   *   id?: number,
+   *   idArticulo: number,
+   *   idArticuloGenerico?: number,
+   *   descripcionArticulo: string,
+   *   descripcion?: string,
+   *   dosisUnitaria: number,
+   *   intervalo: number,
+   *   tipoUnidadIntervalo: number,
+   *   duracion: number,
+   *   tipoUnidadDuracion: number,
+   *   observacion?: string,
+   *   idDiagnostico: number,
+   *   motivoPrescripcion?: string,
+   *   idTipoPrescripcion?: number,
+   *   suspendido?: boolean,
+   *   structured?: boolean,
+   *   sourceRecetaId?: number,
+   *   sourceTipoLabel?: string,
+   *   sourceFechaDisplay?: string,
+   *   sourceFechaTs?: number,
+   *   sourceEsExterna?: boolean,
+   *   posologySummary?: string,
+   * }} RecipeDrug
+   *
+   * @typedef {{
+   *   idReceta: number,
+   *   idTipoReceta: number,
+   *   tipoLabel: string,
+   *   esExterna?: boolean,
+   *   fechaRaw?: string,
+   *   fechaDisplay?: string,
+   *   fechaTs?: number,
+   *   doctorName?: string,
+   *   activeCount?: number,
+   *   totalCount?: number,
+   *   drugs: RecipeDrug[],
+   * }} RecipeSummary
+   *
+   * @typedef {{ status: string, drug: RecipeDrug, reason?: string }} RecipeRunResult
+   * @typedef {{ value: string, label: string }} RecipeTypeOption
+   *
+   * @typedef {{
+   *   normalizeText: (str: unknown) => string,
+   *   makeEl: (doc: Document, tag: string, attrs?: Record<string, unknown>, children?: unknown) => HTMLElement,
+   *   sleep: (ms: number) => Promise<void>,
+   *   setReactValue: (el: Element | null, rawVal: unknown, win?: Window | null) => void,
+   *   registerDomSync?: (doc: Document, win: Window | null, callback: () => void, opts?: { debounceMs?: number }) => () => void,
+   *   waitFor?: <T>(predicate: () => T, timeoutMs: number, pollMs?: number) => Promise<T | null>,
+   *   dispatchSafeEvent?: (target: EventTarget | null, type: string, CtorName?: string, init?: Record<string, unknown>, win?: Window | null) => void,
+   *   isVisibleElement?: (el: Element | null) => boolean,
+   *   findModalByText?: (doc: Document | null, pattern: RegExp, ignoreIds?: string[]) => HTMLElement | null,
+   *   clickButtonByLabel?: (container: Element | null | undefined, labelRe: RegExp) => boolean,
+   * }} RecipeCopierDomHelper
+   *
+   * @typedef {{
+   *   handleAction: (msg: Record<string, unknown>) => Promise<{
+   *     ok?: boolean,
+   *     error?: string,
+   *     patientName?: string,
+   *     rutRaw?: string,
+   *     recipes?: RecipeSummary[],
+   *     allDrugs?: RecipeDrug[],
+   *   } | null>,
+   * }} RecipeCopierBridge
+   *
+   * @typedef {{
+   *   createRecipeFormDriver: (deps: {
+   *     contracts: EloisaContractsApi,
+   *     domHelper: RecipeCopierDomHelper,
+   *     doc: Document | null,
+   *     win: Window | null,
+   *     cfg: Record<string, number>,
+   *   }) => {
+   *     findOpenRecipeDrawer: () => { drawer: Element, addIcon: Element, addButton: HTMLButtonElement, typeSelect: HTMLSelectElement } | null,
+   *     readExistingRecipeDrugs: (drawer: Element | null | undefined) => { ids: Set<number>, names: Set<string> },
+   *     readRecipeTypeOptions: (typeSelect: HTMLSelectElement | null | undefined) => RecipeTypeOption[],
+   *     addSingleDrugToEloisaForm: (drug: RecipeDrug, opts?: { durationOverride?: { duration: number, unitId: number } | null, shouldCancel?: () => boolean }) => Promise<RecipeRunResult>,
+   *   },
+   * }} RecipeFormDriverModule
+   *
+   * @typedef {{
+   *   buildRecipeCopierModal: (opts: Record<string, unknown>) => HTMLElement,
+   * }} RecipeCopierViewModule
+   *
+   * @param {{
+   *   contracts: EloisaContractsApi,
+   *   bridge: RecipeCopierBridge,
+   *   domHelper?: RecipeCopierDomHelper,
+   *   formDriverModule?: RecipeFormDriverModule,
+   *   viewModule?: RecipeCopierViewModule,
+   *   doc?: Document | null,
+   *   win?: Window | null,
+   *   timing?: Partial<typeof DEFAULT_TIMING>,
+   * }} deps
+   */
   function createRecipeCopierController({
     contracts,
     bridge,
@@ -51,6 +148,7 @@
     const cfg = { ...DEFAULT_TIMING, ...timing };
     const { ACTIONS } = contracts;
     const { normalizeText, makeEl, sleep, registerDomSync } = domHelper;
+    /** @param {Element | null} el @param {unknown} rawVal */
     const setReactValue = (el, rawVal) => domHelper.setReactValue(el, rawVal, win);
     // Typing into Eloísa's own drawers lives in the form driver; this file is the picker.
     const { findOpenRecipeDrawer, readExistingRecipeDrugs, readRecipeTypeOptions, addSingleDrugToEloisaForm } =
@@ -69,7 +167,9 @@
 
     let patientName = "";
     let patientRutRaw = "";
+    /** @type {RecipeSummary[]} */
     let recipes = [];
+    /** @type {RecipeDrug[]} */
     let allDrugs = [];
     let selectedSource = "__all__";
     let searchFilter = "";
@@ -79,15 +179,18 @@
 
     /** @type {Set<string>} */
     let selectedKeys = new Set();
+    /** @type {{ ids: Set<number>, names: Set<string> }} */
     let existingInRecipe = { ids: new Set(), names: new Set() };
     let progress = { done: 0, total: 0, currentName: "" };
-    /** @type {any[] | null} */
+    /** @type {RecipeRunResult[] | null} */
     let runResults = null;
 
+    /** @param {RecipeDrug} drug */
     function drugKey(drug) {
       return `${drug.sourceRecetaId || 0}:${drug.id || 0}:${drug.idArticulo || normalizeText(drug.descripcionArticulo)}`;
     }
 
+    /** @param {RecipeDrug} drug */
     function isAlreadyInOpenRecipe(drug) {
       if (drug.idArticulo > 0 && existingInRecipe.ids.has(drug.idArticulo)) return true;
       const norm = normalizeText(drug.descripcionArticulo);
@@ -128,6 +231,7 @@
       }
     }
 
+    /** @param {RecipeTypeOption[]} recipeTypeOpts */
     function suggestRecipeTypeOption(recipeTypeOpts) {
       if (!recipeTypeOpts.length) return "";
       const activeRec =
@@ -239,6 +343,7 @@
       progress = { done: 0, total: list.length, currentName: list[0].descripcionArticulo };
       renderModal();
 
+      /** @type {RecipeRunResult[]} */
       const results = [];
       for (let i = 0; i < list.length; i += 1) {
         if (cancelRequested || !isModalOpen) break;
@@ -280,7 +385,7 @@
         role: "dialog",
         "aria-modal": "true",
         "aria-label": "Copiar fármacos de recetas previas",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           if (e.target === createdOverlay && !running) closeModal();
         },
       });
@@ -362,7 +467,7 @@
         actions: {
           onRefresh: () => fetchCatalog({ rutOverride: manualRutInput }),
           onClose: () => closeModal(),
-          onSourceChange: (val) => {
+          onSourceChange: (/** @type {string} */ val) => {
             selectedSource = val;
             selectAllActiveInCurrentSource();
             renderModal();
@@ -373,7 +478,7 @@
           onSearchBlur: () => {
             if (focusedControlKey === "search") focusedControlKey = "";
           },
-          onSearchInput: (val) => {
+          onSearchInput: (/** @type {string} */ val) => {
             focusedControlKey = "search";
             searchFilter = val;
             renderModal();
@@ -386,23 +491,23 @@
             selectedKeys = new Set();
             renderModal();
           },
-          onToggleShowSuspended: (checked) => {
+          onToggleShowSuspended: (/** @type {boolean} */ checked) => {
             showSuspended = checked;
             renderModal();
           },
-          onToggleDrug: (key, checked) => {
+          onToggleDrug: (/** @type {string} */ key, /** @type {boolean} */ checked) => {
             if (checked) selectedKeys.add(key);
             else selectedKeys.delete(key);
             renderModal();
           },
-          onManualRutInput: (val) => {
+          onManualRutInput: (/** @type {string} */ val) => {
             manualRutInput = val;
           },
           onManualRutSearch: () => fetchCatalog({ rutOverride: manualRutInput }),
-          onRecipeTypeChange: (val) => {
+          onRecipeTypeChange: (/** @type {string} */ val) => {
             selectedRecipeTypeValue = val;
           },
-          onDurationOverrideChange: (val) => {
+          onDurationOverrideChange: (/** @type {string} */ val) => {
             durationOverrideValue = val;
           },
           onCancelRun: () => {
@@ -445,7 +550,7 @@
         title: "Seleccionar y copiar fármacos desde recetas previas del paciente",
         dataset: { eapRcTrigger: "1" },
         text: "📋 Copiar receta previa",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           e.preventDefault();
           e.stopPropagation();
           openModal();
@@ -453,10 +558,11 @@
       });
 
       const addBtn = recipeCtx.addButton;
-      const headerRow =
+      const headerRow = /** @type {HTMLElement | null} */ (
         (typeof addBtn?.closest === "function" && addBtn.closest(".border-bottom")) ||
         addBtn?.parentNode?.parentNode ||
-        null;
+        null
+      );
       const heading = headerRow?.querySelector?.("h5");
 
       if (heading && heading.parentNode) {
@@ -480,6 +586,7 @@
     /** @type {(() => void) | null} */
     let unsubscribeDomSync = null;
 
+    /** @param {KeyboardEvent} e */
     function onDocKeydown(e) {
       if (e.key === "Escape" && isModalOpen && !running) {
         e.preventDefault();

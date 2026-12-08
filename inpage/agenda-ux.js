@@ -23,6 +23,26 @@
     "eap-ag-st-cancelado",
   ]);
 
+  /**
+   * @typedef {{
+   *   normalizeText: (str: unknown) => string,
+   *   makeEl: (doc: Document, tag: string, attrs?: Record<string, unknown>, children?: unknown) => HTMLElement,
+   *   copyTextSafe: (text: unknown, win?: Window | null, doc?: Document | null) => Promise<boolean>,
+   *   registerDomSync?: (doc: Document, win: Window | null, callback: () => void, opts?: { debounceMs?: number }) => () => void,
+   *   findPacientesCitadosTable: (doc: Document) => { table: HTMLElement, colMap: { hora: number, estado: number, nombre: number, razon?: number, tipoAtencion?: number } } | null,
+   *   findSelectedPatientBanner: (doc: Document) => { element: HTMLElement, rutRaw: string, ageText: string } | null,
+   *   showToast: (doc: Document | null, message: unknown, durationMs?: number) => void,
+   *   clearToast: (doc: Document | null) => void,
+   * }} AgendaDomHelper
+   *
+   * @param {{
+   *   contracts: EloisaContractsApi,
+   *   domHelper?: AgendaDomHelper,
+   *   doc?: Document | null,
+   *   win?: Window | null,
+   *   timing?: Partial<typeof DEFAULT_TIMING>,
+   * }} deps
+   */
   function createAgendaUxController({
     contracts,
     domHelper = root.EloisaInPageDom ||
@@ -43,7 +63,7 @@
       clearToast: clearSharedToast,
     } = domHelper;
 
-    const showToast = (msg) => showSharedToast(doc, msg, cfg.toastMs);
+    const showToast = (/** @type {string} */ msg) => showSharedToast(doc, msg, cfg.toastMs);
 
     let agendaFilterQuery = "";
     let agendaFilterState = "all"; // "all" | "pending" | "iniciado" | "completado" | "inasistente"
@@ -57,15 +77,17 @@
     let agendaShownBadgeEl = null;
     let lastAgendaSig = "";
 
+    /** @param {HTMLElement | null} table */
     function ensureAgendaBar(table) {
       if (!doc || !table) return null;
+      const parentEl = /** @type {HTMLElement | null} */ (table.parentNode);
       const anchor =
-        table.parentNode &&
-        table.parentNode.classList?.contains("table-responsive") &&
-        table.parentNode.parentNode
-          ? table.parentNode
+        parentEl &&
+        parentEl.classList?.contains("table-responsive") &&
+        parentEl.parentNode
+          ? parentEl
           : table;
-      const host = anchor.parentNode;
+      const host = /** @type {HTMLElement | null} */ (anchor.parentNode);
       if (!host) return null;
 
       if (agendaBarEl && agendaBarEl.parentNode === host) {
@@ -92,11 +114,11 @@
         "aria-label": "Filtrar pacientes citados",
         dataset: { eapAgSearch: "1" },
         value: agendaFilterQuery,
-        onInput: (e) => {
-          agendaFilterQuery = String(e.target.value || "");
+        onInput: (/** @type {Event} */ e) => {
+          agendaFilterQuery = String(/** @type {HTMLInputElement | null} */ (e.target)?.value || "");
           syncAgendaErgonomics();
         },
-        onKeydown: (e) => {
+        onKeydown: (/** @type {KeyboardEvent} */ e) => {
           if (e.key === "Escape" && agendaFilterQuery) {
             e.preventDefault();
             agendaFilterQuery = "";
@@ -133,6 +155,7 @@
       return agendaBarEl;
     }
 
+    /** @param {string} statusKey @param {string} searchableText */
     function matchesAgendaFilter(statusKey, searchableText) {
       if (agendaFilterState === "pending") {
         if (
@@ -176,6 +199,7 @@
       const bodyRows = table.querySelectorAll("tbody tr");
       const rows = bodyRows.length > 0 ? bodyRows : table.querySelectorAll("tr");
 
+      /** @type {{ [key: string]: number, total: number, shown: number, iniciado: number, agendado: number, espera: number, completado: number, inasistente: number, pendiente: number, cancelado: number }} */
       const counts = {
         total: 0,
         shown: 0,
@@ -269,7 +293,7 @@
                 type: "button",
                 dataset: { eapAgFilter: f.key },
                 text: f.label,
-                onClick: (e) => {
+                onClick: (/** @type {MouseEvent} */ e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   agendaFilterState = f.key;
@@ -317,7 +341,7 @@
         dataset: { eapAgCopyRun: "1", runValue: cleanRun },
         title: "Copiar RUN sin puntos ni guion (RUTCONDV)",
         text: "📋 Copiar RUN",
-        onClick: async (e) => {
+        onClick: async (/** @type {MouseEvent} */ e) => {
           e.preventDefault();
           e.stopPropagation();
           const currentRun = btn.dataset.runValue || cleanRun;

@@ -286,16 +286,15 @@ test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no no
   }
 });
 
-test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 804", () => {
+test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 606", () => {
   // Replaces per-file magic numbers with two low-maintenance invariants:
   // 1) Any clean or newly created production JS file MUST stay at 0 explicit `any`.
-  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 804).
-  const GLOBAL_EXPLICIT_ANY_CAP = 804;
+  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 606).
+  const GLOBAL_EXPLICIT_ANY_CAP = 606;
   const LEGACY_ANY_FILES = new Set([
     "background.js", "content.js", "sidepanel.js",
-    "inpage/diagnosis-copier.js", "inpage/dom.js", "inpage/encounter-quick-nav.js",
-    "inpage/rayen-action-handlers.js", "inpage/rayen-dom-reader.js", "inpage/rayen-write-handlers.js",
-    "inpage/recipe-copier-view.js", "inpage/recipe-copier.js", "inpage/recipe-form-driver.js",
+    "inpage/dom.js", "inpage/rayen-action-handlers.js", "inpage/rayen-dom-reader.js",
+    "inpage/rayen-write-handlers.js", "inpage/recipe-copier-view.js",
     "lib/firebase.js", "lib/lru.js", "lib/mmrad-parser.js", "lib/mmrad.js",
     "lib/rayen-catalogs.js", "lib/rayen-contracts.js", "lib/ai/providers.js",
     "lib/clinical/ai-context.js", "lib/clinical/ai-sources.js", "lib/clinical/document-generator.js",
@@ -306,29 +305,13 @@ test("global explicit-any ratchet: zero explicit `any` in clean/new files and gl
     "lib/clinical/record-export.js", "lib/clinical/record-updates.js", "lib/clinical/referral-report.js",
     "lib/clinical/scheduled.js", "lib/clinical/snippets.js", "lib/clinical/syslab-clinical.js",
     "lib/clinical/syslab-format.js",
-    "ui/account-crypto.js", "ui/account-modal.js", "ui/account-session.js",
-    "ui/account-sync-items.js", "ui/account-sync.js", "ui/account.js",
-    "ui/ai-assistant-modal.js", "ui/ai-assistant-view.js", "ui/ai-config-panel.js",
-    "ui/ai-config-store.js", "ui/ai-key-vault.js", "ui/ai-source-picker.js",
-    "ui/anamnesis-editor-modal.js", "ui/bridge.js", "ui/clinical-sources.js",
-    "ui/command-palette.js", "ui/data-loader.js", "ui/detail-docs-bar.js",
-    "ui/detail-header.js", "ui/doc-menus.js", "ui/document-generator.js",
-    "ui/document-sheet-view.js", "ui/document-signing-assets.js", "ui/dom.js",
-    "ui/encrypted-vault.js", "ui/exalab-modal.js", "ui/export-actions.js",
-    "ui/follow-patient.js", "ui/header-bar.js",
-    "ui/hydrator.js", "ui/icons.js", "ui/imaging-order-modal.js",
-    "ui/lab-order-modal.js", "ui/lab-trends-view.js", "ui/list-row.js",
-    "ui/mmrad-modal.js", "ui/mmrad-results-view.js", "ui/modal-registry.js",
-    "ui/order-patient-card.js", "ui/order-signing-panel.js", "ui/patient-extras.js",
-    "ui/patient-history-fetch.js", "ui/patient-summary-modal.js", "ui/pdf-bundle.js",
-    "ui/pdf-viewer.js", "ui/preconsult-card.js", "ui/preconsult-drafts.js",
-    "ui/preconsult-generator.js", "ui/preconsult-modal.js", "ui/preferences.js",
-    "ui/print-document.js", "ui/record-export-modal.js", "ui/referral-report.js",
-    "ui/rx-text-modal.js", "ui/search-bar.js", "ui/section-print.js",
-    "ui/session-cache.js", "ui/session-controller.js", "ui/shortcuts.js",
-    "ui/snippet-picker.js",
-    "ui/syslab-data-controller.js", "ui/syslab-modal.js", "ui/syslab-panels-view.js",
-    "ui/syslab-pdf-menu.js", "ui/timeline-view.js", "ui/topbar-menu.js",
+    "ui/account-session.js", "ui/account.js", "ui/ai-assistant-view.js", "ui/ai-key-vault.js",
+    "ui/bridge.js", "ui/data-loader.js", "ui/detail-docs-bar.js", "ui/detail-header.js",
+    "ui/doc-menus.js", "ui/dom.js", "ui/header-bar.js", "ui/hydrator.js", "ui/icons.js",
+    "ui/imaging-order-modal.js", "ui/lab-trends-view.js", "ui/list-row.js",
+    "ui/preconsult-card.js", "ui/preconsult-drafts.js", "ui/preferences.js",
+    "ui/section-print.js", "ui/session-cache.js", "ui/snippet-picker.js",
+    "ui/syslab-data-controller.js", "ui/syslab-panels-view.js", "ui/timeline-view.js",
     "ui/upcoming-agenda.js",
   ]);
   const explicitAnyRe = /@(?:param|type|returns?)\s*\{[^}]*\bany\b[^}]*\}/g;

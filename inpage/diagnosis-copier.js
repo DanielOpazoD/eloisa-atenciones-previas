@@ -19,6 +19,11 @@
     afterClickMs: 180,
   });
 
+  /** @typedef {{ key: string, code: string, clasificacion: string, descripcion: string, label: string, estadoId: number, estadoLabel: string, esAuge?: boolean, esENO?: boolean, fechaRaw?: string, fechaDisplay?: string, fechaTs?: number, doctorName?: string, count: number }} DxItem */
+  /** @typedef {{ status: string, dx: DxItem, reason?: string }} DxRunOutcome */
+  /** @typedef {{ normalizeText: (s: unknown) => string, makeEl: (doc: Document, tag: string, attrs?: Record<string, unknown>, children?: unknown) => HTMLElement, sleep: (ms: number) => Promise<void>, waitFor: <T>(fn: () => T, ms: number, poll?: number) => Promise<T | null>, setReactValue: (el: Element | null, v: unknown, win?: Window | null) => void, isVisibleElement: (el: Element | null) => boolean, registerDomSync?: (doc: Document, win: Window | null, cb: () => void, opts?: { debounceMs?: number }) => () => void }} DxDomHelper */
+  /** @typedef {{ handleAction: (msg: Record<string, unknown>) => Promise<{ ok?: boolean, error?: string, patientName?: string, rutRaw?: string, diagnoses?: DxItem[] } | null> }} DxBridge */
+  /** @param {{ contracts: EloisaContractsApi, bridge: DxBridge, domHelper: DxDomHelper, doc?: Document | null, win?: Window | null, timing?: Partial<typeof DEFAULT_TIMING> }} deps */
   function createDiagnosisCopierController({
     contracts,
     bridge,
@@ -63,8 +68,8 @@
     }
 
     function readExistingEncounterDiagnoses() {
-      const codes = new Set();
-      const labels = new Set();
+      /** @type {Set<string>} */ const codes = new Set();
+      /** @type {Set<string>} */ const labels = new Set();
       if (!doc) return { codes, labels };
       const nodes = doc.querySelectorAll('[data-diagnose], #diagnosis-setPrincipal');
       for (const n of nodes) {
@@ -103,6 +108,7 @@
 
     /**
      * Fills Eloísa's currently open "Agregar diagnóstico" drawer with a previous diagnosis.
+     * @param {DxItem} dx @param {{ incidence?: string, stateOverride?: string }} [opts] @returns {Promise<DxRunOutcome>}
      */
     async function fillDiagnosisDrawer(dx, { incidence = "2", stateOverride = "" } = {}) {
       const ctx = findOpenDiagnosisDrawer();
@@ -131,10 +137,10 @@
 
       // 4. CIE-10 autocomplete (#diagnosis)
       const queries = buildDiagnosisSearchQueries(dx);
-      /** @type {any} */
+      /** @type {{ text: string, li: HTMLElement } | null} */
       let matched = null;
 
-      const searchOnce = async (q) => {
+      const searchOnce = async (/** @type {string} */ q) => {
         setReactValue(ctx.diagInput, q, win);
         const options = await waitFor(
           () => {
@@ -149,9 +155,9 @@
         if (!options || !options.length) return null;
         const parsed = options.map((li) => ({
           text: String(li.textContent || "").trim(),
-          li,
+          li: /** @type {HTMLElement} */ (li),
         }));
-        return matchDiagnosisOption(parsed, dx);
+        return /** @type {{ text: string, li: HTMLElement } | null} */ (matchDiagnosisOption(parsed, dx));
       };
 
       for (const q of queries) {
@@ -201,16 +207,17 @@
     let dxManualRut = "";
     let dxPatientName = "";
     let dxPatientRut = "";
-    let dxList = [];
+    /** @type {DxItem[]} */ let dxList = [];
     let dxSearch = "";
     let dxIncidence = "2"; // Repetida by default for chronic renewals
     let dxStateOverride = ""; // "" = keep previous
-    let dxSelectedKeys = new Set();
-    let dxExisting = { codes: new Set(), labels: new Set() };
-    /** @type {any[] | null} */
+    /** @type {Set<string>} */ let dxSelectedKeys = new Set();
+    /** @type {{ codes: Set<string>, labels: Set<string> }} */ let dxExisting = { codes: new Set(), labels: new Set() };
+    /** @type {DxRunOutcome[] | null} */
     let dxRunSummary = null;
     let dxFocusedKey = "";
 
+    /** @param {DxItem} dx */
     function isDxAlreadyInEncounter(dx) {
       if (dx.code && dxExisting.codes.has(normalizeText(dx.code))) return true;
       const norm = normalizeText(dx.clasificacion || dx.label);
@@ -359,7 +366,7 @@
         role: "dialog",
         "aria-modal": "true",
         "aria-label": "Copiar diagnósticos previos",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           if (e.target === overlay && !dxRunning) closeDxModal();
         },
       });
@@ -427,7 +434,7 @@
         ]),
       ]);
 
-      const searchInput = makeEl(doc, "input", {
+      const searchInput = /** @type {HTMLInputElement} */ (makeEl(doc, "input", {
         className: "eap-rc-input",
         type: "search",
         placeholder: "Filtrar por código CIE-10 o diagnóstico…",
@@ -440,12 +447,12 @@
         onBlur: () => {
           if (dxFocusedKey === "search") dxFocusedKey = "";
         },
-        onInput: (e) => {
+        onInput: (/** @type {Event} */ e) => {
           dxFocusedKey = "search";
-          dxSearch = e.target.value;
+          dxSearch = /** @type {HTMLInputElement} */ (e.target).value;
           renderDxModal();
         },
-      });
+      }));
       searchInput.value = dxSearch;
 
       const controls =
@@ -494,15 +501,15 @@
       }
 
       if (dxError) {
-        const rutInput = makeEl(doc, "input", {
+        const rutInput = /** @type {HTMLInputElement} */ (makeEl(doc, "input", {
           className: "eap-rc-input",
           type: "text",
           placeholder: "Ej: 12.345.678-9",
           value: dxManualRut,
-          onInput: (e) => {
-            dxManualRut = e.target.value;
+          onInput: (/** @type {Event} */ e) => {
+            dxManualRut = /** @type {HTMLInputElement} */ (e.target).value;
           },
-        });
+        }));
         rutInput.value = dxManualRut;
         bodyNodes.push(
           makeEl(doc, "div", { className: "eap-rc-status error" }, [
@@ -581,8 +588,8 @@
             checked,
             disabled: dxRunning,
             dataset: { eapDxKey: dx.key },
-            onChange: (e) => {
-              if (e.target.checked) dxSelectedKeys.add(dx.key);
+            onChange: (/** @type {Event} */ e) => {
+              if (/** @type {HTMLInputElement} */ (e.target).checked) dxSelectedKeys.add(dx.key);
               else dxSelectedKeys.delete(dx.key);
               renderDxModal();
             },
@@ -624,33 +631,33 @@
         }
       }
 
-      const incSelect = makeEl(
+      const incSelect = /** @type {HTMLSelectElement} */ (makeEl(
         doc,
         "select",
         {
           className: "eap-rc-select",
           disabled: dxRunning,
           dataset: { eapDx: "incidence" },
-          onChange: (e) => {
-            dxIncidence = e.target.value;
+          onChange: (/** @type {Event} */ e) => {
+            dxIncidence = /** @type {HTMLSelectElement} */ (e.target).value;
           },
         },
         [
           makeEl(doc, "option", { value: "2", text: "Repetida (recomendado)", selected: dxIncidence === "2" || undefined }),
           makeEl(doc, "option", { value: "1", text: "Nueva", selected: dxIncidence === "1" || undefined }),
         ]
-      );
+      ));
       incSelect.value = dxIncidence;
 
-      const stateSelect = makeEl(
+      const stateSelect = /** @type {HTMLSelectElement} */ (makeEl(
         doc,
         "select",
         {
           className: "eap-rc-select",
           disabled: dxRunning,
           dataset: { eapDx: "stateOverride" },
-          onChange: (e) => {
-            dxStateOverride = e.target.value;
+          onChange: (/** @type {Event} */ e) => {
+            dxStateOverride = /** @type {HTMLSelectElement} */ (e.target).value;
           },
         },
         [
@@ -658,7 +665,7 @@
           makeEl(doc, "option", { value: "2", text: "Confirmado para todos", selected: dxStateOverride === "2" || undefined }),
           makeEl(doc, "option", { value: "1", text: "Sospecha para todos", selected: dxStateOverride === "1" || undefined }),
         ]
-      );
+      ));
       stateSelect.value = dxStateOverride;
 
       const footer = makeEl(doc, "div", { className: "eap-rc-footer" }, [
@@ -745,7 +752,7 @@
             dataset: { eapDxOpenBtn: "1" },
             title: "Ver y copiar diagnósticos previos del paciente con su código CIE-10",
             text: "📋 Copiar diagnósticos previos del paciente",
-            onClick: (e) => {
+            onClick: (/** @type {MouseEvent} */ e) => {
               e.preventDefault();
               e.stopPropagation();
               openDiagnosisCopier();
@@ -765,6 +772,7 @@
     /** @type {(() => void) | null} */
     let unsubscribeDomSync = null;
 
+    /** @param {KeyboardEvent} e */
     function onDocKeydown(e) {
       if (e.key === "Escape" && dxModalOpen && !dxRunning) {
         e.preventDefault();

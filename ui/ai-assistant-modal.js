@@ -40,28 +40,50 @@ export {
 };
 
 /**
+ * @import { Attention, SanitizedSession, AiCompletionResult } from "../lib/clinical/types.js"
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {ReturnType<ClinicalDomainApi["buildAiPromptBundle"]>} AiPromptBundle
+ * @typedef {{
+ *   ok?: boolean,
+ *   error?: string,
+ *   attentions?: unknown[],
+ *   items?: unknown[],
+ * } | null | undefined} AiHistoryBridgeResponse
+ * @typedef {{
+ *   ok?: boolean,
+ *   model?: string,
+ *   latencyMs?: number,
+ *   error?: string,
+ * } | null | undefined} AiTestConnectionResult
+ * @typedef {{
+ *   getLabResults: (att: Attention, opts?: { maxOrders?: number }) => Promise<{ ok: boolean, entries?: unknown[], reason?: string } | null>,
+ *   getImagingReports: (att: Attention, opts?: { maxReports?: number }) => Promise<{ ok: boolean, entries?: unknown[], reason?: string } | null>,
+ * }} AiClinicalSources
+ */
+
+/**
  * @param {{
  *   modalEl: HTMLElement,
- *   clinical: typeof import("../lib/clinical/index.js"),
- *   callBridge?: ((payload: any) => Promise<any>) | null,
- *   callAiCompletion: (payload: any) => Promise<any>,
- *   testAiConnection: (payload: any) => Promise<any>,
+ *   clinical: ClinicalDomainApi,
+ *   callBridge?: ((payload: Record<string, unknown>) => Promise<AiHistoryBridgeResponse>) | null,
+ *   callAiCompletion: (payload: Record<string, unknown>) => Promise<AiCompletionResult | null | undefined>,
+ *   testAiConnection: (payload: Record<string, unknown>) => Promise<AiTestConnectionResult>,
  *   hasAiHostPermission?: (originPattern: string) => Promise<boolean>,
  *   requestAiHostPermission?: (originPattern: string) => Promise<boolean>,
- *   loadStoredValue?: (key: string) => Promise<any>,
- *   saveStoredValue?: (key: string, val: any) => any,
- *   removeStoredValue?: (key: string) => Promise<any>,
- *   loadSyncedValue?: ((key: string) => Promise<any>) | null,
- *   saveSyncedValue?: ((key: string, val: any) => Promise<any>) | null,
- *   removeSyncedValue?: ((key: string) => Promise<any>) | null,
+ *   loadStoredValue?: (key: string) => Promise<unknown>,
+ *   saveStoredValue?: (key: string, val: unknown) => unknown,
+ *   removeStoredValue?: (key: string) => Promise<unknown>,
+ *   loadSyncedValue?: ((key: string) => Promise<unknown>) | null,
+ *   saveSyncedValue?: ((key: string, val: unknown) => Promise<unknown>) | null,
+ *   removeSyncedValue?: ((key: string) => Promise<unknown>) | null,
  *   isSyncStorageAvailable?: () => boolean,
- *   loadSessionValue?: (key: string) => Promise<any>,
- *   saveSessionValue?: (key: string, val: any) => Promise<any>,
- *   removeSessionValue?: (key: string) => Promise<any>,
- *   getLoadedPatientAttentions?: (att: any) => any[],
- *   loadPatientExtras?: (att: any) => Promise<any>,
- *   clinicalSources?: any,
- *   onSendToAnamnesisEditor?: ((att: any, draftText: string, taskLabel?: string) => void)|null,
+ *   loadSessionValue?: (key: string) => Promise<unknown>,
+ *   saveSessionValue?: (key: string, val: unknown) => Promise<unknown>,
+ *   removeSessionValue?: (key: string) => Promise<unknown>,
+ *   getLoadedPatientAttentions?: (att: Attention) => Attention[],
+ *   loadPatientExtras?: (att: Attention) => Promise<{ farmacosEnUso?: unknown[] } | null>,
+ *   clinicalSources?: AiClinicalSources | null,
+ *   onSendToAnamnesisEditor?: ((att: Attention, draftText: string, taskLabel?: string) => void)|null,
  *   onSessionLost?: (msg?: string) => void,
  *   copyText?: (text: string) => Promise<boolean>,
  *   showToast?: (msg: string) => void,
@@ -95,13 +117,13 @@ export function createAiAssistantModal({
 }) {
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
-  /** @type {any} */
+  /** @type {Attention | null} */
   let currentAtt = null;
-  /** @type {any} */
+  /** @type {SanitizedSession | null} */
   let currentSession = null;
   /** @type {"single"|"longitudinal"} */
   let scope = "single";
-  /** @type {any[]} */
+  /** @type {Attention[]} */
   let historyAttentions = [];
   let historyLoadedForKey = "";
   let historyLoading = false;
@@ -116,9 +138,9 @@ export function createAiAssistantModal({
   let statusMsg = "";
   /** @type {"info"|"ok"|"error"} */
   let statusTone = "info";
-  /** @type {any} */
+  /** @type {AiCompletionResult | null} */
   let lastResult = null;
-  /** @type {any} */
+  /** @type {AiPromptBundle | null} */
   let lastBundle = null;
 
   const cfg = createAiConfigStore({
@@ -155,6 +177,7 @@ export function createAiAssistantModal({
     },
   });
 
+  /** @param {Attention | null | undefined} att */
   function getPatientKey(att) {
     if (!att) return "";
     return att.idUsuario > 0
@@ -234,9 +257,11 @@ export function createAiAssistantModal({
           ? res.items
           : [];
       if (res && res.ok && rawList.length > 0) {
-        const normalized = rawList
-          .map((raw) => clinical.normalizeAttention(raw))
-          .filter(Boolean);
+        const normalized = /** @type {Attention[]} */ (
+          rawList
+            .map((/** @type {unknown} */ raw) => clinical.normalizeAttention(raw))
+            .filter((/** @type {Attention | null} */ item) => Boolean(item))
+        );
         historyAttentions = normalized.map((item) =>
           item.id === attSnapshot.id && attSnapshot.detailLoaded ? attSnapshot : item
         );
@@ -312,7 +337,7 @@ export function createAiAssistantModal({
     } catch (err) {
       statusTone = "error";
       statusMsg = clinical.sanitizeErrorMessage(
-        err && err.message ? err.message : err,
+        err instanceof Error && err.message ? err.message : err,
         apiKey
       );
     } finally {
@@ -393,7 +418,7 @@ export function createAiAssistantModal({
     } catch (err) {
       statusTone = "error";
       statusMsg = clinical.sanitizeErrorMessage(
-        err && err.message ? err.message : err,
+        err instanceof Error && err.message ? err.message : err,
         apiKey
       );
     } finally {
@@ -402,6 +427,10 @@ export function createAiAssistantModal({
     }
   }
 
+  /**
+   * @param {(bundle: AiPromptBundle) => string} pick
+   * @param {string} toastMsg
+   */
   async function copyBundleField(pick, toastMsg) {
     await sourcePicker.whenSettled();
     const fresh = rebuildBundle();
@@ -525,7 +554,7 @@ export function createAiAssistantModal({
         const draft = lastResult?.text || "";
         const label = `Asistente IA (${activeTask.shortLabel})`;
         close();
-        onSendToAnamnesisEditor?.(targetAtt, draft, label);
+        if (targetAtt) onSendToAnamnesisEditor?.(targetAtt, draft, label);
       },
       onCopyResponse: async () => {
         if (!lastResult?.text) return;
@@ -548,6 +577,7 @@ export function createAiAssistantModal({
     modalEl.appendChild(body);
   }
 
+  /** @param {Attention | null | undefined} att @param {SanitizedSession | null} [session] */
   async function open(att, session = null) {
     if (!att || !modalEl) return;
     if (!openFlag) focusRestorer.capture();

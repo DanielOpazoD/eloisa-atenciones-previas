@@ -5,6 +5,9 @@
  */
 import { el, createFocusRestorer, svgIcon } from "./dom.js";
 
+/** @import { StoreAttention } from "./store-reconcilers.js" */
+
+/** @param {unknown} str */
 function normalizeQuery(str) {
   return String(str || "")
     .trim()
@@ -108,12 +111,12 @@ export function createCommandPalette({ modalEl, getCommands }) {
         placeholder: "Acción rápida… (lab, imágenes, IA, imprimir, historial · Esc)",
         "aria-label": "Paleta de acciones rápidas",
         dataset: { paletteInput: "1" },
-        onInput: (e) => {
-          query = String(e.target.value || "");
+        onInput: (/** @type {Event} */ e) => {
+          query = String(/** @type {HTMLInputElement} */ (e.target).value || "");
           activeIdx = 0;
           renderList();
         },
-        onKeydown: (e) => {
+        onKeydown: (/** @type {KeyboardEvent} */ e) => {
           const cmds = getFilteredCommands();
           if (e.key === "ArrowDown") {
             e.preventDefault();
@@ -145,7 +148,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
       "div",
       {
         className: "sp-palette-backdrop",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           if (e.target === backdrop) close();
         },
       },
@@ -179,17 +182,17 @@ export function createCommandPalette({ modalEl, getCommands }) {
  * Pure catalog builder for Side Panel `Ctrl/Cmd + K` commands.
  * Centralizes command definitions out of `sidepanel.js` so they remain easy to test and maintain.
  * @param {{
- *   state: any,
- *   activeAttention: any,
+ *   state: ReturnType<typeof import("./store.js").createStore>["state"],
+ *   activeAttention: StoreAttention | null | undefined,
  *   openCount?: number,
- *   clinical: any,
+ *   clinical: typeof import("../lib/clinical/index.js"),
  *   actions: {
- *     openSummary: (att: any) => void,
- *     clinicalAction: (att: any, action: string) => void,
+ *     openSummary: (att: StoreAttention) => void,
+ *     clinicalAction: (att: StoreAttention, action: string) => void,
  *     openExalabSession?: () => void,
- *     openRxText: (att: any) => void,
- *     openFullHistory: (att: any) => void,
- *     printOption: (att: any, mode: string) => void,
+ *     openRxText: (att: StoreAttention) => void,
+ *     openFullHistory: (att: StoreAttention) => void,
+ *     printOption: (att: StoreAttention, mode: string) => void,
  *     copyRut: (rutConDv: string) => void,
  *     toggleTimeline: () => void,
  *     backToMine: () => void,
@@ -203,7 +206,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *     toggleFilters: () => void,
  *     refresh: () => void,
  *     loadUpcoming?: () => void,
- *     preparePreconsult?: (att: any) => void,
+ *     preparePreconsult?: (att: StoreAttention) => void,
  *     showHealthStatus?: () => void,
  *   },
  * }} ctx
@@ -215,6 +218,7 @@ export function buildSidePanelCommands({
   clinical,
   actions,
 }) {
+  /** @type {Array<{ id: string, icon: string, title: string, subtitle?: string, keywords?: string, run: () => void }>} */
   const cmds = [];
 
   if (att) {
