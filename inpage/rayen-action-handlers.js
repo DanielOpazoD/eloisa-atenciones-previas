@@ -6,19 +6,112 @@
  */
 ((root) => {
   /**
+   * @typedef {Record<string, unknown>} UnknownRecord
+   * @typedef {{
+   *   nodeId: number,
+   *   fnpId: number,
+   *   [key: string]: unknown,
+   * }} RayenSessionRef
+   * @typedef {{
+   *   ok: boolean,
+   *   code?: string,
+   *   status?: number,
+   *   error?: string,
+   *   data?: unknown,
+   *   attentions?: unknown[],
+   *   lightweight?: boolean,
+   *   hitCap?: boolean,
+   *   chunked?: boolean,
+   *   partial?: boolean,
+   * }} RayenFetchResult
+   * @typedef {{
+   *   idUsuario: number,
+   *   rutRaw: string,
+   *   patientName: string,
+   *   birthDateRaw?: string,
+   *   edadExacta?: number,
+   *   sexLabel?: string,
+   *   ficha?: string,
+   * }} ParsedUsuarioAps
+   * @typedef {Omit<EloisaContractsApi, "buildGestorDocumentoUrl"> & {
+   *   buildGestorDocumentoUrl: (opts?: {
+   *     tokenData?: unknown,
+   *     patientId?: number,
+   *     pathAzure?: string,
+   *     rutaArchivo?: string,
+   *     idPaciente?: number,
+   *   }) => string,
+   * }} ActionContractsApi
+   * @typedef {{
+   *   normalizeColHeader?: (raw: string) => string,
+   *   readScheduledAppointmentsFromDom: (session: RayenSessionRef) => unknown[] | null | undefined,
+   *   collectDomAppointmentsForRange: (fromDate: unknown, toDate: unknown, session: RayenSessionRef) => unknown[],
+   *   readActivePatientFromDom: () => ({ rutRaw?: string, name?: string } | null),
+   * }} RayenDomReaderApi
+   * @typedef {{
+   *   createRayenPatientCatalogs: (deps: UnknownRecord) => {
+   *     fetchScheduledAppointments: (
+   *       session: RayenSessionRef,
+   *       range: { fromDate?: unknown, toDate?: unknown },
+   *       opts?: { strict?: boolean }
+   *     ) => Promise<unknown[] | null>,
+   *     resolveActivePatientIdentity: (
+   *       session: RayenSessionRef,
+   *       message: UnknownRecord
+   *     ) => Promise<{
+   *       idUsuario?: number,
+   *       rutRaw?: string,
+   *       patientName?: string,
+   *       errorRes?: UnknownRecord,
+   *     }>,
+   *     fetchPatientAttentionsSpan: (
+   *       session: RayenSessionRef,
+   *       userId: number,
+   *       rangeDays: number,
+   *       abortKey: string
+   *     ) => Promise<{ attentions: UnknownRecord[], errorRes?: UnknownRecord }>,
+   *     fetchPreviousRecipesBundle: (
+   *       session: RayenSessionRef,
+   *       message: UnknownRecord
+   *     ) => Promise<{
+   *       ok: boolean,
+   *       idUsuario?: number,
+   *       patientName?: string,
+   *       rutRaw?: string,
+   *       recipes?: unknown[],
+   *       allDrugs?: Array<{ suspendido?: boolean, [key: string]: unknown }>,
+   *       code?: string,
+   *       error?: string,
+   *     }>,
+   *   },
+   * }} PatientCatalogsModule
+   * @typedef {{
+   *   createRayenWriteHandlers: (deps: {
+   *     contracts: ActionContractsApi,
+   *     rayenFetch: (session: RayenSessionRef, path: string, options?: UnknownRecord) => Promise<RayenFetchResult>,
+   *   }) => Record<string, (session: RayenSessionRef, message: UnknownRecord) => Promise<UnknownRecord>>,
+   * }} WriteHandlersModule
+   */
+
+  /** @param {unknown} v */
+  function asRec(v) {
+    return v && typeof v === "object" ? /** @type {UnknownRecord} */ (v) : null;
+  }
+
+  /**
    * @param {{
-   *   contracts: any,
-   *   rayenFetch: (session: any, path: string, options?: any) => Promise<any>,
-   *   fetchSilentRayenGet: (session: any, path: string, timeoutMs?: number) => Promise<any>,
-   *   fetchChunkedHistorial: (session: any, params: any) => Promise<any>,
-   *   fetchSinglePatientFullHistory: (session: any, userId: number, fromDate: string, toDate: string, timeoutMs?: number) => Promise<any>,
-   *   fetchReportPdf: (session: any, docReq: any) => Promise<any>,
-   *   resolveUserId: (session: any, ids?: any) => Promise<number>,
-   *   parseUsuarioApsRecord: (raw: any, fallbackRutRaw?: string) => any,
-   *   sanitizeSession: (session: any) => any,
-   *   domReader: any,
-   *   patientCatalogsModule?: any,
-   *   writeHandlersModule?: any,
+   *   contracts: ActionContractsApi,
+   *   rayenFetch: (session: RayenSessionRef, path: string, options?: UnknownRecord) => Promise<RayenFetchResult>,
+   *   fetchSilentRayenGet: (session: RayenSessionRef, path: string, timeoutMs?: number) => Promise<unknown>,
+   *   fetchChunkedHistorial: (session: RayenSessionRef, params: UnknownRecord) => Promise<RayenFetchResult>,
+   *   fetchSinglePatientFullHistory: (session: RayenSessionRef, userId: number, fromDate: string, toDate: string, timeoutMs?: number) => Promise<RayenFetchResult>,
+   *   fetchReportPdf: (session: RayenSessionRef, docReq: unknown) => Promise<UnknownRecord>,
+   *   resolveUserId: (session: RayenSessionRef, ids?: UnknownRecord) => Promise<number>,
+   *   parseUsuarioApsRecord: (raw: unknown, fallbackRutRaw?: string) => ParsedUsuarioAps | null,
+   *   sanitizeSession: (session: RayenSessionRef) => UnknownRecord,
+   *   domReader: RayenDomReaderApi,
+   *   patientCatalogsModule?: PatientCatalogsModule | null,
+   *   writeHandlersModule?: WriteHandlersModule | null,
    * }} deps
    */
   function createRayenActionHandlers({
@@ -32,10 +125,14 @@
     parseUsuarioApsRecord,
     sanitizeSession,
     domReader,
-    patientCatalogsModule = root.EloisaRayenPatientCatalogs ||
-      (typeof require === "function" ? require("./rayen-patient-catalogs.js") : null),
-    writeHandlersModule = root.EloisaRayenWriteHandlers ||
-      (typeof require === "function" ? require("./rayen-write-handlers.js") : null),
+    patientCatalogsModule = /** @type {PatientCatalogsModule | null} */ (
+      root.EloisaRayenPatientCatalogs ||
+      (typeof require === "function" ? require("./rayen-patient-catalogs.js") : null)
+    ),
+    writeHandlersModule = /** @type {WriteHandlersModule | null} */ (
+      root.EloisaRayenWriteHandlers ||
+      (typeof require === "function" ? require("./rayen-write-handlers.js") : null)
+    ),
   }) {
     const {
       ACTIONS,
@@ -59,7 +156,7 @@
       resolveActivePatientIdentity,
       fetchPatientAttentionsSpan,
       fetchPreviousRecipesBundle,
-    } = patientCatalogsModule.createRayenPatientCatalogs({
+    } = /** @type {PatientCatalogsModule} */ (patientCatalogsModule).createRayenPatientCatalogs({
       contracts,
       rayenFetch,
       fetchSilentRayenGet,
@@ -72,9 +169,12 @@
     // =========================================================================
     // 6. Despachador de acciones (AUTH_ACTION_HANDLERS + handleAction)
     // =========================================================================
-    /** @type {Record<string, (session: any, message: any) => Promise<any>>} */
+    /** @type {Record<string, (session: RayenSessionRef, message: UnknownRecord) => Promise<UnknownRecord>>} */
     const AUTH_ACTION_HANDLERS = {
-      ...writeHandlersModule.createRayenWriteHandlers({ contracts, rayenFetch }),
+      .../** @type {WriteHandlersModule} */ (writeHandlersModule).createRayenWriteHandlers({
+        contracts,
+        rayenFetch,
+      }),
       [ACTIONS.GET_ACTIVE_PATIENT]: async (session) => ({
         ok: true,
         activePatient: readActivePatientFromDom(),
@@ -157,12 +257,12 @@
         const fullPromise =
           resolvedUserId > 0 && !skipFullHydrate
             ? (() => {
-                const win = buildDayWindowAroundRayenDate(fechaRaw, 1);
+                const win = buildDayWindowAroundRayenDate(String(fechaRaw || ""), 1);
                 return fetchSinglePatientFullHistory(
                   session,
                   resolvedUserId,
-                  win.fromDate,
-                  win.toDate,
+                  win?.fromDate || "",
+                  win?.toDate || "",
                   18000
                 );
               })()
@@ -182,9 +282,9 @@
           const targetId = Number(attentionId);
           const targetCita = Number(idCita);
           fullAttention =
-            fullRes.data.find((/** @type {any} */ x) => Number(x?.Id) === targetId) ||
+            fullRes.data.find((x) => Number(asRec(x)?.Id) === targetId) ||
             (targetCita > 0
-              ? fullRes.data.find((/** @type {any} */ x) => Number(x?.IdCita) === targetCita)
+              ? fullRes.data.find((x) => Number(asRec(x)?.IdCita) === targetCita)
               : null) ||
             null;
         }
@@ -204,7 +304,7 @@
       [ACTIONS.BATCH_RESOLVE_USER_IDS]: async (session, message) => {
         const items = Array.isArray(message.items) ? message.items : [];
         const uniqueCitas = Array.from(
-          new Set(items.map((/** @type {any} */ it) => Number(it?.idCita || 0)).filter((/** @type {number} */ n) => n > 0))
+          new Set(items.map((it) => Number(asRec(it)?.idCita || 0)).filter((n) => n > 0))
         );
 
         /** @type {Record<number, number>} */
@@ -232,7 +332,8 @@
             continue;
           }
           const rows = Array.isArray(res.data) ? res.data : [];
-          for (const row of rows) {
+          for (const rawRow of rows) {
+            const row = asRec(rawRow);
             const attId = Number(row?.Id ?? row?.id ?? 0);
             const citaId = Number(row?.IdCita ?? row?.idCita ?? 0);
             const uid = extractUserIdFromRecord(row);
@@ -280,15 +381,15 @@
           rutRaw,
         });
 
-        let rangeFrom = fromDate;
-        let rangeTo = toDate;
+        let rangeFrom = String(fromDate || "");
+        let rangeTo = String(toDate || "");
         if (!rangeFrom || !rangeTo) {
-          const win = buildDayWindowAroundRayenDate(fechaRaw, 1);
-          rangeFrom = win.fromDate;
-          rangeTo = win.toDate;
+          const win = buildDayWindowAroundRayenDate(String(fechaRaw || ""), 1);
+          rangeFrom = win?.fromDate || "";
+          rangeTo = win?.toDate || "";
         }
 
-        /** @type {any[]} */
+        /** @type {unknown[]} */
         let attentions = [];
         let fetchedHistory = false;
         if (resolvedUserId > 0) {
@@ -304,7 +405,7 @@
           attentions = Array.isArray(res.data) ? res.data : [];
         }
 
-        /** @type {Array<{ idCita: number, fullAttention: any, detail: any }>} */
+        /** @type {Array<{ idCita: number, fullAttention: UnknownRecord, detail: unknown }>} */
         const openFallbacks = [];
         if (includeOpenByCita) {
           const openCitaIds = Array.from(
@@ -313,15 +414,15 @@
                 ? scheduledCitaIds
                 : [idCita]
               )
-                .map((/** @type {any} */ n) => Number(n || 0))
-                .filter((/** @type {number} */ n) => n > 0)
+                .map((n) => Number(n || 0))
+                .filter((n) => n > 0)
             )
           );
 
           for (const targetCitaId of openCitaIds) {
             if (
               attentions.some(
-                (/** @type {any} */ a) => Number(a?.IdCita ?? a?.idCita ?? 0) === targetCitaId
+                (a) => Number(asRec(a)?.IdCita ?? asRec(a)?.idCita ?? 0) === targetCitaId
               )
             ) {
               continue;
@@ -333,9 +434,9 @@
               )};EsPacientesCitados=true`,
               12000
             );
-            const openRec = Array.isArray(openRaw) ? openRaw[0] : openRaw;
+            const openRec = asRec(Array.isArray(openRaw) ? openRaw[0] : openRaw);
             const openId = Number(openRec?.Id ?? openRec?.IdAtencion ?? 0);
-            if (!(openId > 0)) continue;
+            if (!openRec || !(openId > 0)) continue;
 
             const openUid = extractUserIdFromRecord(openRec);
             if (openUid > 0 && !(resolvedUserId > 0)) {
@@ -354,9 +455,9 @@
                   attentions = histRes.data;
                   if (
                     attentions.some(
-                      (/** @type {any} */ a) =>
-                        Number(a?.IdCita ?? a?.idCita ?? 0) === targetCitaId ||
-                        Number(a?.Id ?? a?.id ?? 0) === openId
+                      (a) =>
+                        Number(asRec(a)?.IdCita ?? asRec(a)?.idCita ?? 0) === targetCitaId ||
+                        Number(asRec(a)?.Id ?? asRec(a)?.id ?? 0) === openId
                     )
                   ) {
                     continue;
@@ -481,7 +582,7 @@
         }
 
         const nodeCandidates = session.nodeId > 0 ? [session.nodeId, 0] : [0];
-        /** @type {any} */
+        /** @type {RayenFetchResult | null} */
         let lastApiError = null;
         for (const nodeParam of nodeCandidates) {
           const res = await rayenFetch(
@@ -522,13 +623,14 @@
       [ACTIONS.FETCH_ACTIVE_MEDS_BRIEF]: async (session, message) => {
         const res = await fetchPreviousRecipesBundle(session, message);
         if (!res || !res.ok) return res;
+        const allDrugs = Array.isArray(res.allDrugs) ? res.allDrugs : [];
         return {
           ok: true,
           idUsuario: res.idUsuario,
           patientName: res.patientName,
           rutRaw: res.rutRaw,
-          text: formatActiveMedsBriefList(res.allDrugs),
-          activeCount: res.allDrugs.filter((/** @type {any} */ d) => !d.suspendido).length,
+          text: formatActiveMedsBriefList(allDrugs),
+          activeCount: allDrugs.filter((d) => !d.suspendido).length,
         };
       },
 
@@ -550,7 +652,7 @@
         const spanRes = await fetchPatientAttentionsSpan(
           session,
           numericUserId,
-          message.rangeDays || 730,
+          Number(message.rangeDays || 730),
           "prevDiagnosesHistory"
         );
         if (spanRes.errorRes) return spanRes.errorRes;

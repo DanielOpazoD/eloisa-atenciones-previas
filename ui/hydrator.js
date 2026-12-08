@@ -5,16 +5,38 @@
  */
 
 /**
+ * @import { StoreAttention, RequestGateCtor, ClinicalDomainApi } from "./store-reconcilers.js"
+ * @typedef {ReturnType<typeof import("./store.js").createStore>} HydratorStore
+ * @typedef {ReturnType<typeof import("./encrypted-vault.js").createEncryptedVault>} HydratorVault
+ * @typedef {{
+ *   ok?: boolean,
+ *   code?: string,
+ *   error?: string,
+ *   idUsuario?: number,
+ *   attentions?: Array<Record<string, unknown>>,
+ *   openFallbacks?: Array<{
+ *     idCita?: number,
+ *     fullAttention?: Record<string, unknown> | null,
+ *     detail?: Record<string, unknown> | null,
+ *   }>,
+ *   byAttentionId?: Record<number, number>,
+ *   byCitaId?: Record<number, number>,
+ *   estadoByAttentionId?: Record<number, number>,
+ *   estadoByCitaId?: Record<number, number>,
+ * }} HydratorBridgeResponse
+ */
+
+/**
  * @param {{
- *   store: any,
- *   callBridge: (msg: any) => Promise<any>,
- *   clinical: any,
- *   RequestGate: any,
- *   encryptedVault?: any,
+ *   store: HydratorStore,
+ *   callBridge: (msg: Record<string, unknown>) => Promise<HydratorBridgeResponse | null | undefined>,
+ *   clinical: ClinicalDomainApi,
+ *   RequestGate: RequestGateCtor,
+ *   encryptedVault?: HydratorVault | null,
  *   getViewportAttentionIds?: () => number[],
- *   onRowUpdated?: (att: any, opts?: any) => void,
+ *   onRowUpdated?: (att: StoreAttention, opts?: { indicatorsOnly?: boolean }) => void,
  *   onProgress?: (progress: { hydrated: number, total: number, pending: number, active: boolean }) => void,
- *   onSessionLost?: (msg: string) => void,
+ *   onSessionLost?: (msg?: string) => void,
  *   maxConcurrency?: number,
  * }} opts
  */
@@ -33,18 +55,19 @@ export function createHydrator({
   const { state } = store;
   const { ACTIONS } = clinical;
   const hydrateGate = new RequestGate();
+  /** @type {Set<number>} */
   const hydratingAttIds = new Set();
   let activeToken = hydrateGate.next();
   /** @type {Array<{ idUsuario: number, repAttId: number, repIdCita: number, repRutRaw: string, repFechaRaw: string, fromDate: string, toDate: string, attIds: number[], includeOpenByCita: boolean, scheduledCitaIds: number[] }>} */
   let queue = [];
   let activeWorkers = 0;
 
-  /** @param {any} att */
+  /** @param {StoreAttention | null | undefined} att */
   const isHydratableScheduledOpen = (att) =>
     typeof clinical.isHydratableScheduledOpen === "function" &&
     clinical.isHydratableScheduledOpen(att);
 
-  /** @param {any} att */
+  /** @param {StoreAttention | null | undefined} att */
   const canHydrateRecord = (att) =>
     Boolean(
       att &&
@@ -81,9 +104,9 @@ export function createHydrator({
     notifyProgress();
   }
 
-  /** @param {any[]} attentions */
+  /** @param {StoreAttention[]} attentions */
   function computePatientWindowRange(attentions) {
-    const validTs = attentions.map((/** @type {any} */ a) => a.fechaTs).filter((/** @type {number} */ t) => t > 0);
+    const validTs = attentions.map((a) => a.fechaTs).filter((t) => t > 0);
     if (!validTs.length) return { fromDate: "", toDate: "" };
     const minDate = new Date(Math.min(...validTs));
     minDate.setDate(minDate.getDate() - 1);
@@ -140,7 +163,7 @@ export function createHydrator({
 
           if (!res || !res.ok) {
             if (clinical.isSessionLost(res)) {
-              onSessionLost(res.error);
+              onSessionLost(res?.error);
               break;
             }
             continue;
@@ -149,6 +172,7 @@ export function createHydrator({
           const resolvedUid = Number(res.idUsuario || job.idUsuario || 0);
           const returned = Array.isArray(res.attentions) ? res.attentions : [];
           const openFallbacks = Array.isArray(res.openFallbacks) ? res.openFallbacks : [];
+          /** @type {Set<number>} */
           const matchedIds = new Set();
 
           for (const rawItem of returned) {
@@ -228,7 +252,7 @@ export function createHydrator({
     }
   }
 
-  /** @param {any[]} targets */
+  /** @param {StoreAttention[]} targets */
   async function enqueueTargets(targets) {
     if (state.mode !== "mine" || !state.session?.loggedIn) return;
     const token = activeToken;
@@ -248,13 +272,13 @@ export function createHydrator({
     notifyProgress();
 
     const needBatch = eligible.filter(
-      (/** @type {any} */ a) => a.idCita > 0 && (!(a.idUsuario > 0) || !(a.estadoAtencion > 0))
+      (a) => a.idCita > 0 && (!(a.idUsuario > 0) || !(a.estadoAtencion > 0))
     );
     if (needBatch.length > 0) {
       try {
         const batchRes = await callBridge({
           action: ACTIONS.BATCH_RESOLVE_USER_IDS,
-          items: needBatch.map((/** @type {any} */ a) => ({ attentionId: a.id > 0 ? a.id : 0, idCita: a.idCita })),
+          items: needBatch.map((a) => ({ attentionId: a.id > 0 ? a.id : 0, idCita: a.idCita })),
         });
         if (!hydrateGate.isCurrent(token)) {
           for (const att of eligible) hydratingAttIds.delete(att.id);
@@ -280,7 +304,7 @@ export function createHydrator({
           }
         } else if (clinical.isSessionLost(batchRes)) {
           for (const att of eligible) hydratingAttIds.delete(att.id);
-          onSessionLost(batchRes.error);
+          onSessionLost(batchRes?.error);
           return;
         }
       } catch {
@@ -295,14 +319,14 @@ export function createHydrator({
 
     // Read fresh immutable records from store after batch patch
     const freshEligible = eligible
-      .map((/** @type {any} */ a) => store.findAttentionById(a.id) || a)
-      .filter((/** @type {any} */ a) => !a.docsHydrated);
+      .map((a) => store.findAttentionById(a.id) || a)
+      .filter((a) => !a.docsHydrated);
 
     // Satisfy proven closed encounters from local AES-GCM vault before queuing HTTP calls
     let remoteTargets = freshEligible;
     if (encryptedVault && state.session?.loggedIn && freshEligible.length > 0) {
       const vaultHits = await Promise.all(
-        freshEligible.map((/** @type {any} */ att) =>
+        freshEligible.map((att) =>
           encryptedVault.getClosedEncounter(state.session, att).catch(() => null)
         )
       );
@@ -341,11 +365,16 @@ export function createHydrator({
       if (!remoteTargets.length) return;
     }
 
+    /** @type {Map<string, StoreAttention[]>} */
     const byPatient = new Map();
     for (const att of remoteTargets) {
       const key = att.idUsuario > 0 ? `U:${att.idUsuario}` : `A:${att.id}`;
-      if (!byPatient.has(key)) byPatient.set(key, []);
-      byPatient.get(key).push(att);
+      let bucket = byPatient.get(key);
+      if (!bucket) {
+        bucket = [];
+        byPatient.set(key, bucket);
+      }
+      bucket.push(att);
     }
 
     for (const group of byPatient.values()) {
@@ -353,8 +382,8 @@ export function createHydrator({
       const win = computePatientWindowRange(group);
       const scheduledOpenCitaIds = group
         .filter(isHydratableScheduledOpen)
-        .map((/** @type {any} */ a) => Number(a.idCita || 0))
-        .filter((/** @type {number} */ n) => n > 0);
+        .map((a) => Number(a.idCita || 0))
+        .filter((n) => n > 0);
       queue.push({
         idUsuario: rep.idUsuario || 0,
         repAttId: rep.id > 0 ? rep.id : 0,
@@ -363,7 +392,7 @@ export function createHydrator({
         repFechaRaw: rep.fechaRaw || "",
         fromDate: win.fromDate,
         toDate: win.toDate,
-        attIds: group.map((/** @type {any} */ a) => a.id),
+        attIds: group.map((a) => a.id),
         includeOpenByCita: group.some(isHydratableScheduledOpen),
         scheduledCitaIds: scheduledOpenCitaIds,
       });
@@ -383,13 +412,15 @@ export function createHydrator({
     if (!visible.length) return Promise.resolve();
 
     const nearViewportIds = getViewportAttentionIds();
-    /** @type {any[]} */
+    /** @type {StoreAttention[]} */
     const picked = [];
+    /** @type {Set<number>} */
     const seen = new Set();
 
-    /** @param {any} att */
+    /** @param {StoreAttention | null | undefined} att */
     const addIfEligible = (att) => {
       if (
+        !att ||
         picked.length >= maxItems ||
         !canHydrateRecord(att) ||
         seen.has(att.id) ||
@@ -417,7 +448,7 @@ export function createHydrator({
   function hydrateAllRemaining() {
     if (state.mode !== "mine" || !state.session?.loggedIn) return Promise.resolve();
     const remaining = state.myAttentions.filter(
-      (/** @type {any} */ att) =>
+      (att) =>
         canHydrateRecord(att) &&
         !att.docsHydrated &&
         !hydratingAttIds.has(att.id)

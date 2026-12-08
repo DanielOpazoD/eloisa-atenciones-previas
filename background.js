@@ -49,10 +49,15 @@
     "inpage/agenda-ux.js",
   ]);
 
-  /** @param {any[]} tabs @param {number | null | undefined} focusedWindowId */
+  /**
+   * @typedef {{ id?: number, windowId?: number, active?: boolean, discarded?: boolean, status?: string, url?: string, lastAccessed?: number }} CandidateTab
+   * @typedef {{ id?: string, url?: string, tab?: { id?: number, url?: string } }} BgMessageSender
+   */
+
+  /** @param {CandidateTab[]} tabs @param {number | null | undefined} focusedWindowId */
   function rankCandidateTabs(tabs, focusedWindowId) {
     return [...(Array.isArray(tabs) ? tabs : [])].sort((a, b) => {
-      /** @param {any} tab */
+      /** @param {CandidateTab} tab */
       const score = (tab) => {
         let s = 0;
         const url = String(tab.url || "").toLowerCase();
@@ -72,8 +77,8 @@
 
   /**
    * @param {{
-   *   chromeApi: any,
-   *   contracts: any,
+   *   chromeApi: typeof chrome,
+   *   contracts: EloisaContractsApi,
    *   aiProviders?: EloisaAiProvidersApi | null,
    *   mmradApi?: EloisaMmradApi | null,
    *   syslabApi?: EloisaSyslabApi | null,
@@ -82,7 +87,7 @@
    *   fetchImpl?: typeof fetch | null,
    *   delay?: (ms: number) => Promise<void>,
    *   keepaliveIntervalMs?: number,
-   *   deleteVaultDb?: () => Promise<any> | void,
+   *   deleteVaultDb?: () => Promise<unknown> | void,
    * }} deps
    */
   function createBackgroundController({
@@ -141,7 +146,7 @@
       return rankCandidateTabs(tabs, focusedWindowId);
     }
 
-    /** @param {number} tabId @param {any} payload */
+    /** @param {number} tabId @param {unknown} payload */
     async function sendToTabWithAutoInject(tabId, payload) {
       try {
         return await chromeApi.tabs.sendMessage(tabId, payload);
@@ -180,7 +185,7 @@
       }
     }
 
-    /** @param {any} payload */
+    /** @param {unknown} payload */
     async function handleBridgeCall(payload) {
       const tabs = await getCandidateEloisaTabs();
       if (!tabs.length) {
@@ -191,8 +196,9 @@
         };
       }
 
-      const isGetSession = payload && payload.action === contracts.ACTIONS.GET_SESSION;
-      /** @type {any} */
+      const reqObj = payload && typeof payload === "object" ? /** @type {Record<string, unknown>} */ (payload) : null;
+      const isGetSession = Boolean(reqObj && reqObj.action === contracts.ACTIONS.GET_SESSION);
+      /** @type {Record<string, unknown> | null} */
       let lastResponse = null;
 
       for (const tab of tabs) {
@@ -237,8 +243,8 @@
 
     async function openOrFocusEloisaTab() {
       const tabs = await getCandidateEloisaTabs();
-      if (tabs.length && tabs[0].id) {
-        const tab = tabs[0];
+      const tab = tabs[0];
+      if (tab && tab.id) {
         await chromeApi.tabs.update(tab.id, { active: true });
         if (tab.windowId) {
           await chromeApi.windows.update(tab.windowId, { focused: true });
@@ -262,11 +268,11 @@
     /** @param {string} code @param {string} error @param {Record<string, unknown>} [extra] */
     const fail = (code, error, extra) => ({ ok: false, code, error, ...extra });
 
-    /** @param {any} payload @param {{ isTest?: boolean }} [opts] */
+    /** @param {unknown} payload @param {{ isTest?: boolean }} [opts] */
     async function handleAiRequest(payload, { isTest = false } = {}) {
       if (!aiProviders) return fail(ERROR_CODES.BACKGROUND_ERROR, "Módulo de proveedores IA no disponible en el service worker.");
-      const reqPayload = payload && typeof payload === "object" ? payload : {};
-      const providerDef = aiProviders.getAiProvider(reqPayload.provider);
+      const reqPayload = payload && typeof payload === "object" ? /** @type {Record<string, unknown>} */ (payload) : {};
+      const providerDef = aiProviders.getAiProvider(String(reqPayload.provider || ""));
       if (!providerDef) return fail(ERROR_CODES.AI_INVALID_CONFIG, "Proveedor de IA no soportado.");
       if (!(await hasOriginPermissions([providerDef.originPattern]))) {
         return fail(ERROR_CODES.AI_PERMISSION_DENIED, `Autoriza primero el acceso a ${providerDef.label} (${providerDef.originPattern}).`, {
@@ -301,7 +307,7 @@
     /**
      * Executes MMRAD RIS queries/reports/PDFs directly from the service worker using the
      * clinician's own live Chrome session on `https://ris.mmrad.cl` (zero stored passwords).
-     * @param {string} type @param {any} reqPayload
+     * @param {string} type @param {unknown} reqPayload
      */
     async function handleMmradRequest(type, reqPayload) {
       if (!mmradApi) return fail(ERROR_CODES.BACKGROUND_ERROR, "Módulo MMRAD no disponible en el service worker.");
@@ -310,7 +316,7 @@
         return fail(ERROR_CODES.MMRAD_PERMISSION_DENIED, "Autoriza el acceso opcional a ris.mmrad.cl para consultar imágenes e informes.");
       }
 
-      const payload = reqPayload && typeof reqPayload === "object" ? reqPayload : {};
+      const payload = reqPayload && typeof reqPayload === "object" ? /** @type {Record<string, unknown>} */ (reqPayload) : {};
       if (type === RUNTIME_EVENTS.MMRAD_SEARCH) {
         return await mmradApi.searchMmradExams({
           fetchImpl,
@@ -378,15 +384,15 @@
     /**
      * Routes SYSLAB Mac Mini bridge requests through the MV3 Service Worker with
      * least-privilege optional_host_permissions enforcement and Bearer token hygiene.
-     * @param {string} type @param {any} reqPayload
+     * @param {string} type @param {unknown} reqPayload
      */
     async function handleSyslabRequest(type, reqPayload) {
       if (!syslabApi) return fail(ERROR_CODES.BACKGROUND_ERROR, "Módulo SYSLAB no disponible en el service worker.");
       if (typeof fetchImpl !== "function") return fail(ERROR_CODES.BACKGROUND_ERROR, "Fetch no disponible en el entorno de ejecución.");
 
-      const payload = reqPayload && typeof reqPayload === "object" ? reqPayload : {};
+      const payload = reqPayload && typeof reqPayload === "object" ? /** @type {Record<string, unknown>} */ (reqPayload) : {};
       const baseUrl = syslabApi.normalizeSyslabBaseUrl(
-        payload.baseUrl || syslabApi.DEFAULT_SYSLAB_BASE_URL
+        String(payload.baseUrl || syslabApi.DEFAULT_SYSLAB_BASE_URL)
       );
       const originPattern = baseUrl ? syslabApi.getSyslabOriginPattern(baseUrl) : null;
       if (!baseUrl || !originPattern) {
@@ -493,7 +499,7 @@
     /**
      * Optional extension account (Firebase REST). The payload the panel sends is already
      * encrypted client-side; this hop only enforces the optional host permissions.
-     * @param {any} reqPayload
+     * @param {unknown} reqPayload
      */
     async function handleFirebaseRequest(reqPayload) {
       if (!firebaseApi) {
@@ -515,7 +521,7 @@
       );
     }
 
-    /** @param {any} sender */
+    /** @param {BgMessageSender | null | undefined} sender */
     function isExtensionPageSender(sender) {
       if (!sender || typeof sender !== "object") return false;
       if (sender.tab) return false;
@@ -523,7 +529,7 @@
       return true;
     }
 
-    /** @param {any} sender */
+    /** @param {BgMessageSender | null | undefined} sender */
     function isEloisaTabSender(sender) {
       if (!sender || typeof sender !== "object" || !sender.tab) return false;
       if (sender.id && chromeApi.runtime?.id && sender.id !== chromeApi.runtime.id) return false;
@@ -539,7 +545,7 @@
       }
     }
 
-    /** @param {(res?: any) => void} sendResponse @param {string} [code] */
+    /** @param {(res?: unknown) => void} sendResponse @param {string} [code] */
     function rejectUnauthorizedSender(sendResponse, code = ERROR_CODES.BACKGROUND_ERROR) {
       try {
         sendResponse({
@@ -553,11 +559,16 @@
       return false;
     }
 
-    /** @param {any} message @param {any} sender @param {(res?: any) => void} sendResponse */
+    /** @param {Record<string, unknown> | null | undefined} message @param {BgMessageSender | null | undefined} sender @param {(res?: unknown) => void} sendResponse */
     function onMessage(message, sender, sendResponse) {
-      if (!message || !message.type) return false;
+      const msgType = typeof message?.type === "string" ? message.type : "";
+      if (!message || !msgType) return false;
+      const msgPayload =
+        message.payload && typeof message.payload === "object"
+          ? /** @type {Record<string, unknown>} */ (message.payload)
+          : null;
 
-      if (message.type === RUNTIME_EVENTS.BRIDGE_CALL) {
+      if (msgType === RUNTIME_EVENTS.BRIDGE_CALL) {
         if (!isExtensionPageSender(sender)) return rejectUnauthorizedSender(sendResponse);
         handleBridgeCall(message.payload)
           .then((res) => sendResponse(res))
@@ -571,7 +582,7 @@
         return true;
       }
 
-      if (message.type === RUNTIME_EVENTS.OPEN_OR_FOCUS_TAB) {
+      if (msgType === RUNTIME_EVENTS.OPEN_OR_FOCUS_TAB) {
         if (!isExtensionPageSender(sender)) return rejectUnauthorizedSender(sendResponse);
         openOrFocusEloisaTab()
           .then((res) => sendResponse(res))
@@ -585,12 +596,12 @@
       }
 
       if (
-        message.type === RUNTIME_EVENTS.AI_COMPLETE ||
-        message.type === RUNTIME_EVENTS.AI_TEST_CONNECTION
+        msgType === RUNTIME_EVENTS.AI_COMPLETE ||
+        msgType === RUNTIME_EVENTS.AI_TEST_CONNECTION
       ) {
         if (!isExtensionPageSender(sender)) return rejectUnauthorizedSender(sendResponse);
         handleAiRequest(message.payload, {
-          isTest: message.type === RUNTIME_EVENTS.AI_TEST_CONNECTION,
+          isTest: msgType === RUNTIME_EVENTS.AI_TEST_CONNECTION,
         })
           .then((res) => sendResponse(res))
           .catch((err) =>
@@ -600,7 +611,7 @@
               error: aiProviders
                 ? aiProviders.sanitizeErrorMessage(
                     err && err.message ? err.message : err,
-                    message.payload?.apiKey
+                    typeof msgPayload?.apiKey === "string" ? msgPayload.apiKey : undefined
                   )
                 : String(err && err.message ? err.message : err),
             })
@@ -609,14 +620,14 @@
       }
 
       if (
-        message.type === RUNTIME_EVENTS.MMRAD_SEARCH ||
-        message.type === RUNTIME_EVENTS.MMRAD_REPORT ||
-        message.type === RUNTIME_EVENTS.MMRAD_PDF
+        msgType === RUNTIME_EVENTS.MMRAD_SEARCH ||
+        msgType === RUNTIME_EVENTS.MMRAD_REPORT ||
+        msgType === RUNTIME_EVENTS.MMRAD_PDF
       ) {
         if (!isExtensionPageSender(sender)) {
           return rejectUnauthorizedSender(sendResponse, ERROR_CODES.MMRAD_ERROR);
         }
-        handleMmradRequest(message.type, message.payload)
+        handleMmradRequest(msgType, message.payload)
           .then((res) => sendResponse(res))
           .catch((err) =>
             sendResponse({
@@ -629,15 +640,15 @@
       }
 
       if (
-        message.type === RUNTIME_EVENTS.SYSLAB_HEALTH ||
-        message.type === RUNTIME_EVENTS.SYSLAB_SEARCH ||
-        message.type === RUNTIME_EVENTS.SYSLAB_DETAILS ||
-        message.type === RUNTIME_EVENTS.SYSLAB_PDF
+        msgType === RUNTIME_EVENTS.SYSLAB_HEALTH ||
+        msgType === RUNTIME_EVENTS.SYSLAB_SEARCH ||
+        msgType === RUNTIME_EVENTS.SYSLAB_DETAILS ||
+        msgType === RUNTIME_EVENTS.SYSLAB_PDF
       ) {
         if (!isExtensionPageSender(sender)) {
           return rejectUnauthorizedSender(sendResponse, ERROR_CODES.SYSLAB_ERROR);
         }
-        handleSyslabRequest(message.type, message.payload)
+        handleSyslabRequest(msgType, message.payload)
           .then((res) => sendResponse(res))
           .catch((err) =>
             sendResponse({
@@ -646,7 +657,7 @@
               error: syslabApi
                 ? syslabApi.sanitizeSyslabError(
                     err && err.message ? err.message : err,
-                    message.payload?.token
+                    typeof msgPayload?.token === "string" ? msgPayload.token : undefined
                   )
                 : String(err && err.message ? err.message : err),
             })
@@ -655,14 +666,14 @@
       }
 
       if (
-        message.type === RUNTIME_EVENTS.EXALAB_HEALTH ||
-        message.type === RUNTIME_EVENTS.EXALAB_SEARCH ||
-        message.type === RUNTIME_EVENTS.EXALAB_PDF
+        msgType === RUNTIME_EVENTS.EXALAB_HEALTH ||
+        msgType === RUNTIME_EVENTS.EXALAB_SEARCH ||
+        msgType === RUNTIME_EVENTS.EXALAB_PDF
       ) {
         if (!isExtensionPageSender(sender)) {
           return rejectUnauthorizedSender(sendResponse, ERROR_CODES.EXALAB_ERROR);
         }
-        handleExalabRequest(message.type, message.payload)
+        handleExalabRequest(msgType, msgPayload)
           .then((res) => sendResponse(res))
           .catch((err) =>
             sendResponse({
@@ -671,7 +682,7 @@
               error: exalabBridgeApi
                 ? exalabBridgeApi.sanitizeExalabBridgeError(
                     err && err.message ? err.message : err,
-                    message.payload?.token
+                    typeof msgPayload?.token === "string" ? msgPayload.token : undefined
                   )
                 : String(err && err.message ? err.message : err),
             })
@@ -679,7 +690,7 @@
         return true;
       }
 
-      if (message.type === RUNTIME_EVENTS.FIREBASE_CALL) {
+      if (msgType === RUNTIME_EVENTS.FIREBASE_CALL) {
         if (!isExtensionPageSender(sender)) {
           return rejectUnauthorizedSender(sendResponse, ERROR_CODES.FIREBASE_ERROR);
         }
@@ -695,9 +706,13 @@
         return true;
       }
 
-      if (message.type === RUNTIME_EVENTS.SESSION_CHANGED) {
+      if (msgType === RUNTIME_EVENTS.SESSION_CHANGED) {
         if (!isEloisaTabSender(sender)) return false;
-        if (!message.session || !message.session.loggedIn) {
+        const msgSession =
+          message.session && typeof message.session === "object"
+            ? /** @type {{ loggedIn?: boolean }} */ (message.session)
+            : null;
+        if (!msgSession || !msgSession.loggedIn) {
           try {
             const p = chromeApi.storage?.session?.clear?.();
             if (p && typeof p.catch === "function") p.catch(() => {});
@@ -722,7 +737,7 @@
         return false;
       }
 
-      if (message.type === RUNTIME_EVENTS.ACTIVE_PATIENT_CHANGED) {
+      if (msgType === RUNTIME_EVENTS.ACTIVE_PATIENT_CHANGED) {
         if (!isEloisaTabSender(sender)) return false;
         chromeApi.runtime
           .sendMessage({

@@ -19,16 +19,36 @@ export function buildOpenLockNode(title = "Atención abierta (aún no cerrada)")
 }
 
 /**
- * @param {any} att
- * @param {{
- *   clinical: any,
- *   getPatientExtras?: ((att: any) => any) | null,
- *   onOpenDocGroup?: ((att: any, docs: any[]) => void) | null,
- *   onOpenRxMenu?: ((att: any, group: any, anchorEl: any) => void) | null,
- *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
- *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
- *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
- * }} opts
+ * @typedef {import("../lib/clinical/types.js").Attention & { isUpcoming?: boolean }} ListAttention
+ * @typedef {import("../lib/clinical/types.js").EmittedDocument} EmittedDocument
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalApi
+ * @typedef {{ kind: string, code: string, name: string, cls: string }} DocKindMeta
+ * @typedef {NonNullable<import("../lib/clinical/types.js").Attention["archivosAdjuntos"]>[number]} ClinicalAttachment
+ * @typedef {{
+ *   clinical: ClinicalApi,
+ *   getPatientExtras?: ((att: ListAttention) => unknown) | null,
+ *   onOpenDocGroup?: ((att: ListAttention, docs: EmittedDocument[]) => void) | null,
+ *   onOpenRxMenu?: ((att: ListAttention, group: EmittedDocument[], anchorEl: HTMLElement | null) => void) | null,
+ *   onOpenDocMenu?: ((att: ListAttention, meta: DocKindMeta, group: EmittedDocument[], anchorEl: HTMLElement | null) => void) | null,
+ *   onOpenAttachment?: ((att: ListAttention, attachment: ClinicalAttachment) => void) | null,
+ *   onOpenAttachmentMenu?: ((att: ListAttention, attachments: ClinicalAttachment[], anchorEl: HTMLElement | null) => void) | null,
+ * }} RowDocOptions
+ * @typedef {RowDocOptions & {
+ *   state: {
+ *     pinnedId: number | null,
+ *     searchQuery: string,
+ *     session?: { fnpId?: number } | null,
+ *   },
+ *   compactPatient: boolean,
+ *   onPin: (att: ListAttention) => void,
+ *   onExpand: (att: ListAttention) => void,
+ *   getDraftState?: ((att: ListAttention) => "none" | "ready" | "outdated" | null) | null,
+ * }} CompactRowOptions
+ */
+
+/**
+ * @param {ListAttention} att
+ * @param {RowDocOptions} opts
  */
 function buildDocMiniButtons(
   att,
@@ -91,10 +111,11 @@ function buildDocMiniButtons(
             : undefined,
         onClick: (/** @type {MouseEvent} */ e) => {
           e.stopPropagation();
+          const anchorEl = /** @type {HTMLElement | null} */ (e.currentTarget);
           if (useRxMenu) {
-            onOpenRxMenu(att, group, e.currentTarget);
+            onOpenRxMenu(att, group, anchorEl);
           } else if (useDocMenu) {
-            onOpenDocMenu(att, meta, group, e.currentTarget);
+            onOpenDocMenu(att, meta, group, anchorEl);
           } else if (onOpenDocGroup) {
             onOpenDocGroup(att, group);
           }
@@ -127,7 +148,7 @@ function buildDocMiniButtons(
         onClick: (/** @type {MouseEvent} */ e) => {
           e.stopPropagation();
           if (useAttachMenu) {
-            onOpenAttachmentMenu(att, attachments, e.currentTarget);
+            onOpenAttachmentMenu(att, attachments, /** @type {HTMLElement | null} */ (e.currentTarget));
           } else if (typeof onOpenAttachment === "function") {
             onOpenAttachment(att, first);
           }
@@ -210,23 +231,29 @@ function buildStatusBadgeNode(att, clinical) {
  * Primary diagnosis for the second line of history / grouped rows (never the main
  * list). Hydration can bring it after the first paint (lightweight lists), so it
  * lives in a slot `updateRowIndicators` refills.
- * @param {any} att
- * @param {any} clinical
+ * @param {ListAttention | null | undefined} att
+ * @param {ClinicalApi} clinical
  * @param {string} query
  * @param {boolean} withSeparator
+ * @returns {HTMLElement[]}
  */
 function buildDiagnosisNodes(att, clinical, query, withSeparator) {
   const first = att?.diagnosticos?.[0];
   const dxLabel = first ? clinical.getPrimaryDiagnosisLabel(first) : "";
   if (!dxLabel) return [];
-  return [
-    withSeparator && el("span", { className: "att-meta-sep", text: "·" }),
+  /** @type {HTMLElement[]} */
+  const nodes = [];
+  if (withSeparator) {
+    nodes.push(el("span", { className: "att-meta-sep", text: "·" }));
+  }
+  nodes.push(
     el(
       "span",
       { className: "att-sub-item att-dx phi", title: dxLabel },
       buildHighlightedNodes(dxLabel, query)
-    ),
-  ].filter(Boolean);
+    )
+  );
+  return nodes;
 }
 
 function buildAmendedBadgeNode() {
@@ -276,30 +303,22 @@ function buildDraftMarkNodes(draftState) {
 
 /**
  * Refreshes the draft marks in place (a draft was saved, synced or deleted).
- * @param {any} listEl
- * @param {(id: any) => any} findAttention
- * @param {((att: any) => "none" | "ready" | "outdated" | null) | null} getDraftState
+ * @param {HTMLElement | null | undefined} listEl
+ * @param {(id: number) => ListAttention | null | undefined} findAttention
+ * @param {((att: ListAttention) => "none" | "ready" | "outdated" | null) | null} getDraftState
  */
 export function syncDraftMarks(listEl, findAttention, getDraftState) {
   if (!listEl || typeof getDraftState !== "function") return;
   for (const slot of listEl.querySelectorAll("[data-draft-slot]")) {
-    const att = findAttention(Number(slot.dataset.draftSlot));
+    const att = findAttention(Number(/** @type {HTMLElement} */ (slot).dataset.draftSlot));
     slot.replaceChildren(...buildDraftMarkNodes(att ? getDraftState(att) : null));
   }
 }
 
 /**
  * @param {HTMLElement | null} listEl
- * @param {any} att
- * @param {{
- *   clinical: any,
- *   getPatientExtras?: ((att: any) => any) | null,
- *   onOpenDocGroup?: ((att: any, docs: any[]) => void) | null,
- *   onOpenRxMenu?: ((att: any, group: any, anchorEl: any) => void) | null,
- *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
- *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
- *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
- * }} opts
+ * @param {ListAttention | null | undefined} att
+ * @param {RowDocOptions} opts
  */
 export function updateRowIndicators(
   listEl,
@@ -362,21 +381,8 @@ export function syncListSelectionClasses(listEl, state) {
 }
 
 /**
- * @param {any} att
- * @param {{
- *   state: any,
- *   clinical: any,
- *   getPatientExtras?: ((att: any) => any) | null,
- *   compactPatient: boolean,
- *   onPin: (att: any) => void,
- *   onExpand: (att: any) => void,
- *   onOpenDocGroup?: ((att: any, docs: any[]) => void) | null,
- *   onOpenRxMenu?: ((att: any, group: any, anchorEl: any) => void) | null,
- *   onOpenDocMenu?: ((att: any, meta: any, group: any, anchorEl: any) => void) | null,
- *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
- *   onOpenAttachmentMenu?: ((att: any, attachments: any[], anchorEl: any) => void) | null,
- *   getDraftState?: ((att: any) => "none" | "ready" | "outdated" | null) | null,
- * }} opts
+ * @param {ListAttention} att
+ * @param {CompactRowOptions} opts
  */
 export function buildCompactRow(
   att,

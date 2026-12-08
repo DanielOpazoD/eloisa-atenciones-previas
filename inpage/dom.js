@@ -5,7 +5,32 @@
  * Zero `innerHTML`, zero Chrome storage of PHI, 100% testable in Node fake-DOM.
  */
 ((root) => {
-  /** @param {any} str */
+  /**
+   * @typedef {Node | string | null | undefined | false} DomChild
+   * @typedef {Window & {
+   *   HTMLInputElement?: typeof HTMLInputElement,
+   *   HTMLTextAreaElement?: typeof HTMLTextAreaElement,
+   *   HTMLSelectElement?: typeof HTMLSelectElement,
+   *   MutationObserver?: typeof MutationObserver,
+   * }} DomWindowLike
+   * @typedef {Pick<Storage, "getItem" | "setItem"> | null | undefined} StorageLike
+   * @typedef {{
+   *   get?: (key: string) => Promise<Record<string, unknown>>,
+   *   set?: (items: Record<string, unknown>) => Promise<void> | void,
+   * }} SyncStorageAreaLike
+   * @typedef {{
+   *   runtime?: { id?: string },
+   *   storage?: {
+   *     sync?: SyncStorageAreaLike,
+   *     onChanged?: {
+   *       addListener?: (cb: (changes: Record<string, { oldValue?: unknown, newValue?: unknown }>, areaName: string) => void) => void,
+   *       removeListener?: (cb: (changes: Record<string, { oldValue?: unknown, newValue?: unknown }>, areaName: string) => void) => void,
+   *     },
+   *   },
+   * }} ChromeStorageApiLike
+   */
+
+  /** @param {unknown} str */
   function normalizeText(str) {
     return String(str || "")
       .trim()
@@ -15,22 +40,22 @@
       .replace(/\s+/g, " ");
   }
 
-  /** @param {any} doc @param {string} tag @param {Record<string, any>} [attrs] @param {any} [children] */
+  /** @param {Document} doc @param {string} tag @param {Record<string, unknown>} [attrs] @param {DomChild | DomChild[]} [children] @returns {HTMLElement} */
   function makeEl(doc, tag, attrs = {}, children = []) {
     const node = doc.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
       if (v == null || v === false) continue;
-      if (k === "className") node.className = v;
+      if (k === "className") node.className = String(v);
       else if (k === "text") node.textContent = String(v);
-      else if (k === "value") node.value = String(v);
-      else if (k === "checked") node.checked = Boolean(v);
-      else if (k === "disabled") node.disabled = Boolean(v);
+      else if (k === "value") /** @type {HTMLInputElement} */ (node).value = String(v);
+      else if (k === "checked") /** @type {HTMLInputElement} */ (node).checked = Boolean(v);
+      else if (k === "disabled") /** @type {HTMLButtonElement} */ (node).disabled = Boolean(v);
       else if (k === "dataset" && typeof v === "object") {
-        for (const [dk, dv] of Object.entries(v)) {
+        for (const [dk, dv] of Object.entries(/** @type {Record<string, unknown>} */ (v))) {
           if (dv != null) node.dataset[dk] = String(dv);
         }
       } else if (k.startsWith("on") && typeof v === "function") {
-        node.addEventListener(k.slice(2).toLowerCase(), v);
+        node.addEventListener(k.slice(2).toLowerCase(), /** @type {EventListener} */ (v));
       } else {
         node.setAttribute(k, v === true ? "" : String(v));
       }
@@ -48,7 +73,13 @@
     return ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve();
   }
 
-  /** @param {() => any} predicate @param {number} timeoutMs @param {number} [pollMs] */
+  /**
+   * @template T
+   * @param {() => T} predicate
+   * @param {number} timeoutMs
+   * @param {number} [pollMs]
+   * @returns {Promise<T | null>}
+   */
   async function waitFor(predicate, timeoutMs, pollMs = 70) {
     const start = Date.now();
     while (true) {
@@ -60,17 +91,21 @@
   }
 
   /**
-   * @param {any} target
+   * @param {(EventTarget & { dispatch?: (type: string, init?: Record<string, unknown>) => void }) | null | undefined} target
    * @param {string} type
    * @param {string} [CtorName]
-   * @param {Record<string, any>} [init]
-   * @param {any} [win]
+   * @param {Record<string, unknown>} [init]
+   * @param {DomWindowLike | Record<string, unknown> | null} [win]
    */
   function dispatchSafeEvent(target, type, CtorName = "Event", init = {}, win = null) {
     if (!target) return;
     const hostWin = win || (typeof window !== "undefined" ? window : null);
     if (typeof target.dispatchEvent === "function") {
-      const Ctor = (hostWin && hostWin[CtorName]) || /** @type {any} */ (globalThis)[CtorName] || globalThis.Event;
+      const hostMap = /** @type {Record<string, unknown> | null} */ (/** @type {unknown} */ (hostWin));
+      const globalMap = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (globalThis));
+      const Ctor = /** @type {(new (type: string, eventInitDict?: Record<string, unknown>) => Event) | undefined} */ (
+        (hostMap && hostMap[CtorName]) || globalMap[CtorName] || globalThis.Event
+      );
       if (typeof Ctor === "function") {
         target.dispatchEvent(new Ctor(type, { bubbles: true, cancelable: true, ...init }));
         return;
@@ -83,11 +118,13 @@
 
   /**
    * Updates React controlled inputs / textareas / selects reliably using native prototype setters.
-   * @param {any} el @param {any} rawVal @param {any} [win]
+   * @param {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null | undefined} el
+   * @param {unknown} rawVal
+   * @param {DomWindowLike | null} [win]
    */
   function setReactValue(el, rawVal, win = null) {
     if (!el) return;
-    const hostWin = win || (typeof window !== "undefined" ? window : null);
+    const hostWin = /** @type {DomWindowLike | null} */ (win || (typeof window !== "undefined" ? window : null));
     const val = String(rawVal ?? "");
     try {
       const tag = String(el.tagName || "").toUpperCase();
@@ -112,7 +149,9 @@
 
   /**
    * Inserts text at the current caret position (or appends with separator) inside a React textarea.
-   * @param {any} textarea @param {string} snippet @param {{ win?: any, separator?: string }} [opts]
+   * @param {HTMLTextAreaElement | HTMLInputElement | null | undefined} textarea
+   * @param {string} snippet
+   * @param {{ win?: DomWindowLike | null, separator?: string }} [opts]
    */
   function insertTextIntoReactTextarea(textarea, snippet, { win = null, separator = "\n" } = {}) {
     if (!textarea || !snippet) return "";
@@ -148,7 +187,7 @@
     return next;
   }
 
-  /** @param {any} el */
+  /** @param {Element | null | undefined} el */
   function isVisibleElement(el) {
     if (!el) return false;
     if (
@@ -169,7 +208,7 @@
 
   /**
    * Returns all currently open Eloísa `.attention-forms` slide-over drawers (topmost last).
-   * @param {any} doc
+   * @param {Document | ParentNode | null | undefined} doc
    */
   function findOpenAttentionDrawers(doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return [];
@@ -179,7 +218,7 @@
 
   /**
    * Finds an open `.attention-forms` drawer whose `.attention-form-header label` matches `headerRe`.
-   * @param {any} doc @param {RegExp} headerRe
+   * @param {Document | ParentNode | null | undefined} doc @param {RegExp} headerRe
    */
   function findOpenDrawerByHeader(doc, headerRe) {
     const drawers = findOpenAttentionDrawers(doc);
@@ -192,7 +231,7 @@
     return null;
   }
 
-  /** @param {any} doc @param {RegExp} pattern @param {string[]} [ignoreIds] */
+  /** @param {Document | ParentNode | null | undefined} doc @param {RegExp} pattern @param {string[]} [ignoreIds] */
   function findModalByText(doc, pattern, ignoreIds = []) {
     if (!doc || typeof doc.querySelectorAll !== "function") return null;
     const modals = doc.querySelectorAll(".modal.show, .modal[role='dialog'], [role='dialog']");
@@ -203,7 +242,7 @@
     return null;
   }
 
-  /** @param {any} container @param {RegExp} labelRe */
+  /** @param {Document | Element | ParentNode | null | undefined} container @param {RegExp} labelRe */
   function clickButtonByLabel(container, labelRe) {
     if (!container || typeof container.querySelectorAll !== "function") return false;
     const buttons = container.querySelectorAll("button");
@@ -234,14 +273,17 @@
     return () => ({ ok: false, reason: "unavailable", bytes: 0 });
   }
 
-  /** @param {any} override */
+  /** @param {ChromeStorageApiLike | null | undefined} override @returns {ChromeStorageApiLike | null} */
   function resolveChromeStorageApi(override) {
     if (override) return override;
     if (typeof chrome !== "undefined" && chrome?.storage) return chrome;
     return null;
   }
 
-  /** @param {any} chromeApi */
+  /**
+   * @param {ChromeStorageApiLike | null | undefined} chromeApi
+   * @returns {chromeApi is ChromeStorageApiLike & { storage: { sync: SyncStorageAreaLike, onChanged?: NonNullable<ChromeStorageApiLike["storage"]>["onChanged"] } }}
+   */
   function isSyncRuntimeUsable(chromeApi) {
     if (!chromeApi?.storage?.sync) return false;
     // In real Chrome MV3 isolated worlds, runtime.id becomes undefined after extension reload
@@ -251,7 +293,7 @@
     return true;
   }
 
-  /** @param {any} storage @param {string} key @param {any} fallback */
+  /** @template T @param {StorageLike} storage @param {string} key @param {T} fallback @returns {T} */
   function readLocalPrefs(storage, key, fallback) {
     if (!storage || typeof storage.getItem !== "function") return fallback;
     try {
@@ -264,7 +306,7 @@
     }
   }
 
-  /** @param {any} storage @param {string} key @param {any} value */
+  /** @param {StorageLike} storage @param {string} key @param {unknown} value */
   function writeLocalPrefs(storage, key, value) {
     if (!storage || typeof storage.setItem !== "function") return false;
     try {
@@ -279,7 +321,7 @@
    * Saves zero-PHI personal clinician preferences immediately to `localStorage` (for synchronous,
    * flicker-free rendering) and mirrors them asynchronously to `chrome.storage.sync` so macros
    * and favorite activities follow the clinician across computers automatically.
-   * @param {any} storage @param {string} key @param {any} value @param {{ chromeApi?: any }} [opts]
+   * @param {StorageLike} storage @param {string} key @param {unknown} value @param {{ chromeApi?: ChromeStorageApiLike | null }} [opts]
    */
   function writeSyncedPrefs(storage, key, value, { chromeApi = null } = {}) {
     const localSaved = writeLocalPrefs(storage, key, value);
@@ -306,7 +348,7 @@
    * Hydrates zero-PHI preferences from `chrome.storage.sync` into `localStorage` on startup
    * (or seeds `sync` once from existing `localStorage` data on first run) and listens for live
    * updates from other devices/tabs. Returns an idempotent `unsubscribe()` function.
-   * @param {any} storage @param {string} key @param {(val: any) => void} onChange @param {{ chromeApi?: any }} [opts]
+   * @param {StorageLike} storage @param {string} key @param {(val: unknown) => void} onChange @param {{ chromeApi?: ChromeStorageApiLike | null }} [opts]
    */
   function hydrateSyncedPrefs(storage, key, onChange, { chromeApi = null } = {}) {
     const api = resolveChromeStorageApi(chromeApi);
@@ -316,9 +358,10 @@
 
     let active = true;
     const validate = resolveSyncSafetyValidator();
+    const syncArea = api.storage.sync;
 
     Promise.resolve()
-      .then(() => api.storage.sync.get(key))
+      .then(() => syncArea.get?.(key))
       .then((stored) => {
         if (!active) return;
         const syncedVal = stored && stored[key] !== undefined ? stored[key] : undefined;
@@ -341,12 +384,12 @@
         // First-time seamless migration: local exists, sync is empty
         const localVal = readLocalPrefs(storage, key, null);
         if (localVal != null && validate(key, localVal).ok) {
-          Promise.resolve(api.storage.sync.set({ [key]: localVal })).catch(() => {});
+          Promise.resolve(syncArea.set?.({ [key]: localVal })).catch(() => {});
         }
       })
       .catch(() => {});
 
-    /** @type {((changes: any, areaName: any) => void) | null} */
+    /** @type {((changes: Record<string, { oldValue?: unknown, newValue?: unknown }>, areaName: string) => void) | null} */
     let listener = null;
     if (typeof api.storage.onChanged?.addListener === "function") {
       listener = (changes, areaName) => {
@@ -369,11 +412,11 @@
     };
   }
 
-  /** @param {any} text @param {any} [win] @param {any} [doc] */
+  /** @param {unknown} text @param {DomWindowLike | null} [win] @param {Document | null} [doc] */
   async function copyTextSafe(text, win = null, doc = null) {
     const str = String(text || "");
     if (!str) return false;
-    const hostWin = win || (typeof window !== "undefined" ? window : null);
+    const hostWin = /** @type {DomWindowLike | null} */ (win || (typeof window !== "undefined" ? window : null));
     const hostDoc = doc || (typeof document !== "undefined" ? document : null);
     try {
       if (hostWin?.navigator?.clipboard?.writeText) {
@@ -405,15 +448,16 @@
   // SHARED SINGLE MUTATION OBSERVER + MV3 ZOMBIE-CONTEXT AUTO-TEARDOWN
   // ===========================================================================
 
-  /** @type {WeakMap<object, { observer: any, callbacks: Set<Function>, timer: any, debounceMs: number }>} */
+  /** @type {WeakMap<object, { observer: MutationObserver | null, callbacks: Set<() => void>, timer: ReturnType<typeof setTimeout> | null, debounceMs: number }>} */
   const domSyncRegistries = new WeakMap();
-  /** @type {Set<Function>} */
+  /** @type {Set<() => void>} */
   const contextTeardowns = new Set();
 
   /**
    * Detects when this isolated-world content script has been orphaned after an
    * extension reload/uninstall (`chrome.runtime.id` becomes undefined in MV3).
    * Returns `false` in Node test environments where `chrome` is absent.
+   * @param {ChromeStorageApiLike | null} [chromeApi]
    */
   function isExtensionContextInvalidated(chromeApi = null) {
     const api =
@@ -425,7 +469,7 @@
   /**
    * Registers an idempotent teardown callback (e.g. `() => ctrl.stop()`) to run
    * automatically if the MV3 extension context is invalidated on reload.
-   * @param {Function} fn
+   * @param {() => void} fn
    */
   function registerContextTeardown(fn) {
     if (typeof fn !== "function") return () => {};
@@ -436,7 +480,7 @@
   /**
    * Tears down all registered in-page controllers and disconnects the shared
    * MutationObserver for `doc` so orphaned isolated worlds leave zero zombie listeners.
-   * @param {any} doc
+   * @param {Document | null | undefined} doc
    */
   function teardownInvalidatedContext(doc) {
     const disposers = Array.from(contextTeardowns);
@@ -468,7 +512,7 @@
    * Registers a sync callback against a single shared debounced MutationObserver per document.
    * Returns an idempotent `unsubscribe()` function; disconnects automatically when empty
    * or when the MV3 extension context is invalidated.
-   * @param {any} doc @param {any} win @param {Function} callback @param {{ debounceMs?: number, chromeApi?: any }} [opts]
+   * @param {Document | null | undefined} doc @param {DomWindowLike | null | undefined} win @param {() => void} callback @param {{ debounceMs?: number, chromeApi?: ChromeStorageApiLike | null }} [opts]
    */
   function registerDomSync(doc, win, callback, { debounceMs = 180, chromeApi = null } = {}) {
     if (!doc || typeof callback !== "function") return () => {};
@@ -535,7 +579,7 @@
     };
   }
 
-  /** @param {any} doc */
+  /** @param {Document | null | undefined} doc */
   function getActiveDomObserverCount(doc) {
     if (!doc) return 0;
     const entry = domSyncRegistries.get(doc);
@@ -548,7 +592,7 @@
 
   /**
    * Locates Eloísa's visible "Pacientes citados" table and maps its column indexes.
-   * @param {any} doc
+   * @param {Document | ParentNode | null | undefined} doc
    */
   function findPacientesCitadosTable(doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return null;
@@ -587,7 +631,7 @@
 
   /**
    * Locates Eloísa's blue selected-patient info banner ("... y su run es <RUN>").
-   * @param {any} doc
+   * @param {Document | ParentNode | null | undefined} doc
    */
   function findSelectedPatientBanner(doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return null;
@@ -616,10 +660,10 @@
   // SHARED FLOATING TOAST (1 single element per document)
   // ===========================================================================
 
-  /** @type {WeakMap<object, { el: HTMLElement|null, timer: any }>} */
+  /** @type {WeakMap<object, { el: HTMLElement | null, timer: ReturnType<typeof setTimeout> | null }>} */
   const toastRegistry = new WeakMap();
 
-  /** @param {any} doc @param {any} message @param {number} [durationMs] */
+  /** @param {Document | null | undefined} doc @param {unknown} message @param {number} [durationMs] */
   function showToast(doc, message, durationMs = 1800) {
     if (!doc || !doc.body || !message) return;
     let state = toastRegistry.get(doc);
@@ -648,7 +692,7 @@
     }, Math.max(0, Number(durationMs) || 0));
   }
 
-  /** @param {any} doc */
+  /** @param {Document | null | undefined} doc */
   function clearToast(doc) {
     if (!doc) return;
     const state = toastRegistry.get(doc);
@@ -680,7 +724,7 @@
     "#eapUxToast",
   ].join(", ");
 
-  /** @param {any} doc */
+  /** @param {Document | ParentNode | null | undefined} doc */
   function purgeStaleInPageNodes(doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return 0;
     const stale = doc.querySelectorAll(INPAGE_OWNED_SELECTORS);

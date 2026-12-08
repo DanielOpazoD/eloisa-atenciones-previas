@@ -286,33 +286,26 @@ test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no no
   }
 });
 
-test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 592", () => {
+test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 176", () => {
   // Replaces per-file magic numbers with two low-maintenance invariants:
   // 1) Any clean or newly created production JS file MUST stay at 0 explicit `any`.
-  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 592).
-  const GLOBAL_EXPLICIT_ANY_CAP = 592;
+  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 176).
+  const GLOBAL_EXPLICIT_ANY_CAP = 176;
   const LEGACY_ANY_FILES = new Set([
-    "background.js", "content.js", "sidepanel.js",
-    "inpage/dom.js", "inpage/rayen-action-handlers.js", "inpage/rayen-dom-reader.js",
-    "inpage/rayen-write-handlers.js", "inpage/recipe-copier-view.js",
-    "lib/firebase.js", "lib/lru.js", "lib/mmrad-parser.js", "lib/mmrad.js",
-    "lib/rayen-catalogs.js", "lib/rayen-contracts.js", "lib/ai/providers.js",
+    "sidepanel.js",
+    "inpage/rayen-dom-reader.js", "inpage/rayen-write-handlers.js", "inpage/recipe-copier-view.js",
+    "lib/lru.js", "lib/ai/providers.js",
     "lib/clinical/ai-context.js", "lib/clinical/ai-sources.js", "lib/clinical/document-generator.js",
-    "lib/clinical/lab-trends.js", "lib/clinical/mmrad.js", "lib/clinical/order-signing.js",
-    "lib/clinical/orders-common.js", "lib/clinical/orders-imaging.js", "lib/clinical/orders-lab.js",
+    "lib/clinical/mmrad.js", "lib/clinical/orders-common.js", "lib/clinical/orders-lab.js",
     "lib/clinical/patient-profile.js", "lib/clinical/patient-summary.js", "lib/clinical/pdf-merge.js",
-    "lib/clinical/pdf-text.js", "lib/clinical/preconsult.js", "lib/clinical/queries.js",
-    "lib/clinical/record-export.js", "lib/clinical/record-updates.js", "lib/clinical/referral-report.js",
-    "lib/clinical/scheduled.js", "lib/clinical/snippets.js", "lib/clinical/syslab-clinical.js",
-    "lib/clinical/syslab-format.js",
-    "ui/account-session.js", "ui/account.js", "ui/ai-assistant-view.js", "ui/ai-key-vault.js",
-    "ui/bridge.js", "ui/data-loader.js", "ui/detail-docs-bar.js", "ui/detail-header.js",
-    "ui/doc-menus.js", "ui/dom.js", "ui/header-bar.js", "ui/hydrator.js", "ui/icons.js",
-    "ui/imaging-order-modal.js", "ui/lab-trends-view.js", "ui/list-row.js",
+    "lib/clinical/pdf-text.js", "lib/clinical/queries.js", "lib/clinical/record-updates.js",
+    "lib/clinical/snippets.js",
+    "ui/account-session.js", "ui/account.js", "ui/ai-key-vault.js", "ui/bridge.js",
+    "ui/data-loader.js", "ui/detail-docs-bar.js", "ui/detail-header.js", "ui/dom.js",
+    "ui/header-bar.js", "ui/icons.js", "ui/imaging-order-modal.js",
     "ui/preconsult-card.js", "ui/preconsult-drafts.js", "ui/preferences.js",
-    "ui/section-print.js", "ui/session-cache.js", "ui/snippet-picker.js",
-    "ui/syslab-data-controller.js", "ui/timeline-view.js",
-    "ui/upcoming-agenda.js",
+    "ui/section-print.js", "ui/snippet-picker.js", "ui/syslab-data-controller.js",
+    "ui/timeline-view.js", "ui/upcoming-agenda.js",
   ]);
   const explicitAnyRe = /@(?:param|type|returns?)\s*\{[^}]*\bany\b[^}]*\}/g;
 

@@ -8,6 +8,10 @@ import { svgIcon, iconLabel } from "./icons.js";
 export { svgIcon, iconLabel };
 
 /**
+ * @typedef {Node | string | false | null | undefined} ElChild
+ */
+
+/**
  * XSS-safe element builder. Besides plain attributes it understands:
  * - `className`, `text` (textContent), `dataset` and `onEvent` listeners;
  * - `icon: "name"` or `icon: ["name", size]` for an icon-only control (keep `title` +
@@ -15,26 +19,37 @@ export { svgIcon, iconLabel };
  * - `iconText: ["name", "Label", size?, trailing?]` for an icon + label control.
  * Icon nodes are inserted before `children`.
  * @param {string} tag
- * @param {Record<string, any>} [attrs]
- * @param {any} [children]
+ * @param {Record<string, unknown>} [attrs]
+ * @param {ElChild | ReadonlyArray<ElChild>} [children]
  * @returns {any}
  */
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
-  /** @type {any[]} */
+  /** @type {Node[]} */
   let iconNodes = [];
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
-    if (k === "className") node.className = v;
-    else if (k === "text") node.textContent = v;
-    else if (k === "icon") iconNodes = [Array.isArray(v) ? svgIcon(v[0], v[1]) : svgIcon(v, 12)];
-    else if (k === "iconText") iconNodes = iconLabel(v[0], v[1], v[2], v[3]);
-    else if (k === "dataset" && typeof v === "object") {
+    if (k === "className") node.className = String(v);
+    else if (k === "text") node.textContent = String(v);
+    else if (k === "icon") {
+      iconNodes = [
+        Array.isArray(v)
+          ? svgIcon(String(v[0]), /** @type {number | undefined} */ (v[1]))
+          : svgIcon(String(v), 12),
+      ];
+    } else if (k === "iconText" && Array.isArray(v)) {
+      iconNodes = iconLabel(
+        String(v[0]),
+        String(v[1]),
+        /** @type {number | undefined} */ (v[2]),
+        /** @type {boolean | undefined} */ (v[3])
+      );
+    } else if (k === "dataset" && typeof v === "object") {
       for (const [dk, dv] of Object.entries(v)) {
         if (dv != null) node.dataset[dk] = String(dv);
       }
     } else if (k.startsWith("on") && typeof v === "function") {
-      node.addEventListener(k.slice(2).toLowerCase(), v);
+      node.addEventListener(k.slice(2).toLowerCase(), /** @type {EventListener} */ (v));
     } else {
       node.setAttribute(k, v === true ? "" : String(v));
     }
@@ -42,18 +57,21 @@ export function el(tag, attrs = {}, children = []) {
   const list = [...iconNodes, ...(Array.isArray(children) ? children : [children])];
   for (const child of list) {
     if (child == null || child === false) continue;
-    node.appendChild(
-      typeof child === "string" ? document.createTextNode(child) : child
-    );
+    node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
   }
   return node;
 }
 
-/** @param {(...args: any[]) => any} fn @param {number} [waitMs] */
+/**
+ * @template {unknown[]} Args
+ * @param {(...args: Args) => unknown} fn
+ * @param {number} [waitMs]
+ * @returns {(...args: Args) => void}
+ */
 export function debounce(fn, waitMs = 120) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
-  return (/** @type {any[]} */ ...args) => {
+  return (...args) => {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), waitMs);
   };
@@ -80,8 +98,8 @@ export async function copyTextToClipboard(text) {
 /**
  * Safely splits text into Text nodes and <mark class="search-hit"> elements
  * matching accent-insensitive search tokens without ever touching innerHTML.
- * @param {any} text
- * @param {any} query
+ * @param {unknown} text
+ * @param {unknown} query
  */
 export function buildHighlightedNodes(text, query) {
   const str = String(text ?? "");
@@ -167,6 +185,18 @@ export function buildHighlightedNodes(text, query) {
 }
 
 /**
+ * @typedef {Object} DropdownMenuItem
+ * @property {string} [className]
+ * @property {string} [text]
+ * @property {ReadonlyArray<ElChild>} [children]
+ * @property {Record<string, string | number | boolean | null | undefined>} [dataset]
+ * @property {boolean} [disabled]
+ * @property {"menuitem" | "menuitemradio"} [role]
+ * @property {boolean} [checked]
+ * @property {() => void} onSelect
+ */
+
+/**
  * Reusable accessible dropdown menu builder shared across the green patient banner
  * (Clinical Actions menu, Print options menu, and future toolbar menus).
  *
@@ -177,17 +207,8 @@ export function buildHighlightedNodes(text, query) {
  *   triggerTitle?: string,
  *   triggerAriaLabel?: string,
  *   menuAriaLabel: string,
- *   triggerChildren: any[],
- *   items: Array<{
- *     className?: string,
- *     text?: string,
- *     children?: any[],
- *     dataset?: Record<string, any>,
- *     disabled?: boolean,
- *     role?: "menuitem" | "menuitemradio",
- *     checked?: boolean,
- *     onSelect: () => void,
- *   }>,
+ *   triggerChildren: ReadonlyArray<ElChild>,
+ *   items: ReadonlyArray<DropdownMenuItem>,
  *   registerOpenMenu?: ((entry: { wrap: HTMLElement, close: () => void } | null) => void) | null,
  * }} opts
  */
@@ -202,11 +223,11 @@ export function createDropdownMenu({
   items,
   registerOpenMenu = null,
 }) {
-  /** @type {any} */
+  /** @type {HTMLDivElement | null} */
   let menuEl = null;
-  /** @type {any} */
+  /** @type {HTMLButtonElement | null} */
   let triggerBtn = null;
-  /** @type {any} */
+  /** @type {HTMLDivElement | null} */
   let wrapEl = null;
 
   const closeThisMenu = () => {
@@ -214,6 +235,7 @@ export function createDropdownMenu({
     if (triggerBtn) triggerBtn.setAttribute("aria-expanded", "false");
   };
 
+  /** @type {HTMLButtonElement[]} */
   const menuItemNodes = items.map((item) =>
     el(
       "button",
@@ -225,7 +247,7 @@ export function createDropdownMenu({
         disabled: item.disabled ? true : undefined,
         text: item.children ? undefined : item.text,
         dataset: item.dataset,
-        onClick: (/** @type {any} */ e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           e.preventDefault();
           e.stopPropagation();
           if (item.disabled) return;
@@ -244,12 +266,12 @@ export function createDropdownMenu({
       className: `${menuClass} hidden`.trim(),
       role: "menu",
       "aria-label": menuAriaLabel,
-      onKeydown: (/** @type {any} */ e) => {
+      onKeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
         if (!menuItemNodes.length) return;
         e.preventDefault();
         e.stopPropagation();
-        const curIdx = menuItemNodes.indexOf(e.target);
+        const curIdx = menuItemNodes.indexOf(/** @type {HTMLButtonElement} */ (e.target));
         const delta = e.key === "ArrowDown" ? 1 : -1;
         const nextIdx =
           curIdx === -1
@@ -272,9 +294,10 @@ export function createDropdownMenu({
       "aria-label": triggerAriaLabel || undefined,
       "aria-haspopup": "menu",
       "aria-expanded": "false",
-      onClick: (/** @type {any} */ e) => {
+      onClick: (/** @type {MouseEvent} */ e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (!menuEl || !triggerBtn) return;
         const opening = menuEl.classList.contains("hidden");
         if (opening) {
           menuEl.classList.remove("hidden");
@@ -297,7 +320,7 @@ export function createDropdownMenu({
             }
           }
           triggerBtn.setAttribute("aria-expanded", "true");
-          if (registerOpenMenu) registerOpenMenu({ wrap: wrapEl, close: closeThisMenu });
+          if (registerOpenMenu && wrapEl) registerOpenMenu({ wrap: wrapEl, close: closeThisMenu });
         } else {
           closeThisMenu();
           if (registerOpenMenu) registerOpenMenu(null);
@@ -308,7 +331,7 @@ export function createDropdownMenu({
   );
 
   wrapEl = el("div", { className: wrapClass }, [triggerBtn, menuEl]);
-  return wrapEl;
+  return /** @type {HTMLDivElement} */ (wrapEl);
 }
 
 /**
@@ -322,10 +345,12 @@ export function createStandaloneDropdownMenu(opts) {
   /** @type {{ wrap: HTMLElement, close: () => void } | null} */
   let openEntry = null;
 
-  const onPointerDown = (/** @type {any} */ e) => {
-    if (openEntry && !openEntry.wrap.contains(e.target)) release(true);
+  const onPointerDown = (/** @type {Event} */ e) => {
+    if (openEntry && !openEntry.wrap.contains(/** @type {Node | null} */ (e.target))) {
+      release(true);
+    }
   };
-  const onKeydown = (/** @type {any} */ e) => {
+  const onKeydown = (/** @type {KeyboardEvent} */ e) => {
     if (e.key !== "Escape" || !openEntry) return;
     e.stopPropagation();
     e.preventDefault();
@@ -356,18 +381,24 @@ export function createStandaloneDropdownMenu(opts) {
 }
 
 /**
+ * @typedef {{ focus: () => void, isConnected?: boolean }} FocusableElement
+ */
+
+/**
  * Captures the focused element before opening a modal and restores focus gently on close
  * (only if still connected and focusable; safe in both browser DOM and Node fake-DOM).
  */
 export function createFocusRestorer() {
-  /** @type {any} */
+  /** @type {FocusableElement | null} */
   let previousEl = null;
 
   function capture() {
     if (typeof document === "undefined") return;
-    const active = /** @type {any} */ (document.activeElement);
+    const active = /** @type {(Element & Partial<FocusableElement>) | null} */ (
+      document.activeElement
+    );
     if (active && active !== document.body && typeof active.focus === "function") {
-      previousEl = active;
+      previousEl = /** @type {FocusableElement} */ (active);
     }
   }
 
