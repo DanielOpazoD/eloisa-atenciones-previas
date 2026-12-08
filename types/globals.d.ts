@@ -230,7 +230,7 @@ interface EloisaContractsApi {
   serializeReportParams(params: Record<string, any>): string;
   buildReportParams(doc: any, ctx?: { nodeId?: number; fnpId?: number; idUsuario?: number }): Record<string, any> | null;
   extractEditableOpenAttention(rawResponse: any, session?: any): any;
-  buildSaveAnamnesisPayload(record: any, edits?: Record<string, any>, nowDate?: Date): Record<string, any>;
+  buildSaveAnamnesisPayload(record: any, edits?: Record<string, any>, nowDate?: Date): RayenAnamnesisPutBody | null;
 }
 
 interface EloisaAiProviderMeta {

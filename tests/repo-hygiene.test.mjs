@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -226,10 +227,103 @@ test("module line-budget ratchet: no new production module > 850 lines and legac
   }
 });
 
-test("explicit-any ratchet in lib/clinical/ and lib/rayen-contracts.js: zero new explicit `any` annotations (use `unknown` + narrowing or types.js)", () => {
-  // Added directly from blinded ablation eval: 15/18 replicates (6/9 T1, 9/9 T2) bypassed noImplicitAny with explicit `any`.
+test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no non-synthetic valid Chilean RUTs", () => {
+  const trackedFiles = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" })
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  // 1. Block accidental clinical captures / exports / stray PDFs & screenshots
+  for (const rel of trackedFiles) {
+    const lower = rel.toLowerCase();
+    assert.equal(
+      /\.(har|eml|csv|xlsx|docx|zip)$/.test(lower),
+      false,
+      `Tracked file ${rel} has a forbidden clinical capture/export extension`
+    );
+    if (lower.endsWith(".pdf")) {
+      assert.ok(
+        lower.startsWith("forms/"),
+        `Tracked PDF ${rel} is outside forms/ (only blank official HHR templates belong in git)`
+      );
+    }
+    if (/\.(png|jpe?g|webp|gif)$/.test(lower)) {
+      assert.ok(
+        lower.startsWith("icons/") || lower.startsWith("forms/"),
+        `Tracked image ${rel} is outside icons/ or forms/ (never commit clinical screenshots)`
+      );
+    }
+  }
+
+  // 2. Block real Chilean RUTs (valid Modulo-11 check digit) outside a tiny explicit synthetic allowlist
+  /** @param {string} body */
+  const mod11Dv = (body) => {
+    let sum = 0;
+    let mult = 2;
+    for (let i = body.length - 1; i >= 0; i--) {
+      sum += Number(body[i]) * mult;
+      mult = mult === 7 ? 2 : mult + 1;
+    }
+    const rem = 11 - (sum % 11);
+    return rem === 11 ? "0" : rem === 10 ? "K" : String(rem);
+  };
+
+  const ALLOWED_SYNTHETIC_VALID_RUTS = new Set([
+    "11111111-1",
+    "12345678-5",
+    "22222222-2",
+    "99999999-9",
+    "10000004-0",
+    "10000013-K",
+  ]);
+  const rutRe = /(?<![0-9A-Za-z])(\d{1,2}\.?\d{3}\.?\d{3})-([0-9Kk])(?![0-9A-Za-z])/g;
+
+  const textFiles = trackedFiles.filter(
+    (rel) =>
+      !rel.startsWith("vendor/") &&
+      rel !== "tests/repo-hygiene.test.mjs" &&
+      /\.(?:js|mjs|json|html|css|md|ts|d\.ts)$/.test(rel)
+  );
+
+  for (const rel of textFiles) {
+    const content = readRel(rel);
+    for (const match of content.matchAll(rutRe)) {
+      const body = match[1].replace(/\./g, "");
+      const dv = match[2].toUpperCase();
+      if (body.length < 7 || body.length > 8) continue;
+      if (mod11Dv(body) !== dv) continue;
+      const canonical = `${body}-${dv}`;
+      assert.ok(
+        ALLOWED_SYNTHETIC_VALID_RUTS.has(canonical),
+        `${rel} contains a mathematically valid Chilean RUT (${body.slice(0, 2)}******-${dv}) not in the synthetic allowlist. Use 12345678-5 or 11111111-1 instead.`
+      );
+    }
+  }
+});
+
+test("global explicit-any ratchet across all production JS: zero new explicit `any` annotations (use `unknown` + narrowing or typedefs)", () => {
+  // Expanded from lib/clinical/ to 100% of production JS after blinded ablation showed 15/18 replicates bypassed noImplicitAny with explicit `any`.
   const LEGACY_ANY_CAPS = Object.freeze({
+    "background.js": 16,
+    "content.js": 27,
+    "sidepanel.js": 1,
+    "inpage/diagnosis-copier.js": 2,
+    "inpage/dom.js": 48,
+    "inpage/encounter-quick-nav.js": 1,
+    "inpage/rayen-action-handlers.js": 22,
+    "inpage/rayen-dom-reader.js": 4,
+    "inpage/rayen-write-handlers.js": 5,
+    "inpage/recipe-copier-view.js": 8,
+    "inpage/recipe-copier.js": 1,
+    "inpage/recipe-form-driver.js": 3,
+    "lib/firebase.js": 29,
+    "lib/lru.js": 8,
+    "lib/mmrad-parser.js": 9,
+    "lib/mmrad.js": 13,
+    "lib/rayen-catalogs.js": 25,
     "lib/rayen-contracts.js": 17,
+    "lib/syslab.js": 27,
+    "lib/ai/providers.js": 9,
     "lib/clinical/ai-context.js": 4,
     "lib/clinical/ai-sources.js": 3,
     "lib/clinical/deidentify.js": 3,
@@ -256,10 +350,83 @@ test("explicit-any ratchet in lib/clinical/ and lib/rayen-contracts.js: zero new
     "lib/clinical/snippets.js": 6,
     "lib/clinical/syslab-clinical.js": 20,
     "lib/clinical/syslab-format.js": 20,
+    "ui/account-crypto.js": 3,
+    "ui/account-modal.js": 5,
+    "ui/account-session.js": 6,
+    "ui/account-sync-items.js": 2,
+    "ui/account-sync.js": 4,
+    "ui/account.js": 6,
+    "ui/ai-assistant-modal.js": 6,
+    "ui/ai-assistant-view.js": 9,
+    "ui/ai-config-panel.js": 8,
+    "ui/ai-config-store.js": 4,
+    "ui/ai-key-vault.js": 3,
+    "ui/ai-source-picker.js": 5,
+    "ui/anamnesis-editor-modal.js": 8,
+    "ui/bridge.js": 1,
+    "ui/clinical-sources.js": 13,
+    "ui/command-palette.js": 1,
+    "ui/data-loader.js": 7,
+    "ui/detail-docs-bar.js": 3,
+    "ui/detail-header.js": 2,
+    "ui/detail-view.js": 6,
+    "ui/doc-menus.js": 16,
+    "ui/document-generator.js": 3,
+    "ui/document-sheet-view.js": 3,
+    "ui/document-signing-assets.js": 2,
+    "ui/dom.js": 19,
+    "ui/encrypted-vault.js": 12,
+    "ui/exalab-modal.js": 3,
+    "ui/export-actions.js": 6,
+    "ui/filter-bar.js": 4,
+    "ui/follow-patient.js": 1,
+    "ui/header-bar.js": 6,
+    "ui/health-status.js": 3,
+    "ui/hydrator.js": 16,
+    "ui/icons.js": 2,
+    "ui/imaging-order-modal.js": 6,
+    "ui/lab-order-modal.js": 5,
+    "ui/lab-trends-view.js": 10,
+    "ui/list-row.js": 11,
+    "ui/list-view.js": 3,
+    "ui/mmrad-modal.js": 6,
+    "ui/mmrad-results-view.js": 2,
+    "ui/modal-registry.js": 3,
+    "ui/order-patient-card.js": 3,
+    "ui/order-signing-panel.js": 4,
+    "ui/patient-extras.js": 9,
+    "ui/patient-history-fetch.js": 2,
+    "ui/patient-summary-modal.js": 3,
+    "ui/pdf-bundle.js": 1,
+    "ui/pdf-viewer.js": 3,
+    "ui/preconsult-card.js": 5,
+    "ui/preconsult-drafts.js": 10,
+    "ui/preconsult-generator.js": 11,
+    "ui/preconsult-modal.js": 7,
+    "ui/preferences.js": 5,
+    "ui/print-document.js": 3,
+    "ui/record-export-modal.js": 5,
+    "ui/referral-report.js": 3,
+    "ui/rx-text-modal.js": 5,
+    "ui/search-bar.js": 1,
+    "ui/section-print.js": 4,
+    "ui/session-cache.js": 10,
+    "ui/session-controller.js": 1,
+    "ui/shortcuts.js": 1,
+    "ui/snippet-picker.js": 4,
+    "ui/store.js": 45,
+    "ui/syslab-config-store.js": 1,
+    "ui/syslab-data-controller.js": 4,
+    "ui/syslab-modal.js": 6,
+    "ui/syslab-panels-view.js": 14,
+    "ui/syslab-pdf-menu.js": 8,
+    "ui/timeline-view.js": 3,
+    "ui/topbar-menu.js": 1,
+    "ui/upcoming-agenda.js": 6,
   });
   const explicitAnyRe = /@(?:param|type|returns?)\s*\{[^}]*\bany\b[^}]*\}/g;
 
-  for (const rel of ["lib/rayen-contracts.js", ...CLINICAL_DOMAIN_JS]) {
+  for (const rel of PRODUCTION_JS) {
     const count = (readRel(rel).match(explicitAnyRe) || []).length;
     const cap = Object.hasOwn(LEGACY_ANY_CAPS, rel) ? LEGACY_ANY_CAPS[rel] : 0;
     assert.ok(
