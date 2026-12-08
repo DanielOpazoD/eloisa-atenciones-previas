@@ -10,6 +10,11 @@ import {
   resolvePrintableOrderPatient,
   applyOrderFeedback,
 } from "./order-patient-card.js";
+import {
+  createDraggableSigningOverlay,
+  createOrderSigningPanel,
+  resolveOrderClinicianScope,
+} from "./order-signing-panel.js";
 
 /**
  * @param {{
@@ -20,6 +25,9 @@ import {
  *   loadStoredGroups: () => Promise<any>,
  *   saveStoredGroups: (groups: any[]) => void,
  *   loadPatientProfile?: ((att: any) => Promise<any>) | null,
+ *   signingStore?: any,
+ *   getClinicianScope?: ((session?: any) => string) | null,
+ *   readSigningImageImpl?: any,
  *   showToast?: (msg: string) => void,
  * }} opts
  */
@@ -31,6 +39,9 @@ export function createLabOrderModal({
   loadStoredGroups,
   saveStoredGroups,
   loadPatientProfile = null,
+  signingStore = null,
+  getClinicianScope = null,
+  readSigningImageImpl = undefined,
   showToast = () => {},
 }) {
   const focusRestorer = createFocusRestorer();
@@ -67,6 +78,7 @@ export function createLabOrderModal({
   function close() {
     const wasOpen = openState;
     openState = false;
+    refs.signingPanel?.destroy?.();
     draft = null;
     selectedKeys = new Set();
     editingGroup = false;
@@ -77,6 +89,44 @@ export function createLabOrderModal({
     modalEl.replaceChildren();
     refs = {};
     if (wasOpen) focusRestorer.restore();
+  }
+
+  function renderLabFirmaPreview() {
+    if (!refs.labFirmaPreview || !refs.labFirmaSlot || !refs.signingPanel) return;
+    const signing = refs.signingPanel.getSigningForDoc("lab");
+    const hasAny = Boolean(signing?.signature || signing?.stamp);
+    refs.labFirmaPreview.classList.toggle("hidden", !hasAny);
+    if (refs.labFirmaDoctor) {
+      refs.labFirmaDoctor.textContent = clinical.cleanText(medico).toUpperCase();
+    }
+    if (!hasAny) {
+      refs.labFirmaSlot.replaceChildren();
+      return;
+    }
+    const bounds = clinical.getOrderSigningBounds("lab");
+    const nodes = [];
+    /** @type {readonly ("stamp" | "signature")[]} */
+    const kinds = ["stamp", "signature"];
+    for (const kind of kinds) {
+      const item = signing[kind];
+      if (!item) continue;
+      nodes.push(
+        createDraggableSigningOverlay({
+          kind,
+          dataUrl: item.dataUrl,
+          box: item.placement,
+          bounds,
+          className: "lab-firma-overlay",
+          maxHeightStyle: "48px",
+          getContainerRect: () =>
+            typeof refs.labFirmaSlot.getBoundingClientRect === "function"
+              ? refs.labFirmaSlot.getBoundingClientRect()
+              : { width: 320, height: 22 },
+          onCommit: (next) => refs.signingPanel?.updatePlacement(kind, next),
+        })
+      );
+    }
+    refs.labFirmaSlot.replaceChildren(...nodes);
   }
 
   function getPrintablePatient() {
@@ -285,6 +335,7 @@ export function createLabOrderModal({
         otros: clinical.cleanText(otros),
         medico: clinical.cleanText(medico),
         logoUrl,
+        signing: refs.signingPanel ? refs.signingPanel.getSigningForDoc("lab") : null,
       });
 
       const orderName = clinical.formatOrderPatientName(patient.name);
@@ -706,6 +757,7 @@ export function createLabOrderModal({
       "aria-label": "Médico tratante",
       onInput: (e) => {
         medico = /** @type {HTMLInputElement} */ (e.target).value;
+        renderLabFirmaPreview();
       },
     });
     refs.otrosInput = otrosInput;
@@ -722,6 +774,38 @@ export function createLabOrderModal({
       ]),
     ]);
 
+    const signingPanel = createOrderSigningPanel({
+      clinical,
+      signingStore,
+      initialDocId: "lab",
+      compact: false,
+      draggableHint: true,
+      ...(readSigningImageImpl ? { readImageImpl: readSigningImageImpl } : {}),
+      onChange: renderLabFirmaPreview,
+      showToast,
+    });
+    refs.signingPanel = signingPanel;
+
+    const labFirmaDoctor = el("span", { className: "lab-firma-preview-val" });
+    const labFirmaSlot = el("span", { className: "lab-firma-preview-slot" });
+    const labFirmaPreview = el("div", { className: "lab-firma-preview hidden" }, [
+      el("div", { className: "lab-firma-preview-caption", text: "Vista previa del pie de firma (arrastra para ajustar)" }),
+      el("div", { className: "lab-firma-preview-sheet" }, [
+        el("div", { className: "lab-firma-preview-line" }, [
+          el("b", { text: "MEDICO TRATANTE:" }),
+          labFirmaDoctor,
+        ]),
+        el("div", { className: "lab-firma-preview-line is-firma" }, [
+          el("b", { text: "FIRMA:" }),
+          labFirmaSlot,
+        ]),
+      ]),
+    ]);
+    refs.labFirmaDoctor = labFirmaDoctor;
+    refs.labFirmaSlot = labFirmaSlot;
+    refs.labFirmaPreview = labFirmaPreview;
+    signingPanel.el.appendChild(labFirmaPreview);
+
     const feedback = el("div", {
       className: "order-feedback hidden",
       role: "status",
@@ -735,6 +819,7 @@ export function createLabOrderModal({
       selectionCard,
       examGrid,
       footerCard,
+      signingPanel.el,
       feedback,
     ]);
 
@@ -774,6 +859,7 @@ export function createLabOrderModal({
     renderSelectedChips();
     applySearchFilter();
     updateSummaryAndCounts();
+    void refs.signingPanel?.load(resolveOrderClinicianScope(getClinicianScope, session));
 
     // Auto-populate Previsión (FONASA A/B/C/D and PRAIS) from Rayen usuarioAps;
     // N° Ficha is intentionally left empty per clinical requirement.
