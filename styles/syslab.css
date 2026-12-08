@@ -1,20 +1,52 @@
 /* SYSLAB Laboratory Modal (Minimalist Clinical Presentation) */
-.syslab-config-card {
+.syslab-config-card,
+.syslab-compare-box,
+.lab-trends-panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--slate-200);
+  border: 1px solid var(--surface-banner-border);
   background: var(--white);
   box-shadow: var(--shadow-sm);
 }
 
-.syslab-config-head {
+.syslab-config-card {
+  border-color: var(--slate-200);
+}
+
+.syslab-compare-box {
+  gap: 7px;
+  padding: 9px;
+}
+
+/* Shared space-between header and toolbar strips */
+.syslab-config-head,
+.syslab-order-head,
+.syslab-summary-head,
+.syslab-detail-toolbar,
+.syslab-table-toggle-bar,
+.lab-trends-head,
+.lab-trends-toolbar,
+.lab-trend-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
+}
+
+.syslab-config-head,
+.lab-trends-head,
+.lab-trends-toolbar {
   gap: 8px;
+}
+
+.syslab-order-head,
+.syslab-summary-head,
+.syslab-table-toggle-bar,
+.lab-trends-toolbar {
+  flex-wrap: wrap;
 }
 
 .syslab-config-title {
@@ -145,14 +177,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-.syslab-order-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 .syslab-order-meta {
   display: flex;
   align-items: center;
@@ -175,19 +199,25 @@
   margin-left: auto;
 }
 
-.syslab-mini-btn {
+.syslab-mini-btn,
+.syslab-copy-primary-btn,
+.syslab-table-toggle-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   height: 22px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--slate-200);
   background: var(--surface-card-soft);
-  color: var(--slate-700);
   font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
+}
+
+.syslab-mini-btn {
+  justify-content: center;
+  padding: 0 7px;
+  color: var(--slate-700);
   white-space: nowrap;
 }
 
@@ -203,11 +233,7 @@
   color: var(--teal-700);
 }
 
-.syslab-mini-btn.is-accent:hover:not(:disabled) {
-  border-color: var(--teal-600);
-  background: var(--teal-100);
-}
-
+.syslab-mini-btn.is-accent:hover:not(:disabled),
 .syslab-mini-btn.is-active {
   border-color: var(--teal-600);
   background: var(--teal-100);
@@ -273,14 +299,6 @@
   background: var(--teal-50);
 }
 
-.syslab-summary-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 .syslab-summary-label {
   font-size: var(--fs-2xs);
   font-weight: 700;
@@ -297,17 +315,10 @@
 }
 
 .syslab-copy-primary-btn {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--teal-600);
+  border-color: var(--teal-600);
   background: var(--teal-600);
   color: var(--cta-fg);
-  font-size: var(--fs-xs);
   font-weight: 650;
-  cursor: pointer;
   white-space: nowrap;
 }
 
@@ -324,34 +335,9 @@
   user-select: text;
 }
 
-.syslab-detail-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.syslab-table-toggle-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 .syslab-table-toggle-btn {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--slate-200);
-  background: var(--surface-card-soft);
   color: var(--slate-600);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
 
@@ -484,17 +470,6 @@
   white-space: nowrap;
 }
 
-.syslab-compare-box {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 9px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--surface-banner-border);
-  background: var(--white);
-  box-shadow: var(--shadow-sm);
-}
-
 .syslab-compare-scroll {
   overflow-x: auto;
 }
@@ -511,37 +486,11 @@
   gap: 4px;
 }
 
-.lab-trends-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--surface-banner-border);
-  background: var(--white);
-  box-shadow: var(--shadow-sm);
-}
-
-.lab-trends-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .lab-trends-title-wrap {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--teal-700);
-}
-
-.lab-trends-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .lab-trends-meta {
@@ -608,13 +557,6 @@
 
 .lab-trend-card.is-alert {
   border-color: var(--red-100);
-}
-
-.lab-trend-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
 }
 
 .lab-trend-name {

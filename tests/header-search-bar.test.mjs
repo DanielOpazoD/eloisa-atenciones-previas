@@ -110,6 +110,7 @@ test("header render paints the session, toggles, banner, history bar and documen
     assert.equal(dom.btnPrivacyMode.getAttribute("aria-pressed"), "true");
     assert.equal(dom.btnFollowPatient.getAttribute("aria-pressed"), "false");
     assert.equal(root.dataset.theme, "dark");
+    assert.equal(root.dataset.resolvedTheme, "dark");
     assert.equal(root.dataset.density, "comfortable");
     assert.equal(dom.btnViewPatients.classList.contains("active"), true);
     assert.equal(dom.btnViewChrono.classList.contains("active"), false);
@@ -135,6 +136,28 @@ test("header render paints the session, toggles, banner, history bar and documen
     extras = { attachments: [] };
     header.syncHistorySummaryBadge();
     assert.equal(dom.btnHistorySummary.textContent, "Resumen");
+
+    // Auto theme tracks prefers-color-scheme live via dataset.resolvedTheme
+    let systemDark = false;
+    /** @type {Array<() => void>} */
+    const listeners = [];
+    const autoHeader = createHeaderBar({
+      dom,
+      store: { state: { ...state, theme: "auto" }, findAttentionById: () => null },
+      clinical: C,
+      getPatientExtras: () => extras,
+      root,
+      matchMediaImpl: () => ({
+        get matches() { return systemDark; },
+        addEventListener: (_t, fn) => listeners.push(fn),
+      }),
+    });
+    autoHeader.render();
+    assert.equal(root.dataset.theme, "auto");
+    assert.equal(root.dataset.resolvedTheme, "light");
+    systemDark = true;
+    for (const fn of listeners) fn();
+    assert.equal(root.dataset.resolvedTheme, "dark");
   } finally {
     env.restore();
   }
