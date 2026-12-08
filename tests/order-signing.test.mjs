@@ -13,6 +13,7 @@ import * as clinical from "../lib/clinical/index.js";
 import {
   createDocumentSigningStore,
   emptySigningProfile,
+  findOpaqueContentBounds,
   normalizeSigningProfile,
   removeNearWhiteBackground,
 } from "../ui/document-signing-assets.js";
@@ -116,9 +117,9 @@ test("lib/clinical/order-signing validates data URLs, decodes bytes, resolves fa
 
   // Bounds clamping per form
   const clampedImg = clinical.normalizeOrderSigningBox({ x: 250, y: -15, width: 999 }, "solicitud", "signature");
-  assert.deepEqual(clampedImg, { x: 98, y: 2, width: 50 });
+  assert.deepEqual(clampedImg, { x: 98, y: 2, width: 55 });
   const clampedLab = clinical.normalizeOrderSigningBox({ x: -10, y: 400, width: 2 }, "lab", "stamp");
-  assert.deepEqual(clampedLab, { x: 5, y: 120, width: 10 });
+  assert.deepEqual(clampedLab, { x: 5, y: 140, width: 8 });
 
   // Asset resolution: prefers explicit ID -> HHR default -> neutralStamp fallback -> first valid; ignores invalid URLs
   const profile = {
@@ -163,13 +164,75 @@ test("lib/clinical/order-signing validates data URLs, decodes bytes, resolves fa
     pageWidth: 600,
     pageHeight: 900,
     imgWidth: 100,
-    imgHeight: 200, // 1:2 tall stamp -> hits 11% height cap (99pt)
+    imgHeight: 200, // 1:2 tall stamp -> hits 11% height cap (99pt) when explicit maxHeightPct=11
     maxHeightPct: 11,
   });
   assert.ok(tallRect);
   assert.equal(tallRect.height, 99);
   assert.equal(tallRect.width, 49.5);
+
+  // Square 1:1 stamp scales freely across 10% -> 25% -> 40% under default ORDER_SIGNING_MAX_HEIGHT_PCT on all 3 PDF forms
+  /** @type {readonly ["solicitud" | "encuesta" | "consentimiento", number, number][]} */
+  const pdfCases = [
+    ["solicitud", 612, 936],
+    ["encuesta", 612, 792],
+    ["consentimiento", 595.3, 841.9],
+  ];
+  for (const [docId, pageWidth, pageHeight] of pdfCases) {
+    const rSmall = clinical.computeOrderSigningPdfRect({
+      box: { x: 50, y: 80, width: 10 },
+      docId,
+      kind: "stamp",
+      pageWidth,
+      pageHeight,
+      imgWidth: 300,
+      imgHeight: 300,
+    });
+    const rMid = clinical.computeOrderSigningPdfRect({
+      box: { x: 50, y: 80, width: 25 },
+      docId,
+      kind: "stamp",
+      pageWidth,
+      pageHeight,
+      imgWidth: 300,
+      imgHeight: 300,
+    });
+    const rLarge = clinical.computeOrderSigningPdfRect({
+      box: { x: 50, y: 80, width: 40 },
+      docId,
+      kind: "stamp",
+      pageWidth,
+      pageHeight,
+      imgWidth: 300,
+      imgHeight: 300,
+    });
+    assert.ok(rSmall && rMid && rLarge);
+    assert.ok(rSmall.width < rMid.width && rMid.width < rLarge.width, `${docId} square stamp width grows linearly`);
+    assert.ok(rSmall.height < rMid.height && rMid.height < rLarge.height, `${docId} square stamp height grows linearly`);
+  }
   assert.equal(clinical.parseAspectRatio("612 / 936"), 612 / 936);
+});
+
+test("findOpaqueContentBounds trims excess transparent margins around ink while leaving tight/blank images alone", () => {
+  // 20x20 image with ink only in the center 4x4 box (x: 8..11, y: 8..11)
+  const w = 20;
+  const h = 20;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 8; y <= 11; y += 1) {
+    for (let x = 8; x <= 11; x += 1) {
+      rgba[(y * w + x) * 4 + 3] = 255;
+    }
+  }
+  const crop = findOpaqueContentBounds(rgba, w, h, 2);
+  assert.deepEqual(crop, { sx: 6, sy: 6, sw: 8, sh: 8 });
+
+  // Blank image returns null
+  assert.equal(findOpaqueContentBounds(new Uint8ClampedArray(w * h * 4), w, h, 2), null);
+
+  // Already tight image returns null
+  const full = new Uint8ClampedArray(w * h * 4);
+  for (let i = 3; i < full.length; i += 4) full[i] = 255;
+  assert.equal(findOpaqueContentBounds(full, w, h, 2), null);
 });
 
 test("removeNearWhiteBackground strips white paper, preserves dark/colored ink, and leaves transparent PNGs untouched", () => {
@@ -368,16 +431,26 @@ test("ui/lab-order-modal & ui/imaging-order-modal isolate signatures per clinici
     await labModal.open(att, { nodeId: 5576, fnpId: 100001, doctorName: "Dra. A" });
     await flushMicrotasks();
 
-    // Live FIRMA preview should be visible with both overlays
+    // Live FIRMA preview should be visible with both overlays and scale freely via slider & corner resize handle
     assert.equal(labModalEl.querySelectorAll("[data-signing-overlay]").length, 2);
+    const labExpandBtn = labModalEl.querySelector('[data-signing-expand="1"]');
+    assert.ok(labExpandBtn);
+    labExpandBtn.click();
+    const labSigSliderW = /** @type {any} */ (labModalEl.querySelector('input[aria-label="Tamaño de firma"]'));
+    assert.ok(labSigSliderW);
+    labSigSliderW.value = "62";
+    labSigSliderW.dispatch("input");
+    const labSigOverlay = /** @type {any} */ (labModalEl.querySelector('[data-signing-overlay="signature"]'));
+    assert.equal(labSigOverlay.style.width, "62%", "Lab signature overlay scales immediately from Tamaño slider");
 
-    // Click Print -> HTML contains both signature & stamp
+    // Click Print -> HTML contains both signature & stamp with resized width=62%
     const labPrintBtn = labModalEl.querySelector('[data-order-action="print"]');
     assert.ok(labPrintBtn);
     labPrintBtn.click();
     await flushMicrotasks();
     assert.equal(printedHtmlPayloads.length, 1);
     assert.ok(printedHtmlPayloads[0].html.includes('class="lab-signing-img is-signature"'));
+    assert.ok(printedHtmlPayloads[0].html.includes("width:62%"));
     assert.ok(printedHtmlPayloads[0].html.includes('class="lab-signing-img is-stamp"'));
 
     // Quick-toggle stamp OFF in 1 click -> preview updates to 1 overlay & next print omits stamp
@@ -476,6 +549,22 @@ test("ui/lab-order-modal & ui/imaging-order-modal isolate signatures per clinici
       imgModalEl.querySelector('[data-signing-overlay="signature"]')
     );
     assert.notEqual(updatedSigOverlay.style.left, initialLeft, "drag updates overlay coordinates");
+    assert.equal(imgModalEl.querySelectorAll(".imaging-mark").length, 0);
+
+    // Dragging the corner resize handle scales overlay width linearly without dropping X marks
+    const resizeHandle = /** @type {any} */ (imgModalEl.querySelector('[data-signing-resize="signature"]'));
+    assert.ok(resizeHandle);
+    const widthBeforeResize = parseFloat(updatedSigOverlay.style.width);
+    resizeHandle.dispatch("pointerdown", { button: 0, clientX: 200, clientY: 200 });
+    dispatchWin("pointermove", { clientX: 240, clientY: 220 });
+    dispatchWin("pointerup", { clientX: 240, clientY: 220 });
+    const resizedSigOverlay = /** @type {any} */ (
+      imgModalEl.querySelector('[data-signing-overlay="signature"]')
+    );
+    assert.ok(
+      parseFloat(resizedSigOverlay.style.width) > widthBeforeResize,
+      "corner resize handle grows signature width cleanly"
+    );
     assert.equal(imgModalEl.querySelectorAll(".imaging-mark").length, 0);
 
     // Expanding drawer and clicking "Restablecer posición" restores calibrated default for Consentimiento

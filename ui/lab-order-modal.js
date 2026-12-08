@@ -117,7 +117,7 @@ export function createLabOrderModal({
           box: item.placement,
           bounds,
           className: "lab-firma-overlay",
-          maxHeightStyle: "48px",
+          maxHeightStyle: "32cqw",
           getContainerRect: () =>
             typeof refs.labFirmaSlot.getBoundingClientRect === "function"
               ? refs.labFirmaSlot.getBoundingClientRect()

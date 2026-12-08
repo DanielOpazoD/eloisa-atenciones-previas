@@ -235,15 +235,19 @@ export function createOrderSigningPanel({
 
       // Sync slider bounds + values for active doc
       kRefs.slidersWrap.classList.toggle("hidden", !isOn);
+      const setVal = (/** @type {HTMLInputElement} */ input, /** @type {number} */ val) => {
+        const next = String(val);
+        if (input.value !== next) input.value = next;
+      };
       kRefs.sliderX.min = String(bounds.minX);
       kRefs.sliderX.max = String(bounds.maxX);
-      kRefs.sliderX.value = String(box.x);
+      setVal(kRefs.sliderX, box.x);
       kRefs.sliderY.min = String(bounds.minY);
       kRefs.sliderY.max = String(bounds.maxY);
-      kRefs.sliderY.value = String(box.y);
+      setVal(kRefs.sliderY, box.y);
       kRefs.sliderW.min = String(bounds.minWidth);
       kRefs.sliderW.max = String(bounds.maxWidth);
-      kRefs.sliderW.value = String(box.width);
+      setVal(kRefs.sliderW, box.width);
       kRefs.valW.textContent = `${Math.round(box.width)}%`;
     }
 
@@ -329,8 +333,35 @@ export function createOrderSigningPanel({
     }
   }
 
+  function syncSlidersOnly() {
+    if (destroyed) return;
+    const bounds = clinical.getOrderSigningBounds(docId);
+    /** @type {readonly ("signature" | "stamp")[]} */
+    const kinds = ["signature", "stamp"];
+    for (const kind of kinds) {
+      const kRefs = refs.kinds[kind];
+      if (!kRefs) continue;
+      const box = placements[docId][kind];
+      const setVal = (/** @type {HTMLInputElement} */ input, /** @type {number} */ val) => {
+        const next = String(val);
+        if (input.value !== next) input.value = next;
+      };
+      kRefs.sliderX.min = String(bounds.minX);
+      kRefs.sliderX.max = String(bounds.maxX);
+      setVal(kRefs.sliderX, box.x);
+      kRefs.sliderY.min = String(bounds.minY);
+      kRefs.sliderY.max = String(bounds.maxY);
+      setVal(kRefs.sliderY, box.y);
+      kRefs.sliderW.min = String(bounds.minWidth);
+      kRefs.sliderW.max = String(bounds.maxWidth);
+      setVal(kRefs.sliderW, box.width);
+      kRefs.valW.textContent = `${Math.round(box.width)}%`;
+    }
+  }
+
   /**
-   * Updates placement for the active document (called from sliders OR canvas drag).
+   * Updates placement for the active document (called from sliders OR canvas drag/resize).
+   * Uses lightweight slider-only sync so dragging range sliders stays smooth at 60fps.
    * @param {"signature" | "stamp"} kind
    * @param {Partial<{ x: number, y: number, width: number }>} patch
    * @param {{ persist?: boolean, notify?: boolean }} [opts]
@@ -342,7 +373,7 @@ export function createOrderSigningPanel({
       docId,
       kind
     );
-    syncUi();
+    syncSlidersOnly();
     if (notify) onChange();
     if (persist) schedulePersist();
   }
@@ -733,18 +764,18 @@ export function resolveOrderClinicianScope(getClinicianScope, session = null) {
 }
 
 /**
- * Builds a live draggable signature or stamp overlay node (used on both the 3 official
- * imaging canvases and the miniature lab `FIRMA:` line preview). Dragging updates the DOM
- * at 60fps without rebuilding siblings and commits + persists on release.
+ * Builds a live draggable & corner-resizable signature or stamp overlay node (used on both
+ * the 3 official imaging canvases and the miniature lab `FIRMA:` line preview). Dragging or
+ * resizing updates the DOM at 60fps without rebuilding siblings and commits + persists on release.
  * @param {{
  *   kind: "signature" | "stamp",
  *   dataUrl: string,
  *   box: { x: number, y: number, width: number },
- *   bounds: { minX: number, maxX: number, minY: number, maxY: number },
+ *   bounds: { minX: number, maxX: number, minY: number, maxY: number, minWidth?: number, maxWidth?: number },
  *   className: string,
  *   maxHeightStyle?: string,
  *   getContainerRect: () => { width: number, height: number },
- *   onCommit: (next: { x: number, y: number }) => void,
+ *   onCommit: (next: Partial<{ x: number, y: number, width: number }>) => void,
  * }} opts
  */
 export function createDraggableSigningOverlay({
@@ -758,6 +789,8 @@ export function createDraggableSigningOverlay({
   onCommit,
 }) {
   const label = kind === "signature" ? "Firma del médico" : "Timbre profesional";
+  const minWidth = Number.isFinite(bounds.minWidth) ? Number(bounds.minWidth) : 5;
+  const maxWidth = Number.isFinite(bounds.maxWidth) ? Number(bounds.maxWidth) : 85;
   const img = el("img", {
     className: "order-signing-overlay-img",
     src: dataUrl,
@@ -768,12 +801,59 @@ export function createDraggableSigningOverlay({
     img.style.maxHeight = maxHeightStyle;
   }
 
-  const node = el(
+  /** @type {HTMLElement} */
+  let node;
+  const resizeHandle = el("span", {
+    className: "order-signing-resize-handle",
+    dataset: { signingResize: kind },
+    title: `Arrastra para cambiar el tamaño de ${kind === "signature" ? "la firma" : "el timbre"}`,
+    onClick: (e) => {
+      e.stopPropagation();
+    },
+    onPointerdown: (e) => {
+      if (typeof e.button === "number" && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = getContainerRect();
+      const width = Math.max(1, Number(rect?.width) || 1);
+      const startClientX = e.clientX;
+      const startWidth = box.width;
+      let currentWidth = startWidth;
+      let resized = false;
+
+      node.classList.add("is-resizing");
+      const eventHost = typeof window !== "undefined" ? window : globalThis;
+
+      /** @param {PointerEvent} ev */
+      const handleResizeMove = (ev) => {
+        const dxPct = ((ev.clientX - startClientX) / width) * 100;
+        currentWidth = Math.round(
+          Math.min(maxWidth, Math.max(minWidth, startWidth + dxPct * 2))
+        );
+        resized = true;
+        node.style.width = `${currentWidth}%`;
+      };
+
+      const finishResize = () => {
+        node.classList.remove("is-resizing");
+        eventHost.removeEventListener?.("pointermove", handleResizeMove);
+        eventHost.removeEventListener?.("pointerup", finishResize);
+        eventHost.removeEventListener?.("pointercancel", finishResize);
+        if (resized) onCommit({ width: currentWidth });
+      };
+
+      eventHost.addEventListener?.("pointermove", handleResizeMove);
+      eventHost.addEventListener?.("pointerup", finishResize);
+      eventHost.addEventListener?.("pointercancel", finishResize);
+    },
+  });
+
+  node = el(
     "div",
     {
       className: `${className} is-${kind}`,
       dataset: { signingOverlay: kind },
-      title: `${label} · Arrastra para ajustar posición`,
+      title: `${label} · Arrastra para mover o usa la esquina para cambiar tamaño`,
       onClick: (e) => {
         e.stopPropagation();
       },
@@ -826,7 +906,7 @@ export function createDraggableSigningOverlay({
         eventHost.addEventListener?.("pointercancel", finish);
       },
     },
-    [img]
+    [img, resizeHandle]
   );
 
   node.style.left = `${box.x}%`;
