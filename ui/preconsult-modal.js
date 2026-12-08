@@ -8,6 +8,9 @@
  */
 import { el, createFocusRestorer } from "./dom.js";
 
+/** @import { Attention } from "../lib/clinical/types.js" */
+
+/** @param {number} n */
 const pad2 = (n) => String(n).padStart(2, "0");
 
 /** @param {number} ts */
@@ -28,15 +31,19 @@ export function describeDraftSources(sources) {
 }
 
 /**
+ * @typedef {ReturnType<typeof import("../lib/clinical/preconsult.js").buildSourceFingerprint>} SourceFingerprint
+ * @typedef {{ id: string, label: string, status: string, count?: number }} PreconsultSourceStatus
+ * @typedef {{ ok: true, text: string, fingerprint: SourceFingerprint, sources: PreconsultSourceStatus[], model: string } | { ok: false, code?: string, error?: string }} GenerateDraftResult
+ *
  * @param {{
  *   modalEl: HTMLElement | null,
- *   clinical: any,
+ *   clinical: typeof import("../lib/clinical/index.js"),
  *   drafts: ReturnType<typeof import("./preconsult-drafts.js").createPreconsultDrafts>,
- *   generator: { generate: (att: any) => Promise<any> },
- *   getNextAppointment?: (att: any) => any,
- *   onNavigate?: (att: any) => void,
+ *   generator: { generate: (att: Attention) => Promise<GenerateDraftResult> },
+ *   getNextAppointment?: (att: Attention | null) => Attention | null,
+ *   onNavigate?: (att: Attention) => void,
  *   onOpenAccount?: () => void,
- *   onOpenAiAssistant?: (att: any) => void,
+ *   onOpenAiAssistant?: (att: Attention | null) => void,
  *   showToast?: (msg: string) => void,
  *   now?: () => number,
  * }} deps
@@ -55,11 +62,11 @@ export function createPreconsultModal({
 }) {
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
-  /** @type {any} */
+  /** @type {Attention | null} */
   let att = null;
   let summary = "";
   let pending = "";
-  /** @type {{ fingerprint: any, sources: any[], model: string, generatedAt: number } | null} */
+  /** @type {{ fingerprint: SourceFingerprint, sources: PreconsultSourceStatus[], model: string, generatedAt: number } | null} */
   let generated = null;
   let generating = false;
   let saving = false;
@@ -71,7 +78,7 @@ export function createPreconsultModal({
 
   const existing = () => (att ? drafts.find(att) : null);
 
-  /** @param {any} nextAtt */
+  /** @param {Attention} nextAtt */
   function load(nextAtt) {
     att = nextAtt;
     const draft = existing();
@@ -100,7 +107,7 @@ export function createPreconsultModal({
     messageCode = "";
     const token = (runToken += 1);
     render();
-    /** @type {any} */
+    /** @type {GenerateDraftResult | null} */
     let res = null;
     try {
       res = await generator.generate(att);
@@ -191,6 +198,8 @@ export function createPreconsultModal({
   }
 
   function renderBody() {
+    const activeAtt = att;
+    if (!activeAtt) return [];
     const draft = existing();
     const available = drafts.isAvailable();
     const shown = generated || draft;
@@ -202,10 +211,10 @@ export function createPreconsultModal({
       el("div", { className: "preconsult-patient" }, [
         el("span", {
           className: "preconsult-patient-name pii",
-          text: clinical.formatOrderPatientName(att.patientName) || att.patientName || "Paciente",
+          text: clinical.formatOrderPatientName(activeAtt.patientName) || activeAtt.patientName || "Paciente",
         }),
-        att.rutFormatted && el("span", { className: "preconsult-patient-rut pii", text: att.rutFormatted }),
-        el("span", { className: "preconsult-patient-date", text: `Cita ${att.fechaDisplay || ""}`.trim() }),
+        activeAtt.rutFormatted && el("span", { className: "preconsult-patient-rut pii", text: activeAtt.rutFormatted }),
+        el("span", { className: "preconsult-patient-date", text: `Cita ${activeAtt.fechaDisplay || ""}`.trim() }),
       ]),
       !available &&
         el("div", { className: "preconsult-note is-warn", role: "status" }, [
@@ -250,8 +259,8 @@ export function createPreconsultModal({
         placeholder: "Resumen de antecedentes para tener a mano al iniciar la atención.",
         disabled: generating,
         dataset: { preconsultField: "summary" },
-        onInput: (event) => {
-          summary = event.target.value;
+        onInput: (/** @type {Event} */ event) => {
+          summary = /** @type {HTMLTextAreaElement} */ (event.target).value;
           confirmReplace = false;
         },
       }),
@@ -272,8 +281,8 @@ export function createPreconsultModal({
         rows: "3",
         placeholder: "Texto libre: qué preguntar, qué revisar, qué solicitar.",
         dataset: { preconsultField: "pending" },
-        onInput: (event) => {
-          pending = event.target.value;
+        onInput: (/** @type {Event} */ event) => {
+          pending = /** @type {HTMLTextAreaElement} */ (event.target).value;
         },
       }),
       message &&
@@ -340,13 +349,13 @@ export function createPreconsultModal({
     ]);
     modalEl.replaceChildren(bar, el("div", { className: "order-modal-body preconsult-body" }, renderBody().filter(Boolean)));
     // Values are set as properties: the text is clinical and never goes through markup.
-    const fields = /** @type {any} */ (modalEl).querySelectorAll("textarea");
+    const fields = modalEl.querySelectorAll("textarea");
     for (const field of fields) {
       field.value = field.dataset.preconsultField === "summary" ? summary : pending;
     }
   }
 
-  /** @param {any} nextAtt @param {{ generate?: boolean }} [opts] */
+  /** @param {Attention} nextAtt @param {{ generate?: boolean }} [opts] */
   function open(nextAtt, { generate = false } = {}) {
     if (!nextAtt || !modalEl) return;
     if (!openFlag) focusRestorer.capture();

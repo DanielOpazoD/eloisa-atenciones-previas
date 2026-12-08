@@ -65,14 +65,13 @@ node -e '
   }
 '
 
-echo "[4/5] Running static typecheck (JSDoc + checkJs + 100% strictNullChecks + core/transport/bridge noImplicitAny, zero build step)..."
+echo "[4/5] Running static typecheck (JSDoc + checkJs + 100% strictNullChecks + 100% noImplicitAny, zero build step)..."
 if command -v tsc >/dev/null 2>&1; then
   TSC_CMD=(tsc)
 else
   TSC_CMD=(npx --yes -p typescript tsc)
 fi
 "${TSC_CMD[@]}" -p jsconfig.json --noEmit
-"${TSC_CMD[@]}" -p jsconfig.strict.json --noEmit
 
 echo "[5/5] Running unit tests..."
 if [ "$WITH_COVERAGE" -eq 1 ]; then

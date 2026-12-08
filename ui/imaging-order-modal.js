@@ -27,14 +27,14 @@ import {
 /**
  * @param {{
  *   modalEl: HTMLElement,
- *   clinical: any,
- *   pdfViewer: any,
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   pdfViewer: { openPdfBlob: (opts: { bytes: Uint8Array, title?: string, fileName?: string }) => void, printPdfBlob?: (opts: { bytes: Uint8Array }) => Promise<boolean> },
  *   getAssetUrl: (path: string) => string,
- *   loadPdfLib: () => Promise<any>,
+ *   loadPdfLib: () => Promise<unknown>,
  *   fetchImpl?: typeof fetch,
- *   signingStore?: any,
- *   getClinicianScope?: ((session?: any) => string) | null,
- *   readSigningImageImpl?: any,
+ *   signingStore?: ReturnType<typeof import("./document-signing-assets.js").createDocumentSigningStore> | null,
+ *   getClinicianScope?: ((session?: import("../lib/clinical/types.js").SanitizedSession | null) => string) | null,
+ *   readSigningImageImpl?: typeof import("./document-signing-assets.js").readSigningImage,
  *   showToast?: (msg: string) => void,
  * }} opts
  */
@@ -55,10 +55,11 @@ export function createImagingOrderModal({
 
   const focusRestorer = createFocusRestorer();
   let openState = false;
-  /** @type {any} */
+  /** @type {import("../lib/clinical/types.js").OrderPatientDraft & Record<string, unknown> | null} */
   let draft = null;
   let blankMode = false;
   let editingPatient = false;
+  /** @type {"solicitud" | "encuesta" | "consentimiento"} */
   let selectedDoc = "solicitud";
   /** @type {"cross"|"text"} */
   let toolMode = "cross";
@@ -101,11 +102,11 @@ export function createImagingOrderModal({
     });
   }
 
-  function setFeedback(text, isError = false) {
+  function setFeedback(/** @type {string} */ text, isError = false) {
     applyOrderFeedback(refs.feedback, text, isError);
   }
 
-  async function loadTemplateBytes(docId) {
+  async function loadTemplateBytes(/** @type {"solicitud" | "encuesta" | "consentimiento"} */ docId) {
     const doc = clinical.IMAGING_DOCUMENTS[docId];
     if (!doc) throw new Error(`Formulario desconocido: ${docId}`);
     if (!templateBufferCache.has(docId)) {
@@ -279,7 +280,7 @@ export function createImagingOrderModal({
     renderOverlays();
   }
 
-  function setFitMode(mode) {
+  function setFitMode(/** @type {string} */ mode) {
     fitMode = mode === "page" ? "page" : "width";
     if (refs.stage) {
       refs.stage.dataset.fit = fitMode;
@@ -293,7 +294,7 @@ export function createImagingOrderModal({
     }
   }
 
-  function setToolMode(mode) {
+  function setToolMode(/** @type {string} */ mode) {
     toolMode = mode === "text" ? "text" : "cross";
     if (refs.btnToolCross && refs.btnToolText) {
       refs.btnToolCross.setAttribute("aria-pressed", String(toolMode === "cross"));
@@ -303,7 +304,7 @@ export function createImagingOrderModal({
     }
   }
 
-  function openTextEditor(x, y) {
+  function openTextEditor(/** @type {number} */ x, /** @type {number} */ y) {
     if (!refs.overlaysHost) return;
     const editor = el("input", {
       className: "imaging-text-editor",
@@ -336,7 +337,7 @@ export function createImagingOrderModal({
     };
 
     editor.addEventListener("blur", commit);
-    editor.addEventListener("keydown", (e) => {
+    editor.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
       e.stopPropagation();
       if (e.key === "Enter") {
         e.preventDefault();
@@ -353,7 +354,7 @@ export function createImagingOrderModal({
     if (typeof editor.focus === "function") editor.focus();
   }
 
-  function markAt(x, y) {
+  function markAt(/** @type {number} */ x, /** @type {number} */ y) {
     if (!getPrintablePatient()) return;
     if (toolMode === "text") {
       openTextEditor(x, y);
@@ -524,7 +525,7 @@ export function createImagingOrderModal({
     refs.printBtnLabel = printBtnLabel;
 
     // 3-Form Tab Bar
-    const tabButtons = clinical.IMAGING_DOC_ORDER.map((docId) => {
+    const tabButtons = clinical.IMAGING_DOC_ORDER.map((/** @type {"solicitud" | "encuesta" | "consentimiento"} */ docId) => {
       const doc = clinical.IMAGING_DOCUMENTS[docId];
       const badge = el("span", { className: "imaging-tab-badge hidden", text: "0" });
       const btn = el(
@@ -595,7 +596,7 @@ export function createImagingOrderModal({
       value: physician,
       placeholder: "Médico solicitante",
       "aria-label": "Médico solicitante",
-      onInput: (e) => {
+      onInput: (/** @type {Event} */ e) => {
         physician = /** @type {HTMLInputElement} */ (e.target).value;
         renderOverlays();
       },
@@ -714,7 +715,7 @@ export function createImagingOrderModal({
         role: "group",
         tabindex: "0",
         "aria-label": "Hoja interactiva del formulario de imagenología",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           if (!getPrintablePatient()) return;
           const target = /** @type {HTMLElement|null} */ (e.target);
           if (
@@ -738,7 +739,7 @@ export function createImagingOrderModal({
           keyboardActive = true;
           renderOverlays();
         },
-        onBlur: (e) => {
+        onBlur: (/** @type {FocusEvent} */ e) => {
           const rel = /** @type {HTMLElement|null} */ (e.relatedTarget);
           if (rel && typeof rel.closest === "function" && rel.closest(".imaging-text-editor")) {
             return;
@@ -746,7 +747,7 @@ export function createImagingOrderModal({
           keyboardActive = false;
           renderOverlays();
         },
-        onKeydown: (e) => {
+        onKeydown: (/** @type {KeyboardEvent} */ e) => {
           const step = e.shiftKey ? 5 : 1;
           if (e.key === "ArrowLeft") keyboardPoint.x = Math.max(0, keyboardPoint.x - step);
           else if (e.key === "ArrowRight") keyboardPoint.x = Math.min(100, keyboardPoint.x + step);
@@ -781,7 +782,7 @@ export function createImagingOrderModal({
     const signingPanel = createOrderSigningPanel({
       clinical,
       signingStore,
-      initialDocId: /** @type {any} */ (selectedDoc),
+      initialDocId: selectedDoc,
       compact: true,
       draggableHint: true,
       ...(readSigningImageImpl ? { readImageImpl: readSigningImageImpl } : {}),
@@ -811,8 +812,8 @@ export function createImagingOrderModal({
 
   /**
    * Opens the 3-Form Imaging Order modal pre-populated with the selected patient's data.
-   * @param {any} att
-   * @param {any} [session]
+   * @param {import("../lib/clinical/types.js").Attention | null | undefined} att
+   * @param {import("../lib/clinical/types.js").SanitizedSession | null} [session]
    */
   function open(att, session = null) {
     if (!openState) focusRestorer.capture();

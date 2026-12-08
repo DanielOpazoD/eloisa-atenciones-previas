@@ -9,17 +9,65 @@
  */
 ((root) => {
   /**
-   * @param {{ contracts: any, domHelper: any, doc: Document | null, win: Window | null, cfg: Record<string, number> }} deps
+   * @typedef {{
+   *   normalizeText: (str: unknown) => string,
+   *   sleep: (ms: number) => Promise<void>,
+   *   waitFor: <T>(predicate: () => T, timeoutMs: number, pollMs?: number) => Promise<T | null>,
+   *   dispatchSafeEvent: (target: EventTarget | null, type: string, CtorName?: string, init?: Record<string, unknown>, win?: Window | null) => void,
+   *   setReactValue: (el: Element | null, rawVal: unknown, win?: Window | null) => void,
+   *   isVisibleElement: (el: Element | null) => boolean,
+   *   findModalByText: (doc: Document | null, pattern: RegExp, ignoreIds?: string[]) => HTMLElement | null,
+   *   clickButtonByLabel: (container: Element | null | undefined, labelRe: RegExp) => boolean,
+   * }} RecipeDriverDomHelper
+   *
+   * @typedef {{
+   *   id?: number,
+   *   idArticulo: number,
+   *   idArticuloGenerico?: number,
+   *   descripcionArticulo: string,
+   *   descripcion?: string,
+   *   dosisUnitaria: number,
+   *   intervalo: number,
+   *   tipoUnidadIntervalo: number,
+   *   duracion: number,
+   *   tipoUnidadDuracion: number,
+   *   observacion?: string,
+   *   idDiagnostico: number,
+   *   motivoPrescripcion?: string,
+   *   idTipoPrescripcion?: number,
+   *   suspendido?: boolean,
+   *   structured?: boolean,
+   *   sourceRecetaId?: number,
+   *   sourceTipoLabel?: string,
+   *   sourceFechaDisplay?: string,
+   *   sourceFechaTs?: number,
+   *   sourceEsExterna?: boolean,
+   *   posologySummary?: string,
+   * }} RecipeCatalogDrug
+   *
+   * @typedef {{
+   *   restricted: boolean,
+   *   li: HTMLElement,
+   *   [key: string]: unknown,
+   * }} ArticleAutocompleteOption
+   */
+
+  /**
+   * @param {{ contracts: EloisaContractsApi, domHelper: RecipeDriverDomHelper, doc: Document | null, win: Window | null, cfg: Record<string, number> }} deps
    *   `cfg` carries the copier's timings (poll, drawer and autocomplete timeouts, pauses).
    */
   function createRecipeFormDriver({ contracts, domHelper, doc, win, cfg }) {
     const { getRayenTimeUnit, buildDrugSearchQueries, matchArticleOption } = contracts;
     const { normalizeText, sleep, isVisibleElement, clickButtonByLabel } = domHelper;
 
+    /** @template T @param {() => T} predicate @param {number} timeoutMs */
     const waitFor = (predicate, timeoutMs) => domHelper.waitFor(predicate, timeoutMs, cfg.pollMs);
+    /** @param {EventTarget | null} target @param {string} type @param {string} [CtorName] @param {Record<string, unknown>} [init] */
     const dispatchSafeEvent = (target, type, CtorName = "Event", init = {}) =>
       domHelper.dispatchSafeEvent(target, type, CtorName, init, win);
+    /** @param {Element | null} el @param {unknown} rawVal */
     const setReactValue = (el, rawVal) => domHelper.setReactValue(el, rawVal, win);
+    /** @param {RegExp} pattern */
     const findModalByText = (pattern) =>
       domHelper.findModalByText(doc, pattern, ["eapRecipeCopyOverlay"]);
 
@@ -61,15 +109,20 @@
       return { drawer, medInput };
     }
 
+    /** @param {Element | null | undefined} drawer */
     function readExistingRecipeDrugs(drawer) {
+      /** @type {Set<number>} */
       const ids = new Set();
+      /** @type {Set<string>} */
       const names = new Set();
       if (!drawer || typeof drawer.querySelectorAll !== "function") {
         return { ids, names };
       }
       const idNodes = drawer.querySelectorAll("[data-medicine-id]");
       for (const n of idNodes) {
-        const idNum = Number(n.dataset?.medicineId ?? n.getAttribute?.("data-medicine-id") ?? 0);
+        const idNum = Number(
+          /** @type {HTMLElement} */ (n).dataset?.medicineId ?? n.getAttribute?.("data-medicine-id") ?? 0
+        );
         if (idNum > 0) ids.add(idNum);
       }
       const titleNodes = drawer.querySelectorAll(".medicine-title");
@@ -80,6 +133,7 @@
       return { ids, names };
     }
 
+    /** @param {HTMLSelectElement | null | undefined} typeSelect */
     function readRecipeTypeOptions(typeSelect) {
       if (!typeSelect || typeof typeSelect.querySelectorAll !== "function") return [];
       const opts = [];
@@ -109,22 +163,25 @@
       }
     }
 
+    /** @param {Element | null | undefined} drawer */
     function parseVisibleArticleOptions(drawer) {
       if (!drawer || typeof drawer.querySelectorAll !== "function") return [];
       const items = drawer.querySelectorAll("li[data-medicine]");
+      /** @type {ArticleAutocompleteOption[]} */
       const parsed = [];
       for (const li of items) {
-        const rawJson = li.dataset?.medicine || li.getAttribute?.("data-medicine") || "";
+        const liEl = /** @type {HTMLElement} */ (li);
+        const rawJson = liEl.dataset?.medicine || liEl.getAttribute?.("data-medicine") || "";
         if (!rawJson) continue;
         try {
           const obj = JSON.parse(rawJson);
           if (!obj || typeof obj !== "object") continue;
-          const hasMainText = Boolean(li.querySelector?.(".main-dense-text"));
-          const hasSecText = Boolean(li.querySelector?.(".secondary-dense-text"));
+          const hasMainText = Boolean(liEl.querySelector?.(".main-dense-text"));
+          const hasSecText = Boolean(liEl.querySelector?.(".secondary-dense-text"));
           parsed.push({
             ...obj,
             restricted: !hasMainText && hasSecText,
-            li,
+            li: liEl,
           });
         } catch {
           // Ignore malformed option metadata
@@ -133,6 +190,7 @@
       return parsed;
     }
 
+    /** @param {Element | null | undefined} modal */
     function clickCloseButton(modal) {
       const closeBtn = /** @type {HTMLElement|null} */ (modal?.querySelector?.(".close") || null);
       if (closeBtn && typeof closeBtn.click === "function") closeBtn.click();
@@ -140,7 +198,7 @@
 
     /**
      * Automates a single medication entry through Eloísa's official "Agregar prescripción" drawer.
-     * @param {any} drug
+     * @param {RecipeCatalogDrug} drug
      * @param {{ durationOverride?: { duration: number, unitId: number }|null, shouldCancel?: () => boolean }} [opts]
      */
     async function addSingleDrugToEloisaForm(
@@ -191,7 +249,9 @@
       }
 
       // 2. Select diagnosis (#idDiagnostico) — prefer previous exact IdDiagnostico if present in current encounter
-      const diagSelect = child.drawer.querySelector("#idDiagnostico");
+      const diagSelect = /** @type {HTMLSelectElement | null} */ (
+        child.drawer.querySelector("#idDiagnostico")
+      );
       if (diagSelect) {
         const diagOpts = Array.from(diagSelect.querySelectorAll("option"))
           .map((o) => String(o.value || "").trim())
@@ -207,7 +267,7 @@
 
       // 3. Search drug in #medicine autocomplete and select exact match
       const queries = buildDrugSearchQueries(drug.descripcionArticulo);
-      /** @type {any} */
+      /** @type {ArticleAutocompleteOption | null} */
       let selectedOpt = null;
       let restrictedMatch = false;
 
@@ -224,7 +284,9 @@
         }, cfg.autocompleteTimeoutMs);
 
         if (options && options.length > 0) {
-          const match = matchArticleOption(options, drug);
+          const match = /** @type {ArticleAutocompleteOption | null} */ (
+            matchArticleOption(options, drug)
+          );
           if (match) {
             if (match.restricted) {
               restrictedMatch = true;
@@ -347,14 +409,18 @@
       await sleep(cfg.afterPosologyMs);
 
       // Ensure Eloísa computed totalToDispatch before submitting
-      const totalEl = child.drawer.querySelector("#totalToDispatch");
+      const totalEl = /** @type {HTMLInputElement | null} */ (
+        child.drawer.querySelector("#totalToDispatch")
+      );
       if (totalEl && !(Number(totalEl.value) > 0)) {
         dispatchSafeEvent(posologyReady.durEl, "blur", "FocusEvent");
         await sleep(cfg.afterPosologyMs);
       }
 
       // 6. Submit "Agregar prescripción"
-      const submitBtn = child.drawer.querySelector(".add-header-button");
+      const submitBtn = /** @type {HTMLElement | null} */ (
+        child.drawer.querySelector(".add-header-button")
+      );
       if (!submitBtn) {
         await closeAddPrescriptionDrawerCleanly();
         return { status: "error", drug, reason: "No se encontró el botón 'Agregar' del fármaco." };

@@ -18,18 +18,30 @@ export const AI_PROMPTS_STORAGE_KEY = "eloisa_ap_ai_prompts_v1";
 export { AI_VAULT_STORAGE_KEY };
 
 /**
+ * @typedef {Awaited<ReturnType<typeof encryptAiKeyVault>>} AiKeyVaultEnvelope
+ * @typedef {{
+ *   provider?: string,
+ *   model?: string,
+ *   isCustomModel?: boolean,
+ *   storageMode?: string,
+ *   rememberUnlocked?: boolean,
+ *   vaultUpdatedAt?: number,
+ * }} SavedAiConfigMeta
+ */
+
+/**
  * @param {{
  *   clinical: typeof import("../lib/clinical/index.js"),
  *   hasAiHostPermission?: (originPattern: string) => Promise<boolean>,
- *   loadStoredValue?: (key: string) => Promise<any>,
- *   saveStoredValue?: (key: string, val: any) => any,
- *   removeStoredValue?: (key: string) => Promise<any>,
- *   loadSyncedValue?: ((key: string) => Promise<any>) | null,
- *   saveSyncedValue?: ((key: string, val: any) => Promise<any>) | null,
- *   removeSyncedValue?: ((key: string) => Promise<any>) | null,
- *   loadSessionValue?: (key: string) => Promise<any>,
- *   saveSessionValue?: (key: string, val: any) => Promise<any>,
- *   removeSessionValue?: (key: string) => Promise<any>,
+ *   loadStoredValue?: (key: string) => Promise<unknown>,
+ *   saveStoredValue?: (key: string, val: unknown) => unknown,
+ *   removeStoredValue?: (key: string) => Promise<unknown>,
+ *   loadSyncedValue?: ((key: string) => Promise<unknown>) | null,
+ *   saveSyncedValue?: ((key: string, val: unknown) => Promise<{ synced?: boolean } | unknown>) | null,
+ *   removeSyncedValue?: ((key: string) => Promise<unknown>) | null,
+ *   loadSessionValue?: (key: string) => Promise<unknown>,
+ *   saveSessionValue?: (key: string, val: unknown) => Promise<unknown>,
+ *   removeSessionValue?: (key: string) => Promise<unknown>,
  *   showToast?: (msg: string) => void,
  *   onStatus?: (tone: "info"|"ok"|"error", msg: string) => void,
  *   onRequestRender?: () => void,
@@ -75,7 +87,7 @@ export function createAiConfigStore({
     apiKeysByProvider: {},
     hostPermissionGranted: false,
 
-    /** @type {any} */
+    /** @type {AiKeyVaultEnvelope | null} */
     syncedVault: null,
     localVaultUpdatedAt: 0,
     vaultPinDraft: "",
@@ -118,15 +130,20 @@ export function createAiConfigStore({
     );
   }
 
-  /** @param {any} vault */
+  /** @param {AiKeyVaultEnvelope | null | undefined} vault */
   function formatVaultProvidersLabel(vault) {
     const ids = Array.isArray(vault?.providers) ? vault.providers : [];
     const labels = ids
-      .map((id) => clinical.getAiProvider(id)?.shortLabel || String(id))
+      .map((/** @type {string} */ id) => clinical.getAiProvider(id)?.shortLabel || String(id))
       .filter(Boolean);
     return labels.length ? labels.join(", ") : "IA";
   }
 
+  /**
+   * @param {EloisaAiProviderMeta} def
+   * @param {string} rawSavedModel
+   * @param {boolean} isCustomFlag
+   */
   function applyResolvedModel(def, rawSavedModel, isCustomFlag) {
     const resolvedModel =
       typeof clinical.resolveStoredModelId === "function"
@@ -147,6 +164,7 @@ export function createAiConfigStore({
     }
   }
 
+  /** @param {string} taskId */
   function getTaskPromptInfo(taskId) {
     if (typeof clinical.resolveAiTaskInstruction === "function") {
       return clinical.resolveAiTaskInstruction(taskId, s.customPrompts);
@@ -162,6 +180,7 @@ export function createAiConfigStore({
     };
   }
 
+  /** @param {string} taskId */
   function selectPromptEditorTask(taskId) {
     const info = getTaskPromptInfo(taskId);
     s.promptEditorTaskId = info.task.id;
@@ -189,7 +208,7 @@ export function createAiConfigStore({
       typeof clinical.normalizeCustomAiPrompts === "function"
         ? clinical.normalizeCustomAiPrompts(raw)
         : raw && typeof raw === "object"
-          ? { ...raw }
+          ? { .../** @type {Record<string, string>} */ (raw) }
           : {};
   }
 
@@ -218,28 +237,31 @@ export function createAiConfigStore({
         loadSavedPrompts(),
       ]);
 
-      s.syncedVault = isEncryptedAiVaultEnvelope(syncedVaultRaw) ? syncedVaultRaw : null;
+      s.syncedVault = isEncryptedAiVaultEnvelope(syncedVaultRaw)
+        ? /** @type {AiKeyVaultEnvelope} */ (syncedVaultRaw)
+        : null;
       s.localVaultUpdatedAt = 0;
       s.rememberUnlocked = true;
 
       if (meta && typeof meta === "object") {
-        if (clinical.getAiProvider(meta.provider)) {
-          s.providerId = meta.provider;
+        const savedMeta = /** @type {SavedAiConfigMeta} */ (meta);
+        if (savedMeta.provider && clinical.getAiProvider(savedMeta.provider)) {
+          s.providerId = savedMeta.provider;
         }
         if (
-          meta.storageMode === "local" ||
-          meta.storageMode === "session" ||
-          meta.storageMode === "sync"
+          savedMeta.storageMode === "local" ||
+          savedMeta.storageMode === "session" ||
+          savedMeta.storageMode === "sync"
         ) {
-          s.storageMode = meta.storageMode;
+          s.storageMode = savedMeta.storageMode;
         }
-        if (typeof meta.rememberUnlocked === "boolean") {
-          s.rememberUnlocked = meta.rememberUnlocked;
+        if (typeof savedMeta.rememberUnlocked === "boolean") {
+          s.rememberUnlocked = savedMeta.rememberUnlocked;
         }
-        s.localVaultUpdatedAt = Number(meta.vaultUpdatedAt || 0);
+        s.localVaultUpdatedAt = Number(savedMeta.vaultUpdatedAt || 0);
         const def = getActiveProvider();
-        const rawSavedModel = typeof meta.model === "string" ? meta.model.trim() : "";
-        applyResolvedModel(def, rawSavedModel, Boolean(meta.isCustomModel));
+        const rawSavedModel = typeof savedMeta.model === "string" ? savedMeta.model.trim() : "";
+        applyResolvedModel(def, rawSavedModel, Boolean(savedMeta.isCustomModel));
       }
 
       /** @type {Record<string, string>} */
@@ -304,6 +326,7 @@ export function createAiConfigStore({
     });
   }
 
+  /** @param {string} nextProviderId */
   async function selectProvider(nextProviderId) {
     if (s.providerId === nextProviderId) return;
     s.providerId = nextProviderId;
@@ -386,7 +409,10 @@ export function createAiConfigStore({
           saveConfigMeta();
 
           if (showFeedback) {
-            if (syncRes && syncRes.synced) {
+            const syncedOk = Boolean(
+              syncRes && typeof syncRes === "object" && "synced" in syncRes && /** @type {{ synced?: unknown }} */ (syncRes).synced
+            );
+            if (syncedOk) {
               showToast("Clave cifrada y sincronizada en la nube");
             } else if (saveSyncedValue) {
               showToast(
@@ -400,7 +426,7 @@ export function createAiConfigStore({
         } catch (err) {
           onStatus(
             "error",
-            (err && /** @type {any} */ (err).message) ||
+            (err instanceof Error && err.message) ||
               "No se pudo cifrar la bóveda de claves API."
           );
           return false;
@@ -515,6 +541,7 @@ export function createAiConfigStore({
     onRequestRender();
   }
 
+  /** @param {EloisaAiProviderMeta} provider */
   async function clearProviderKey(provider) {
     delete s.apiKeysByProvider[provider.id];
     s.keysModifiedInModal = true;

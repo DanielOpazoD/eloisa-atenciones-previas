@@ -3,18 +3,34 @@
  * Zero direct state mutations: all updates route cleanly through callbacks/store actions.
  */
 
+/**
+ * @typedef {Record<string, HTMLElement | HTMLInputElement | HTMLSelectElement | HTMLButtonElement | null>} ShortcutsDomMap
+ * @typedef {{ isOpen?: () => boolean, close?: () => void }} CloseableModalLike
+ */
+
+/**
+ * @param {{
+ *   dom: ShortcutsDomMap,
+ *   onDragRatio: (ratio: number) => void,
+ *   onCommit: () => void,
+ *   onWindowResize: () => void,
+ * }} deps
+ */
 export function bindSplitResize({ dom, onDragRatio, onCommit, onWindowResize }) {
+  const splitHandle = /** @type {HTMLElement | null} */ (dom.splitHandle);
+  const workspace = /** @type {HTMLElement | null} */ (dom.workspace);
+  if (!splitHandle || !workspace) return;
   let isDragging = false;
 
-  dom.splitHandle.addEventListener("pointerdown", (e) => {
+  splitHandle.addEventListener("pointerdown", (e) => {
     isDragging = true;
-    dom.splitHandle.classList.add("dragging");
-    dom.splitHandle.setPointerCapture(e.pointerId);
+    splitHandle.classList.add("dragging");
+    splitHandle.setPointerCapture(e.pointerId);
   });
 
-  dom.splitHandle.addEventListener("pointermove", (e) => {
+  splitHandle.addEventListener("pointermove", (e) => {
     if (!isDragging) return;
-    const rect = dom.workspace.getBoundingClientRect();
+    const rect = workspace.getBoundingClientRect();
     const isWide = window.innerWidth >= 520;
     const ratio = isWide
       ? (e.clientX - rect.left) / Math.max(1, rect.width)
@@ -25,24 +41,24 @@ export function bindSplitResize({ dom, onDragRatio, onCommit, onWindowResize }) 
   const endDrag = () => {
     if (!isDragging) return;
     isDragging = false;
-    dom.splitHandle.classList.remove("dragging");
+    splitHandle.classList.remove("dragging");
     onCommit();
   };
 
-  dom.splitHandle.addEventListener("pointerup", endDrag);
-  dom.splitHandle.addEventListener("pointercancel", endDrag);
+  splitHandle.addEventListener("pointerup", endDrag);
+  splitHandle.addEventListener("pointercancel", endDrag);
   window.addEventListener("resize", onWindowResize);
 }
 
 /**
  * @param {{
- *   dom: Record<string, any>,
- *   getState: () => any,
- *   pdfViewer: any,
- *   commandPalette?: any,
- *   orderModals?: any[],
- *   listView?: any,
- *   detailView: any,
+ *   dom: ShortcutsDomMap,
+ *   getState: () => { mode?: string, patientHistoryView?: string, readerExpanded?: boolean },
+ *   pdfViewer: { isOpen: () => boolean, close: () => void },
+ *   commandPalette?: { isOpen: () => boolean, close: () => void, toggle?: () => void } | null,
+ *   orderModals?: Array<CloseableModalLike | null | undefined>,
+ *   listView?: { closeMenus?: () => boolean, destroy?: () => void } | null,
+ *   detailView?: { closeMenus?: () => boolean, destroy?: () => void } | null,
  *   onStepSelection: (delta: number) => void,
  *   onJumpSelection?: ((where: "start" | "end") => void) | null,
  *   onExpandSelected?: (() => void) | null,
@@ -77,7 +93,9 @@ export function bindKeyboardShortcuts({
     );
     const isTyping =
       tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || isContentEditable;
-    const anyOrderModalOpen = orderModals.some((m) => m && m.isOpen());
+    const anyOrderModalOpen = orderModals.some(
+      (m) => Boolean(m && typeof m.isOpen === "function" && m.isOpen())
+    );
     const mod = Boolean(e.metaKey || e.ctrlKey) && !e.altKey;
 
     if (e.altKey && !e.ctrlKey && !e.metaKey && String(e.key || "").toLowerCase() === "p") {
@@ -89,7 +107,7 @@ export function bindKeyboardShortcuts({
     }
 
     if (mod && String(e.key || "").toLowerCase() === "k" && commandPalette) {
-      if (!anyOrderModalOpen && !pdfViewer.isOpen()) {
+      if (!anyOrderModalOpen && !pdfViewer.isOpen() && typeof commandPalette.toggle === "function") {
         e.preventDefault();
         commandPalette.toggle();
         return;
@@ -105,9 +123,12 @@ export function bindKeyboardShortcuts({
     }
 
     if (e.key === "/" && !isTyping && !anyOrderModalOpen && !pdfViewer.isOpen()) {
-      e.preventDefault();
-      dom.searchInput.focus();
-      dom.searchInput.select();
+      const searchInput = /** @type {HTMLInputElement | null} */ (dom.searchInput);
+      if (searchInput) {
+        e.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+      }
       return;
     }
 
@@ -117,20 +138,20 @@ export function bindKeyboardShortcuts({
         return;
       }
       for (const modal of orderModals) {
-        if (modal && modal.isOpen()) {
-          modal.close();
+        if (modal && typeof modal.isOpen === "function" && modal.isOpen()) {
+          modal.close?.();
           return;
         }
       }
       if (listView && typeof listView.closeMenus === "function" && listView.closeMenus()) {
         return;
       }
-      if (detailView && detailView.closeMenus()) {
+      if (detailView && typeof detailView.closeMenus === "function" && detailView.closeMenus()) {
         return;
       }
-      if (!dom.optionsDrawer.classList.contains("hidden")) {
+      if (dom.optionsDrawer && !dom.optionsDrawer.classList.contains("hidden")) {
         dom.optionsDrawer.classList.add("hidden");
-        dom.btnToggleOptions.setAttribute("aria-expanded", "false");
+        dom.btnToggleOptions?.setAttribute("aria-expanded", "false");
         return;
       }
       const state = getState();

@@ -25,8 +25,42 @@ const DOC_LABELS = Object.freeze({
 });
 
 /**
+ * @typedef {{
+ *   includeCheckbox: HTMLInputElement,
+ *   thumbImg: HTMLImageElement,
+ *   thumbEmpty: HTMLElement,
+ *   select: HTMLSelectElement,
+ *   fileInput: HTMLInputElement,
+ *   uploadBtn: HTMLButtonElement,
+ *   defaultBtn: HTMLButtonElement,
+ *   removeBtn: HTMLButtonElement,
+ *   slidersWrap: HTMLElement,
+ *   sliderX: HTMLInputElement,
+ *   sliderY: HTMLInputElement,
+ *   sliderW: HTMLInputElement,
+ *   valW: HTMLElement,
+ * }} SigningKindRefs
+ * @typedef {{
+ *   kinds: Partial<Record<"signature" | "stamp", SigningKindRefs>>,
+ *   quickSigCheckbox?: HTMLInputElement,
+ *   quickSigLabel?: HTMLElement,
+ *   quickSigChip?: HTMLElement,
+ *   quickStampCheckbox?: HTMLInputElement,
+ *   quickStampLabel?: HTMLElement,
+ *   quickStampChip?: HTMLElement,
+ *   toggleBtn?: HTMLButtonElement,
+ *   toggleBtnText?: HTMLElement,
+ *   drawer?: HTMLElement,
+ *   sessionNotice?: HTMLElement,
+ *   docContextBadge?: HTMLElement,
+ *   resetBtn?: HTMLButtonElement,
+ *   status?: HTMLElement,
+ * }} SigningPanelRefs
+ */
+
+/**
  * @param {{
- *   clinical: any,
+ *   clinical: typeof import("../lib/clinical/index.js"),
  *   signingStore: ReturnType<typeof import("./document-signing-assets.js").createDocumentSigningStore> | null,
  *   initialDocId: "lab" | "solicitud" | "encuesta" | "consentimiento",
  *   compact?: boolean,
@@ -63,7 +97,7 @@ export function createOrderSigningPanel({
   let saveTimer = null;
   let destroyed = false;
 
-  /** @type {Record<string, any>} */
+  /** @type {SigningPanelRefs} */
   const refs = { kinds: {} };
 
   function clearSaveTimer() {
@@ -104,7 +138,7 @@ export function createOrderSigningPanel({
     }, SAVE_DEBOUNCE_MS);
   }
 
-  /** @param {"lab" | "solicitud" | "encuesta" | "consentimiento"} [targetDocId] */
+  /** @param {string} [targetDocId] */
   function getSigningForDoc(targetDocId = docId) {
     const safeDoc = clinical.normalizeOrderSigningDocId(targetDocId);
     return clinical.resolveOrderSigningForDoc(profile, safeDoc, {
@@ -153,26 +187,28 @@ export function createOrderSigningPanel({
     if (refs.quickSigCheckbox) {
       refs.quickSigCheckbox.checked = sigActive;
       refs.quickSigCheckbox.disabled = busy || !sigAsset;
-      refs.quickSigChip.classList.toggle("is-checked", sigActive);
-      refs.quickSigChip.classList.toggle("is-empty", !sigAsset);
-      refs.quickSigLabel.textContent = sigAsset ? "Firma" : "Sin firma";
+      refs.quickSigChip?.classList.toggle("is-checked", sigActive);
+      refs.quickSigChip?.classList.toggle("is-empty", !sigAsset);
+      if (refs.quickSigLabel) refs.quickSigLabel.textContent = sigAsset ? "Firma" : "Sin firma";
     }
     if (refs.quickStampCheckbox) {
       refs.quickStampCheckbox.checked = stampActive;
       refs.quickStampCheckbox.disabled = busy || !stampAsset;
-      refs.quickStampChip.classList.toggle("is-checked", stampActive);
-      refs.quickStampChip.classList.toggle("is-empty", !stampAsset);
-      refs.quickStampLabel.textContent = stampAsset ? "Timbre" : "Sin timbre";
+      refs.quickStampChip?.classList.toggle("is-checked", stampActive);
+      refs.quickStampChip?.classList.toggle("is-empty", !stampAsset);
+      if (refs.quickStampLabel) refs.quickStampLabel.textContent = stampAsset ? "Timbre" : "Sin timbre";
     }
 
     if (refs.toggleBtn) {
       const hasAny = sigAssets.length > 0 || stampAssets.length > 0;
       refs.toggleBtn.setAttribute("aria-expanded", String(expanded));
-      refs.toggleBtnText.textContent = expanded
-        ? "Ocultar"
-        : hasAny
-          ? "Ajustar"
-          : "Subir firma / timbre";
+      if (refs.toggleBtnText) {
+        refs.toggleBtnText.textContent = expanded
+          ? "Ocultar"
+          : hasAny
+            ? "Ajustar"
+            : "Subir firma / timbre";
+      }
     }
 
     if (refs.drawer) {
@@ -280,7 +316,7 @@ export function createOrderSigningPanel({
       onChange();
     } catch (err) {
       if (!destroyed) {
-        setStatus(err && err.message ? err.message : "No se pudo cargar la imagen.", true);
+        setStatus(err instanceof Error && err.message ? err.message : "No se pudo cargar la imagen.", true);
       }
     } finally {
       busy = false;
@@ -302,7 +338,7 @@ export function createOrderSigningPanel({
       onChange();
     } catch (err) {
       if (!destroyed) {
-        setStatus(err && err.message ? err.message : "No se pudo actualizar.", true);
+        setStatus(err instanceof Error && err.message ? err.message : "No se pudo actualizar.", true);
       }
     } finally {
       busy = false;
@@ -325,7 +361,7 @@ export function createOrderSigningPanel({
       onChange();
     } catch (err) {
       if (!destroyed) {
-        setStatus(err && err.message ? err.message : "No se pudo eliminar la imagen.", true);
+        setStatus(err instanceof Error && err.message ? err.message : "No se pudo eliminar la imagen.", true);
       }
     } finally {
       busy = false;
@@ -387,7 +423,7 @@ export function createOrderSigningPanel({
       type: "checkbox",
       checked: enabled[kind] ? true : null,
       "aria-label": `Incluir ${kind === "signature" ? "firma" : "timbre"}`,
-      onChange: (e) => {
+      onChange: (/** @type {Event} */ e) => {
         enabled[kind] = /** @type {HTMLInputElement} */ (e.target).checked;
         syncUi();
         schedulePersist();
@@ -408,7 +444,7 @@ export function createOrderSigningPanel({
     const select = el("select", {
       className: "order-select",
       "aria-label": kind === "signature" ? "Elegir firma guardada" : "Elegir timbre guardado",
-      onChange: (e) => {
+      onChange: (/** @type {Event} */ e) => {
         const val = /** @type {HTMLSelectElement} */ (e.target).value;
         selectedIds[kind] = val;
         if (val) enabled[kind] = true;
@@ -424,7 +460,7 @@ export function createOrderSigningPanel({
       accept: "image/png,image/jpeg",
       "aria-label": kind === "signature" ? "Archivo de imagen de firma" : "Archivo de imagen de timbre",
       dataset: { signingUpload: kind },
-      onChange: (e) => {
+      onChange: (/** @type {Event} */ e) => {
         const input = /** @type {HTMLInputElement} */ (e.target);
         const file = input.files?.[0] || null;
         input.value = "";
@@ -468,7 +504,7 @@ export function createOrderSigningPanel({
       step: "0.5",
       value: String(placements[docId][kind].x),
       "aria-label": `Posición horizontal de ${kind === "signature" ? "firma" : "timbre"}`,
-      onInput: (e) =>
+      onInput: (/** @type {Event} */ e) =>
         updatePlacement(kind, { x: Number(/** @type {HTMLInputElement} */ (e.target).value) }),
     });
     const sliderY = el("input", {
@@ -478,7 +514,7 @@ export function createOrderSigningPanel({
       step: "0.5",
       value: String(placements[docId][kind].y),
       "aria-label": `Posición vertical de ${kind === "signature" ? "firma" : "timbre"}`,
-      onInput: (e) =>
+      onInput: (/** @type {Event} */ e) =>
         updatePlacement(kind, { y: Number(/** @type {HTMLInputElement} */ (e.target).value) }),
     });
     const sliderW = el("input", {
@@ -488,7 +524,7 @@ export function createOrderSigningPanel({
       step: "1",
       value: String(placements[docId][kind].width),
       "aria-label": `Tamaño de ${kind === "signature" ? "firma" : "timbre"}`,
-      onInput: (e) =>
+      onInput: (/** @type {Event} */ e) =>
         updatePlacement(kind, { width: Number(/** @type {HTMLInputElement} */ (e.target).value) }),
     });
 
@@ -548,7 +584,7 @@ export function createOrderSigningPanel({
     type: "checkbox",
     "aria-label": "Incluir firma en el documento",
     dataset: { signingToggle: "signature" },
-    onChange: (e) => {
+    onChange: (/** @type {Event} */ e) => {
       enabled.signature = /** @type {HTMLInputElement} */ (e.target).checked;
       syncUi();
       schedulePersist();
@@ -568,7 +604,7 @@ export function createOrderSigningPanel({
     type: "checkbox",
     "aria-label": "Incluir timbre en el documento",
     dataset: { signingToggle: "stamp" },
-    onChange: (e) => {
+    onChange: (/** @type {Event} */ e) => {
       enabled.stamp = /** @type {HTMLInputElement} */ (e.target).checked;
       syncUi();
       schedulePersist();
@@ -620,7 +656,7 @@ export function createOrderSigningPanel({
   const removeBgCheckbox = el("input", {
     type: "checkbox",
     checked: true,
-    onChange: (e) => {
+    onChange: (/** @type {Event} */ e) => {
       removeWhiteBg = /** @type {HTMLInputElement} */ (e.target).checked;
     },
   });

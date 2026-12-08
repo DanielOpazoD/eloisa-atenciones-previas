@@ -6,12 +6,17 @@
 import { el, svgIcon, createFocusRestorer } from "./dom.js";
 
 /**
+ * @import { Attention, EmittedDocument, Prescription } from "../lib/clinical/types.js"
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ */
+
+/**
  * @param {{
  *   modalEl: HTMLElement | null,
- *   clinical: any,
+ *   clinical: ClinicalDomainApi,
  *   onCopy: (text: string, toastMsg: string) => void | Promise<void>,
- *   onPrintPdf?: (docs: any[]) => void,
- *   getLatestAttention?: ((attId: number) => any) | null,
+ *   onPrintPdf?: (docs: EmittedDocument[]) => void,
+ *   getLatestAttention?: ((attId: number) => Attention | null | undefined) | null,
  * }} opts
  */
 export function createRxTextModal({
@@ -23,9 +28,9 @@ export function createRxTextModal({
 }) {
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
-  /** @type {any} */
+  /** @type {Attention | null} */
   let currentAtt = null;
-  /** @type {any[]} */
+  /** @type {EmittedDocument[]} */
   let currentPdfDocs = [];
   /** @type {"inline" | "list"} */
   let copyMode = "inline";
@@ -46,6 +51,11 @@ export function createRxTextModal({
     if (wasOpen) focusRestorer.restore();
   }
 
+  /**
+   * @param {Attention | null | undefined} att
+   * @param {EmittedDocument[] | null | undefined} explicitDocs
+   * @returns {EmittedDocument[]}
+   */
   function resolvePdfDocs(att, explicitDocs) {
     if (Array.isArray(explicitDocs) && explicitDocs.length > 0) {
       return explicitDocs;
@@ -54,6 +64,7 @@ export function createRxTextModal({
     return clinical.getEmittedDocuments(att).filter((d) => d.kind === "receta");
   }
 
+  /** @param {Attention} att */
   function buildMedGroups(att) {
     const presc = Array.isArray(att?.prescripciones) ? att.prescripciones : [];
     const recetas = Array.isArray(att?.recetas) ? att.recetas : [];
@@ -68,7 +79,7 @@ export function createRxTextModal({
     const suspended = presc.filter((p) => p?.suspendido);
 
     // Group active prescriptions by recipe only when > 1 distinct recipe exists
-    /** @type {Array<{ title: string, meta: string, items: any[] }>} */
+    /** @type {Array<{ title: string, meta: string, items: Prescription[] }>} */
     const groups = [];
     if (recetas.length > 1 && active.length > 0) {
       const buckets = new Map();
@@ -347,7 +358,7 @@ export function createRxTextModal({
       "div",
       {
         className: "rx-text-backdrop",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           if (e.target === backdrop) close();
         },
       },
@@ -363,6 +374,7 @@ export function createRxTextModal({
     modalEl.replaceChildren(backdrop);
   }
 
+  /** @param {Attention} att @param {EmittedDocument[]} [pdfDocs] */
   function open(att, pdfDocs = []) {
     if (!modalEl || !att) return;
     if (!openFlag) focusRestorer.capture();
@@ -377,7 +389,7 @@ export function createRxTextModal({
     }
   }
 
-  /** @param {any} [updatedAtt] */
+  /** @param {Attention | null} [updatedAtt] */
   function refreshIfOpen(updatedAtt = null) {
     if (!openFlag || !currentAtt) return;
     if (updatedAtt && updatedAtt.id !== currentAtt.id) return;

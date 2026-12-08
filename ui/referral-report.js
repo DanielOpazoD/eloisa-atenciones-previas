@@ -4,19 +4,34 @@
  * opens the generated one-page PDF in the viewer, ready to print or attach.
  */
 
+/** @import { Attention, SanitizedSession } from "../lib/clinical/types.js" */
+
 /**
+ * @typedef {{ ok: boolean, reason?: string, entries?: Array<{ date: string, label: string, abnormal: string[] }> }} ReferralLabSource
+ * @typedef {{ ok: boolean, reason?: string, entries?: Array<{ date: string, label: string, text: string, impression?: string }> }} ReferralImagingSource
+ * @typedef {ReturnType<typeof import("../lib/clinical/patient-summary.js").buildPatientLongitudinalSummary>} LongitudinalSummary
+ *
  * @param {{
- *   pdfViewer: { openAsyncPdf: (opts: any) => any },
- *   loadPdfLib: () => Promise<any>,
- *   clinical: any,
- *   clinicalSources: { getLabResults: (att: any, opts?: any) => Promise<any>, getImagingReports: (att: any, opts?: any) => Promise<any> },
- *   getSession?: () => any,
+ *   pdfViewer: {
+ *     openAsyncPdf: (opts: {
+ *       title: string,
+ *       loadingMessage: string,
+ *       loadPdf: (ctx: { setProgress: (text: string) => void, isCurrent: () => boolean }) => Promise<Record<string, unknown> | null>,
+ *     }) => unknown,
+ *   },
+ *   loadPdfLib: () => Promise<unknown>,
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   clinicalSources: {
+ *     getLabResults: (att: Attention, opts?: { maxOrders?: number }) => Promise<ReferralLabSource>,
+ *     getImagingReports: (att: Attention, opts?: { maxReports?: number }) => Promise<ReferralImagingSource>,
+ *   },
+ *   getSession?: () => SanitizedSession | null,
  * }} deps
  */
 export function createReferralReportAction({ pdfViewer, loadPdfLib, clinical, clinicalSources, getSession = () => null }) {
   /**
-   * @param {any} att patient context used to query the external sources
-   * @param {any} summary `buildPatientLongitudinalSummary` result
+   * @param {Attention | null | undefined} att patient context used to query the external sources
+   * @param {LongitudinalSummary | null | undefined} summary `buildPatientLongitudinalSummary` result
    */
   function open(att, summary) {
     if (!summary) return;
@@ -28,7 +43,7 @@ export function createReferralReportAction({ pdfViewer, loadPdfLib, clinical, cl
       loadPdf: async ({ setProgress, isCurrent }) => {
         const limits = clinical.REFERRAL_LIMITS;
         setProgress("Consultando laboratorio e imágenes…");
-        const unavailable = (reason) => ({ ok: false, reason });
+        const unavailable = (/** @type {string} */ reason) => ({ ok: false, reason });
         const [labs, imaging] = await Promise.all([
           att
             ? clinicalSources.getLabResults(att, { maxOrders: limits.labOrders }).catch(() => unavailable("SYSLAB no disponible"))

@@ -23,17 +23,38 @@ import {
 } from "./lab-order-grid.js";
 
 /**
+ * @import { Attention, OrderPatientDraft, SanitizedSession } from "../lib/clinical/types.js"
+ * @import { LabExamRowEntry, LabCategoryCardEntry, LabColumnEntry } from "./lab-order-grid.js"
+ * @typedef {{ name: string, keys: string[] }} LabGroup
+ * @typedef {{
+ *   checkboxByKey: Map<string, HTMLInputElement>,
+ *   examRows: LabExamRowEntry[], categoryCards: LabCategoryCardEntry[], columns: LabColumnEntry[],
+ *   headerPatient?: HTMLElement, countBadge?: HTMLElement, copiesInput?: HTMLInputElement,
+ *   previewBtn?: HTMLButtonElement, printBtn?: HTMLButtonElement,
+ *   patientCard?: ReturnType<typeof buildOrderPatientCard>,
+ *   fonasaChipNodes?: Array<{ level: string, btn: HTMLButtonElement }>,
+ *   praisCheckbox?: HTMLInputElement, praisChip?: HTMLElement,
+ *   searchInput?: HTMLInputElement, groupSelect?: HTMLSelectElement,
+ *   btnApplyGroup?: HTMLButtonElement, btnSaveGroup?: HTMLButtonElement,
+ *   btnDeleteGroup?: HTMLButtonElement, btnClearSelected?: HTMLButtonElement,
+ *   groupNameInput?: HTMLInputElement, groupEditor?: HTMLElement,
+ *   selectedChips?: HTMLElement, searchStatus?: HTMLElement,
+ *   otrosInput?: HTMLInputElement, medicoInput?: HTMLInputElement,
+ *   signingPanel?: ReturnType<typeof createOrderSigningPanel>,
+ *   labFirmaPreview?: HTMLElement, labFirmaDoctor?: HTMLElement, labFirmaSlot?: HTMLElement,
+ *   feedback?: HTMLElement,
+ * }} LabOrderRefs
  * @param {{
  *   modalEl: HTMLElement,
- *   clinical: any,
- *   pdfViewer: any,
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   pdfViewer: { openHtmlString: (p: { html: string, title: string, fileName: string }) => unknown, printHtmlString?: (p: { html: string, title: string, fileName: string }) => unknown },
  *   loadLogoDataUrl: () => Promise<string>,
- *   loadStoredGroups: () => Promise<any>,
- *   saveStoredGroups: (groups: any[]) => void,
- *   loadPatientProfile?: ((att: any) => Promise<any>) | null,
- *   signingStore?: any,
- *   getClinicianScope?: ((session?: any) => string) | null,
- *   readSigningImageImpl?: any,
+ *   loadStoredGroups: () => Promise<unknown>,
+ *   saveStoredGroups: (groups: LabGroup[]) => void,
+ *   loadPatientProfile?: ((att: Attention) => Promise<{ fonasaLevel?: string, prais?: boolean } | null>) | null,
+ *   signingStore?: ReturnType<typeof import("./document-signing-assets.js").createDocumentSigningStore> | null,
+ *   getClinicianScope?: ((session?: Record<string, unknown> | null) => string) | null,
+ *   readSigningImageImpl?: typeof import("./document-signing-assets.js").readSigningImage,
  *   showToast?: (msg: string) => void,
  * }} opts
  */
@@ -53,7 +74,7 @@ export function createLabOrderModal({
   const focusRestorer = createFocusRestorer();
   let openState = false;
   let openSeq = 0;
-  /** @type {any} */
+  /** @type {(OrderPatientDraft & Record<string, unknown>) | null} */
   let draft = null;
   let blankMode = false;
   let editingPatient = false;
@@ -74,7 +95,7 @@ export function createLabOrderModal({
   let feedbackText = "";
   let feedbackIsError = false;
 
-  /** @type {Record<string, any>} */
+  /** @type {Partial<LabOrderRefs>} */
   let refs = {};
 
   function isOpen() {
@@ -121,6 +142,7 @@ export function createLabOrderModal({
     return selectedKeys.size + (clinical.cleanText(otros) ? 1 : 0);
   }
 
+  /** @param {string} text */
   function setFeedback(text, isError = false) {
     feedbackText = text || "";
     feedbackIsError = Boolean(isError);
@@ -147,8 +169,10 @@ export function createLabOrderModal({
     if (!openState || !refs.printBtn) return;
 
     const count = getSelectedCount();
-    refs.countBadge.textContent = count === 1 ? "1 examen" : `${count} exámenes`;
-    refs.countBadge.classList.toggle("is-active", count > 0);
+    if (refs.countBadge) {
+      refs.countBadge.textContent = count === 1 ? "1 examen" : `${count} exámenes`;
+      refs.countBadge.classList.toggle("is-active", count > 0);
+    }
 
     const printable = getPrintablePatient();
     refs.printBtn.disabled = !printable;
@@ -187,6 +211,7 @@ export function createLabOrderModal({
   }
 
   function renderSelectedChips() {
+    if (!refs.selectedChips || !refs.checkboxByKey) return;
     renderLabSelectedChips({
       container: refs.selectedChips,
       selectedKeys,
@@ -202,9 +227,9 @@ export function createLabOrderModal({
   function applySearchFilter() {
     applyLabExamSearchFilter({
       clinical,
-      examRows: refs.examRows,
-      categoryCards: refs.categoryCards,
-      columns: refs.columns,
+      examRows: refs.examRows || [],
+      categoryCards: refs.categoryCards || [],
+      columns: refs.columns || [],
       searchStatus: refs.searchStatus,
       searchQuery,
     });
@@ -226,10 +251,11 @@ export function createLabOrderModal({
     const exists = savedGroups.some((g) => clinical.labGroupKey(g.name) === selectedGroupKey);
     if (!exists) selectedGroupKey = "";
     refs.groupSelect.value = selectedGroupKey;
-    refs.btnApplyGroup.disabled = !selectedGroupKey;
-    refs.btnDeleteGroup.disabled = !selectedGroupKey;
+    if (refs.btnApplyGroup) refs.btnApplyGroup.disabled = !selectedGroupKey;
+    if (refs.btnDeleteGroup) refs.btnDeleteGroup.disabled = !selectedGroupKey;
   }
 
+  /** @param {boolean} isEditing */
   function setGroupEditorOpen(isEditing) {
     editingGroup = Boolean(isEditing);
     if (!refs.groupEditor) return;
@@ -297,7 +323,7 @@ export function createLabOrderModal({
       }
     } catch (err) {
       setFeedback(
-        `No se pudo generar la orden: ${err && err.message ? err.message : String(err)}`,
+        `No se pudo generar la orden: ${err instanceof Error && err.message ? err.message : String(err)}`,
         true
       );
     }
@@ -326,7 +352,7 @@ export function createLabOrderModal({
       value: String(copies),
       "aria-label": "Número de copias",
       title: `Copias (1 a ${clinical.LAB_MAX_COPIES})`,
-      onInput: (e) => {
+      onInput: (/** @type {Event} */ e) => {
         copies = Number(/** @type {HTMLInputElement} */ (e.target).value || 1);
       },
     });
@@ -383,6 +409,7 @@ export function createLabOrderModal({
     const patientCard = patientCardCtrl.card;
 
     // Procedencia + Previsión card
+    /** @type {Array<{ value: string, chip: HTMLElement, radio: HTMLInputElement }>} */
     const procChipNodes = [];
     for (const option of clinical.PROCEDENCIA_OPTIONS) {
       const radio = el("input", {
@@ -426,7 +453,7 @@ export function createLabOrderModal({
     const praisCheckbox = el("input", {
       type: "checkbox",
       checked: prais ? true : null,
-      onChange: (e) => {
+      onChange: (/** @type {Event} */ e) => {
         previsionTouched = true;
         prais = /** @type {HTMLInputElement} */ (e.target).checked;
         praisChip.classList.toggle("is-checked", prais);
@@ -469,7 +496,7 @@ export function createLabOrderModal({
       placeholder: "Buscar examen o sigla (cbc, crea, pcr, elp, tsh, hba1c)…",
       "aria-label": "Buscar exámenes de laboratorio",
       autocomplete: "off",
-      onInput: (e) => {
+      onInput: (/** @type {Event} */ e) => {
         searchQuery = /** @type {HTMLInputElement} */ (e.target).value;
         applySearchFilter();
       },
@@ -479,10 +506,10 @@ export function createLabOrderModal({
     const groupSelect = el("select", {
       className: "order-select",
       "aria-label": "Grupos de exámenes guardados",
-      onChange: (e) => {
+      onChange: (/** @type {Event} */ e) => {
         selectedGroupKey = /** @type {HTMLSelectElement} */ (e.target).value;
-        refs.btnApplyGroup.disabled = !selectedGroupKey;
-        refs.btnDeleteGroup.disabled = !selectedGroupKey;
+        if (refs.btnApplyGroup) refs.btnApplyGroup.disabled = !selectedGroupKey;
+        if (refs.btnDeleteGroup) refs.btnDeleteGroup.disabled = !selectedGroupKey;
       },
     });
     refs.groupSelect = groupSelect;
@@ -497,7 +524,7 @@ export function createLabOrderModal({
         if (!group) return;
         for (const key of group.keys) {
           selectedKeys.add(key);
-          const cb = refs.checkboxByKey.get(key);
+          const cb = refs.checkboxByKey?.get(key);
           if (cb) cb.checked = true;
         }
         renderSelectedChips();
@@ -542,7 +569,7 @@ export function createLabOrderModal({
       title: "Desmarcar todos los exámenes",
       onClick: () => {
         selectedKeys.clear();
-        for (const cb of refs.checkboxByKey.values()) cb.checked = false;
+        for (const cb of refs.checkboxByKey?.values() || []) cb.checked = false;
         renderSelectedChips();
         updateSummaryAndCounts();
       },
@@ -555,7 +582,7 @@ export function createLabOrderModal({
       maxlength: "48",
       placeholder: "Nombre del grupo (ej. Control crónico)",
       "aria-label": "Nombre del grupo de exámenes",
-      onKeydown: (e) => {
+      onKeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
           setGroupEditorOpen(false);
@@ -653,7 +680,7 @@ export function createLabOrderModal({
       value: otros,
       placeholder: "Otros exámenes solicitados…",
       "aria-label": "Otros exámenes",
-      onInput: (e) => {
+      onInput: (/** @type {Event} */ e) => {
         otros = /** @type {HTMLInputElement} */ (e.target).value;
         updateSummaryAndCounts();
       },
@@ -666,7 +693,7 @@ export function createLabOrderModal({
       value: medico,
       placeholder: "Nombre médico tratante",
       "aria-label": "Médico tratante",
-      onInput: (e) => {
+      onInput: (/** @type {Event} */ e) => {
         medico = /** @type {HTMLInputElement} */ (e.target).value;
         renderLabFirmaPreview();
       },
@@ -725,13 +752,15 @@ export function createLabOrderModal({
 
   /**
    * Opens the Lab Order modal pre-populated with the selected patient's data.
-   * @param {any} att
-   * @param {any} [session]
+   * @param {Attention | null | undefined} att
+   * @param {SanitizedSession | null} [session]
    */
   async function open(att, session = null) {
     if (!openState) focusRestorer.capture();
     const seq = ++openSeq;
-    const nextDraft = clinical.buildOrderPatientDraft(att, session);
+    const nextDraft = /** @type {OrderPatientDraft & Record<string, unknown>} */ (
+      clinical.buildOrderPatientDraft(att, session)
+    );
     draft = nextDraft;
     blankMode = false;
     editingPatient = !nextDraft.birthDate || !nextDraft.diagnosis;
@@ -756,7 +785,9 @@ export function createLabOrderModal({
     renderSelectedChips();
     applySearchFilter();
     updateSummaryAndCounts();
-    void refs.signingPanel?.load(resolveOrderClinicianScope(getClinicianScope, session));
+    void refs.signingPanel?.load(
+      resolveOrderClinicianScope(getClinicianScope, /** @type {Record<string, unknown> | null} */ (/** @type {unknown} */ (session)))
+    );
 
     // Auto-populate Previsión (FONASA A/B/C/D and PRAIS) from Rayen usuarioAps;
     // N° Ficha is intentionally left empty per clinical requirement.

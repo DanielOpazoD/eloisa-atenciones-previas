@@ -21,6 +21,26 @@ import {
   buildMMRADReportClipboardText,
 } from "../lib/clinical/mmrad.js";
 
+/**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {{ baseUrl: string, token: string, originPattern: string | null }} SyslabBridgeConfig
+ * @typedef {{ link: string, date?: string, orderNumber?: string, origin?: string, exams?: unknown[], [key: string]: unknown }} SyslabOrder
+ * @typedef {{ url?: string, findings?: unknown[], [key: string]: unknown }} SyslabDetail
+ * @typedef {{ title?: string, findings?: string, impression?: string, rawText?: string, [key: string]: unknown }} MmradParsedReport
+ * @typedef {{ key: string, label: string, date: string, pdfUrl: string, htmlUrl: string, preloaded: MmradParsedReport | null }} MmradReportEntry
+ * @typedef {{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }} ExalabFolio
+ * @typedef {{
+ *   exalabRut: (value: string | null | undefined) => string,
+ *   getRequiredOriginPattern?: () => Promise<string>,
+ *   searchExalab: (opts: { rut: string, from: string, to: string, signal?: AbortSignal }) => Promise<ExalabFolio[]>,
+ *   fetchExalabReport: (opts: { exam: ExalabFolio, rut: string, signal?: AbortSignal }) => Promise<{ bytes: Uint8Array, text: string }>,
+ *   exalabErrorMessage: (error: unknown) => string,
+ *   checkExalabSession?: () => Promise<unknown>,
+ * }} ExalabClientLike
+ * @typedef {{ has: (key: string) => boolean, get: (key: string) => unknown, set: (key: string, value: unknown) => void, clear: () => void }} LruCacheLike
+ */
+
+/** @param {string} reason @returns {{ ok: false, reason: string }} */
 const unavailable = (reason) => ({ ok: false, reason });
 
 /** How far back the headless Exalab listing looks, and how long one portal call may take. */
@@ -28,7 +48,10 @@ const EXALAB_LOOKBACK_DAYS = 730;
 const EXALAB_TIMEOUT_MS = 60_000;
 const EXALAB_EARLIEST_DAY = "2000-01-01";
 
-/** Timestamp of the first `dd-mm-yyyy` / `yyyy-mm-dd` date found in free text, or NaN. */
+/**
+ * Timestamp of the first `dd-mm-yyyy` / `yyyy-mm-dd` date found in free text, or NaN.
+ * @param {string | null | undefined} text
+ */
 export function parseLooseDate(text) {
   const value = String(text || "");
   const dmy = value.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
@@ -38,7 +61,10 @@ export function parseLooseDate(text) {
   return NaN;
 }
 
-/** `Creatinina 1.45 mg/dL (alto; ref 0.60 - 1.10)` for the abnormal findings of one order. */
+/**
+ * `Creatinina 1.45 mg/dL (alto; ref 0.60 - 1.10)` for the abnormal findings of one order.
+ * @param {SyslabDetail | null | undefined} detail
+ */
 export function describeAbnormalFindings(detail) {
   return prepareOrderFindings(detail?.findings || [])
     .filter((f) => !f.suppressed && (f.status === "high" || f.status === "low"))
@@ -53,25 +79,18 @@ export function describeAbnormalFindings(detail) {
 
 /**
  * @param {{
- *   LruCache: any,
- *   getSyslabConfig: () => Promise<{ baseUrl: string, token: string, originPattern: string | null }>,
+ *   LruCache: new (maxEntries?: number) => LruCacheLike,
+ *   getSyslabConfig: () => Promise<SyslabBridgeConfig>,
  *   hasSyslabPermission: (originPattern?: string) => Promise<boolean>,
- *   searchSyslabExams: (payload: any) => Promise<any>,
- *   fetchSyslabDetails: (payload: any) => Promise<any>,
- *   fetchSyslabPdf: (payload: any) => Promise<any>,
+ *   searchSyslabExams: (payload: { baseUrl: string, token: string, rut: string }) => Promise<{ ok?: boolean, error?: string, data?: SyslabOrder[] } | null>,
+ *   fetchSyslabDetails: (payload: { baseUrl: string, token: string, links: string[] }) => Promise<{ ok?: boolean, error?: string, data?: SyslabDetail[] } | null>,
+ *   fetchSyslabPdf: (payload: { baseUrl: string, token: string, link: string, fileName?: string }) => Promise<{ ok?: boolean, error?: string, base64?: string, fileName?: string } | null>,
  *   hasMmradPermission: () => Promise<boolean>,
- *   searchMmradExams: (payload: any) => Promise<any>,
- *   fetchMmradReport: (payload: any) => Promise<any>,
- *   fetchMmradPdf: (payload: any) => Promise<any>,
+ *   searchMmradExams: (payload: { rut: string, patientName: string, includeAltDv?: boolean }) => Promise<{ ok?: boolean, error?: string, examenes?: Record<string, unknown>[] } | null>,
+ *   fetchMmradReport: (payload: { reportUrl: string }) => Promise<{ ok?: boolean, error?: string, report?: MmradParsedReport } | null>,
+ *   fetchMmradPdf: (payload: { pdfUrl: string, fileName: string }) => Promise<{ ok?: boolean, error?: string, base64?: string } | null>,
  *   hasExalabPermission?: (originPattern?: string) => Promise<boolean>,
- *   exalabClient?: {
- *     exalabRut: (value: any) => string,
- *     getRequiredOriginPattern?: () => Promise<string>,
- *     searchExalab: (opts: any) => Promise<any[]>,
- *     fetchExalabReport: (opts: any) => Promise<{ bytes: Uint8Array, text: string }>,
- *     exalabErrorMessage: (error: any) => string,
- *     checkExalabSession?: () => Promise<void>,
- *   } | null,
+ *   exalabClient?: ExalabClientLike | null,
  *   now?: () => Date,
  * }} deps
  */
@@ -108,6 +127,7 @@ export function createClinicalSources({
 
   // --- SYSLAB laboratory ---
 
+  /** @returns {Promise<{ ok: true, config: SyslabBridgeConfig } | { ok: false, reason: string }>} */
   async function resolveLabAccess() {
     const config = await getSyslabConfig();
     if (!config?.baseUrl || !validateSyslabToken(config.token).ok) {
@@ -120,13 +140,19 @@ export function createClinicalSources({
     return { ok: true, config };
   }
 
-  /** Readiness without any network request: `{ ok }` or `{ ok: false, reason }`. */
+  /**
+   * Readiness without any network request: `{ ok }` or `{ ok: false, reason }`.
+   * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+   */
   async function checkLabAccess() {
     const access = await resolveLabAccess().catch(() => unavailable("SYSLAB no disponible"));
     return access.ok ? { ok: true } : access;
   }
 
-  /** @returns {Promise<any>} `{ ok, orders, config }` newest first, or `{ ok: false, reason }` */
+  /**
+   * @param {Attention | null | undefined} att
+   * @returns {Promise<{ ok: true, orders: SyslabOrder[], config: SyslabBridgeConfig } | { ok: false, reason: string }>}
+   */
   async function listLabOrders(att) {
     const rut = extractRutBodyForSyslab(att?.rutFormatted || att?.rutRaw || "");
     if (!rut) return unavailable("Paciente sin RUT válido para SYSLAB");
@@ -144,11 +170,16 @@ export function createClinicalSources({
       }
       labOrdersCache.set(cacheKey, Array.isArray(res.data) ? res.data : []);
     }
-    const orders = (labOrdersCache.get(cacheKey) || []).filter((o) => o && o.link);
+    const cachedOrders = /** @type {SyslabOrder[]} */ (labOrdersCache.get(cacheKey) || []);
+    const orders = cachedOrders.filter((o) => o && o.link);
     return { ok: true, orders, config: access.config };
   }
 
-  /** Orders dated on/after `sinceTs` (orders without a readable date are kept). */
+  /**
+   * Orders dated on/after `sinceTs` (orders without a readable date are kept).
+   * @param {SyslabOrder[]} orders
+   * @param {number} sinceTs
+   */
   function filterLabOrdersSince(orders, sinceTs) {
     if (!(sinceTs > 0)) return orders;
     return orders.filter((o) => {
@@ -157,6 +188,7 @@ export function createClinicalSources({
     });
   }
 
+  /** @param {SyslabOrder} order @param {SyslabBridgeConfig} config */
   async function fetchLabOrderPdf(order, config) {
     const file = await fetchSyslabOrderPdf({
       fetchPdf: fetchSyslabPdf,
@@ -167,7 +199,12 @@ export function createClinicalSources({
     return file.bytes;
   }
 
-  /** Reads (and caches) the results of the given orders; missing ones are skipped. */
+  /**
+   * Reads (and caches) the results of the given orders; missing ones are skipped.
+   * @param {SyslabOrder[]} orders
+   * @param {SyslabBridgeConfig} config
+   * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+   */
   async function loadLabDetails(orders, config) {
     const missing = orders.map((o) => o.link).filter((link) => link && !labDetailsCache.has(link));
     if (missing.length) {
@@ -188,9 +225,9 @@ export function createClinicalSources({
 
   /**
    * Latest validated lab results as text.
-   * @param {any} att
+   * @param {Attention | null | undefined} att
    * @param {{ maxOrders?: number }} [opts]
-   * @returns {Promise<any>} `{ ok, entries: [{ date, label, summary, abnormal: string[] }] }`
+   * @returns {Promise<{ ok: true, entries: Array<{ date: string, label: string, summary: string, abnormal: string[] }> } | { ok: false, reason: string }>}
    */
   async function getLabResults(att, { maxOrders = 3 } = {}) {
     const listed = await listLabOrders(att);
@@ -201,7 +238,7 @@ export function createClinicalSources({
     if (!loaded.ok) return loaded;
     const entries = [];
     for (const order of recent) {
-      const detail = labDetailsCache.get(orderKey(order));
+      const detail = /** @type {SyslabDetail | undefined} */ (labDetailsCache.get(orderKey(order)));
       if (!detail) continue;
       entries.push({
         date: order.date || "",
@@ -215,13 +252,19 @@ export function createClinicalSources({
 
   // --- MMRAD imaging reports ---
 
-  /** Readiness without any network request: `{ ok }` or `{ ok: false, reason }`. */
+  /**
+   * Readiness without any network request: `{ ok }` or `{ ok: false, reason }`.
+   * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+   */
   async function checkImagingAccess() {
     const granted = await hasMmradPermission().catch(() => false);
     return granted ? { ok: true } : unavailable("MMRAD sin permiso de acceso en este navegador");
   }
 
-  /** @returns {Promise<any>} `{ ok, reports: [{ key, label, date, pdfUrl, htmlUrl, preloaded }] }` */
+  /**
+   * @param {Attention | null | undefined} att
+   * @returns {Promise<{ ok: true, reports: MmradReportEntry[] } | { ok: false, reason: string }>}
+   */
   async function listImagingReports(att) {
     const rut = cleanRutForMmrad(att?.rutRaw || att?.rutFormatted || "");
     if (!rut) return unavailable("Paciente sin RUT válido para MMRAD");
@@ -234,13 +277,15 @@ export function createClinicalSources({
       }
       imagingCache.set(rut, Array.isArray(res.examenes) ? res.examenes : []);
     }
+    /** @type {MmradReportEntry[]} */
     const reports = [];
-    for (const exam of imagingCache.get(rut) || []) {
+    const cachedExams = /** @type {Array<Record<string, unknown>>} */ (imagingCache.get(rut) || []);
+    for (const exam of cachedExams) {
       for (const item of getMmradCtReportItems(exam)) {
         reports.push({
           key: item.key,
           label: item.label,
-          date: exam.fecha_examen || "",
+          date: typeof exam.fecha_examen === "string" ? exam.fecha_examen : "",
           pdfUrl: item.pdf_url,
           htmlUrl: item.informe_html_url,
           preloaded: item.preloadedReport,
@@ -250,7 +295,11 @@ export function createClinicalSources({
     return { ok: true, reports };
   }
 
-  /** Reports dated on/after `sinceTs` (reports without a readable date are kept). */
+  /**
+   * Reports dated on/after `sinceTs` (reports without a readable date are kept).
+   * @param {MmradReportEntry[]} reports
+   * @param {number} sinceTs
+   */
   function filterImagingReportsSince(reports, sinceTs) {
     if (!(sinceTs > 0)) return reports;
     return reports.filter((report) => {
@@ -259,6 +308,7 @@ export function createClinicalSources({
     });
   }
 
+  /** @param {MmradReportEntry | null | undefined} report */
   async function fetchImagingReportPdf(report) {
     if (!report?.pdfUrl) throw new Error("Informe sin PDF en MMRAD");
     const res = await fetchMmradPdf({ pdfUrl: report.pdfUrl, fileName: "informe_mmrad.pdf" });
@@ -271,10 +321,16 @@ export function createClinicalSources({
   /**
    * `{ text: "TAC de Abdomen (01-12-2026). Hallazgos: … Impresión: …", impression }`;
    * `text` is `""` when the report cannot be read.
+   * @param {MmradReportEntry | null | undefined} report
+   * @returns {Promise<{ text: string, findings: string, impression: string }>}
    */
   async function fetchImagingReportText(report) {
     if (!report) return { text: "", findings: "", impression: "" };
-    if (reportTextCache.has(report.key)) return reportTextCache.get(report.key);
+    if (reportTextCache.has(report.key)) {
+      return /** @type {{ text: string, findings: string, impression: string }} */ (
+        reportTextCache.get(report.key)
+      );
+    }
     let parsed = report.preloaded || null;
     if (!parsed && report.htmlUrl) {
       const res = await fetchMmradReport({ reportUrl: report.htmlUrl });
@@ -300,9 +356,9 @@ export function createClinicalSources({
 
   /**
    * Latest reported imaging studies as text.
-   * @param {any} att
+   * @param {Attention | null | undefined} att
    * @param {{ maxReports?: number }} [opts]
-   * @returns {Promise<any>} `{ ok, entries: [{ date, label, text, findings, impression }] }`
+   * @returns {Promise<{ ok: true, entries: Array<{ date: string, label: string, text: string, findings: string, impression: string }> } | { ok: false, reason: string }>}
    */
   async function getImagingReports(att, { maxReports = 3 } = {}) {
     const listed = await listImagingReports(att);
@@ -325,6 +381,7 @@ export function createClinicalSources({
 
   // --- Exalab laboratory reports ---
 
+  /** @param {Date} date */
   const isoDay = (date) =>
     `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
@@ -339,7 +396,11 @@ export function createClinicalSources({
     ).catch(() => false);
   }
 
-  /** Never opens the portal nor asks for ClaveÚnica: without a live session it is just unavailable. */
+  /**
+   * Never opens the portal nor asks for ClaveÚnica: without a live session it is just unavailable.
+   * @param {Attention | null | undefined} att
+   * @returns {Promise<{ ok: true, rut: string, client: ExalabClientLike } | { ok: false, reason: string }>}
+   */
   async function resolveExalabAccess(att) {
     if (!exalabClient) return unavailable("Exalab no disponible");
     const rut = exalabClient.exalabRut(att?.rutRaw || att?.rutFormatted);
@@ -352,6 +413,7 @@ export function createClinicalSources({
   /**
    * Readiness of the portal: host permission plus a live session. The session probe
    * asks for the portal's home page only; no patient is named.
+   * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
    */
   async function checkExalabAccess() {
     if (!exalabClient) return unavailable("Exalab no disponible");
@@ -368,9 +430,9 @@ export function createClinicalSources({
   /**
    * Folios newest first: of the last `days` days, or from `sinceTs` on when given
    * (`0` = every folio the portal keeps).
-   * @param {any} att
+   * @param {Attention | null | undefined} att
    * @param {{ days?: number, sinceTs?: number }} [opts]
-   * @returns {Promise<any>} `{ ok, rut, client, folios: [{ id, rut, date, time, laboratory, exams, source }] }`
+   * @returns {Promise<{ ok: true, rut: string, client: ExalabClientLike, folios: ExalabFolio[] } | { ok: false, reason: string }>}
    */
   async function listExalabFolios(att, { days = EXALAB_LOOKBACK_DAYS, sinceTs } = {}) {
     const access = await resolveExalabAccess(att);
@@ -397,15 +459,16 @@ export function createClinicalSources({
         return unavailable(access.client.exalabErrorMessage(error));
       }
     }
-    return { ok: true, rut: access.rut, client: access.client, folios: exalabFoliosCache.get(cacheKey) || [] };
+    const folios = /** @type {ExalabFolio[]} */ (exalabFoliosCache.get(cacheKey) || []);
+    return { ok: true, rut: access.rut, client: access.client, folios };
   }
 
   /**
    * Text of the latest reports, each one read only after the client's own check that
    * the PDF belongs to this patient; a folio that fails it is listed without text.
-   * @param {any} att
+   * @param {Attention | null | undefined} att
    * @param {{ maxReports?: number }} [opts]
-   * @returns {Promise<any>} `{ ok, entries: [{ date, exams, text }] }`
+   * @returns {Promise<{ ok: true, entries: Array<{ date: string, exams: string, text: string }> } | { ok: false, reason: string }>}
    */
   async function getExalabReports(att, { maxReports = 3 } = {}) {
     const listed = await listExalabFolios(att);
@@ -419,7 +482,8 @@ export function createClinicalSources({
           .catch(() => null);
         if (report && report.text) exalabTextCache.set(key, report.text);
       }
-      entries.push({ date: exam.date || "", exams: exam.exams || "", text: exalabTextCache.get(key) || "" });
+      const cachedText = /** @type {string | undefined} */ (exalabTextCache.get(key));
+      entries.push({ date: exam.date || "", exams: exam.exams || "", text: cachedText || "" });
     }
     return { ok: true, entries };
   }
@@ -427,8 +491,8 @@ export function createClinicalSources({
   /**
    * Original PDF of one listed folio. The client verifies that it belongs to the
    * patient before returning it; a failure is thrown with a message fit for the user.
-   * @param {any} att
-   * @param {any} folio  an entry of `listExalabFolios(att).folios`
+   * @param {Attention | null | undefined} att
+   * @param {ExalabFolio} folio  an entry of `listExalabFolios(att).folios`
    * @returns {Promise<Uint8Array>}
    */
   async function fetchExalabFolioPdf(att, folio) {

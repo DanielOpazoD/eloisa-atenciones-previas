@@ -16,24 +16,28 @@ import { hashValue } from "./account-crypto.js";
 export const PRECONSULT_DRAFTS_KEY = "eloisa_ap_preconsult_drafts_v1";
 const INDEX_VERSION = 1;
 
+/** @import { Attention } from "../lib/clinical/types.js" */
+
 /**
+ * @typedef {NonNullable<ReturnType<typeof import("../lib/clinical/preconsult.js").normalizePreconsultDraft>>} PreconsultDraft
  * @typedef {{ p?: string, u: number, a: number, s?: number, x?: number }} LocalEntry
  *   p sealed payload · u updated at · a appointment date · s remote copy matches · x deleted, remote delete pending
+ * @typedef {{
+ *   uid: string,
+ *   cloudSync?: boolean,
+ *   seal: (id: string, value: unknown) => Promise<string>,
+ *   open: (id: string, payload: string) => Promise<unknown>,
+ *   list: () => Promise<{ ok?: boolean, docs?: Array<{ id: string, updatedAt?: number }>, error?: string } | null | undefined>,
+ *   get: (id: string) => Promise<{ ok?: boolean, found?: boolean, doc?: { payload: string, updatedAt?: number }, error?: string } | null | undefined>,
+ *   put: (id: string, payload: string, updatedAt: number) => Promise<{ ok?: boolean, error?: string } | null | undefined>,
+ *   remove: (id: string) => Promise<{ ok?: boolean, error?: string } | null | undefined>,
+ * }} DraftVault
  *
  * @param {{
- *   getVault: () => (null | {
- *     uid: string,
- *     cloudSync?: boolean,
- *     seal: (id: string, value: any) => Promise<string>,
- *     open: (id: string, payload: string) => Promise<any>,
- *     list: () => Promise<any>,
- *     get: (id: string) => Promise<any>,
- *     put: (id: string, payload: string, updatedAt: number) => Promise<any>,
- *     remove: (id: string) => Promise<any>,
- *   }),
- *   loadStoredValue: (key: string) => Promise<any>,
- *   saveStoredValue: (key: string, value: any) => any,
- *   clinical: any,
+ *   getVault: () => DraftVault | null,
+ *   loadStoredValue: (key: string) => Promise<unknown>,
+ *   saveStoredValue: (key: string, value: unknown) => unknown,
+ *   clinical: typeof import("../lib/clinical/index.js"),
  *   now?: () => number,
  * }} deps
  */
@@ -45,10 +49,15 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
   /** @type {Set<() => void>} */
   const listeners = new Set();
   let loadedUid = "";
-  /** @type {Promise<any>} */
+  /** @type {Promise<unknown>} */
   let queue = Promise.resolve();
 
-  /** Local index writes and syncs run one at a time. */
+  /**
+   * Local index writes and syncs run one at a time.
+   * @template T
+   * @param {() => Promise<T> | T} task
+   * @returns {Promise<T>}
+   */
   function enqueue(task) {
     const run = queue.then(task, task);
     queue = run.catch(() => {});
@@ -73,7 +82,9 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
   }
 
   async function readIndex() {
-    const raw = await Promise.resolve(loadStoredValue(PRECONSULT_DRAFTS_KEY)).catch(() => null);
+    const raw = /** @type {{ v?: unknown, users?: Record<string, Record<string, LocalEntry>> } | null} */ (
+      await Promise.resolve(loadStoredValue(PRECONSULT_DRAFTS_KEY)).catch(() => null)
+    );
     const users = raw && raw.v === INDEX_VERSION && raw.users && typeof raw.users === "object" ? raw.users : {};
     return { v: INDEX_VERSION, users: /** @type {Record<string, Record<string, LocalEntry>>} */ ({ ...users }) };
   }
@@ -148,7 +159,7 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
 
   const isAvailable = () => Boolean(getVault());
 
-  /** @param {any} att */
+  /** @param {Attention | null | undefined} att */
   function find(att) {
     if (!loadedUid) return null;
     const idCita = Number(att?.idCita || 0);
@@ -160,10 +171,10 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
     return null;
   }
 
-  /** @param {any} att @returns {"none" | "ready" | "outdated"} */
+  /** @param {Attention | null | undefined} att @returns {"none" | "ready" | "outdated"} */
   const stateFor = (att) => clinical.getPreconsultDraftState(find(att));
 
-  /** @param {any} draft */
+  /** @param {Partial<PreconsultDraft> | PreconsultDraft | null | undefined} draft */
   function save(draft) {
     return enqueue(async () => {
       const vault = getVault();
@@ -201,7 +212,7 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
     return docIds.length;
   }
 
-  /** @param {any} att */
+  /** @param {Attention | null | undefined} att */
   function remove(att) {
     return enqueue(async () => {
       const draft = find(att);
@@ -210,7 +221,7 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
     });
   }
 
-  /** @param {any} att @param {string[]} reasons */
+  /** @param {Attention | null | undefined} att @param {string[]} reasons */
   async function markOutdated(att, reasons) {
     const draft = find(att);
     if (!draft || !reasons.length || draft.outdated) return false;
@@ -221,12 +232,13 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
   /**
    * Lifecycle: a draft goes when its appointment was attended and closed, and in
    * any case once the safety limit after the appointment date has passed.
-   * @param {{ attentions?: any[] }} [input]
+   * @param {{ attentions?: Attention[] }} [input]
    * @returns {Promise<number>} drafts deleted
    */
   function sweep({ attentions = [] } = {}) {
     return enqueue(async () => {
       if (!loadedUid || !cache.size) return 0;
+      /** @type {Set<string>} */
       const doomed = new Set();
       for (const [docId, draft] of cache) {
         if (clinical.isPreconsultDraftExpired(draft, now())) doomed.add(docId);
@@ -284,8 +296,8 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
         const local = docs[docId];
         if (local && local.u >= remoteUpdatedAt) continue;
         const got = await vault.get(docId);
-        if (!got || !got.ok || !got.found) continue;
-        /** @type {any} */
+        if (!got || !got.ok || !got.found || !got.doc) continue;
+        /** @type {PreconsultDraft | null} */
         let draft = null;
         try {
           draft = clinical.normalizePreconsultDraft(await vault.open(docId, got.doc.payload));

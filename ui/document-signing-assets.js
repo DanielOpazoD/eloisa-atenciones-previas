@@ -38,24 +38,29 @@ export function emptySigningProfile() {
   };
 }
 
-/** @param {any} raw @returns {SigningProfile} */
+/** @param {unknown} raw @returns {SigningProfile} */
 export function normalizeSigningProfile(raw) {
   const base = emptySigningProfile();
   if (!raw || typeof raw !== "object") return base;
+  const obj = /** @type {Record<string, unknown>} */ (raw);
   return {
-    assets: Array.isArray(raw.assets) ? raw.assets : [],
-    defaults: raw.defaults && typeof raw.defaults === "object" ? { ...raw.defaults } : {},
-    placement: normalizeImagePlacement(raw.placement),
-    orderSigning: normalizeOrderSigningPrefs(raw.orderSigning),
+    assets: Array.isArray(obj.assets) ? /** @type {SigningImage[]} */ (obj.assets) : [],
+    defaults:
+      obj.defaults && typeof obj.defaults === "object"
+        ? { .../** @type {Record<string, string>} */ (obj.defaults) }
+        : {},
+    placement: normalizeImagePlacement(obj.placement),
+    orderSigning: normalizeOrderSigningPrefs(obj.orderSigning),
     professionalSubtitle:
-      typeof raw.professionalSubtitle === "string"
-        ? raw.professionalSubtitle.replace(/\s+/g, " ").trim().slice(0, MAX_SUBTITLE_LEN)
+      typeof obj.professionalSubtitle === "string"
+        ? obj.professionalSubtitle.replace(/\s+/g, " ").trim().slice(0, MAX_SUBTITLE_LEN)
         : "",
-    preferredVariant: raw.preferredVariant === "neutral" ? "neutral" : "hhr",
-    preferredPageSize: raw.preferredPageSize === "letter" ? "letter" : "a4",
+    preferredVariant: obj.preferredVariant === "neutral" ? "neutral" : "hhr",
+    preferredPageSize: obj.preferredPageSize === "letter" ? "letter" : "a4",
   };
 }
 
+/** @param {"signature" | "stamp"} kind @param {string} [variant] */
 export function signingAssetSlot(kind, variant) {
   if (kind === "signature") return "signature";
   return variant === "neutral" ? "neutralStamp" : "stamp";
@@ -250,6 +255,7 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
         const profiles = transaction.objectStore(STORE);
         const request = profiles.get(scope);
         let profile = emptySigningProfile();
+        /** @type {unknown} */
         let mutationError;
 
         request.onsuccess = () => {
@@ -274,10 +280,11 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
   }
 
   return {
+    /** @param {string} scope */
     load: (scope) => accessProfile(scope),
     /**
      * Replaces the whole profile (used when the account brings a newer copy).
-     * @param {string} scope @param {any} next
+     * @param {string} scope @param {unknown} next
      */
     replace: (scope, next) =>
       accessProfile(scope, (profile) => {
@@ -291,6 +298,7 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
         profile.defaults[slot] ||= asset.id;
         if (asset.neutral) profile.defaults.neutralStamp ||= asset.id;
       }),
+    /** @param {string} scope @param {"signature" | "stamp"} kind @param {"hhr" | "neutral"} variant @param {string} assetId */
     setDefault: (scope, kind, variant, assetId) =>
       accessProfile(scope, (profile) => {
         const asset = profile.assets.find((item) => item.id === assetId) ?? null;
@@ -299,6 +307,7 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
         }
         profile.defaults[signingAssetSlot(kind, variant)] = assetId;
       }),
+    /** @param {string} scope @param {string} assetId */
     remove: (scope, assetId) =>
       accessProfile(scope, (profile) => {
         profile.assets = profile.assets.filter((asset) => asset.id !== assetId);
@@ -314,7 +323,7 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
      *   placement?: SigningPlacement,
      *   orderSigning?: {
      *     enabled?: Partial<{ signature: boolean, stamp: boolean }>,
-     *     placements?: Record<string, any>,
+     *     placements?: Record<string, Partial<import("../lib/clinical/order-signing.js").OrderDocPlacement>>,
      *   },
      *   professionalSubtitle?: string,
      *   preferredVariant?: "hhr" | "neutral",
@@ -333,8 +342,9 @@ export function createDocumentSigningStore(idb = globalThis.indexedDB) {
           if (patch.orderSigning.placements && typeof patch.orderSigning.placements === "object") {
             for (const [docKey, docPatch] of Object.entries(patch.orderSigning.placements)) {
               if (Object.hasOwn(nextPlacements, docKey) && docPatch && typeof docPatch === "object") {
-                nextPlacements[docKey] = {
-                  ...nextPlacements[docKey],
+                const key = /** @type {import("../lib/clinical/order-signing.js").OrderSigningDocId} */ (docKey);
+                nextPlacements[key] = {
+                  ...nextPlacements[key],
                   ...docPatch,
                 };
               }

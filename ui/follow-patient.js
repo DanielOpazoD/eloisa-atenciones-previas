@@ -4,14 +4,18 @@
  * re-fetching when the clinician is already viewing that patient.
  */
 
+/** @import { Attention } from "../lib/clinical/types.js" */
+
 /**
+ * @typedef {{ rutRaw?: string, name?: string } | null} ActivePatientTarget
+ *
  * @param {{
- *   store: any,
- *   clinical: any,
+ *   store: ReturnType<typeof import("./store.js").createStore>,
+ *   clinical: typeof import("../lib/clinical/index.js"),
  *   isBlockedByModal?: () => boolean,
- *   selectAttention: (att: any) => void,
- *   openFullHistory: (att: any) => void,
- *   lookupByRut: (rutRaw: string) => any,
+ *   selectAttention: (att: Attention) => void,
+ *   openFullHistory: (att: Attention) => void,
+ *   lookupByRut: (rutRaw: string) => unknown,
  *   clearConflictingFilters?: () => void,
  *   showToast?: (msg: string) => void,
  * }} deps
@@ -28,6 +32,7 @@ export function createFollowPatientController({
 }) {
   let lastFollowedKey = "";
 
+  /** @param {ActivePatientTarget} ap */
   function normalizePatientKey(ap) {
     if (!ap) return "";
     const rut = ap.rutRaw ? clinical.normalizeRut(ap.rutRaw) : "";
@@ -36,6 +41,7 @@ export function createFollowPatientController({
     return name ? `N:${name}` : "";
   }
 
+  /** @param {ActivePatientTarget} ap */
   function isAlreadyViewing(ap) {
     const { state } = store;
     if (state.mode === "patientHistory") {

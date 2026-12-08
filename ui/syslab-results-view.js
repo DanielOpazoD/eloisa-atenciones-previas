@@ -20,6 +20,78 @@ import {
   buildSyslabOrderClipboardText,
 } from "../lib/clinical/syslab.js";
 
+/**
+ * @typedef {"essential" | "abnormal" | "all"} SyslabFilterMode
+ * @typedef {import("./syslab-pdf-menu.js").SyslabPdfBundleMode} SyslabPdfBundleMode
+ * @typedef {{
+ *   link?: string,
+ *   date?: string,
+ *   time?: string,
+ *   origin?: string,
+ *   orderNumber?: string,
+ *   folio?: string,
+ *   validationSignature?: string,
+ *   exams?: string[],
+ *   [key: string]: unknown,
+ * }} SyslabOrder
+ * @typedef {{ findings?: unknown[], [key: string]: unknown }} SyslabDetail
+ * @typedef {{
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   currentPatientName: string,
+ *   currentRutDisplay: string,
+ *   currentRutBody: string,
+ *   loading: boolean,
+ *   configExpanded: boolean,
+ *   needsConfig: boolean,
+ *   needsPermission: boolean,
+ *   activeOriginPattern: string,
+ *   errorMsg: string,
+ *   healthMsg: string,
+ *   filterText: string,
+ *   detailViewFilter: SyslabFilterMode,
+ *   orders: SyslabOrder[],
+ *   expandedOrderKeys: Set<string>,
+ *   expandedTableKeys: Set<string>,
+ *   loadingDetailKeys: Set<string>,
+ *   loadingPdfKeys: Set<string>,
+ *   loadingQuickCopyKeys: Set<string>,
+ *   selectedKeys: Set<string>,
+ *   omittedLinks: Set<string>,
+ *   detailErrors: Map<string, string>,
+ *   detailsCache: { get: (key: string) => SyslabDetail | undefined },
+ *   canSendToAnamnesis: boolean,
+ *   trendsOpen?: boolean,
+ *   trendsLoading?: boolean,
+ *   multiCopyLoading?: boolean,
+ *   comparisonLoading?: boolean,
+ *   [key: string]: unknown,
+ * }} SyslabViewState
+ * @typedef {{
+ *   onClose: () => void,
+ *   onRefresh: () => void,
+ *   onToggleConfig: () => void,
+ *   onGrantPermission: () => void,
+ *   onRetry: () => void,
+ *   onCopy: (text: string, msg: string) => void,
+ *   onSendToAnamnesis: (text: string) => void,
+ *   onToggleTable: (key: string) => void,
+ *   onOpenTableAbnormal: (key: string) => void,
+ *   onDetailFilterChange: (mode: SyslabFilterMode) => void,
+ *   onToggleSelect: (order: SyslabOrder) => void,
+ *   onQuickCopy: (order: SyslabOrder) => void,
+ *   onToggleOrderDetails: (order: SyslabOrder) => void,
+ *   onOpenPdf: (order: SyslabOrder) => void,
+ *   onOpenPdfBundle?: ((mode: SyslabPdfBundleMode) => void) | null,
+ *   onToggleTrends?: () => void,
+ *   onCopySelectedParagraphs: () => void,
+ *   onOpenComparison: () => void,
+ *   onClearSelection: () => void,
+ *   onFilterChange: (val: string) => void,
+ *   [key: string]: unknown,
+ * }} SyslabViewActions
+ */
+
+/** @param {SyslabOrder | null | undefined} order */
 function formatCompactOrderDateLabel(order) {
   const d = String(order?.date || "").trim();
   const t = String(order?.time || "").trim().slice(0, 5);
@@ -28,6 +100,7 @@ function formatCompactOrderDateLabel(order) {
   return [shortDate, t].filter(Boolean).join(" · ") || "Sin fecha";
 }
 
+/** @param {string} shortOrigin */
 function originBadgeTone(shortOrigin) {
   if (shortOrigin === "Urg") return "badge-amber";
   if (shortOrigin === "Hosp") return "badge-blue";
@@ -35,11 +108,17 @@ function originBadgeTone(shortOrigin) {
   return "badge-slate";
 }
 
+/**
+ * @param {SyslabFilterMode} currentMode
+ * @param {{ totalCount: number, essentialCount: number, abnormalCount: number }} counts
+ * @param {(mode: SyslabFilterMode) => void} onChange
+ */
 export function buildSyslabFilterPills(
   currentMode,
   { totalCount, essentialCount, abnormalCount },
   onChange
 ) {
+  /** @param {SyslabFilterMode} mode @param {string} label */
   const makePill = (mode, label) =>
     el("button", {
       className: `syslab-seg-btn${currentMode === mode ? " is-active" : ""}`,
@@ -56,6 +135,7 @@ export function buildSyslabFilterPills(
   ]);
 }
 
+/** @param {SyslabViewState} view @param {SyslabViewActions} actions */
 export function buildSyslabHeader(view, actions) {
   const subParts = [
     view.currentPatientName ? view.clinical.formatShortPatientName(view.currentPatientName) : "",
@@ -104,6 +184,12 @@ export function buildSyslabHeader(view, actions) {
   ]);
 }
 
+/**
+ * @param {SyslabOrder} order
+ * @param {string} k
+ * @param {SyslabViewState} view
+ * @param {SyslabViewActions} actions
+ */
 function buildOrderFindingsBox(order, k, view, actions) {
   if (!view.expandedOrderKeys.has(k)) return null;
 
@@ -303,6 +389,7 @@ function buildOrderFindingsBox(order, k, view, actions) {
   ]);
 }
 
+/** @param {SyslabOrder} order @param {SyslabViewState} view @param {SyslabViewActions} actions */
 function buildOrderCard(order, view, actions) {
   const k = orderKey(order);
   const expanded = view.expandedOrderKeys.has(k);
@@ -343,6 +430,7 @@ function buildOrderCard(order, view, actions) {
     ? rawCleanLabels.filter((x) => x.low !== "creatinina")
     : rawCleanLabels;
 
+  /** @type {HTMLElement[]} */
   const examNodes = [];
   cleanExamLabels.forEach((item, idx) => {
     if (idx > 0) examNodes.push(el("span", { className: "syslab-exam-sep", text: "·" }));
@@ -424,6 +512,7 @@ function buildOrderCard(order, view, actions) {
 /**
  * Orders matching the free-text filter (exam, clean chip label, date or origin).
  * Shared by the list and by the "PDF unido" menu so both act on the same set.
+ * @param {SyslabViewState} view
  */
 export function getVisibleSyslabOrders(view) {
   const q = view.clinical.stripAccents(view.filterText || "").toLowerCase().trim();
@@ -437,6 +526,7 @@ export function getVisibleSyslabOrders(view) {
   });
 }
 
+/** @param {SyslabViewState} view @param {SyslabViewActions} actions */
 export function buildSyslabBody(view, actions) {
   const nodes = [];
   const configNode = buildSyslabConfigDrawer(view, actions);
@@ -499,9 +589,10 @@ export function buildSyslabBody(view, actions) {
   }
 
   const visibleOrders = getVisibleSyslabOrders(view);
+  const onOpenPdfBundle = actions.onOpenPdfBundle;
   const pdfMenu =
-    typeof actions.onOpenPdfBundle === "function"
-      ? buildSyslabPdfMenu(view, visibleOrders, actions)
+    typeof onOpenPdfBundle === "function"
+      ? buildSyslabPdfMenu(view, visibleOrders, { onOpenPdfBundle })
       : null;
   const toolbarItems = [
     el("div", { className: "syslab-toolbar-lead" }, [
@@ -580,7 +671,8 @@ export function buildSyslabBody(view, actions) {
         placeholder: "Filtrar por examen o procedencia (ej: hemograma, TSH, urg)…",
         dataset: { syslabInput: "filter" },
         value: view.filterText,
-        onInput: (e) => actions.onFilterChange(e.target.value),
+        onInput: (/** @type {Event} */ e) =>
+          actions.onFilterChange(/** @type {HTMLInputElement} */ (e.target).value),
       })
     );
     searchInput.value = view.filterText;

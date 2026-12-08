@@ -6,16 +6,44 @@
  * Strictly zero disk persistence; epoch-guarded against logout / clinician-switch races.
  */
 
+/** @import { SanitizedSession } from "../lib/clinical/types.js" */
+
+/**
+ * @typedef {{ id?: number, idUsuario?: number, idCita?: number, idNodo?: number, rutRaw?: string }} PatientTarget
+ * @typedef {{ idUsuario?: number, idAtencion?: number, idNodo?: number, pathAzure?: string, restricted?: boolean, fileName?: string }} AttachmentDoc
+ * @typedef {{
+ *   idUsuario: number,
+ *   profile: ReturnType<typeof import("../lib/clinical/index.js").normalizePatientProfile>,
+ *   attachments: ReturnType<typeof import("../lib/clinical/index.js").normalizePatientAttachments>,
+ *   farmacosEnUso: ReturnType<typeof import("../lib/clinical/index.js").normalizeFarmacosEnUso>,
+ * }} PatientExtrasEntry
+ * @typedef {{
+ *   has(key: string): boolean,
+ *   get(key: string): PatientExtrasEntry | undefined,
+ *   set(key: string, value: PatientExtrasEntry): unknown,
+ *   clear(): void,
+ * }} ExtrasLruCache
+ * @typedef {{
+ *   ok?: boolean,
+ *   error?: string,
+ *   idUsuario?: number,
+ *   userAps?: unknown,
+ *   attachments?: unknown,
+ *   farmacosEnUso?: unknown[],
+ *   url?: string,
+ * }} PatientExtrasBridgeResponse
+ */
+
 /** Largest attachment read into RAM for preview or joining (bigger ones open by link). */
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 /**
  * @param {{
- *   LruCache: any,
- *   clinical: any,
- *   callBridge: (payload: any) => Promise<any>,
+ *   LruCache: new (maxEntries?: number) => ExtrasLruCache,
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   callBridge: (payload: Record<string, unknown>) => Promise<PatientExtrasBridgeResponse | null | undefined>,
  *   openUrl: (url: string) => void,
- *   getSession: () => any,
+ *   getSession: () => SanitizedSession | null,
  *   onSessionLost: (msg?: string) => void,
  *   onUpdated?: () => void,
  *   showToast?: (msg: string) => void,
@@ -37,7 +65,7 @@ export function createPatientExtrasManager({
 }) {
   const { ACTIONS } = clinical;
   const cache = new LruCache(maxEntries);
-  /** @type {Map<string, Promise<any>>} */
+  /** @type {Map<string, Promise<PatientExtrasEntry | null>>} */
   const inFlight = new Map();
   let epoch = 0;
 
@@ -47,6 +75,7 @@ export function createPatientExtrasManager({
     inFlight.clear();
   }
 
+  /** @param {PatientTarget | null | undefined} att */
   function getKey(att) {
     if (!att) return "";
     if (Number(att.idUsuario) > 0) return `U:${Number(att.idUsuario)}`;
@@ -55,25 +84,28 @@ export function createPatientExtrasManager({
     return "";
   }
 
+  /** @param {PatientTarget | null | undefined} att @returns {PatientExtrasEntry | null} */
   function getCached(att) {
     if (!att) return null;
     if (Number(att.idUsuario) > 0 && cache.has(`U:${Number(att.idUsuario)}`)) {
-      return cache.get(`U:${Number(att.idUsuario)}`);
+      return cache.get(`U:${Number(att.idUsuario)}`) ?? null;
     }
     if (att.rutRaw && cache.has(`R:${att.rutRaw}`)) {
-      return cache.get(`R:${att.rutRaw}`);
+      return cache.get(`R:${att.rutRaw}`) ?? null;
     }
     if (Number(att.id) > 0 && cache.has(`A:${Number(att.id)}`)) {
-      return cache.get(`A:${Number(att.id)}`);
+      return cache.get(`A:${Number(att.id)}`) ?? null;
     }
     return null;
   }
 
+  /** @param {PatientTarget | null | undefined} att */
   function isLoading(att) {
     const key = getKey(att);
     return Boolean(key && inFlight.has(key));
   }
 
+  /** @param {PatientTarget | null | undefined} att @returns {Promise<PatientExtrasEntry | null>} */
   async function load(att) {
     const session = typeof getSession === "function" ? getSession() : null;
     if (!att || !session?.loggedIn) return null;
@@ -83,7 +115,8 @@ export function createPatientExtrasManager({
 
     const key = getKey(att);
     if (!key) return null;
-    if (inFlight.has(key)) return inFlight.get(key);
+    const existing = inFlight.get(key);
+    if (existing) return existing;
 
     const callEpoch = epoch;
     const req = (async () => {
@@ -98,7 +131,7 @@ export function createPatientExtrasManager({
         if (callEpoch !== epoch) return null;
         if (!res || !res.ok) {
           if (clinical.isSessionLost(res)) {
-            onSessionLost(res.error);
+            onSessionLost(res?.error);
           }
           return null;
         }
@@ -106,7 +139,9 @@ export function createPatientExtrasManager({
           idUsuario: Number(res.idUsuario || att.idUsuario || 0),
           profile: clinical.normalizePatientProfile(res.userAps),
           attachments: clinical.normalizePatientAttachments(res.attachments),
-          farmacosEnUso: clinical.normalizeFarmacosEnUso(res.farmacosEnUso),
+          farmacosEnUso: clinical.normalizeFarmacosEnUso(
+            Array.isArray(res.farmacosEnUso) ? res.farmacosEnUso : []
+          ),
         };
         if (entry.idUsuario > 0) cache.set(`U:${entry.idUsuario}`, entry);
         if (att.rutRaw) cache.set(`R:${att.rutRaw}`, entry);
@@ -128,18 +163,22 @@ export function createPatientExtrasManager({
     return req;
   }
 
+  /** @param {unknown} raw @returns {AttachmentDoc | null} */
+  const asAttachmentDoc = (raw) =>
+    raw && typeof raw === "object" ? /** @type {AttachmentDoc} */ (raw) : null;
+
   /**
    * Resolves the short-lived signed HTTPS link of an attachment (never cached:
    * the SAS token expires).
-   * @param {any} doc
-   * @param {number | Record<string, any> | null} [fallback]
+   * @param {unknown} rawDoc
+   * @param {number | PatientTarget | null} [fallback]
    * @returns {Promise<{ ok: boolean, url?: string, error?: string, sessionLost?: boolean }>}
    */
-  async function resolveAttachmentUrl(doc, fallback = 0) {
+  async function resolveAttachmentUrl(rawDoc, fallback = 0) {
     const failure = "No se pudo abrir el documento adjunto.";
+    const doc = asAttachmentDoc(rawDoc);
     if (!doc || !doc.pathAzure || doc.restricted) return { ok: false, error: failure };
     const session = typeof getSession === "function" ? getSession() : null;
-    /** @type {any} */
     const fallbackObj = fallback && typeof fallback === "object" ? fallback : null;
     const fallbackPatientId = fallbackObj
       ? Number(fallbackObj.idUsuario || 0)
@@ -152,7 +191,9 @@ export function createPatientExtrasManager({
       const res = await callBridge({
         action: ACTIONS.RESOLVE_ATTACHMENT_URL,
         patientId: resolvedPatientId,
-        attentionId: Number(doc.idAtencion || (fallbackObj?.id > 0 ? fallbackObj.id : 0) || 0),
+        attentionId: Number(
+          doc.idAtencion || (Number(fallbackObj?.id) > 0 ? fallbackObj?.id : 0) || 0
+        ),
         idCita: Number(fallbackObj?.idCita || 0),
         rutRaw: fallbackObj?.rutRaw || "",
         nodeId: Number(doc.idNodo || fallbackObj?.idNodo || session?.nodeId || 0),
@@ -160,8 +201,8 @@ export function createPatientExtrasManager({
       });
       if (!res || !res.ok || !res.url) {
         if (clinical.isSessionLost(res)) {
-          onSessionLost(res.error);
-          return { ok: false, error: res.error || failure, sessionLost: true };
+          onSessionLost(res?.error);
+          return { ok: false, error: res?.error || failure, sessionLost: true };
         }
         return { ok: false, error: (res && res.error) || failure };
       }
@@ -172,10 +213,11 @@ export function createPatientExtrasManager({
   }
 
   /**
-   * @param {any} doc
-   * @param {number | Record<string, any> | null} [fallback]
+   * @param {unknown} rawDoc
+   * @param {number | PatientTarget | null} [fallback]
    */
-  async function openAttachment(doc, fallback = 0) {
+  async function openAttachment(rawDoc, fallback = 0) {
+    const doc = asAttachmentDoc(rawDoc);
     if (!doc || !doc.pathAzure || doc.restricted) return false;
     showToast(`Abriendo ${doc.fileName || "adjunto"}…`);
     const res = await resolveAttachmentUrl(doc, fallback);
@@ -191,12 +233,12 @@ export function createPatientExtrasManager({
    * Resolves an attachment for in-panel preview or PDF joining. Its bytes are read
    * straight from the signed link when the storage service allows it; otherwise
    * `blob` is `null` and the caller embeds or opens `url` instead.
-   * @param {any} doc
-   * @param {number | Record<string, any> | null} [fallback]
+   * @param {unknown} rawDoc
+   * @param {number | PatientTarget | null} [fallback]
    * @returns {Promise<{ ok: boolean, url?: string, blob?: Blob | null, error?: string }>}
    */
-  async function loadAttachment(doc, fallback = 0) {
-    const res = await resolveAttachmentUrl(doc, fallback);
+  async function loadAttachment(rawDoc, fallback = 0) {
+    const res = await resolveAttachmentUrl(rawDoc, fallback);
     if (!res.ok || !res.url) return { ok: false, error: res.error };
     /** @type {Blob | null} */
     let blob = null;

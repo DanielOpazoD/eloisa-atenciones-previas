@@ -17,16 +17,53 @@ const HISTORY_DAYS = 730;
 const latest = (values) => Math.max(0, ...values.filter((ts) => Number.isFinite(ts) && ts > 0));
 
 /**
+ * @import { Attention, SanitizedSession, AiCompletionResult } from "../lib/clinical/types.js"
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {{ id: string, label: string, status: "ok" | "unavailable", count: number }} PreconsultSourceStatus
+ * @typedef {ReturnType<ClinicalDomainApi["buildSourceFingerprint"]>} SourceFingerprint
+ * @typedef {{ date?: string, origin?: string, link?: string }} LabOrderListing
+ * @typedef {{ date?: string }} DatedSourceListing
+ * @typedef {{
+ *   listLabOrders: (att: Attention) => Promise<{ ok?: boolean, orders?: LabOrderListing[] } | null>,
+ *   listImagingReports: (att: Attention) => Promise<{ ok?: boolean, reports?: DatedSourceListing[] } | null>,
+ *   listExalabFolios?: (att: Attention) => Promise<{ ok?: boolean, folios?: DatedSourceListing[] } | null>,
+ *   getLabResults: (att: Attention, opts?: { maxOrders?: number }) => Promise<{ ok?: boolean, entries?: unknown[] } | null>,
+ *   getImagingReports: (att: Attention, opts?: { maxReports?: number }) => Promise<{ ok?: boolean, entries?: unknown[] } | null>,
+ *   getExalabReports: (att: Attention, opts?: { maxReports?: number }) => Promise<{ ok?: boolean, entries?: unknown[] } | null>,
+ * }} PreconsultClinicalSources
+ * @typedef {{
+ *   loadSavedConfig: (taskId?: string) => Promise<unknown>,
+ *   getActiveProvider: () => { id: string, label: string, shortLabel?: string, originPattern: string },
+ *   getActiveApiKey: () => string,
+ *   getActiveModel: () => string,
+ *   needsVaultUnlock: () => boolean,
+ * }} PreconsultAiConfig
+ * @typedef {{
+ *   ok: true,
+ *   error: string,
+ *   attentions: Attention[],
+ *   extraSources: {
+ *     farmacosEnUso: Array<{ descripcion?: string }> | null,
+ *     labs: unknown[] | null,
+ *     imaging: unknown[] | null,
+ *     exalab: unknown[] | null,
+ *   },
+ *   fingerprint: SourceFingerprint,
+ *   sources: PreconsultSourceStatus[],
+ * } | { ok: false, error: string }} PreconsultCollectResult
+ */
+
+/**
  * @param {{
- *   clinical: any,
- *   callBridge: (payload: any) => Promise<any>,
- *   callAiCompletion: (payload: any) => Promise<any>,
- *   aiConfig: any,
+ *   clinical: ClinicalDomainApi,
+ *   callBridge: (payload: Record<string, unknown>) => Promise<{ ok?: boolean, error?: string, attentions?: unknown[] } | null>,
+ *   callAiCompletion: (payload: Record<string, unknown>) => Promise<AiCompletionResult | null>,
+ *   aiConfig: PreconsultAiConfig,
  *   hasAiHostPermission?: (origin: string) => Promise<boolean>,
  *   requestAiHostPermission?: (origin: string) => Promise<boolean>,
- *   loadPatientExtras?: (att: any) => Promise<any>,
- *   clinicalSources?: any,
- *   getSession?: () => any,
+ *   loadPatientExtras?: (att: Attention) => Promise<{ farmacosEnUso?: Array<{ descripcion?: string }> } | null>,
+ *   clinicalSources?: PreconsultClinicalSources | null,
+ *   getSession?: () => SanitizedSession | null,
  *   onSessionLost?: (msg?: string) => void,
  *   now?: () => Date,
  * }} deps
@@ -44,7 +81,7 @@ export function createPreconsultGenerator({
   onSessionLost = () => {},
   now = () => new Date(),
 }) {
-  /** @param {any} att @param {string} abortKey */
+  /** @param {Attention} att @param {string} abortKey */
   async function readHistory(att, abortKey) {
     const today = now();
     const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - HISTORY_DAYS);
@@ -59,27 +96,28 @@ export function createPreconsultGenerator({
       abortKey,
     }).catch(() => null);
     if (!res || !res.ok) {
-      if (clinical.isSessionLost(res)) onSessionLost(res.error);
-      return { ok: false, error: (res && res.error) || "No se pudo leer el historial del paciente en Eloísa.", attentions: [] };
+      if (clinical.isSessionLost(res)) onSessionLost(res?.error);
+      return { ok: false, error: (res && res.error) || "No se pudo leer el historial del paciente en Eloísa.", attentions: /** @type {Attention[]} */ ([]) };
     }
     const attentions = (Array.isArray(res.attentions) ? res.attentions : [])
-      .map((raw) => clinical.normalizeAttention(raw))
-      .filter(Boolean)
-      .sort((a, b) => b.fechaTs - a.fechaTs);
-    return { ok: true, error: "", attentions };
+      .map((/** @type {unknown} */ raw) => clinical.normalizeAttention(raw))
+      .filter((/** @type {Attention | null} */ a) => Boolean(a))
+      .sort((a, b) => /** @type {Attention} */ (b).fechaTs - /** @type {Attention} */ (a).fechaTs);
+    return { ok: true, error: "", attentions: /** @type {Attention[]} */ (attentions) };
   }
 
   /**
    * Reads every source. `deep` also downloads lab results and imaging report text
    * (needed to write the summary); without it only the cheap listings are read,
    * which is enough to tell whether something new appeared.
-   * @param {any} att @param {{ deep?: boolean }} [opts]
-   * @returns {Promise<any>}
+   * @param {Attention} att @param {{ deep?: boolean }} [opts]
+   * @returns {Promise<PreconsultCollectResult>}
    */
   async function collect(att, { deep = true } = {}) {
     // Writing a draft and checking another one for new data never cancel each other.
     const abortKey = deep ? "preconsultHistory" : "preconsultFreshness";
     const limits = clinical.AI_SOURCE_LIMITS;
+    /** @template T @param {Promise<T> | T} promise @returns {Promise<T | null>} */
     const guard = (promise) => Promise.resolve(promise).catch(() => null);
     const [history, extras, labList, imagingList, exalabList] = await Promise.all([
       readHistory(att, abortKey),
@@ -95,8 +133,11 @@ export function createPreconsultGenerator({
     const imagingReports = imagingList && imagingList.ok ? imagingList.reports || [] : null;
     const exalabFolios = exalabList && exalabList.ok ? exalabList.folios || [] : null;
 
+    /** @type {unknown[] | null} */
     let labs = null;
+    /** @type {unknown[] | null} */
     let imaging = null;
+    /** @type {unknown[] | null} */
     let exalab = null;
     if (deep && clinicalSources) {
       const [labRes, imagingRes, exalabRes] = await Promise.all([
@@ -127,9 +168,10 @@ export function createPreconsultGenerator({
           count: exalabFolios.length,
           lastTs: latest(exalabFolios.map((folio) => parseLooseDate(folio.date))),
         },
-      farmacos: farmacos && farmacos.map((item) => item.descripcion),
+      farmacos: farmacos && farmacos.map((item) => item.descripcion || ""),
     });
 
+    /** @type {PreconsultSourceStatus[]} */
     const sources = [
       { id: "atenciones", label: "Atenciones previas", status: "ok", count: fingerprint.att.n },
       farmacos
@@ -157,8 +199,8 @@ export function createPreconsultGenerator({
   }
 
   /**
-   * @param {any} att
-   * @returns {Promise<{ ok: true, text: string, fingerprint: any, sources: any[], model: string } |
+   * @param {Attention} att
+   * @returns {Promise<{ ok: true, text: string, fingerprint: SourceFingerprint, sources: PreconsultSourceStatus[], model: string } |
    *   { ok: false, code: string, error: string }>}
    */
   async function generate(att) {
@@ -209,7 +251,7 @@ export function createPreconsultGenerator({
     }
 
     const model = aiConfig.getActiveModel();
-    /** @type {any} */
+    /** @type {AiCompletionResult | null} */
     let res = null;
     try {
       res = await callAiCompletion({
@@ -222,7 +264,7 @@ export function createPreconsultGenerator({
         temperature: 0.2,
       });
     } catch (err) {
-      const message = err && /** @type {any} */ (err).message ? /** @type {any} */ (err).message : String(err);
+      const message = err instanceof Error && err.message ? err.message : String(err);
       return { ok: false, code: "error", error: clinical.sanitizeErrorMessage(message, apiKey) };
     }
     if (!res || !res.ok || !String(res.text || "").trim()) {
@@ -240,7 +282,8 @@ export function createPreconsultGenerator({
   /**
    * Reasons a saved draft no longer matches the patient's data (empty when it does,
    * or when the sources could not be read).
-   * @param {any} att @param {any} draft
+   * @param {Attention} att
+   * @param {{ fingerprint?: SourceFingerprint } | null | undefined} draft
    * @returns {Promise<string[]>}
    */
   async function checkFreshness(att, draft) {

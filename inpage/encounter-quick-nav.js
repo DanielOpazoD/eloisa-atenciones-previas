@@ -10,12 +10,17 @@
 ((root) => {
   /**
    * @param {{
-   *   domHelper: any,
+   *   domHelper: {
+   *     normalizeText: (str: unknown) => string,
+   *     makeEl: (doc: Document, tag: string, attrs?: Record<string, unknown>, children?: unknown) => HTMLElement,
+   *     isVisibleElement: (el: Element | null) => boolean,
+   *     findOpenAttentionDrawers: (doc: Document | null) => HTMLElement[],
+   *   },
    *   doc: Document | null,
    *   showToast: (msg: string) => void,
-   *   jumpToElement: (el: any) => void,
-   *   findSectionAnchorByLabel: (labelRe: RegExp, explicitIds?: string[]) => any,
-   *   insertActiveMeds: (textarea: any) => any,
+   *   jumpToElement: (el: HTMLElement | null) => void,
+   *   findSectionAnchorByLabel: (labelRe: RegExp, explicitIds?: string[]) => HTMLElement | null,
+   *   insertActiveMeds: (textarea: HTMLTextAreaElement) => Promise<boolean> | boolean,
    * }} deps
    */
   function createEncounterQuickNav({
@@ -63,7 +68,9 @@
     let paletteIdx = 0;
 
     function buildPaletteCommands() {
+      /** @type {Array<{ id: string, icon: string, title: string, subtitle: string, run: () => unknown }>} */
       const cmds = [];
+      /** @param {string} id @param {string} icon @param {string} title @param {string} subtitle @param {RegExp} re @param {string[]} [explicitIds] */
       const addSectionCmd = (id, icon, title, subtitle, re, explicitIds = []) => {
         const el = findSectionAnchorByLabel(re, explicitIds);
         if (!el) return;
@@ -187,7 +194,7 @@
         role: "dialog",
         "aria-modal": "true",
         "aria-label": "Navegación rápida en Eloísa",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           if (e.target === overlay) closeQuickNav();
         },
       });
@@ -270,12 +277,12 @@
           placeholder: "Ir a sección o acción en Eloísa… (↑↓ Enter · Esc)",
           dataset: { eapNavInput: "1" },
           value: paletteQuery,
-          onInput: (e) => {
-            paletteQuery = e.target.value;
+          onInput: (/** @type {Event} */ e) => {
+            paletteQuery = /** @type {HTMLInputElement} */ (e.target).value;
             paletteIdx = 0;
             renderPaletteList();
           },
-          onKeydown: (e) => {
+          onKeydown: (/** @type {KeyboardEvent} */ e) => {
             const cmds = getFilteredPaletteCommands();
             if (e.key === "ArrowDown") {
               e.preventDefault();
@@ -316,6 +323,7 @@
       renderPaletteList();
     }
 
+    /** @param {KeyboardEvent} e */
     function onGlobalKeydown(e) {
       const mod = Boolean(e.metaKey || e.ctrlKey) && !e.altKey;
       const key = String(e.key || "").toLowerCase();

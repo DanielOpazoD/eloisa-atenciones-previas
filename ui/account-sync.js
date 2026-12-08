@@ -24,14 +24,17 @@ const BLOB_SEPARATOR = "--";
 const BLOB_CHUNK_CHARS = 800_000;
 
 /**
+ * @typedef {{ hash: string, remoteUpdatedAt: number, dirtySince: number }} SyncItemMeta
+ * @typedef {{ scope: string, items: Record<string, SyncItemMeta> }} SyncEngineState
+ * @typedef {{ ok: boolean, pulled: string[], pushed: string[], conflicts: string[], errors: string[], error: string, at: number }} SyncReport
  * @typedef {{
  *   id: string,
  *   label: string,
- *   read: () => Promise<any>,
- *   write: (value: any, blobs?: Record<string, any>) => Promise<void>,
- *   blobIds?: (value: any) => string[],
+ *   read: () => Promise<unknown>,
+ *   write: (value: unknown, blobs?: Record<string, unknown>) => Promise<void>,
+ *   blobIds?: (value: unknown) => string[],
  *   hasBlob?: (blobId: string) => Promise<boolean>,
- *   readBlob?: (blobId: string) => Promise<any>,
+ *   readBlob?: (blobId: string) => Promise<unknown>,
  * }} SyncItem
  *
  * @typedef {{
@@ -41,14 +44,14 @@ const BLOB_CHUNK_CHARS = 800_000;
  *   remove: (id: string) => Promise<{ ok: boolean, error?: string }>,
  * }} SyncRemote
  *
- * @typedef {{ seal: (id: string, value: any) => Promise<string>, open: (id: string, payload: string) => Promise<any> }} SyncCodec
+ * @typedef {{ seal: (id: string, value: unknown) => Promise<string>, open: (id: string, payload: string) => Promise<unknown> }} SyncCodec
  *
  * @param {{
  *   getItems: () => SyncItem[],
  *   remote: SyncRemote,
  *   codec: SyncCodec,
- *   loadState: () => Promise<any>,
- *   saveState: (state: any) => Promise<any> | void,
+ *   loadState: () => Promise<unknown>,
+ *   saveState: (state: SyncEngineState) => Promise<unknown> | void,
  *   scope: string,
  *   now?: () => number,
  *   maxChunkChars?: number,
@@ -64,14 +67,17 @@ export function createAccountSync({
   now = () => Date.now(),
   maxChunkChars = BLOB_CHUNK_CHARS,
 }) {
-  /** @type {{ scope: string, items: Record<string, { hash: string, remoteUpdatedAt: number, dirtySince: number }> } | null} */
+  /** @type {SyncEngineState | null} */
   let state = null;
-  /** @type {Promise<any> | null} */
+  /** @type {Promise<SyncReport> | null} */
   let running = null;
 
   async function ensureState() {
     if (state) return state;
-    const stored = await Promise.resolve(loadState()).catch(() => null);
+    const raw = await Promise.resolve(loadState()).catch(() => null);
+    const stored = /** @type {{ scope?: unknown, items?: Record<string, SyncItemMeta> } | null} */ (
+      raw && typeof raw === "object" ? raw : null
+    );
     state =
       stored && stored.scope === scope && stored.items && typeof stored.items === "object"
         ? { scope, items: { ...stored.items } }
@@ -83,7 +89,7 @@ export function createAccountSync({
     if (state) await Promise.resolve(saveState(state)).catch(() => {});
   }
 
-  /** @param {any} value */
+  /** @param {unknown} value */
   const hashOf = async (value) => (value === undefined || value === null ? "" : await hashValue(value));
 
   /**
@@ -115,9 +121,14 @@ export function createAccountSync({
   /** @param {SyncItem} item @param {string} blobId */
   const blobDocId = (item, blobId) => `${item.id}${BLOB_SEPARATOR}${blobId}`;
 
-  /** Uploads one sealed blob, split into parts when it exceeds a single document. */
+  /**
+   * Uploads one sealed blob, split into parts when it exceeds a single document.
+   * @param {string} docId
+   * @param {unknown} value
+   */
   async function putBlob(docId, value) {
     const sealed = await codec.seal(docId, value);
+    /** @param {{ error?: string }} res */
     const fail = (res) => new Error(res.error || "No se pudo subir una imagen a la cuenta.");
     if (sealed.length <= maxChunkChars) {
       const sent = await remote.put(docId, sealed, now());
@@ -135,7 +146,9 @@ export function createAccountSync({
     if (!head.ok) throw fail(head);
   }
 
+  /** @param {string} docId */
   async function getBlob(docId) {
+    /** @param {{ error?: string }} res */
     const fail = (res) => new Error(res.error || "No se pudo descargar una imagen de la cuenta.");
     const head = await remote.get(docId);
     if (!head.ok) throw fail(head);
@@ -182,7 +195,7 @@ export function createAccountSync({
         throw new Error(fetched.error || "No se pudo leer el elemento de la cuenta.");
       }
       const value = await codec.open(item.id, fetched.doc.payload);
-      /** @type {Record<string, any>} */
+      /** @type {Record<string, unknown>} */
       const blobs = {};
       if (item.blobIds && item.hasBlob) {
         for (const blobId of item.blobIds(value)) {
@@ -219,7 +232,7 @@ export function createAccountSync({
       if (remoteNewer) report.conflicts.push(item.id);
       // Parts no longer referenced by the value just uploaded are removed from the account.
       const keep = wanted.map((blobId) => blobDocId(item, blobId));
-      const isKept = (docId) =>
+      const isKept = (/** @type {string} */ docId) =>
         keep.some((id) => docId === id || docId.startsWith(`${id}${BLOB_SEPARATOR}p`));
       for (const docId of remoteIndex.keys()) {
         if (docId.startsWith(`${item.id}${BLOB_SEPARATOR}`) && !isKept(docId)) {

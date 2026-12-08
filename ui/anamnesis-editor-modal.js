@@ -15,13 +15,25 @@ import {
   buildSnippetManagerDrawer,
 } from "./snippet-picker.js";
 
+/** @import { Attention, SanitizedSession } from "../lib/clinical/types.js" */
+
 /**
+ * @typedef {{
+ *   id: number,
+ *   idCita?: number,
+ *   motivoConsulta?: string,
+ *   historiaEnfermedad?: string,
+ *   timeStamp?: string,
+ *   [key: string]: unknown,
+ * }} EditableAnamnesisRecord
+ * @typedef {{ ok?: boolean, code?: string, error?: string, record?: EditableAnamnesisRecord }} AnamnesisBridgeResponse
+ *
  * @param {{
  *   modalEl: HTMLElement,
  *   clinical: typeof import("../lib/clinical/index.js"),
- *   callBridge: (msg: any) => Promise<any>,
+ *   callBridge: (msg: Record<string, unknown>) => Promise<AnamnesisBridgeResponse | null | undefined>,
  *   snippetsStore?: ReturnType<typeof createClinicalSnippetsStore> | null,
- *   onSaved?: (payload: { att: any, record: any, motivo: string, historia: string }) => void,
+ *   onSaved?: (payload: { att: Attention | null, record: EditableAnamnesisRecord, motivo: string, historia: string }) => void,
  *   onSessionLost?: (msg?: string) => void,
  *   copyText?: (text: string) => Promise<boolean>,
  *   showToast?: (msg: string) => void,
@@ -42,11 +54,11 @@ export function createAnamnesisEditorModal({
 
   const focusRestorer = createFocusRestorer();
   let openFlag = false;
-  /** @type {any} */
+  /** @type {Attention | null} */
   let currentAtt = null;
-  /** @type {any} */
+  /** @type {SanitizedSession | null} */
   let currentSession = null;
-  /** @type {any} */
+  /** @type {EditableAnamnesisRecord | null} */
   let liveRecord = null;
   let motivoDraft = "";
   let historiaDraft = "";
@@ -74,7 +86,7 @@ export function createAnamnesisEditorModal({
 
   function formatNowHm() {
     const now = new Date();
-    const pad = (n) => String(n).padStart(2, "0");
+    const pad = (/** @type {number} */ n) => String(n).padStart(2, "0");
     return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
   }
 
@@ -100,7 +112,7 @@ export function createAnamnesisEditorModal({
         if (res && res.code === ERROR_CODES.ABORTED) return;
         if (clinical.isSessionLost(res)) {
           close();
-          onSessionLost(res.error);
+          onSessionLost(res?.error);
           return;
         }
         liveRecord = null;
@@ -110,9 +122,9 @@ export function createAnamnesisEditorModal({
         return;
       }
 
-      liveRecord = res.record;
-      motivoDraft = String(liveRecord.motivoConsulta || "");
-      historiaDraft = String(liveRecord.historiaEnfermedad || "");
+      liveRecord = res.record || null;
+      motivoDraft = String(liveRecord?.motivoConsulta || "");
+      historiaDraft = String(liveRecord?.historiaEnfermedad || "");
       autoAppliedFromAi = false;
       pendingAiDraft = "";
 
@@ -166,7 +178,7 @@ export function createAnamnesisEditorModal({
       if (!res || !res.ok) {
         if (clinical.isSessionLost(res)) {
           close();
-          onSessionLost(res.error);
+          onSessionLost(res?.error);
           return;
         }
         if (res && res.code === ERROR_CODES.WRITE_CONFLICT) {
@@ -209,6 +221,7 @@ export function createAnamnesisEditorModal({
     }
   }
 
+  /** @param {KeyboardEvent} e */
   function handleShortcutKeydown(e) {
     if ((e.metaKey || e.ctrlKey) && String(e.key || "").toLowerCase() === "s") {
       e.preventDefault();
@@ -439,13 +452,13 @@ export function createAnamnesisEditorModal({
         placeholder: "Ej: Control crónico HTA / DM2, revisión de exámenes…",
         dataset: { anamInput: "motivo" },
         value: motivoDraft,
-        onInput: (e) => {
-          motivoDraft = e.target.value;
+        onInput: (/** @type {Event} */ e) => {
+          motivoDraft = /** @type {HTMLInputElement} */ (e.target).value;
           savedNotice = "";
         },
         onKeydown: handleShortcutKeydown,
       });
-      /** @type {any} */ (motivoInput).value = motivoDraft;
+      /** @type {HTMLInputElement} */ (motivoInput).value = motivoDraft;
 
       const charCounter = el("span", {
         className: "anam-char-count",
@@ -458,14 +471,14 @@ export function createAnamnesisEditorModal({
         placeholder: "Escribe o pega aquí la anamnesis / evolución clínica… (escribe / para plantillas)",
         dataset: { anamInput: "historia" },
         value: historiaDraft,
-        onInput: (e) => {
-          historiaDraft = e.target.value;
+        onInput: (/** @type {Event} */ e) => {
+          historiaDraft = /** @type {HTMLTextAreaElement} */ (e.target).value;
           savedNotice = "";
           charCounter.textContent = `${historiaDraft.length} car.`;
         },
         onKeydown: handleShortcutKeydown,
       });
-      /** @type {any} */ (historiaArea).value = historiaDraft;
+      /** @type {HTMLTextAreaElement} */ (historiaArea).value = historiaDraft;
 
       const getSnippetContext = () =>
         typeof clinical.buildSnippetContextFromAttention === "function"
@@ -568,8 +581,8 @@ export function createAnamnesisEditorModal({
   }
 
   /**
-   * @param {any} att
-   * @param {any} session
+   * @param {Attention | null | undefined} att
+   * @param {SanitizedSession | null} [session]
    * @param {{ draftText?: string, draftSourceLabel?: string }} [options]
    */
   async function open(att, session = null, options = {}) {

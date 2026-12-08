@@ -5,10 +5,29 @@
  */
 
 /**
+ * @import { Attention } from "../lib/clinical/types.js"
+ * @import { BundleItem } from "./pdf-bundle.js"
+ * @typedef {keyof typeof import("./print-document.js").PRINT_SECTION_LABELS} PrintSectionKind
+ * @typedef {{ id?: number, patientName?: string } | null | undefined} AttentionLike
+ * @typedef {{
+ *   pathAzure?: string,
+ *   restricted?: boolean,
+ *   fileName?: string,
+ *   fechaShort?: string,
+ *   studyType?: { isSpecific?: boolean, shortLabel?: string, label?: string } | null,
+ * }} AttachmentLike
+ * @typedef {{
+ *   label?: string,
+ *   code?: string,
+ *   sublabel?: string,
+ * }} ExportDocLike
+ */
+
+/**
  * Viewer descriptors for clinical attachments (kind "adjunto"), resolved lazily by
  * `ui/pdf-viewer.js` through `patientExtras.loadAttachment`.
- * @param {any} att
- * @param {any[]} attachments
+ * @param {AttentionLike} att
+ * @param {AttachmentLike[] | null | undefined} attachments
  */
 export function toAttachmentViewerDocs(att, attachments) {
   const list = (Array.isArray(attachments) ? attachments : []).filter(
@@ -32,20 +51,27 @@ export function toAttachmentViewerDocs(att, attachments) {
 
 /**
  * @param {{
- *   pdfViewer: { openDocs: (docs: any[], index?: number) => any, fetchDocBytes: (doc: any) => Promise<Uint8Array> },
- *   pdfBundler: { openMerged: (opts: any) => any },
- *   printController: { printSection: (att: any, kind: any) => boolean },
- *   clinical: any,
+ *   pdfViewer: { openDocs: (docs: unknown[], index?: number) => unknown, fetchDocBytes: (doc: unknown) => Promise<Uint8Array> },
+ *   pdfBundler: { openMerged: (opts: { title: string, fileName: string, loadingMessage?: string, items: BundleItem[] }) => unknown },
+ *   printController: { printSection: (att: Attention, kind: PrintSectionKind) => boolean },
+ *   clinical: { sanitizeFilePart: (raw?: string, fallback?: string) => string },
  * }} deps
  */
 export function createExportActions({ pdfViewer, pdfBundler, printController, clinical }) {
+  /** @param {string | undefined} value @param {string} fallback */
   const slug = (value, fallback) => clinical.sanitizeFilePart(value || fallback);
 
+  /** @param {Attention} att @param {PrintSectionKind} kind */
   function printSection(att, kind) {
     return printController.printSection(att, kind);
   }
 
-  /** One document opens as-is; several are joined (official pages untouched). */
+  /**
+   * One document opens as-is; several are joined (official pages untouched).
+   * @param {AttentionLike} att
+   * @param {ExportDocLike[] | null | undefined} docs
+   * @param {string} label
+   */
   function openJoinedDocs(att, docs, label) {
     const list = (Array.isArray(docs) ? docs : []).filter(Boolean);
     if (!list.length) return;
@@ -65,7 +91,11 @@ export function createExportActions({ pdfViewer, pdfBundler, printController, cl
     });
   }
 
-  /** @param {any} att @param {any[]} attachments @param {any} [startDoc] */
+  /**
+   * @param {AttentionLike} att
+   * @param {AttachmentLike[] | null | undefined} attachments
+   * @param {AttachmentLike | null} [startDoc]
+   */
   function previewAttachments(att, attachments, startDoc = null) {
     const docs = toAttachmentViewerDocs(att, attachments);
     if (!docs.length) return;
@@ -74,6 +104,10 @@ export function createExportActions({ pdfViewer, pdfBundler, printController, cl
     pdfViewer.openDocs(docs, index);
   }
 
+  /**
+   * @param {AttentionLike} att
+   * @param {AttachmentLike[] | null | undefined} attachments
+   */
   function joinAttachments(att, attachments) {
     const docs = toAttachmentViewerDocs(att, attachments);
     if (!docs.length) return;

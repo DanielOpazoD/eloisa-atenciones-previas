@@ -42,6 +42,58 @@
     toastMs: 1800,
   });
 
+  /**
+   * @typedef {{ id: string, trigger: string, label: string, text: string }} ClinicalSnippet
+   *
+   * @typedef {{
+   *   normalizeText: (str: unknown) => string,
+   *   makeEl: (doc: Document, tag: string, attrs?: Record<string, unknown>, children?: unknown) => HTMLElement,
+   *   setReactValue: (el: Element | null, rawVal: unknown, win?: Window | null) => void,
+   *   insertTextIntoReactTextarea: (textarea: HTMLTextAreaElement, snippet: string, opts?: { win?: Window | null, separator?: string }) => string,
+   *   isVisibleElement: (el: Element | null) => boolean,
+   *   findOpenDrawerByHeader: (doc: Document, headerRe: RegExp) => HTMLElement | null,
+   *   readLocalPrefs: (storage: Storage | null, key: string, fallback: unknown) => unknown,
+   *   writeLocalPrefs: (storage: Storage | null, key: string, value: unknown) => boolean,
+   *   writeSyncedPrefs?: (storage: Storage | null, key: string, value: unknown, opts?: { chromeApi?: unknown }) => unknown,
+   *   hydrateSyncedPrefs?: (storage: Storage | null, key: string, onChange: (val: unknown) => void, opts?: { chromeApi?: unknown }) => () => void,
+   *   registerDomSync?: (doc: Document, win: Window | null, callback: () => void, opts?: { debounceMs?: number }) => () => void,
+   *   showToast: (doc: Document | null, message: unknown, durationMs?: number) => void,
+   *   clearToast: (doc: Document | null) => void,
+   * }} EncounterDomHelper
+   *
+   * @typedef {{
+   *   handleAction: (msg: Record<string, unknown>) => Promise<{ ok?: boolean, error?: string, text?: string, activeCount?: number } | null>,
+   * }} EncounterBridge
+   *
+   * @typedef {{
+   *   createEncounterQuickNav: (deps: {
+   *     domHelper: EncounterDomHelper,
+   *     doc: Document | null,
+   *     showToast: (msg: string) => void,
+   *     jumpToElement: (el: HTMLElement | null) => void,
+   *     findSectionAnchorByLabel: (labelRe: RegExp, explicitIds?: string[]) => HTMLElement | null,
+   *     insertActiveMeds: (textarea: HTMLTextAreaElement) => Promise<boolean>,
+   *   }) => {
+   *     onGlobalKeydown: (e: KeyboardEvent) => void,
+   *     triggerTopDrawerSave: () => boolean,
+   *     openQuickNav: () => void,
+   *     closeQuickNav: () => void,
+   *     isQuickNavOpen: () => boolean,
+   *   },
+   * }} QuickNavModule
+   *
+   * @param {{
+   *   contracts: EloisaContractsApi,
+   *   bridge: EncounterBridge,
+   *   domHelper: EncounterDomHelper,
+   *   doc?: Document | null,
+   *   win?: Window | null,
+   *   storage?: Storage | null,
+   *   chromeApi?: unknown,
+   *   quickNavModule?: QuickNavModule,
+   *   timing?: Partial<typeof DEFAULT_TIMING>,
+   * }} deps
+   */
   function createEloisaUxController({
     contracts,
     bridge,
@@ -72,12 +124,13 @@
       clearToast: clearSharedToast,
     } = domHelper;
 
-    const showToast = (msg) => showSharedToast(doc, msg, cfg.toastMs);
+    const showToast = (/** @type {string} */ msg) => showSharedToast(doc, msg, cfg.toastMs);
 
     // =========================================================================
     // 1. SNIPPETS / MACROS + 1-CLIC "💊 FÁRMACOS ACTIVOS" EN ANAMNESIS E INDICACIONES
     // =========================================================================
 
+    /** @returns {ClinicalSnippet[]} */
     function loadSnippets() {
       const saved = readLocalPrefs(storage, SNIPPETS_STORAGE_KEY, null);
       if (Array.isArray(saved) && saved.length > 0) {
@@ -94,11 +147,13 @@
       return DEFAULT_SNIPPETS.map((s) => ({ ...s }));
     }
 
+    /** @param {unknown} raw */
     function normalizeTrigger(raw) {
       const clean = normalizeText(raw).replace(/[^a-z0-9_-]/g, "");
       return clean ? `/${clean}` : "";
     }
 
+    /** @param {ReadonlyArray<Partial<ClinicalSnippet>>} list */
     function saveSnippets(list) {
       const clean = (Array.isArray(list) ? list : [])
         .map((s) => ({
@@ -120,11 +175,14 @@
     function refreshOpenSnippetBars() {
       if (!doc) return;
       for (const { textarea, kind } of findTargetClinicalTextareas()) {
-        const bar = textarea.parentNode?.querySelector?.('[data-eap-ux-snippets="1"]');
+        const bar = /** @type {HTMLElement | null} */ (
+          textarea.parentNode?.querySelector?.('[data-eap-ux-snippets="1"]') || null
+        );
         if (bar) renderSnippetBar(bar, textarea, kind);
       }
     }
 
+    /** @param {HTMLTextAreaElement | null} textarea @param {HTMLButtonElement | null} btnEl */
     async function handleInsertActiveMeds(textarea, btnEl) {
       if (!textarea) return false;
       const origLabel = btnEl ? btnEl.textContent : "";
@@ -160,8 +218,10 @@
     }
 
     /** Track bound textareas in memory (WeakSet) so extension hot-reloads re-bind cleanly. */
+    /** @type {WeakSet<HTMLTextAreaElement>} */
     const boundMacroTextareas = new WeakSet();
 
+    /** @param {HTMLTextAreaElement | null} textarea */
     function bindSlashMacroExpansion(textarea) {
       if (!textarea || boundMacroTextareas.has(textarea)) return;
       boundMacroTextareas.add(textarea);
@@ -243,23 +303,24 @@
       return targets;
     }
 
+    /** @param {HTMLElement | null} barEl @param {HTMLTextAreaElement} textarea @param {string} kind */
     function renderSnippetBar(barEl, textarea, kind) {
       if (!barEl || !doc) return;
       const snippets = loadSnippets();
       const editorOpen = barEl.dataset?.eapEditorOpen === "1";
 
-      const medsBtn = makeEl(doc, "button", {
+      const medsBtn = /** @type {HTMLButtonElement} */ (makeEl(doc, "button", {
         className: "eap-acc-chip is-meds",
         type: "button",
         dataset: { eapUxAction: "insert-meds" },
         title: "Insertar esquema breve de fármacos activos del paciente (o escribe /meds )",
         text: "💊 Fármacos activos",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           e.preventDefault();
           e.stopPropagation();
           handleInsertActiveMeds(textarea, medsBtn);
         },
-      });
+      }));
 
       const snippetBtns = snippets.map((sn) =>
         makeEl(doc, "button", {
@@ -268,7 +329,7 @@
           dataset: { eapUxSnippet: sn.trigger || sn.id },
           title: `${sn.trigger ? `${sn.trigger} · ` : ""}${sn.text.slice(0, 90)}`,
           text: sn.label,
-          onClick: (e) => {
+          onClick: (/** @type {MouseEvent} */ e) => {
             e.preventDefault();
             e.stopPropagation();
             insertTextIntoReactTextarea(textarea, sn.text, { win, separator: "\n" });
@@ -282,7 +343,7 @@
         dataset: { eapUxAction: "toggle-snippet-editor" },
         title: "Agregar o quitar plantillas rápidas (/macros)",
         text: editorOpen ? "Listo" : "⚙ Macros",
-        onClick: (e) => {
+        onClick: (/** @type {MouseEvent} */ e) => {
           e.preventDefault();
           e.stopPropagation();
           barEl.dataset.eapEditorOpen = editorOpen ? "0" : "1";
@@ -305,24 +366,24 @@
       ];
 
       if (editorOpen) {
-        const labelInput = makeEl(doc, "input", {
+        const labelInput = /** @type {HTMLInputElement} */ (makeEl(doc, "input", {
           className: "eap-rc-input eap-ux-mini-input",
           type: "text",
           placeholder: "Nombre (ej: Resp. alta)",
           dataset: { eapUxNew: "label" },
-        });
-        const trigInput = makeEl(doc, "input", {
+        }));
+        const trigInput = /** @type {HTMLInputElement} */ (makeEl(doc, "input", {
           className: "eap-rc-input eap-ux-mini-input",
           type: "text",
           placeholder: "/comando (ej: /alta)",
           dataset: { eapUxNew: "trigger" },
-        });
-        const textInput = makeEl(doc, "textarea", {
+        }));
+        const textInput = /** @type {HTMLTextAreaElement} */ (makeEl(doc, "textarea", {
           className: "eap-rc-input eap-ux-mini-ta",
           rows: "2",
           placeholder: "Texto de la plantilla (sin datos de pacientes)…",
           dataset: { eapUxNew: "text" },
-        });
+        }));
 
         const existingRows = snippets.map((sn) =>
           makeEl(doc, "div", { className: "eap-ux-macro-item" }, [
@@ -336,7 +397,7 @@
               dataset: { eapUxDelSnippet: sn.id },
               title: `Eliminar plantilla ${sn.label}`,
               text: "×",
-              onClick: (e) => {
+              onClick: (/** @type {MouseEvent} */ e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 const next = loadSnippets().filter((x) => x.id !== sn.id);
@@ -358,7 +419,7 @@
                 type: "button",
                 dataset: { eapUxAction: "save-snippet" },
                 text: "+ Guardar macro",
-                onClick: (e) => {
+                onClick: (/** @type {MouseEvent} */ e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   const lbl = String(labelInput.value || "").trim();
@@ -394,7 +455,7 @@
       let count = 0;
       for (const { textarea, kind } of targets) {
         bindSlashMacroExpansion(textarea);
-        const parent = textarea.parentNode;
+        const parent = /** @type {HTMLElement | null} */ (textarea.parentNode);
         if (!parent) continue;
         if (!parent.querySelector?.('[data-eap-ux-snippets="1"]')) {
           const bar = makeEl(doc, "div", {
@@ -417,6 +478,7 @@
     // 2. SEMÁFORO PRE-CIERRE NO BLOQUEANTE
     // =========================================================================
 
+    /** @param {RegExp} labelRe @param {string[]} [explicitIds] @returns {HTMLElement | null} */
     function findSectionAnchorByLabel(labelRe, explicitIds = []) {
       if (!doc) return null;
       for (const id of explicitIds) {
@@ -453,6 +515,7 @@
       const hasEncounter = Boolean(recCard || oaCard || dxCard || anamCard || actCard);
       if (!hasEncounter) return null;
 
+      /** @param {HTMLElement | null} card @param {string[]} selectors */
       const countCardItems = (card, selectors) => {
         if (!card) return 0;
         for (const sel of selectors) {
@@ -489,6 +552,7 @@
       };
     }
 
+    /** @param {HTMLElement | null} el */
     function jumpToElement(el) {
       if (!el) return;
       if (typeof el.scrollIntoView === "function") {
@@ -522,10 +586,11 @@
       }
 
       const closeBtn = findCloseAttentionAnchor();
-      const host =
+      const host = /** @type {HTMLElement | null} */ (
         (closeBtn && closeBtn.parentNode) ||
         doc.querySelector(".header-underlined") ||
-        null;
+        null
+      );
       if (!host) return false;
 
       let strip = /** @type {HTMLElement|null} */ (existing);
@@ -561,7 +626,7 @@
             type: "button",
             dataset: { eapPrecloseItem: it.key, eapPrecloseOk: String(it.ok) },
             text: `${it.ok ? "✓" : it.required ? "○" : "·"} ${it.label}`,
-            onClick: (e) => {
+            onClick: (/** @type {MouseEvent} */ e) => {
               e.preventDefault();
               e.stopPropagation();
               if (it.anchor) jumpToElement(it.anchor);
@@ -583,7 +648,7 @@
       showToast,
       jumpToElement,
       findSectionAnchorByLabel,
-      insertActiveMeds: (textarea) => handleInsertActiveMeds(textarea, null),
+      insertActiveMeds: (/** @type {HTMLTextAreaElement} */ textarea) => handleInsertActiveMeds(textarea, null),
     });
 
     // =========================================================================

@@ -33,12 +33,17 @@ function autoResizeTextarea(textarea) {
 }
 
 /**
+ * @typedef {import("./document-generator.js").DocumentDraft} DocumentDraft
+ * @typedef {import("./document-generator.js").DocumentTypeState} DocumentTypeState
+ * @typedef {import("./document-generator.js").DocumentSection} DocumentSection
+ * @typedef {import("./document-signing-assets.js").SigningImage} SigningImage
+ * @typedef {{ label: string, text: string, preferredSectionKeys?: string[], fallbackTitle: string }} PrefillSnippetLike
  * @param {{
- *   getDraft: () => any,
- *   getCurrentDoc: () => any,
+ *   getDraft: () => DocumentDraft,
+ *   getCurrentDoc: () => DocumentTypeState,
  *   displayPatientName: () => string,
  *   isPatientNameEdited: () => boolean,
- *   currentImage: (kind: "signature" | "stamp") => any,
+ *   currentImage: (kind: "signature" | "stamp") => SigningImage | null,
  *   onPatientNameChanged: () => void,
  *   onSubtitleChanged: () => void,
  *   onPlacementChanged: (kind: "signature" | "stamp") => void,
@@ -115,17 +120,18 @@ export function createDocumentSheetView({
       autocomplete: "off",
       "aria-label": "Nombre del paciente en el documento",
       title: "Puedes corregir errores de escritura en el nombre sin alterar la ficha de Eloísa",
-      onInput: (event) => {
+      onInput: (/** @type {Event} */ event) => {
         const current = getDraft();
-        const val = cleanText(event.currentTarget.value);
+        const val = cleanText(/** @type {HTMLInputElement} */ (event.currentTarget).value);
         current.patientNameOverride = val && val !== current.patient.name ? val : "";
         renderPatientNameState();
       },
-      onBlur: (event) => {
+      onBlur: (/** @type {Event} */ event) => {
         const current = getDraft();
-        if (!cleanText(event.currentTarget.value)) {
+        const input = /** @type {HTMLInputElement} */ (event.currentTarget);
+        if (!cleanText(input.value)) {
           current.patientNameOverride = "";
-          event.currentTarget.value = current.patient.name;
+          input.value = current.patient.name;
           renderPatientNameState();
         }
       },
@@ -192,9 +198,9 @@ export function createDocumentSheetView({
       autocomplete: "off",
       placeholder: "Especialidad / RUN / Reg. SIS (opcional)",
       "aria-label": "Subtítulo profesional opcional",
-      onInput: (event) => {
+      onInput: (/** @type {Event} */ event) => {
         const current = getDraft();
-        current.professionalSubtitle = event.currentTarget.value;
+        current.professionalSubtitle = /** @type {HTMLInputElement} */ (event.currentTarget).value;
         current.userTouched.subtitle = true;
         onSubtitleChanged();
       },
@@ -212,9 +218,9 @@ export function createDocumentSheetView({
       required: true,
       className: "paper-date-input",
       "aria-label": "Fecha de emisión",
-      onInput: (event) => {
+      onInput: (/** @type {Event} */ event) => {
         const doc = getCurrentDoc();
-        doc.date = event.currentTarget.value;
+        doc.date = /** @type {HTMLInputElement} */ (event.currentTarget).value;
         dateReadonly.textContent = formatDateCL(doc.date);
         renderPatientAge();
       },
@@ -277,7 +283,7 @@ export function createDocumentSheetView({
     paperInstitution.hidden = !institutional;
     paperTitle.textContent = GENERATED_DOCUMENTS[current.type].title.toLocaleUpperCase("es-CL");
 
-    const logoUrl = current.logos[current.variant];
+    const logoUrl = current.logos[current.variant] || "";
     if (isEmbeddedDocumentLogo(logoUrl)) {
       paperLogo.src = logoUrl;
       paperLogo.alt = institutional ? "Hospital Hanga Roa" : "Tangata Manu";
@@ -291,7 +297,10 @@ export function createDocumentSheetView({
   const { renderSigningImages } = createDocumentSheetSigning({
     paperSigningBox,
     paperSigningHint,
-    getDraft,
+    getDraft: () =>
+      /** @type {import("./document-sheet-signing.js").DocumentSigningDraftLike} */ (
+        /** @type {unknown} */ (getDraft())
+      ),
     currentImage,
     onPlacementChanged,
     onPlacementCommitted,
@@ -361,7 +370,7 @@ export function createDocumentSheetView({
     focusSectionBody(deleted.section.id);
   }
 
-  function focusSectionBody(sectionId) {
+  function focusSectionBody(/** @type {string} */ sectionId) {
     const target = /** @type {HTMLTextAreaElement | null} */ (
       sectionsContainer.querySelector(
         `.paper-section[data-section-id="${CSS.escape(sectionId)}"] .paper-section-body`
@@ -370,7 +379,7 @@ export function createDocumentSheetView({
     target?.focus();
   }
 
-  function focusSectionTitle(sectionId) {
+  function focusSectionTitle(/** @type {string} */ sectionId) {
     const target = /** @type {HTMLInputElement | null} */ (
       sectionsContainer.querySelector(
         `.paper-section[data-section-id="${CSS.escape(sectionId)}"] .paper-section-title`
@@ -382,7 +391,7 @@ export function createDocumentSheetView({
     }
   }
 
-  function moveSection(fromIndex, toIndex) {
+  function moveSection(/** @type {number} */ fromIndex, /** @type {number} */ toIndex) {
     const current = getDraft();
     const list = getCurrentDoc().sections;
     if (
@@ -400,7 +409,7 @@ export function createDocumentSheetView({
     renderSections();
   }
 
-  function deleteSection(index) {
+  function deleteSection(/** @type {number} */ index) {
     const current = getDraft();
     const list = getCurrentDoc().sections;
     if (index < 0 || index >= list.length) return;
@@ -457,11 +466,13 @@ export function createDocumentSheetView({
     );
   }
 
-  function applyPrefillSnippet(snippet) {
+  function applyPrefillSnippet(/** @type {PrefillSnippetLike} */ snippet) {
     if (!snippet?.text) return;
     const current = getDraft();
     const doc = getCurrentDoc();
-    let target = resolvePrefillTargetSection(doc.sections, snippet, current.activeSectionId);
+    let target = /** @type {DocumentSection | null} */ (
+      resolvePrefillTargetSection(doc.sections, snippet, current.activeSectionId)
+    );
     if (!target) {
       target = addSection(snippet.fallbackTitle, "");
     }
@@ -575,7 +586,7 @@ export function createDocumentSheetView({
     /** @type {HTMLTextAreaElement[]} */
     const textareas = [];
 
-    const nodes = list.map((section, index) => {
+    const nodes = list.map((/** @type {DocumentSection} */ section, /** @type {number} */ index) => {
       /** @type {HTMLElement} */
       let card;
       const dragHandle = el("button", {
@@ -603,8 +614,8 @@ export function createDocumentSheetView({
           onFocus: () => {
             current.activeSectionId = section.id;
           },
-          onInput: (event) => {
-            section.label = event.currentTarget.value;
+          onInput: (/** @type {Event} */ event) => {
+            section.label = /** @type {HTMLInputElement} */ (event.currentTarget).value;
             restoreTemplateBtn.hidden = !isTemplateModified();
           },
         })
@@ -649,7 +660,7 @@ export function createDocumentSheetView({
           onFocus: () => {
             current.activeSectionId = section.id;
           },
-          onInput: (event) => {
+          onInput: (/** @type {Event} */ event) => {
             const ta = /** @type {HTMLTextAreaElement} */ (event.currentTarget);
             section.value = ta.value;
             autoResizeTextarea(ta);
@@ -676,7 +687,7 @@ export function createDocumentSheetView({
         {
           className: "paper-section",
           dataset: { sectionId: section.id },
-          onDragStart: (event) => {
+          onDragStart: (/** @type {DragEvent} */ event) => {
             if (!card.draggable) {
               event.preventDefault();
               return;
@@ -688,7 +699,7 @@ export function createDocumentSheetView({
               event.dataTransfer.setData("text/plain", section.id);
             }
           },
-          onDragOver: (event) => {
+          onDragOver: (/** @type {DragEvent} */ event) => {
             if (draggedIndex === null || draggedIndex === index) return;
             event.preventDefault();
             card.classList.add("is-drop-target");
@@ -696,7 +707,7 @@ export function createDocumentSheetView({
           onDragLeave: () => {
             card.classList.remove("is-drop-target");
           },
-          onDrop: (event) => {
+          onDrop: (/** @type {DragEvent} */ event) => {
             card.classList.remove("is-drop-target");
             if (draggedIndex === null || draggedIndex === index) return;
             event.preventDefault();
@@ -782,7 +793,7 @@ export function createDocumentSheetView({
     renderSections,
     syncCleanPreviewMode,
     destroy: destroySnippetPickers,
-    setBlocked: (blocked) => {
+    setBlocked: (/** @type {boolean} */ blocked) => {
       paperStage.classList.toggle("is-blocked", Boolean(blocked));
     },
     focusFirstSectionBody,

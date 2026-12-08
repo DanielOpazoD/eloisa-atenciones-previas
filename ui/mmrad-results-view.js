@@ -12,6 +12,71 @@ import {
   getMmradCtReportItems,
 } from "../lib/clinical/mmrad.js";
 
+/**
+ * @typedef {"ALL" | "CT" | "CR" | "US" | "OTHER"} MmradModalityTab
+ * @typedef {{
+ *   title?: string,
+ *   technique?: string,
+ *   findings?: string,
+ *   impression?: string,
+ *   rawText?: string,
+ *   [key: string]: unknown,
+ * }} MmradParsedReport
+ * @typedef {{
+ *   key: string,
+ *   label?: string,
+ *   informe_html_url?: string,
+ *   pdf_url?: string,
+ *   preloadedReport?: MmradParsedReport | null,
+ * }} MmradReportItem
+ * @typedef {{
+ *   mod?: string,
+ *   nombre_examen?: string,
+ *   fecha_examen?: string,
+ *   estado?: string,
+ *   dicom_url?: string,
+ *   registered_patient_id?: string,
+ *   registered_patient_name?: string,
+ *   [key: string]: unknown,
+ * }} MmradExam
+ * @typedef {{
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   currentPatientName: string,
+ *   currentRut: string,
+ *   loading: boolean,
+ *   altDvLoading: boolean,
+ *   altDvSearched: boolean,
+ *   altDvPartial: boolean,
+ *   needsPermission: boolean,
+ *   needsLogin: boolean,
+ *   errorMsg: string,
+ *   filterText: string,
+ *   activeModalityTab: MmradModalityTab,
+ *   exams: MmradExam[],
+ *   expandedReportKeys: Set<string>,
+ *   loadingReportKeys: Set<string>,
+ *   loadingPdfKeys: Set<string>,
+ *   reportErrors: Map<string, string>,
+ *   reportCache: { get: (key: string) => unknown },
+ *   canSendToAnamnesis: boolean,
+ * }} MmradViewState
+ * @typedef {{
+ *   onClose: () => void,
+ *   onRefresh: () => void,
+ *   onRetry: () => void,
+ *   onSearchAltDv: () => void,
+ *   onGrantPermission: () => void,
+ *   onOpenExternalUrl: (url: string) => void,
+ *   onToggleReport: (exam: MmradExam, rep: MmradReportItem) => void,
+ *   onOpenPdf: (exam: MmradExam, rep: MmradReportItem) => void,
+ *   onCopy: (text: string, msg: string) => void,
+ *   onSendToAnamnesis: (text: string) => void,
+ *   onTabChange: (tabId: MmradModalityTab) => void,
+ *   onFilterChange: (val: string) => void,
+ * }} MmradViewActions
+ */
+
+/** @param {string | null | undefined} mod */
 function modalityTone(mod) {
   const m = String(mod || "").trim().toUpperCase();
   if (m === "CT" || m === "TC" || m === "TAC") return "badge-teal";
@@ -24,7 +89,7 @@ function modalityTone(mod) {
  * Classifies an MMRAD study into its canonical tab (`CT`, `CR`, `US`, or `OTHER`).
  * Digital/conventional radiography (`CR`, `DX`, `RX`, `RG`) groups under `CR`,
  * and ultrasound (`US`, `ECO`) groups under `US`.
- * @param {any} exam
+ * @param {MmradExam | null | undefined} exam
  * @returns {"CT" | "CR" | "US" | "OTHER"}
  */
 export function getMmradModalityGroup(exam) {
@@ -45,7 +110,7 @@ export function getMmradModalityGroup(exam) {
 /**
  * Plain X-rays (`CR`/`DX`) and ultrasounds (`US`) are never reported in MMRAD at HHR,
  * so "Por Informar" / "Pendiente" status badges are suppressed on those modalities.
- * @param {any} exam
+ * @param {MmradExam | null | undefined} exam
  * @returns {boolean}
  */
 export function shouldShowMmradEstado(exam) {
@@ -64,6 +129,7 @@ export function shouldShowMmradEstado(exam) {
   return true;
 }
 
+/** @param {MmradExam | null | undefined} exam */
 function estadoBadgeTone(exam) {
   const norm = String(exam?.estado || "")
     .normalize("NFD")
@@ -74,6 +140,7 @@ function estadoBadgeTone(exam) {
   return "badge-slate";
 }
 
+/** @param {MmradViewState} view @param {MmradViewActions} actions */
 export function buildMmradHeader(view, actions) {
   const subParts = [
     view.currentPatientName ? view.clinical.formatShortPatientName(view.currentPatientName) : "",
@@ -122,6 +189,7 @@ export function buildMmradHeader(view, actions) {
   ]);
 }
 
+/** @param {MmradExam} exam @param {MmradReportItem} reportItem @param {MmradViewState} view @param {MmradViewActions} actions */
 function buildReportCard(exam, reportItem, view, actions) {
   const k = reportItem.key;
   if (!view.expandedReportKeys.has(k)) return null;
@@ -140,7 +208,9 @@ function buildReportCard(exam, reportItem, view, actions) {
     return el("div", { className: "mmrad-report-box inline-error", text: err });
   }
 
-  const report = reportItem.preloadedReport || view.reportCache.get(k);
+  const report = /** @type {MmradParsedReport | null | undefined} */ (
+    reportItem.preloadedReport || view.reportCache.get(k)
+  );
   if (!report) {
     return el("div", {
       className: "mmrad-report-box mmrad-empty-note",
@@ -215,11 +285,13 @@ function buildReportCard(exam, reportItem, view, actions) {
   ]);
 }
 
+/** @param {MmradExam} exam @param {MmradViewState} view @param {MmradViewActions} actions */
 function buildExamCard(exam, view, actions) {
   const isUniversitas = Boolean(exam.dicom_url && exam.dicom_url.includes("abrirestudio"));
   const ctReports = getMmradCtReportItems(exam);
   const hasMultipleReports = ctReports.length > 1;
   const singleReport = ctReports.length === 1 ? ctReports[0] : null;
+  const dicomUrl = exam.dicom_url || "";
 
   const topActions = [
     singleReport?.informe_html_url &&
@@ -239,7 +311,7 @@ function buildExamCard(exam, view, actions) {
         iconText: ["download", view.loadingPdfKeys.has(singleReport.key) ? "Abriendo…" : "PDF", 11],
         onClick: () => actions.onOpenPdf(exam, singleReport),
       }),
-    exam.dicom_url &&
+    dicomUrl &&
       el(
         "button",
         {
@@ -250,7 +322,7 @@ function buildExamCard(exam, view, actions) {
             ? "Abrir estudio en Visualizador Universitas (pestaña nueva)"
             : "Abrir visor de imágenes MMRAD (pestaña nueva)",
           iconText: ["xray", isUniversitas ? "Universitas" : "Imágenes", 11],
-          onClick: () => actions.onOpenExternalUrl(exam.dicom_url),
+          onClick: () => actions.onOpenExternalUrl(dicomUrl),
         },
         [svgIcon("external", 10)]
       ),
@@ -260,7 +332,7 @@ function buildExamCard(exam, view, actions) {
     ? el(
         "div",
         { className: "mmrad-multi-reports", dataset: { mmradMultiReports: "1" } },
-        ctReports.map((rep) => {
+        ctReports.map((/** @type {MmradReportItem} */ rep) => {
           const expanded = view.expandedReportKeys.has(rep.key);
           const pdfBusy = view.loadingPdfKeys.has(rep.key);
           return el("div", { className: "mmrad-subreport-group" }, [
@@ -325,6 +397,7 @@ function buildExamCard(exam, view, actions) {
   ]);
 }
 
+/** @param {MmradViewState} view @param {MmradViewActions} actions */
 export function buildMmradBody(view, actions) {
   if (view.needsPermission) {
     return el("div", { className: "mmrad-gate-card", dataset: { mmradState: "permission" } }, [
@@ -488,7 +561,8 @@ export function buildMmradBody(view, actions) {
         placeholder: "Buscar por nombre o fecha (ej: tórax, abdomen, 2026)…",
         dataset: { mmradInput: "filter" },
         value: view.filterText,
-        onInput: (e) => actions.onFilterChange(e.target.value),
+        onInput: (/** @type {Event} */ e) =>
+          actions.onFilterChange(/** @type {HTMLInputElement} */ (e.target).value),
       })
     );
     searchInput.value = view.filterText;

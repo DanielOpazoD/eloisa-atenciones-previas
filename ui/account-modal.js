@@ -16,6 +16,7 @@ const SETUP_GUIDE = "docs/FIREBASE_SETUP.md";
 function formatClock(ts) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return "";
+  /** @param {number} n */
   const pad = (n) => String(n).padStart(2, "0");
   return `${pad(d.getDate())}-${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
@@ -83,17 +84,23 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
 
   /** @param {string} name @returns {string} */
   const fieldValue = (name) => {
-    const input = /** @type {any} */ (modalEl?.querySelector(`[data-account-field="${name}"]`));
+    const input = /** @type {HTMLInputElement | HTMLTextAreaElement | null} */ (
+      modalEl?.querySelector(`[data-account-field="${name}"]`)
+    );
     return input ? String(input.value || "") : "";
   };
+  /** @param {string} name @returns {boolean} */
   const fieldChecked = (name) => {
-    const input = /** @type {any} */ (modalEl?.querySelector(`[data-account-field="${name}"]`));
+    const input = /** @type {HTMLInputElement | null} */ (
+      modalEl?.querySelector(`[data-account-field="${name}"]`)
+    );
     return Boolean(input && input.checked);
   };
 
   /**
    * Runs one account action with the buttons disabled and its error shown inline.
-   * @param {() => Promise<any>} action @param {string} [note]
+   * @param {() => Promise<{ ok?: boolean, error?: string } | null | undefined>} action
+   * @param {string} [note]
    */
   async function run(action, note = "") {
     if (busy) return;
@@ -101,7 +108,7 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
     busyNote = note;
     message = "";
     render();
-    /** @type {any} */
+    /** @type {{ ok?: boolean, error?: string } | null | undefined} */
     let res = null;
     try {
       res = await action();
@@ -151,6 +158,7 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
     }, "Completa el acceso en la pestaña de Google que se abrió. Si la cierras, se cancela.");
   }
 
+  /** @param {boolean} isNewVault */
   function unlock(isNewVault) {
     const passphrase = fieldValue("passphrase");
     const confirm = fieldValue("passphraseConfirm");
@@ -162,13 +170,14 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
     });
   }
 
-  /** @param {string} label @param {Record<string, any>} attrs */
+  /** @param {string} label @param {Record<string, unknown>} attrs */
   const field = (label, attrs) =>
     el("label", { className: "account-field" }, [
       el("span", { className: "account-field-label", text: label }),
       el("input", { className: "account-input", spellcheck: "false", disabled: busy, ...attrs }),
     ]);
 
+  /** @param {string} text @param {() => unknown} onClick @param {string} name */
   const primary = (text, onClick, name) =>
     el("button", {
       className: "primary-btn account-primary",
@@ -179,10 +188,12 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
       onClick,
     });
 
+  /** @param {string} text @param {() => unknown} onClick @param {string} name */
   const linkBtn = (text, onClick, name) =>
     el("button", { className: "account-link-btn", type: "button", text, disabled: busy, dataset: { accountAction: name }, onClick });
 
-  const onEnter = (handler) => (event) => {
+  /** @param {() => unknown} handler */
+  const onEnter = (handler) => (/** @type {KeyboardEvent} */ event) => {
     if (event.key === "Enter") handler();
   };
 
@@ -302,8 +313,8 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
         checked: Boolean(status.syncDrafts),
         disabled: busy,
         dataset: { accountField: "syncDrafts" },
-        onChange: (event) => {
-          const checked = Boolean(event?.target?.checked);
+        onChange: (/** @type {Event} */ event) => {
+          const checked = Boolean(/** @type {HTMLInputElement | null} */ (event?.target)?.checked);
           if (typeof account.setSyncDrafts === "function") {
             account.setSyncDrafts(checked).catch(() => {});
           }
@@ -389,7 +400,10 @@ export function createAccountModal({ modalEl, account, itemLabels, requestHostPe
     modalEl.replaceChildren(bar, body);
   }
 
-  /** Status updates must not wipe what is being typed: forms re-render only on a phase change. */
+  /**
+   * Status updates must not wipe what is being typed: forms re-render only on a phase change.
+   * @param {import("./account.js").AccountStatus} status
+   */
   function onStatus(status) {
     if (!openFlag || busy) return;
     const phaseKey = `${status.phase}|${status.vaultExists}|${editingConfig}`;

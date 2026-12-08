@@ -4,6 +4,7 @@
  * and all browser extension APIs flow through `ui/bridge.js`.
  */
 import * as C from "./lib/clinical/index.js";
+/** @import { Attention, EmittedDocument } from "./lib/clinical/types.js" */
 import { debounce, copyTextToClipboard } from "./ui/dom.js";
 import { hydrateIconSlots, setIconSlot } from "./ui/icons.js";
 import {
@@ -227,6 +228,7 @@ const headerBar = createHeaderBar({
   getPatientExtras: (ctx) => patientExtras.getCached(ctx),
 });
 
+/** @param {string} msg */
 function showToast(msg) {
   dom.toast.textContent = msg;
   dom.toast.classList.remove("hidden");
@@ -234,6 +236,7 @@ function showToast(msg) {
   toastTimer = setTimeout(() => dom.toast.classList.add("hidden"), 2000);
 }
 
+/** @param {string} text @param {string} successMsg */
 async function copyWithToast(text, successMsg) {
   await copyTextToClipboard(text);
   showToast(successMsg);
@@ -330,7 +333,7 @@ const modalRegistry = createModalRegistry({
 });
 const preconsult = modalRegistry.preconsult;
 
-/** Draft mark of a list row: only agenda rows that can hold a draft get one. */
+/** Draft mark of a list row: only agenda rows that can hold a draft get one. @param {Attention} att */
 function getRowDraftState(att) {
   if (!preconsult.drafts.isLoaded()) return null;
   const draftState = preconsult.drafts.stateFor(att);
@@ -389,7 +392,7 @@ const printController = createPrintController({
 
 const exportActions = createExportActions({ pdfViewer, pdfBundler, printController, clinical: C });
 
-/** Print menu routing: "record-pdf" opens the full-record export dialog. */
+/** Print menu routing: "record-pdf" opens the full-record export dialog. @param {Attention} att @param {string} mode */
 function handlePrintOption(att, mode) {
   if (mode === "record-pdf") return handleClinicalAction(att, "record-export");
   return printController.handlePrintOption(att, mode);
@@ -701,11 +704,13 @@ function showWorkspace() {
   sessionController.showWorkspace();
 }
 
+/** @param {string} [message] */
 function handleSessionLost(message) {
   clearNetworkTelemetry();
   sessionController.handleSessionLost(message);
 }
 
+/** @param {Attention} att @param {EmittedDocument[]} docs */
 function handleListDocIconClick(att, docs) {
   if (!att || !docs || !docs.length) return;
   store.pinAttention(att.id);
@@ -713,6 +718,7 @@ function handleListDocIconClick(att, docs) {
   pdfViewer.openDocs(docs, 0);
 }
 
+/** @param {Attention} att @param {EmittedDocument[]} [docs] */
 function handleOpenRxText(att, docs = []) {
   if (!att) return;
   store.pinAttention(att.id);
@@ -720,6 +726,7 @@ function handleOpenRxText(att, docs = []) {
   rxTextModal.open(store.findAttentionById(att.id) || att, docs);
 }
 
+/** @param {Attention} att */
 async function openPatientFullHistory(att) {
   if (!att) return;
   hydrator.cancel();
@@ -729,12 +736,14 @@ async function openPatientFullHistory(att) {
   await dataLoader.loadPatientHistory();
 }
 
+/** @param {Attention} att */
 function handleSelectAttention(att) {
   if (!att) return;
   store.pinAttention(att.id);
   dataLoader.ensureAttentionDetail(att);
 }
 
+/** @param {Attention} att */
 function handleExpandAttention(att) {
   if (!att) return;
   store.expandAttention(att.id);

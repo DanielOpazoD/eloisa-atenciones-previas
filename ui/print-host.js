@@ -68,6 +68,7 @@ export async function initPrintHost({
   doc.title = `${displayTitle} — Imprimir`;
   if (titleEl) titleEl.textContent = displayTitle;
 
+  /** @param {string} msg @param {boolean} [isError] */
   const setStatus = (msg, isError = false) => {
     if (!statusEl) return;
     statusEl.textContent = msg;
