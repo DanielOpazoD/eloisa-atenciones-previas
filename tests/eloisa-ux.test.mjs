@@ -642,3 +642,84 @@ test("hot-reload resilience: purgeStaleInPageNodes sweeps orphan DOM nodes and W
     restore();
   }
 });
+
+test("registerDomSync ignores extension-owned mutations, defers hidden tabs, discards self-writes via takeRecords, and caches open drawers per flush", async () => {
+  const { fakeDoc: doc, fakeWin: win, restore } = installFakeDom();
+  try {
+    let triggerMutation = null;
+    let takeRecordsCalls = 0;
+    win.MutationObserver = class MockObserver {
+      constructor(cb) {
+        triggerMutation = cb;
+      }
+      observe() {}
+      disconnect() {}
+      takeRecords() {
+        takeRecordsCalls += 1;
+        return [];
+      }
+    };
+
+    const drawer = makeEl(doc, "div", { className: "attention-forms" });
+    doc.body.appendChild(drawer);
+    let qsaCount = 0;
+    const origQsa = doc.querySelectorAll.bind(doc);
+    doc.querySelectorAll = (sel) => {
+      if (sel === ".attention-forms") qsaCount += 1;
+      return origQsa(sel);
+    };
+
+    let runsA = 0;
+    let runsB = 0;
+    const u1 = DomHelper.registerDomSync(
+      doc,
+      win,
+      () => {
+        runsA += 1;
+        DomHelper.findOpenAttentionDrawers(doc);
+      },
+      { debounceMs: 5 }
+    );
+    const u2 = DomHelper.registerDomSync(
+      doc,
+      win,
+      () => {
+        runsB += 1;
+        DomHelper.findOpenAttentionDrawers(doc);
+      },
+      { debounceMs: 5 }
+    );
+
+    // 1. Extension-owned UI mutation must NOT trigger callbacks
+    const ownNode = makeEl(doc, "div", { dataset: { eapAgendaBar: "1" } });
+    doc.body.appendChild(ownNode);
+    triggerMutation([{ target: doc.body, addedNodes: [ownNode], removedNodes: [] }]);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(runsA, 0);
+    assert.equal(runsB, 0);
+
+    // 2. Hidden Eloísa tab defers scans until visibilityState becomes visible
+    doc.visibilityState = "hidden";
+    const nativeNode = makeEl(doc, "div", { className: "eloisa-row" });
+    triggerMutation([{ target: doc.body, addedNodes: [nativeNode], removedNodes: [] }]);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(runsA, 0, "hidden tab should not scan DOM");
+
+    // 3. Returning to visible flushes once, shares open-drawer scan (qsaCount === 1), and discards self-records
+    doc.visibilityState = "visible";
+    doc.dispatch("visibilitychange");
+    assert.equal(runsA, 1);
+    assert.equal(runsB, 1);
+    assert.equal(qsaCount, 1, "both subscribers should share a single .attention-forms scan per flush");
+    assert.equal(takeRecordsCalls, 1, "takeRecords discards synchronous writes from callbacks");
+
+    // 4. Outside a flush, cache is invalidated immediately (never stale)
+    DomHelper.findOpenAttentionDrawers(doc);
+    assert.equal(qsaCount, 2);
+
+    u1();
+    u2();
+  } finally {
+    restore();
+  }
+});
