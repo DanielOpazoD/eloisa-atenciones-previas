@@ -228,6 +228,20 @@
   cursor: default;
 }
 
+.exalab-actions .pdf-btn.is-bridge-active {
+  background: var(--teal-50);
+  border-color: var(--surface-banner-border);
+  color: var(--teal-700);
+}
+
+.exalab-config-host {
+  display: block;
+}
+
+.exalab-config-host.hidden {
+  display: none;
+}
+
 .exalab-status {
   margin: 0;
   color: var(--slate-700);

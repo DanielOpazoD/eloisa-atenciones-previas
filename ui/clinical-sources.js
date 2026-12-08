@@ -63,9 +63,10 @@ export function describeAbnormalFindings(detail) {
  *   searchMmradExams: (payload: any) => Promise<any>,
  *   fetchMmradReport: (payload: any) => Promise<any>,
  *   fetchMmradPdf: (payload: any) => Promise<any>,
- *   hasExalabPermission?: () => Promise<boolean>,
+ *   hasExalabPermission?: (originPattern?: string) => Promise<boolean>,
  *   exalabClient?: {
  *     exalabRut: (value: any) => string,
+ *     getRequiredOriginPattern?: () => Promise<string>,
  *     searchExalab: (opts: any) => Promise<any[]>,
  *     fetchExalabReport: (opts: any) => Promise<{ bytes: Uint8Array, text: string }>,
  *     exalabErrorMessage: (error: any) => string,
@@ -327,12 +328,23 @@ export function createClinicalSources({
   const isoDay = (date) =>
     `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
+  async function checkExalabPermissionForCurrentMode() {
+    const originPattern =
+      typeof exalabClient?.getRequiredOriginPattern === "function"
+        ? await exalabClient.getRequiredOriginPattern().catch(() => "")
+        : "";
+    return await (originPattern
+      ? hasExalabPermission(originPattern)
+      : hasExalabPermission()
+    ).catch(() => false);
+  }
+
   /** Never opens the portal nor asks for ClaveÚnica: without a live session it is just unavailable. */
   async function resolveExalabAccess(att) {
     if (!exalabClient) return unavailable("Exalab no disponible");
     const rut = exalabClient.exalabRut(att?.rutRaw || att?.rutFormatted);
     if (!rut) return unavailable("Paciente sin RUT válido para Exalab");
-    const granted = await hasExalabPermission().catch(() => false);
+    const granted = await checkExalabPermissionForCurrentMode();
     if (!granted) return unavailable("Exalab sin permiso de acceso en este navegador");
     return { ok: true, rut, client: exalabClient };
   }
@@ -343,7 +355,7 @@ export function createClinicalSources({
    */
   async function checkExalabAccess() {
     if (!exalabClient) return unavailable("Exalab no disponible");
-    const granted = await hasExalabPermission().catch(() => false);
+    const granted = await checkExalabPermissionForCurrentMode();
     if (!granted) return unavailable("Exalab sin permiso de acceso en este navegador");
     try {
       if (exalabClient.checkExalabSession) await exalabClient.checkExalabSession();

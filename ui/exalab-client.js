@@ -1,4 +1,5 @@
 import { isValidChileanRut, normalizeRut } from "../lib/clinical/formatters.js";
+import { base64ToUint8Array } from "./binary.js";
 
 const BASE = new URL("https://exalab.saludoriente.cl/web_ssmo/");
 export const EXALAB_HOME_URL = new URL("index.php", BASE).href;
@@ -16,7 +17,18 @@ const EXALAB_SOURCE_PATHS = new Set([
   "syslab.calvomackenna.cl/detalleexameneshlcm.php",
 ]);
 
-class ExalabError extends Error {}
+class ExalabError extends Error {
+  /** @param {string} message @param {string} [code] */
+  constructor(message, code = "") {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** @param {unknown} error */
+export function exalabErrorCode(error) {
+  return error instanceof ExalabError ? error.code : "";
+}
 
 const sessionRequired = () => new ExalabError("Abre Exalab e ingresa con ClaveÚnica en este perfil de Chrome. Luego vuelve a consultar.");
 const sourceChanged = () => new ExalabError("No se pudo verificar la respuesta de Exalab. Revisa el portal original.");
@@ -321,4 +333,197 @@ export async function fetchExalabReport({ exam, rut, signal }) {
 /** @param {{ exam: ExalabExam, rut: string, signal: AbortSignal }} opts */
 export async function fetchExalabPdf({ exam, rut, signal }) {
   return (await fetchExalabReport({ exam, rut, signal })).bytes;
+}
+
+/**
+ * Validates and normalizes folios returned by the Mac Mini bridge using the exact
+ * same patient-RUT, date/time, and source-allowlist invariants as direct mode.
+ * @param {readonly unknown[]} rawItems
+ * @param {string} rut
+ * @returns {ExalabExam[]}
+ */
+export function validateBridgeExalabList(rawItems, rut) {
+  if (!Array.isArray(rawItems)) throw sourceChanged();
+  /** @type {Map<string, ExalabExam>} */
+  const folios = new Map();
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw sourceChanged();
+    const rec = /** @type {Record<string, unknown>} */ (raw);
+    const id = String(rec.id || "").trim();
+    const date = String(rec.date || "").trim();
+    const time = String(rec.time || "").trim();
+    const laboratory = String(rec.laboratory || "").trim();
+    const exams = String(rec.exams || "").trim();
+    const sourceRaw = String(rec.source || "").trim();
+    if (!/^\d+$/.test(id)) throw sourceChanged();
+    if (exalabRut(rec.rut) !== rut) throw patientMismatch();
+    if (!validExalabDate(date) || !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time)) {
+      throw sourceChanged();
+    }
+    const source = sourceParameter(sourceRaw, id);
+    folios.set(`${source}:${id}`, { id, rut, date, time, laboratory, exams, source });
+  }
+  return [...folios.values()];
+}
+
+/**
+ * Maps a bridge transport failure object into a safe `ExalabError` carrying its code.
+ * @param {Record<string, unknown> | null | undefined} res
+ * @param {string} fallback
+ */
+function bridgeFailureToError(res, fallback) {
+  const code = typeof res?.code === "string" ? res.code : "EXALAB_ERROR";
+  const msg = typeof res?.error === "string" && res.error.trim() ? res.error.trim() : fallback;
+  return new ExalabError(msg, code);
+}
+
+/**
+ * Creates a dual-mode Exalab client shared across the Exalab modal, AI Preconsult,
+ * and Full Record Export:
+ *  - `"direct"`: uses the clinician's live Chrome ClaveÚnica session (default).
+ *  - `"bridge"`: routes through the personal Mac Mini Express bridge via `background.js`
+ *    while preserving strict client-side RUT validation on both folio lists and PDF text.
+ *
+ * @param {{
+ *   configStore: {
+ *     ensureLoaded: () => Promise<{ mode: "direct" | "bridge", baseUrl: string, tokenValue: string, originPattern: string }>,
+ *     getMode: () => "direct" | "bridge",
+ *     getActiveOriginPattern: () => string,
+ *     validateCurrent: () => { ok: true, mode: "direct" | "bridge", baseUrl: string, token: string } | { ok: false, error: string },
+ *   },
+ *   checkBridgeHealth: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
+ *   searchBridgeExams: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
+ *   fetchBridgePdf: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
+ * }} deps
+ */
+export function createExalabClient({
+  configStore,
+  checkBridgeHealth,
+  searchBridgeExams,
+  fetchBridgePdf,
+}) {
+  async function resolveBridgeCreds() {
+    await configStore.ensureLoaded();
+    const valid = configStore.validateCurrent();
+    if (!valid.ok) {
+      throw new ExalabError(valid.error, "EXALAB_INVALID_CONFIG");
+    }
+    return valid;
+  }
+
+  /** @returns {Promise<"direct" | "bridge">} */
+  async function getActiveMode() {
+    const snap = await configStore.ensureLoaded();
+    return snap.mode;
+  }
+
+  /** @returns {Promise<string>} */
+  async function getRequiredOriginPattern() {
+    const snap = await configStore.ensureLoaded();
+    return snap.originPattern || EXALAB_ORIGIN_PATTERN;
+  }
+
+  async function checkSession() {
+    const snap = await configStore.ensureLoaded();
+    if (snap.mode !== "bridge") {
+      return await checkExalabSession();
+    }
+    const creds = await resolveBridgeCreds();
+    const res = await checkBridgeHealth({
+      baseUrl: creds.baseUrl,
+      token: creds.token,
+    });
+    if (!res || res.ok !== true) {
+      throw bridgeFailureToError(res, "No se pudo verificar la sesión de Exalab en el puente Mac mini.");
+    }
+  }
+
+  /** @param {{ rut: string, from: string, to: string, signal: AbortSignal }} opts */
+  async function search({ rut, from, to, signal }) {
+    const snap = await configStore.ensureLoaded();
+    if (snap.mode !== "bridge") {
+      return await searchExalab({ rut, from, to, signal });
+    }
+    const patient = exalabRut(rut);
+    if (!patient) throw patientMismatch();
+    if (!validExalabDate(from) || !validExalabDate(to) || from > to) {
+      throw new ExalabError("Selecciona un período válido.");
+    }
+    const creds = await resolveBridgeCreds();
+    signal.throwIfAborted();
+    const res = await searchBridgeExams({
+      baseUrl: creds.baseUrl,
+      token: creds.token,
+      rut: patient,
+    });
+    signal.throwIfAborted();
+    if (!res || res.ok !== true) {
+      throw bridgeFailureToError(res, "No se pudieron consultar los folios en el puente Exalab.");
+    }
+    return validateBridgeExalabList(/** @type {readonly unknown[]} */ (res.data), patient)
+      .filter((exam) => exam.date >= from && exam.date <= to)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time) || Number(b.id) - Number(a.id));
+  }
+
+  /**
+   * @param {{ exam: ExalabExam, rut: string, signal: AbortSignal }} opts
+   * @returns {Promise<{ bytes: Uint8Array, text: string }>}
+   */
+  async function fetchReport({ exam, rut, signal }) {
+    const snap = await configStore.ensureLoaded();
+    if (snap.mode !== "bridge") {
+      return await fetchExalabReport({ exam, rut, signal });
+    }
+    const patient = exalabRut(rut);
+    if (!patient || exam?.rut !== patient) throw patientMismatch();
+    if (!/^\d+$/.test(exam.id)) throw sourceChanged();
+    const source = sourceParameter(exam.source, exam.id);
+    const creds = await resolveBridgeCreds();
+    signal.throwIfAborted();
+    const res = await fetchBridgePdf({
+      baseUrl: creds.baseUrl,
+      token: creds.token,
+      source,
+      id: exam.id,
+      rut: patient,
+      fileName: `Exalab_${exam.date}_${exam.id}.pdf`,
+    });
+    signal.throwIfAborted();
+    if (!res || res.ok !== true || typeof res.base64 !== "string" || !res.base64) {
+      throw bridgeFailureToError(res, "No se pudo descargar el PDF desde el puente Exalab.");
+    }
+    /** @type {Uint8Array} */
+    let bytes;
+    try {
+      bytes = base64ToUint8Array(res.base64);
+    } catch {
+      throw new ExalabError("El puente Exalab devolvió un PDF corrupto.", "EXALAB_ERROR");
+    }
+    try {
+      const text = await verifyPdf(bytes, patient, signal);
+      return { bytes, text };
+    } catch (error) {
+      if (error instanceof ExalabError || signal.aborted) throw error;
+      throw new ExalabError("No se pudo comprobar la identidad en este PDF. Revisa el informe en el portal Exalab.");
+    }
+  }
+
+  /** @param {{ exam: ExalabExam, rut: string, signal: AbortSignal }} opts */
+  async function fetchPdf({ exam, rut, signal }) {
+    return (await fetchReport({ exam, rut, signal })).bytes;
+  }
+
+  return {
+    exalabRut,
+    validExalabDate,
+    exalabErrorMessage,
+    exalabErrorCode,
+    getMode: () => configStore.getMode(),
+    getActiveMode,
+    getRequiredOriginPattern,
+    checkExalabSession: checkSession,
+    searchExalab: search,
+    fetchExalabReport: fetchReport,
+    fetchExalabPdf: fetchPdf,
+  };
 }
