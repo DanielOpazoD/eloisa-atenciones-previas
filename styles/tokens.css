@@ -112,7 +112,8 @@
   --fs-lg: 14px;
 }
 
-/* Clinical Dark Theme (manual `data-theme="dark"` or system `data-theme="auto"`) */
+/* Clinical Dark Theme — single canonical source of truth (manual dark or resolved auto-dark) */
+:root[data-resolved-theme="dark"],
 :root[data-theme="dark"] {
   color-scheme: dark;
   --teal-900: #0d9488;
@@ -216,136 +217,14 @@
   --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.48);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="auto"] {
-    color-scheme: dark;
-    --teal-900: #0d9488;
-    --teal-800: #99f6e4;
-    --teal-700: #5eead4;
-    --teal-600: #14b8a6;
-    --teal-500: #2dd4bf;
-    --teal-200: #1e4b4d;
-    --teal-100: #163b3c;
-    --teal-50: #10292b;
-    --slate-900: #f8fafc;
-    --slate-800: #e8eef6;
-    --slate-700: #d5dfec;
-    --slate-600: #b2c1d6;
-    --slate-500: #8fa1ba;
-    --slate-400: #6c7f99;
-    --slate-300: #36455e;
-    --slate-200: #253247;
-    --slate-100: #1b2537;
-    --slate-50: #0d1320;
-    --white: #141c2c;
-    --red-700: #fca5a5;
-    --red-100: #3b1822;
-    --amber-800: #fcd34d;
-    --amber-100: #352711;
-    --blue-700: #93c5fd;
-    --blue-100: #162947;
-    --surface-hover: #192639;
-    --surface-active: #143537;
-    --surface-scheduled-border: #3b82f6;
-    --surface-banner-bg: #11282c;
-    --surface-banner-border: #1e4b4d;
-    --surface-card-soft: #172133;
-    --surface-warning-bg: #2c2210;
-    --surface-warning-border: #664d16;
-    --tone-ok-bg: #0d2d22;
-    --tone-ok-border: #1b5e43;
-    --tone-ok-fg: #6ee7b7;
-    --tone-ok-solid: #34d399;
-    --tone-ok-hover-bg: #133d2e;
-    --tone-ok-hover-border: #34d399;
-    --tone-err-bg: #381720;
-    --tone-err-border: #7f1d1d;
-    --tone-err-fg: #fca5a5;
-    --tone-err-accent: #f87171;
-    --tone-amber-bg: #352711;
-    --tone-amber-border: #784f12;
-    --tone-amber-soft-border: #6b4712;
-    --tone-amber-hover-border: #d97706;
-    --tone-amber-fg: #fcd34d;
-    --tone-blue-bg: #142642;
-    --tone-blue-border: #284a7d;
-    --tone-blue-fg: #93c5fd;
-    --tone-blue-hover-bg: #1b345c;
-    --tone-blue-hover-border: #3b82f6;
-    --tone-blue-hover-fg: #bfdbfe;
-    --tone-purple-bg: #261a45;
-    --tone-purple-border: #4c3582;
-    --tone-purple-fg: #c4b5fd;
-    --tone-purple-hover-border: #7c5cc4;
-    --tone-purple-hover-fg: #ddd6fe;
-    --tone-rose-bg: #3d1724;
-    --tone-rose-border: #7d2842;
-    --tone-rose-fg: #fda4af;
-    --tone-rose-hover-border: #be3f62;
-    --tone-rose-hover-fg: #fecdd3;
-    --tone-info-bg: #102a2e;
-    --tone-info-border: #1e4b4d;
-    --tone-info-fg: #5eead4;
-    --tone-rose-soft-bg: #2f1420;
-    --tone-purple-soft-bg: #1e1638;
-    --tone-err-soft-bg: #2e151d;
-    --tone-err-hover-border: #991b1b;
-    --tone-amber-solid: #f59e0b;
-    --border-teal-soft: #1e4b4d;
-    --border-teal-mid: #255d5e;
-    --surface-drilldown-bg: #102438;
-    --surface-drilldown-border: #1e4363;
-    --surface-drilldown-fg: #7dd3fc;
-    --surface-drilldown-accent: #38bdf8;
-    --topbar-fg: #f8fafc;
-    --topbar-pill-active-bg: #14b8a6;
-    --topbar-pill-active-fg: #071918;
-    --topbar-pill-active-border: #2dd4bf;
-    --topbar-pill-active-hover-bg: #2dd4bf;
-    --cta-fg: #071918;
-    --mark-bg: #6b4f12;
-    --pdf-backdrop: #1e242c;
-    --surface-topbar-start: #0f262a;
-    --surface-topbar-end: #111b2b;
-    --surface-topbar-border: rgba(148, 163, 184, 0.16);
-    --skeleton-base: #1e293b;
-    --skeleton-highlight: #2a3a54;
-    --accent-dx: #2dd4bf;
-    --accent-anamnesis: #38bdf8;
-    --accent-rx: #a78bfa;
-    --accent-plan: #fbbf24;
-    --accent-exams: #34d399;
-    --accent-leave: #e879f9;
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-    --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.48);
-  }
-}
-
 /* Keep crisp white paper surfaces and high-contrast CTA labels in dark theme */
-:root[data-theme="dark"] .primary-btn,
-:root[data-theme="dark"] .primary-sm-btn,
-:root[data-theme="dark"] .ai-run-btn {
+:root:is([data-resolved-theme="dark"], [data-theme="dark"]) :is(.primary-btn, .primary-sm-btn, .ai-run-btn) {
   color: #071918;
   font-weight: 700;
 }
 
-:root[data-theme="dark"] .pdf-frame,
-:root[data-theme="dark"] .imaging-canvas {
+:root:is([data-resolved-theme="dark"], [data-theme="dark"]) :is(.pdf-frame, .imaging-canvas) {
   background: #ffffff;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="auto"] .primary-btn,
-  :root[data-theme="auto"] .primary-sm-btn,
-  :root[data-theme="auto"] .ai-run-btn {
-    color: #071918;
-    font-weight: 700;
-  }
-
-  :root[data-theme="auto"] .pdf-frame,
-  :root[data-theme="auto"] .imaging-canvas {
-    background: #ffffff;
-  }
 }
 
 /* Comfortable reading density for large box monitors */

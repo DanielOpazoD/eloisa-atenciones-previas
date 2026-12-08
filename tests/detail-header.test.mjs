@@ -241,7 +241,7 @@ test("sections: medical leave gets its own accent and every section lines up", (
   assert.match(ruleBody(detailCss, ".section-card:not(.warning)"), /border-left:\s*2\.5px solid var\(--slate-300\)/);
   assert.match(ruleBody(detailCss, '.section-card[data-section-kind="leave"]'), /var\(--accent-leave\)/);
   const tokens = read("styles/tokens.css");
-  assert.equal(tokens.match(/--accent-leave:/g).length, 3, "light, dark and auto-dark blocks");
+  assert.equal(tokens.match(/--accent-leave:/g).length, 2, "light and canonical dark blocks");
 });
 
 test("header styles: 24 px targets, outlined chips and an always legible 'Copiar'", () => {

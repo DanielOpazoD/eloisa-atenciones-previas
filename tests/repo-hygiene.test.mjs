@@ -286,11 +286,11 @@ test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no no
   }
 });
 
-test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 176", () => {
+test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 170", () => {
   // Replaces per-file magic numbers with two low-maintenance invariants:
   // 1) Any clean or newly created production JS file MUST stay at 0 explicit `any`.
-  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 176).
-  const GLOBAL_EXPLICIT_ANY_CAP = 176;
+  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 170).
+  const GLOBAL_EXPLICIT_ANY_CAP = 170;
   const LEGACY_ANY_FILES = new Set([
     "sidepanel.js",
     "inpage/rayen-dom-reader.js", "inpage/rayen-write-handlers.js", "inpage/recipe-copier-view.js",
@@ -302,7 +302,7 @@ test("global explicit-any ratchet: zero explicit `any` in clean/new files and gl
     "lib/clinical/snippets.js",
     "ui/account-session.js", "ui/account.js", "ui/ai-key-vault.js", "ui/bridge.js",
     "ui/data-loader.js", "ui/detail-docs-bar.js", "ui/detail-header.js", "ui/dom.js",
-    "ui/header-bar.js", "ui/icons.js", "ui/imaging-order-modal.js",
+    "ui/icons.js", "ui/imaging-order-modal.js",
     "ui/preconsult-card.js", "ui/preconsult-drafts.js", "ui/preferences.js",
     "ui/section-print.js", "ui/snippet-picker.js", "ui/syslab-data-controller.js",
     "ui/timeline-view.js", "ui/upcoming-agenda.js",
