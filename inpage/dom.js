@@ -208,12 +208,22 @@
 
   /**
    * Returns all currently open Eloísa `.attention-forms` slide-over drawers (topmost last).
+   * Shares a zero-TTL micro-cache across subscribers during a single `registerDomSync` flush
+   * so 4+ in-page modules do not repeat identical DOM/style scans on the same tick.
    * @param {Document | ParentNode | null | undefined} doc
    */
   function findOpenAttentionDrawers(doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return [];
+    const syncEntry = domSyncRegistries.get(doc);
+    if (syncEntry && syncEntry.dispatching && syncEntry.openDrawersCache !== null) {
+      return syncEntry.openDrawersCache;
+    }
     const list = Array.from(doc.querySelectorAll(".attention-forms"));
-    return list.filter((d) => isVisibleElement(d));
+    const visible = list.filter((d) => isVisibleElement(d));
+    if (syncEntry && syncEntry.dispatching) {
+      syncEntry.openDrawersCache = visible;
+    }
+    return visible;
   }
 
   /**
@@ -448,70 +458,82 @@
   // SHARED SINGLE MUTATION OBSERVER + MV3 ZOMBIE-CONTEXT AUTO-TEARDOWN
   // ===========================================================================
 
-  /** @type {WeakMap<object, { observer: MutationObserver | null, callbacks: Set<() => void>, timer: ReturnType<typeof setTimeout> | null, debounceMs: number }>} */
+  /** @typedef {{ observer: MutationObserver | null, callbacks: Set<() => void>, timer: ReturnType<typeof setTimeout> | null, debounceMs: number, dispatching: boolean, pendingWhileHidden: boolean, openDrawersCache: Element[] | null, onVisibilityChange: (() => void) | null }} DomSyncEntry */
+  /** @type {WeakMap<object, DomSyncEntry>} */
   const domSyncRegistries = new WeakMap();
   /** @type {Set<() => void>} */
   const contextTeardowns = new Set();
 
-  /**
-   * Detects when this isolated-world content script has been orphaned after an
-   * extension reload/uninstall (`chrome.runtime.id` becomes undefined in MV3).
-   * Returns `false` in Node test environments where `chrome` is absent.
-   * @param {ChromeStorageApiLike | null} [chromeApi]
-   */
-  function isExtensionContextInvalidated(chromeApi = null) {
-    const api =
-      chromeApi || (typeof chrome !== "undefined" ? chrome : null);
-    if (!api || !api.runtime) return false;
-    return "id" in api.runtime && !api.runtime.id;
+  /** @param {Node | null | undefined} node */
+  function isInPageOwnedNode(node) {
+    let cur = /** @type {Element | null} */ (node && node.nodeType === 1 ? node : node?.parentNode || null);
+    while (cur && cur.nodeType === 1) {
+      if (String(cur.id || "").startsWith("eap")) return true;
+      if (typeof cur.className === "string" && /\beap-/.test(cur.className)) return true;
+      const ds = /** @type {HTMLElement} */ (cur).dataset;
+      if (ds && Object.keys(ds).some((k) => k.startsWith("eap"))) return true;
+      cur = cur.parentElement || (cur.parentNode && cur.parentNode.nodeType === 1 ? /** @type {Element} */ (cur.parentNode) : null);
+    }
+    return false;
   }
 
-  /**
-   * Registers an idempotent teardown callback (e.g. `() => ctrl.stop()`) to run
-   * automatically if the MV3 extension context is invalidated on reload.
-   * @param {() => void} fn
-   */
+  /** @param {MutationRecord[] | undefined} records */
+  function areRecordsExtensionOwned(records) {
+    if (!Array.isArray(records) || records.length === 0) return false;
+    for (let i = 0; i < records.length; i += 1) {
+      const rec = records[i];
+      if (!rec) return false;
+      if (isInPageOwnedNode(rec.target)) continue;
+      const touched = [
+        ...(rec.addedNodes ? Array.from(rec.addedNodes) : []),
+        ...(rec.removedNodes ? Array.from(rec.removedNodes) : []),
+      ];
+      if (touched.length === 0 || !touched.every((n) => isInPageOwnedNode(n))) return false;
+    }
+    return true;
+  }
+
+  /** @param {Document} doc @param {DomSyncEntry} cur */
+  function disposeDomSyncEntry(doc, cur) {
+    if (cur.timer) { clearTimeout(cur.timer); cur.timer = null; }
+    cur.callbacks.clear();
+    cur.openDrawersCache = null;
+    if (cur.onVisibilityChange && typeof doc.removeEventListener === "function") {
+      doc.removeEventListener("visibilitychange", cur.onVisibilityChange);
+      cur.onVisibilityChange = null;
+    }
+    cur.observer?.disconnect?.();
+    domSyncRegistries.delete(doc);
+  }
+
+  /** @param {ChromeStorageApiLike | null} [chromeApi] */
+  function isExtensionContextInvalidated(chromeApi = null) {
+    const api = chromeApi || (typeof chrome !== "undefined" ? chrome : null);
+    return Boolean(api?.runtime && "id" in api.runtime && !api.runtime.id);
+  }
+
+  /** @param {() => void} fn */
   function registerContextTeardown(fn) {
     if (typeof fn !== "function") return () => {};
     contextTeardowns.add(fn);
     return () => contextTeardowns.delete(fn);
   }
 
-  /**
-   * Tears down all registered in-page controllers and disconnects the shared
-   * MutationObserver for `doc` so orphaned isolated worlds leave zero zombie listeners.
-   * @param {Document | null | undefined} doc
-   */
+  /** @param {Document | null | undefined} doc */
   function teardownInvalidatedContext(doc) {
     const disposers = Array.from(contextTeardowns);
     contextTeardowns.clear();
     for (const dispose of disposers) {
-      try {
-        dispose();
-      } catch {
-        // Isolate teardown errors across modules
-      }
+      try { dispose(); } catch { /* isolate teardown errors */ }
     }
-    if (doc) {
-      const cur = domSyncRegistries.get(doc);
-      if (cur) {
-        if (cur.timer) {
-          clearTimeout(cur.timer);
-          cur.timer = null;
-        }
-        cur.callbacks.clear();
-        if (cur.observer && typeof cur.observer.disconnect === "function") {
-          cur.observer.disconnect();
-        }
-        domSyncRegistries.delete(doc);
-      }
-    }
+    const cur = doc ? domSyncRegistries.get(doc) : null;
+    if (doc && cur) disposeDomSyncEntry(doc, cur);
   }
 
   /**
    * Registers a sync callback against a single shared debounced MutationObserver per document.
-   * Returns an idempotent `unsubscribe()` function; disconnects automatically when empty
-   * or when the MV3 extension context is invalidated.
+   * Ignores self-mutations on extension-owned UI, pauses scans while the Eloísa tab is hidden
+   * (flushing once on return), and shares a zero-TTL per-flush drawer cache across subscribers.
    * @param {Document | null | undefined} doc @param {DomWindowLike | null | undefined} win @param {() => void} callback @param {{ debounceMs?: number, chromeApi?: ChromeStorageApiLike | null }} [opts]
    */
   function registerDomSync(doc, win, callback, { debounceMs = 180, chromeApi = null } = {}) {
@@ -525,32 +547,68 @@
         callbacks: new Set(),
         timer: null,
         debounceMs: delay || 180,
+        dispatching: false,
+        pendingWhileHidden: false,
+        openDrawersCache: null,
+        onVisibilityChange: null,
       };
+      const currentEntry = entry;
+      const flushCallbacks = () => {
+        if (isExtensionContextInvalidated(chromeApi)) {
+          teardownInvalidatedContext(doc);
+          return;
+        }
+        if (doc.visibilityState === "hidden") {
+          currentEntry.pendingWhileHidden = true;
+          return;
+        }
+        currentEntry.pendingWhileHidden = false;
+        currentEntry.dispatching = true;
+        currentEntry.openDrawersCache = null;
+        try {
+          for (const fn of currentEntry.callbacks) {
+            try {
+              fn();
+            } catch {
+              // Isolate individual in-page module errors
+            }
+          }
+        } finally {
+          currentEntry.openDrawersCache = null;
+          if (currentEntry.observer && typeof currentEntry.observer.takeRecords === "function") {
+            currentEntry.observer.takeRecords();
+          }
+          currentEntry.dispatching = false;
+        }
+      };
+
       const ObserverCtor = win?.MutationObserver || globalThis.MutationObserver;
       if (typeof ObserverCtor === "function" && doc.body) {
-        const currentEntry = entry;
-        currentEntry.observer = new ObserverCtor(() => {
+        currentEntry.observer = new ObserverCtor((records) => {
+          if (currentEntry.dispatching || areRecordsExtensionOwned(records)) return;
           if (isExtensionContextInvalidated(chromeApi)) {
             teardownInvalidatedContext(doc);
+            return;
+          }
+          if (doc.visibilityState === "hidden") {
+            currentEntry.pendingWhileHidden = true;
             return;
           }
           if (currentEntry.timer) clearTimeout(currentEntry.timer);
           currentEntry.timer = setTimeout(() => {
             currentEntry.timer = null;
-            if (isExtensionContextInvalidated(chromeApi)) {
-              teardownInvalidatedContext(doc);
-              return;
-            }
-            for (const fn of currentEntry.callbacks) {
-              try {
-                fn();
-              } catch {
-                // Isolate individual in-page module errors
-              }
-            }
+            flushCallbacks();
           }, currentEntry.debounceMs);
         });
         currentEntry.observer.observe(doc.body, { childList: true, subtree: true });
+      }
+      if (typeof doc.addEventListener === "function") {
+        currentEntry.onVisibilityChange = () => {
+          if (doc.visibilityState !== "hidden" && currentEntry.pendingWhileHidden) {
+            flushCallbacks();
+          }
+        };
+        doc.addEventListener("visibilitychange", currentEntry.onVisibilityChange);
       }
       domSyncRegistries.set(doc, entry);
     } else if (delay > 0 && delay < entry.debounceMs) {
@@ -566,16 +624,7 @@
       const cur = domSyncRegistries.get(doc);
       if (!cur) return;
       cur.callbacks.delete(callback);
-      if (cur.callbacks.size === 0) {
-        if (cur.timer) {
-          clearTimeout(cur.timer);
-          cur.timer = null;
-        }
-        if (cur.observer && typeof cur.observer.disconnect === "function") {
-          cur.observer.disconnect();
-        }
-        domSyncRegistries.delete(doc);
-      }
+      if (cur.callbacks.size === 0) disposeDomSyncEntry(doc, cur);
     };
   }
 
