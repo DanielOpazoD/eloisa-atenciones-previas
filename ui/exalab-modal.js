@@ -28,6 +28,7 @@ import {
  *   client?: {
  *     checkExalabSession?: () => Promise<void>,
  *     searchExalab?: (opts: { rut: string, from: string, to: string, signal: AbortSignal }) => Promise<Array<{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }>>,
+ *     searchExalabAll?: (opts: { rut: string, signal: AbortSignal }) => Promise<Array<{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }>>,
  *     fetchExalabPdf?: (opts: { exam: { id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }, rut: string, signal: AbortSignal }) => Promise<Uint8Array>,
  *     exalabErrorCode?: (error: unknown) => string,
  *   } | null,
@@ -63,6 +64,8 @@ export function createExalabModal({
   const configHost = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-config-host]"));
   const bundleButton = /** @type {HTMLButtonElement | null} */ (modalEl.querySelector("button[data-exalab-bundle]"));
   const bundleLabel = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-bundle-label]"));
+  const showAllButton = /** @type {HTMLButtonElement | null} */ (modalEl.querySelector("button[data-exalab-show-all]"));
+  const showAllLabel = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-show-all-label]"));
   const patientLabel = /** @type {HTMLElement} */ (modalEl.querySelector("[data-exalab-patient]"));
   const form = /** @type {HTMLFormElement} */ (modalEl.querySelector("form"));
   const fromInput = /** @type {HTMLInputElement} */ (form.querySelector("input[name=from]"));
@@ -79,6 +82,8 @@ export function createExalabModal({
   let configHealthTone = "info";
   /** @type {any[]} */
   let listedFolios = [];
+  /** @type {Array<{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }>} */
+  let outOfRangeFolios = [];
 
   const patientRut = (att) => exalabRut(att?.rutRaw || att?.rutFormatted);
   const say = (text, isError = false) => {
@@ -324,6 +329,14 @@ export function createExalabModal({
     submit.disabled = busy || !selection?.rut;
     checkButton.disabled = busy;
     if (configToggleButton) configToggleButton.disabled = busy;
+    if (showAllButton) {
+      const hasHidden = listedFolios.length === 0 && outOfRangeFolios.length > 0;
+      showAllButton.classList.toggle("hidden", !hasHidden);
+      showAllButton.disabled = busy;
+      if (showAllLabel && hasHidden) {
+        showAllLabel.textContent = `Ver todos (${outOfRangeFolios.length})`;
+      }
+    }
     if (bundleButton) {
       const joinable = typeof openMergedPdf === "function" && listedFolios.length >= 2;
       bundleButton.classList.toggle("hidden", !joinable);
@@ -349,6 +362,7 @@ export function createExalabModal({
     patientLabel.textContent = "";
     results.replaceChildren();
     listedFolios = [];
+    outOfRangeFolios = [];
     syncControls();
     toInput.removeAttribute("aria-invalid");
     say("");
@@ -448,10 +462,15 @@ export function createExalabModal({
     });
   }
 
-  function showFolios(folios) {
+  /**
+   * @param {Array<{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }>} folios
+   * @param {{ outOfRange?: Array<{ id: string, rut: string, date: string, time: string, laboratory: string, exams: string, source: string }>, prefix?: string }} [opts]
+   */
+  function showFolios(folios, { outOfRange = [], prefix = "" } = {}) {
     listedFolios = Array.isArray(folios) ? folios : [];
+    outOfRangeFolios = listedFolios.length === 0 && Array.isArray(outOfRange) ? outOfRange : [];
     const rows = document.createDocumentFragment();
-    for (const exam of folios) {
+    for (const exam of listedFolios) {
       const date = exam.date.split("-").reverse().join("-");
       rows.append(el("li", { className: "exalab-folio" }, [
         el("div", { className: "exalab-folio-info" }, [
@@ -469,8 +488,37 @@ export function createExalabModal({
       ]));
     }
     results.replaceChildren(rows);
-    say(folios.length === 0 ? "Sin folios de Exalab en el período seleccionado."
-      : folios.length === 1 ? "1 folio encontrado." : `${folios.length} folios encontrados.`);
+    const lead = prefix ? `${prefix} · ` : "";
+    if (listedFolios.length === 0 && outOfRangeFolios.length > 0) {
+      const latest = outOfRangeFolios[0]?.date ? outOfRangeFolios[0].date.split("-").reverse().join("-") : "";
+      const countLabel = outOfRangeFolios.length === 1 ? "hay 1 folio fuera del rango" : `hay ${outOfRangeFolios.length} folios fuera del rango`;
+      say(`${lead}Sin folios en este período (${countLabel}${latest ? `; más reciente: ${latest}` : ""}).`);
+    } else {
+      say(
+        listedFolios.length === 0
+          ? `${lead}Sin folios de Exalab en el período seleccionado.`
+          : listedFolios.length === 1
+            ? `${lead}1 folio encontrado.`
+            : `${lead}${listedFolios.length} folios encontrados.`
+      );
+    }
+    syncControls();
+  }
+
+  /**
+   * @param {{ id: unknown, rut: string, lifetime: AbortController }} active
+   * @param {{ from: string, to: string, prefix?: string }} opts
+   */
+  async function performSearch(active, { from, to, prefix = "" }) {
+    if (typeof exalabClient.searchExalabAll === "function") {
+      const all = await exalabClient.searchExalabAll({ rut: active.rut, signal: active.lifetime.signal });
+      if (selection !== active) return;
+      const inRange = all.filter((exam) => exam.date >= from && exam.date <= to);
+      showFolios(inRange, { outOfRange: inRange.length === 0 ? all : [], prefix });
+      return;
+    }
+    const folios = await exalabClient.searchExalab({ rut: active.rut, from, to, signal: active.lifetime.signal });
+    if (selection === active) showFolios(folios, { prefix });
   }
 
   function runSearch(event) {
@@ -480,6 +528,7 @@ export function createExalabModal({
     const to = toInput.value;
     results.replaceChildren();
     listedFolios = [];
+    outOfRangeFolios = [];
     if (!validExalabDate(from) || !validExalabDate(to) || from > to) {
       say("La fecha Hasta debe ser igual o posterior a Desde.", true);
       toInput.setAttribute("aria-invalid", "true");
@@ -487,8 +536,7 @@ export function createExalabModal({
       return;
     }
     return runPortalOperation("Consultando folios en Exalab…", async (active) => {
-      const folios = await exalabClient.searchExalab({ rut: active.rut, from, to, signal: active.lifetime.signal });
-      if (selection === active) showFolios(folios);
+      await performSearch(active, { from, to });
     });
   }
 
@@ -520,7 +568,7 @@ export function createExalabModal({
       if (!allowed) {
         configHealthTone = "error";
         configHealthMsg = `Autoriza el acceso al puente Exalab (${originPattern}) en Chrome para continuar.`;
-        say(configHealthMsg, true);
+        say(configExpanded ? "" : configHealthMsg, !configExpanded);
         renderConfigDrawer();
         return;
       }
@@ -536,6 +584,7 @@ export function createExalabModal({
     if (typeof onConfigChanged === "function") onConfigChanged();
     results.replaceChildren();
     listedFolios = [];
+    outOfRangeFolios = [];
     if (saved.mode === "direct") {
       configExpanded = false;
       configHealthMsg = "";
@@ -543,10 +592,10 @@ export function createExalabModal({
       syncControls();
       return;
     }
-    await handleTestBridgeHealth({ closeOnOk: true, active, permissionGranted: true });
+    await handleTestBridgeHealth({ closeOnOk: true, active, permissionGranted: true, autoSearch: true });
   }
 
-  async function handleTestBridgeHealth({ closeOnOk = false, active = selection, permissionGranted = false } = {}) {
+  async function handleTestBridgeHealth({ closeOnOk = false, active = selection, permissionGranted = false, autoSearch = false } = {}) {
     if (!configStore || busy || !active) return;
     const valid = configStore.validateCurrent();
     if (!valid.ok) {
@@ -558,6 +607,7 @@ export function createExalabModal({
     busy = true;
     configHealthTone = "info";
     configHealthMsg = "Verificando puente Mac mini y sesión Exalab…";
+    if (configExpanded) say("");
     syncControls();
     try {
       const originPattern = configStore.getActiveOriginPattern();
@@ -566,21 +616,30 @@ export function createExalabModal({
       if (!allowed) {
         configHealthTone = "error";
         configHealthMsg = `Autoriza el acceso al puente Exalab (${originPattern}) en Chrome para continuar.`;
-        say(configHealthMsg, true);
+        if (!configExpanded) say(configHealthMsg, true);
         return;
       }
       await exalabClient.checkExalabSession();
       if (selection !== active) return;
       configHealthTone = "ok";
       configHealthMsg = "Puente Mac mini conectado y sesión de Exalab activa.";
-      say(configHealthMsg);
       if (closeOnOk) configExpanded = false;
+      if (autoSearch && active.rut && validExalabDate(fromInput.value) && validExalabDate(toInput.value) && fromInput.value <= toInput.value) {
+        say("Puente Mac mini conectado · Consultando folios…");
+        await performSearch(active, {
+          from: fromInput.value,
+          to: toInput.value,
+          prefix: "Puente Mac mini conectado y sesión de Exalab activa",
+        });
+      } else {
+        say(configExpanded ? "" : configHealthMsg);
+      }
     } catch (error) {
       if (selection !== active) return;
       const msg = exalabErrorMessage(error);
       configHealthTone = "error";
       configHealthMsg = msg;
-      say(msg, true);
+      say(configExpanded ? "" : msg, !configExpanded);
     } finally {
       if (selection === active) {
         busy = false;
@@ -620,8 +679,10 @@ export function createExalabModal({
           configExpanded = true;
           configHealthTone = "error";
           configHealthMsg = msg;
+          say("");
+        } else {
+          say(msg, true);
         }
-        say(msg, true);
       }
     } finally {
       if (selection === active) {
@@ -634,6 +695,7 @@ export function createExalabModal({
   form.addEventListener("input", () => {
     results.replaceChildren();
     listedFolios = [];
+    outOfRangeFolios = [];
     syncControls();
     toInput.removeAttribute("aria-invalid");
     say("");
@@ -641,6 +703,19 @@ export function createExalabModal({
   form.addEventListener("submit", runSearch);
   closeButton.addEventListener("click", close);
   portalButton.addEventListener("click", () => openExternalUrl(EXALAB_HOME_URL));
+  if (showAllButton) {
+    showAllButton.addEventListener("click", () => {
+      if (busy || !outOfRangeFolios.length) return;
+      const all = [...outOfRangeFolios];
+      const dates = all.map((f) => f.date).filter(validExalabDate).sort();
+      if (dates.length) {
+        if (!fromInput.value || dates[0] < fromInput.value) fromInput.value = dates[0];
+        const latest = dates[dates.length - 1];
+        if (!toInput.value || latest > toInput.value) toInput.value = latest;
+      }
+      showFolios(all);
+    });
+  }
   if (configToggleButton) {
     configToggleButton.addEventListener("click", () => {
       if (!configStore || busy) return;

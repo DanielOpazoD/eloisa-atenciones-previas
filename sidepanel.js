@@ -240,7 +240,10 @@ async function copyWithToast(text, successMsg) {
 }
 
 async function showPanelHealthStatus() {
-  const vaultStats = await encryptedVault.getStats();
+  const [vaultStats, connections] = await Promise.all([
+    encryptedVault.getStats(),
+    modalRegistry.getConnectionHealthSummary?.().catch(() => null),
+  ]);
   const openCount = Number(store.getFilterFacets().openCount || 0);
   const report = buildExtensionHealthReport({
     version: getExtensionVersion(),
@@ -253,6 +256,7 @@ async function showPanelHealthStatus() {
     syncAvailable: isSyncStorageAvailable(),
     followActivePatient: state.followActivePatient,
     privacyMode: state.privacyMode,
+    connections,
     telemetry: getNetworkTelemetrySnapshot(),
   });
   await copyWithToast(report.text, report.toast);

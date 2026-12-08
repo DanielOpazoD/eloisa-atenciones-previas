@@ -383,6 +383,7 @@ test("buildExtensionHealthReport and encryptedVault.getStats produce strictly ze
     syncAvailable: true,
     followActivePatient: true,
     privacyMode: false,
+    connections: { syslab: "Mac mini OK", exalab: "Mac mini OK", mmrad: "Permiso OK" },
     telemetry: snap,
   });
 
@@ -392,6 +393,7 @@ test("buildExtensionHealthReport and encryptedVault.getStats produce strictly ze
   assert.equal(report.text.includes("Activa (1 cerradas cifradas)"), true);
   assert.equal(report.text.includes("Sincronización de preferencias: Disponible"), true);
   assert.equal(report.text.includes("Seguir paciente=Sí"), true);
+  assert.equal(report.text.includes("Integraciones: SYSLAB=Mac mini OK · Exalab=Mac mini OK · MMRAD=Permiso OK"), true);
   assert.equal(report.text.includes("Red (RAM): 12 llamadas · p50 300 ms · p95 1200 ms · errores 2"), true);
   assert.equal(report.text.includes("syslab/SEARCH SYSLAB_ERROR HTTP 503 (1200 ms)"), true);
   assert.equal(report.text.includes("unknown-host.evil"), false);
@@ -493,6 +495,11 @@ test("manifest optional_host_permissions covers AI, MMRAD, Exalab, and rotated n
     .map((m) => m[1])
     .filter((id) => !htmlIds.has(id));
   assert.deepEqual(missingIds, []);
+
+  // Every Side Panel stylesheet in styles/ must be loaded in parallel via <link> in sidepanel.html
+  const linkedSheets = new Set([...html.matchAll(/<link\s+rel="stylesheet"\s+href="styles\/([^"]+)"\s*\/?>/g)].map((m) => m[1]));
+  const diskSheets = fs.readdirSync(new URL("../styles/", import.meta.url)).filter((n) => n.endsWith(".css")).sort();
+  assert.deepEqual([...linkedSheets].sort(), diskSheets, "All styles/*.css files must be linked in sidepanel.html");
 
   // Every clinical action key must be wired in the modal registry (sidepanel.js or ui/modal-registry.js)
   const modalRegistryPath = new URL("../ui/modal-registry.js", import.meta.url);

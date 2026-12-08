@@ -245,7 +245,8 @@ test("sections: medical leave gets its own accent and every section lines up", (
 });
 
 test("header styles: 24 px targets, outlined chips and an always legible 'Copiar'", () => {
-  assert.match(read("sidepanel.css"), /@import "\.\/styles\/detail-header\.css";/);
+  assert.match(read("sidepanel.html"), /<link\s+rel="stylesheet"\s+href="styles\/detail-header\.css"\s*\/?>/);
+  assert.equal(fs.existsSync(new URL("../sidepanel.css", import.meta.url)), false, "serial @import wrapper sidepanel.css should stay removed");
   const headerCss = read("styles/detail-header.css");
 
   const iconBtn = ruleBody(headerCss, ".icon-act-btn");
