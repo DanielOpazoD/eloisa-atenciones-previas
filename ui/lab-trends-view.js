@@ -12,6 +12,46 @@ import { buildLabTrendSeries, formatLabTrendsSummary } from "../lib/clinical/lab
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+/**
+ * @typedef {{
+ *   value: number,
+ *   displayValue: string,
+ *   shortDate: string,
+ *   status?: string,
+ * }} LabTrendPoint
+ *
+ * @typedef {{
+ *   id: string,
+ *   label: string,
+ *   unit: string,
+ *   points?: LabTrendPoint[],
+ *   latest: LabTrendPoint,
+ *   refRange?: { low?: number | null, high?: number | null } | null,
+ *   isAlert?: boolean,
+ *   isWorsening?: boolean,
+ *   higherIsWorse?: boolean | null,
+ *   deltaDisplay?: string,
+ *   spanLabel?: string,
+ *   kdigoStage?: string,
+ *   kdigoStageLabel?: string,
+ * }} LabTrendSeries
+ *
+ * @typedef {{
+ *   trendsOpen?: boolean,
+ *   trendsLoading?: boolean,
+ *   orders?: unknown[],
+ *   detailsCache: { get: (key: string) => unknown } | Map<string, unknown> | Record<string, unknown>,
+ *   canSendToAnamnesis?: boolean,
+ *   [key: string]: unknown,
+ * }} LabTrendsViewState
+ *
+ * @typedef {{
+ *   onCopy: (text: string, msg: string) => void,
+ *   onSendToAnamnesis?: (text: string) => void,
+ *   [key: string]: unknown,
+ * }} LabTrendsActions
+ */
+
 /** @param {string} tag @param {Record<string, string | number>} attrs */
 function svgEl(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -30,7 +70,7 @@ function kdigoBadgeClass(stage) {
 
 /**
  * Builds a clean inline SVG sparkline (`144×36`) with optional shaded reference band.
- * @param {any} series
+ * @param {LabTrendSeries} series
  */
 function buildSparklineSvg(series) {
   const W = 144;
@@ -41,7 +81,7 @@ function buildSparklineSvg(series) {
   const plotH = H - padY * 2;
 
   const pts = series.points || [];
-  const vals = pts.map((/** @type {any} */ p) => p.value);
+  const vals = pts.map((p) => p.value);
   let yMin = Math.min(...vals);
   let yMax = Math.max(...vals);
 
@@ -110,7 +150,7 @@ function buildSparklineSvg(series) {
   }
 
   // Plot coordinates (chronological x spacing; single point centered)
-  const coords = pts.map((/** @type {any} */ p, /** @type {number} */ idx) => {
+  const coords = pts.map((p, idx) => {
     const x =
       pts.length === 1
         ? W / 2
@@ -123,12 +163,12 @@ function buildSparklineSvg(series) {
       svgEl("polyline", {
         class: `lab-sparkline-line${series.isAlert ? " is-alert" : ""}`,
         fill: "none",
-        points: coords.map((/** @type {any} */ c) => `${c.x},${c.y}`).join(" "),
+        points: coords.map((c) => `${c.x},${c.y}`).join(" "),
       })
     );
   }
 
-  coords.forEach((/** @type {any} */ c, /** @type {number} */ idx) => {
+  coords.forEach((c, idx) => {
     const isLatest = idx === coords.length - 1;
     const isPointAlert = c.point.status === "high" || c.point.status === "low";
     svg.appendChild(
@@ -144,7 +184,7 @@ function buildSparklineSvg(series) {
   return svg;
 }
 
-/** @param {any} series */
+/** @param {LabTrendSeries} series */
 function buildTrendCard(series) {
   const isEgfr = series.id === "egfr";
   const latest = series.latest;
@@ -188,7 +228,7 @@ function buildTrendCard(series) {
         ]);
 
   const pointsTooltip = pts
-    .map((/** @type {any} */ p) => `${p.shortDate}: ${p.displayValue} ${series.unit}`.trim())
+    .map((p) => `${p.shortDate}: ${p.displayValue} ${series.unit}`.trim())
     .join(" · ");
 
   return el(
@@ -224,11 +264,34 @@ function buildTrendCard(series) {
 
 /**
  * Renders the inline Longitudinal Lab Trends + CKD-EPI 2021 panel inside SYSLAB modal.
- * @param {any} view
- * @param {any} actions
+ * @param {LabTrendsViewState} view
+ * @param {LabTrendsActions} actions
  */
 export function buildLabTrendsPanel(view, actions) {
   if (!view.trendsOpen) return null;
+
+  const trendsError = typeof view.trendsError === "string" ? view.trendsError : "";
+  const currentAtt = /** @type {{ birthDateRaw?: string, ageText?: string, sexLabel?: string } | null | undefined} */ (
+    view.currentAtt
+  );
+  const trendsAgeOverride =
+    typeof view.trendsAgeOverride === "string" || typeof view.trendsAgeOverride === "number"
+      ? view.trendsAgeOverride
+      : null;
+  const trendsSexOverride =
+    typeof view.trendsSexOverride === "string" ? view.trendsSexOverride : "";
+  const onCloseTrends =
+    typeof actions.onCloseTrends === "function"
+      ? /** @type {() => void} */ (actions.onCloseTrends)
+      : undefined;
+  const onTrendsAgeChange =
+    typeof actions.onTrendsAgeChange === "function"
+      ? /** @type {(val: string) => void} */ (actions.onTrendsAgeChange)
+      : null;
+  const onTrendsSexChange =
+    typeof actions.onTrendsSexChange === "function"
+      ? /** @type {(val: string) => void} */ (actions.onTrendsSexChange)
+      : null;
 
   const headerNode = el("div", { className: "syslab-compare-head lab-trends-head" }, [
     el("div", { className: "lab-trends-title-wrap" }, [
@@ -243,7 +306,7 @@ export function buildLabTrendsPanel(view, actions) {
         title: "Cerrar panel de tendencias",
         "aria-label": "Cerrar panel de tendencias",
         icon: ["close", 11],
-        onClick: actions.onCloseTrends,
+        onClick: onCloseTrends,
       }),
     ]),
   ]);
@@ -258,21 +321,21 @@ export function buildLabTrendsPanel(view, actions) {
     ]);
   }
 
-  if (view.trendsError) {
+  if (trendsError) {
     return el("section", { className: "syslab-compare-panel lab-trends-panel", dataset: { syslabTrends: "1" } }, [
       headerNode,
-      el("div", { className: "inline-error", text: view.trendsError }),
+      el("div", { className: "inline-error", text: trendsError }),
     ]);
   }
 
   const patient = {
-    birthDateRaw: view.currentAtt?.birthDateRaw || "",
-    ageText: view.currentAtt?.ageText || "",
+    birthDateRaw: currentAtt?.birthDateRaw || "",
+    ageText: currentAtt?.ageText || "",
     ageYears:
-      view.trendsAgeOverride != null && view.trendsAgeOverride !== ""
-        ? Number(view.trendsAgeOverride)
+      trendsAgeOverride != null && trendsAgeOverride !== ""
+        ? Number(trendsAgeOverride)
         : undefined,
-    sexLabel: view.trendsSexOverride || view.currentAtt?.sexLabel || "",
+    sexLabel: trendsSexOverride || currentAtt?.sexLabel || "",
   };
 
   const report = buildLabTrendSeries({
@@ -327,22 +390,23 @@ export function buildLabTrendsPanel(view, actions) {
           max: "120",
           placeholder: "Edad",
           "aria-label": "Edad en años para CKD-EPI 2021",
-          value: view.trendsAgeOverride ?? (report.patientDemographics.ageYears ?? ""),
-          onInput: (/** @type {any} */ e) => actions.onTrendsAgeChange?.(e.target.value),
+          value: trendsAgeOverride ?? (report.patientDemographics.ageYears ?? ""),
+          onInput: (/** @type {Event} */ e) =>
+            onTrendsAgeChange?.(/** @type {HTMLInputElement} */ (e.target).value),
         }),
         el("button", {
-          className: `syslab-seg-btn${(view.trendsSexOverride || report.patientDemographics.sexLabel) === "Mujer" ? " is-active" : ""}`,
+          className: `syslab-seg-btn${(trendsSexOverride || report.patientDemographics.sexLabel) === "Mujer" ? " is-active" : ""}`,
           type: "button",
           dataset: { labTrendsSex: "Mujer" },
           text: "Mujer",
-          onClick: () => actions.onTrendsSexChange?.("Mujer"),
+          onClick: () => onTrendsSexChange?.("Mujer"),
         }),
         el("button", {
-          className: `syslab-seg-btn${(view.trendsSexOverride || report.patientDemographics.sexLabel) === "Hombre" ? " is-active" : ""}`,
+          className: `syslab-seg-btn${(trendsSexOverride || report.patientDemographics.sexLabel) === "Hombre" ? " is-active" : ""}`,
           type: "button",
           dataset: { labTrendsSex: "Hombre" },
           text: "Hombre",
-          onClick: () => actions.onTrendsSexChange?.("Hombre"),
+          onClick: () => onTrendsSexChange?.("Hombre"),
         }),
       ])
     : null;

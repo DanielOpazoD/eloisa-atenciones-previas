@@ -39,7 +39,52 @@
     });
   }
 
-  /** @param {any} value */
+  /**
+   * @typedef {{
+   *   accessToken: string,
+   *   refreshToken: string,
+   *   nodeId: number,
+   *   nodeName: string,
+   *   fnpId: number,
+   *   doctorName: string,
+   *   instruments: string[],
+   *   roles: unknown[],
+   *   url: string,
+   * }} RayenSession
+   * @typedef {{
+   *   method?: string,
+   *   headers?: Record<string, string>,
+   *   body?: unknown,
+   *   timeoutMs?: number,
+   *   abortKey?: string,
+   *   signal?: AbortSignal | null,
+   *   retrySafe?: boolean,
+   *   text?: { expired: string, timeout: string, network: string },
+   *   _retriedTransient?: boolean,
+   *   _retriedAuth?: boolean,
+   * }} SendRayenOptions
+   * @typedef {{ ok: boolean, code?: string, status?: number, error?: string, data?: unknown, [k: string]: unknown }} RayenTransportResult
+   * @typedef {{
+   *   readScheduledAppointmentsFromDom: (session: RayenSession) => unknown,
+   *   readActivePatientFromDom: () => { rutRaw?: string, name?: string } | null,
+   *   clearDomCache: () => void,
+   * }} ContentDomReader
+   * @typedef {{
+   *   fetchChunkedHistorial: (...args: unknown[]) => Promise<unknown>,
+   *   fetchSinglePatientFullHistory: (...args: unknown[]) => Promise<unknown>,
+   *   fetchSilentRayenGet: (...args: unknown[]) => Promise<unknown>,
+   *   parseUsuarioApsRecord: (...args: unknown[]) => unknown,
+   *   resolveUserId: (...args: unknown[]) => Promise<unknown>,
+   *   fetchReportPdf: (...args: unknown[]) => Promise<unknown>,
+   * }} ContentReadClient
+   */
+
+  /** @param {unknown} v @returns {Record<string, unknown> | null} */
+  function asRecord(v) {
+    return v && typeof v === "object" ? /** @type {Record<string, unknown>} */ (v) : null;
+  }
+
+  /** @param {unknown} value @returns {unknown} */
   function safeJsonParse(value) {
     if (value == null) return null;
     if (typeof value === "object") return value;
@@ -53,15 +98,15 @@
 
   /**
    * @param {{
-   *   contracts: any,
-   *   domHelper?: any,
-   *   domReaderModule?: any,
-   *   readClientModule?: any,
-   *   actionHandlersModule?: any,
-   *   fetchImpl?: any,
-   *   storage?: any,
-   *   sessionStore?: any,
-   *   doc?: any,
+   *   contracts: EloisaContractsApi,
+   *   domHelper?: unknown,
+   *   domReaderModule?: { createRayenDomReader: (opts: { doc: Document | null, domHelper: unknown }) => ContentDomReader },
+   *   readClientModule?: { createRayenReadClient: (opts: Record<string, unknown>) => ContentReadClient },
+   *   actionHandlersModule?: { createRayenActionHandlers: (opts: Record<string, unknown>) => Record<string, (session: RayenSession, message: Record<string, unknown>) => Promise<Record<string, unknown>>> },
+   *   fetchImpl?: typeof fetch,
+   *   storage?: Pick<Storage, "getItem" | "setItem"> | null,
+   *   sessionStore?: Pick<Storage, "getItem" | "setItem"> | null,
+   *   doc?: Document | null,
    *   origin?: string,
    *   getHref?: () => string,
    *   retryDelayMs?: number,
@@ -91,7 +136,7 @@
     const activeControllers = new Map();
     const domReader = domReaderModule.createRayenDomReader({ doc, domHelper });
     const { readScheduledAppointmentsFromDom, readActivePatientFromDom, clearDomCache } = domReader;
-    /** @type {Promise<any>|null} */
+    /** @type {Promise<RayenSession | null> | null} */
     let refreshInFlight = null;
 
     // =========================================================================
@@ -114,8 +159,8 @@
         try {
           const raw = storeObj.getItem("userSession");
           if (!raw) continue;
-          const data = safeJsonParse(raw);
-          if (data && typeof data === "object" && !data.error) {
+          const data = asRecord(safeJsonParse(raw));
+          if (data && !data.error) {
             return { data, storeObj };
           }
         } catch {
@@ -125,16 +170,19 @@
       return null;
     }
 
+    /** @returns {RayenSession | null} */
     function readRayenSession() {
       const found = readRawUserSession();
       if (!found) return null;
       const { data } = found;
 
-      const accessToken = data.accessToken || data.access_token || data.AccessToken || "";
-      const refreshToken = data.refreshToken || data.refresh_token || data.RefreshToken || "";
-      const nodo = safeJsonParse(data.nodo);
-      const fnp = safeJsonParse(data.funcionarioPrestador);
-      const perfil = safeJsonParse(data.perfil);
+      const accessToken = String(data.accessToken || data.access_token || data.AccessToken || "");
+      const refreshToken = String(
+        data.refreshToken || data.refresh_token || data.RefreshToken || ""
+      );
+      const nodo = asRecord(safeJsonParse(data.nodo));
+      const fnp = asRecord(safeJsonParse(data.funcionarioPrestador));
+      const perfil = asRecord(safeJsonParse(data.perfil));
       const roles = safeJsonParse(data.roles) || [];
 
       const nodeId = Number(nodo?.id ?? nodo?.Id ?? data.idNodo ?? data.IdNodo ?? -1);
@@ -154,9 +202,13 @@
         .map((s) => (typeof s === "string" ? s.trim() : ""))
         .filter(Boolean);
 
-      const instruments = Array.isArray(fnp?.instrumentos || fnp?.Instrumentos)
-        ? (fnp.instrumentos || fnp.Instrumentos)
-            .map((/** @type {any} */ item) => item?.Nombre || item?.nombre || "")
+      const rawInstruments = fnp?.instrumentos || fnp?.Instrumentos;
+      const instruments = Array.isArray(rawInstruments)
+        ? rawInstruments
+            .map((item) => {
+              const obj = asRecord(item);
+              return String(obj?.Nombre || obj?.nombre || "");
+            })
             .filter(Boolean)
         : [];
 
@@ -164,9 +216,9 @@
         accessToken,
         refreshToken,
         nodeId,
-        nodeName: nodo?.razonSocial || nodo?.RazonSocial || "Hospital Hanga Roa",
+        nodeName: String(nodo?.razonSocial || nodo?.RazonSocial || "Hospital Hanga Roa"),
         fnpId,
-        doctorName: nameParts.join(" ") || data.userName || "Profesional",
+        doctorName: nameParts.join(" ") || String(data.userName || "Profesional"),
         instruments,
         roles: Array.isArray(roles) ? roles : [],
         url: getHref(),
@@ -192,19 +244,22 @@
           if (response.status === 404 || response.status === 405) continue;
           if (!response.ok) return null;
           const rawText = await response.text();
-          const parsed = rawText ? safeJsonParse(rawText) : null;
-          if (!parsed || typeof parsed !== "object" || parsed.error) return null;
+          const parsed = rawText ? asRecord(safeJsonParse(rawText)) : null;
+          if (!parsed || parsed.error) return null;
 
-          const newAccess =
-            parsed.accessToken || parsed.access_token || parsed.AccessToken || "";
+          const newAccess = String(
+            parsed.accessToken || parsed.access_token || parsed.AccessToken || ""
+          );
           if (!newAccess) return null;
 
-          const newRefresh =
-            parsed.refreshToken || parsed.refresh_token || parsed.RefreshToken || refreshToken;
+          const newRefresh = String(
+            parsed.refreshToken || parsed.refresh_token || parsed.RefreshToken || refreshToken
+          );
           const newExpiresIn = parsed.expiresIn ?? parsed.expires_in;
 
           const existing = readRawUserSession();
           if (existing && typeof existing.storeObj.setItem === "function") {
+            /** @type {Record<string, unknown>} */
             const mergedRaw = {
               ...existing.data,
               ...parsed,
@@ -233,7 +288,7 @@
      * Recovers from Eloísa HTTP 412 (token expired) or stale-token 401 by first
      * re-reading localStorage (in case Eloísa already rotated it) and otherwise
      * running a single-flight refresh_token request identical to Eloísa's own client.
-     * @param {any} failedSession
+     * @param {RayenSession | null | undefined} failedSession
      */
     async function tryRecoverSessionToken(failedSession) {
       const latest = readRayenSession();
@@ -251,7 +306,7 @@
       return await refreshInFlight;
     }
 
-    /** @param {any} session */
+    /** @param {RayenSession | null | undefined} session */
     function sanitizeSession(session) {
       if (!session) return { loggedIn: false, url: getHref() };
       return {
@@ -265,7 +320,7 @@
       };
     }
 
-    /** @param {any} session */
+    /** @param {RayenSession} session */
     function buildHeaders(session) {
       return {
         Accept: "application/json",
@@ -306,8 +361,8 @@
      * one retry on transient failures for safe requests (GET or `retrySafe`).
      * `read(response)` turns any other HTTP answer into the caller's result; it
      * runs under the same timeout, so a stalled body also times out.
-     * @param {any} session @param {string} url @param {Record<string, any>} options @param {(response: any) => Promise<any>} read
-     * @returns {Promise<any>}
+     * @param {RayenSession} session @param {string} url @param {SendRayenOptions} options @param {(response: Response) => Promise<RayenTransportResult>} read
+     * @returns {Promise<RayenTransportResult>}
      */
     async function sendRayen(session, url, options, read) {
       const method = String(options.method || "GET").toUpperCase();
@@ -343,7 +398,7 @@
         error: text.expired,
       });
 
-      /** Waits briefly, then repeats the request once unless the caller aborted meanwhile. @returns {Promise<any>} */
+      /** Waits briefly, then repeats the request once unless the caller aborted meanwhile. @returns {Promise<RayenTransportResult>} */
       const retryOnce = async () => {
         clearTimeout(timer);
         if (options.abortKey && activeControllers.get(options.abortKey) === controller) {
@@ -402,17 +457,18 @@
       }
     }
 
-    /** JSON request to the Rayen API: `{ ok, status, data }` or a classified error. @param {any} session @param {string} path @param {Record<string, any>} [options] */
+    /** JSON request to the Rayen API: `{ ok, status, data }` or a classified error. @param {RayenSession} session @param {string} path @param {SendRayenOptions} [options] */
     async function rayenFetch(session, path, options = {}) {
-      return sendRayen(session, `${API_BASE}/${path}`, options, async (/** @type {any} */ response) => {
+      return sendRayen(session, `${API_BASE}/${path}`, options, async (response) => {
         const rawText = await response.text();
         const parsed = rawText ? safeJsonParse(rawText) : null;
+        const parsedObj = asRecord(parsed);
 
         if (!response.ok) {
           const serverMsg =
-            parsed?.Message ||
-            parsed?.CustomMessage ||
-            parsed?.error_description ||
+            parsedObj?.Message ||
+            parsedObj?.CustomMessage ||
+            parsedObj?.error_description ||
             response.statusText ||
             `HTTP ${response.status}`;
           return {
@@ -423,12 +479,12 @@
           };
         }
 
-        if (parsed && !Array.isArray(parsed) && (parsed.Message || parsed.error)) {
+        if (parsedObj && !Array.isArray(parsed) && (parsedObj.Message || parsedObj.error)) {
           return {
             ok: false,
             code: ERROR_CODES.API_ERROR,
             status: response.status,
-            error: parsed.Message || parsed.CustomMessage || String(parsed.error),
+            error: String(parsedObj.Message || parsedObj.CustomMessage || parsedObj.error),
           };
         }
 
@@ -473,15 +529,16 @@
       domReader,
     });
 
-    /** @param {any} message */
+    /** @param {Record<string, unknown> | null | undefined} message */
     async function handleAction(message) {
-      if (!message || !message.action) {
+      const action = typeof message?.action === "string" ? message.action : "";
+      if (!message || !action) {
         return { ok: false, error: "Acción inválida." };
       }
-      if (message.action === ACTIONS.PING) return { ok: true };
+      if (action === ACTIONS.PING) return { ok: true };
 
       const session = readRayenSession();
-      if (message.action === ACTIONS.GET_SESSION) {
+      if (action === ACTIONS.GET_SESSION) {
         if (session) readScheduledAppointmentsFromDom(session);
         return {
           ok: true,
@@ -499,9 +556,9 @@
         };
       }
 
-      const handler = AUTH_ACTION_HANDLERS[message.action];
+      const handler = AUTH_ACTION_HANDLERS[action];
       if (!handler) {
-        return { ok: false, error: `Acción desconocida: ${message.action}` };
+        return { ok: false, error: `Acción desconocida: ${action}` };
       }
       return await handler(session, message);
     }

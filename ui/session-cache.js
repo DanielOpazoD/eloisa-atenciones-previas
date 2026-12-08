@@ -20,7 +20,28 @@ function getLocalDayStamp(ts) {
   return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
 }
 
-/** @param {any} session */
+/**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {import("../lib/clinical/types.js").SanitizedSession} SanitizedSession
+ * @typedef {Omit<Attention, "searchIndex" | "detailLoading" | "detailError">} CompactAttention
+ * @typedef {{
+ *   savedAt?: number,
+ *   rawCount?: number,
+ *   hitCap?: boolean,
+ *   attentions?: unknown[],
+ * }} CachedRangeEntry
+ * @typedef {{
+ *   version?: number,
+ *   appVersion?: string,
+ *   scope?: string,
+ *   ranges?: Record<string, CachedRangeEntry>,
+ * }} SessionCacheBlob
+ * @typedef {{
+ *   buildSearchIndex: (att: Attention) => string,
+ * }} SessionCacheClinicalApi
+ */
+
+/** @param {SanitizedSession | null | undefined} session */
 function buildScopeKey(session) {
   if (!session || !session.loggedIn) return "";
   const nodeId = Number(session.nodeId || 0);
@@ -38,27 +59,34 @@ function buildRangeKey({ datePresetDays, fromDate, toDate }, nowTs = Date.now())
   return `custom:${String(fromDate || "").trim()}|${String(toDate || "").trim()}`;
 }
 
-/** @param {any} att */
+/**
+ * @param {Attention | null | undefined} att
+ * @returns {CompactAttention | null}
+ */
 function stripTransientForCache(att) {
   if (!att || typeof att !== "object") return null;
   const { searchIndex: _s, detailLoading: _l, detailError: _e, ...rest } = att;
   return rest;
 }
 
-/** @param {any} raw @param {any} clinical */
+/**
+ * @param {unknown} raw
+ * @param {SessionCacheClinicalApi} clinical
+ * @returns {Attention | null}
+ */
 function rehydrateAttention(raw, clinical) {
   if (!raw || typeof raw !== "object") return null;
-  const att = {
-    ...raw,
+  const att = /** @type {Attention} */ ({
+    .../** @type {Record<string, unknown>} */ (raw),
     detailLoading: false,
     detailError: "",
     searchIndex: "",
-  };
+  });
   att.searchIndex = clinical.buildSearchIndex(att);
   return att;
 }
 
-/** @param {any} obj */
+/** @param {unknown} obj */
 function estimatePayloadBytes(obj) {
   try {
     return JSON.stringify(obj).length * 2;
@@ -69,10 +97,10 @@ function estimatePayloadBytes(obj) {
 
 /**
  * @param {{
- *   load: (key: string) => Promise<any>,
- *   save: (key: string, value: any) => Promise<boolean>,
+ *   load: (key: string) => Promise<unknown>,
+ *   save: (key: string, value: unknown) => Promise<boolean>,
  *   clear: () => Promise<void>,
- *   clinical: any,
+ *   clinical: SessionCacheClinicalApi,
  *   appVersion?: string,
  *   now?: () => number,
  *   ttlMs?: number,
@@ -97,13 +125,14 @@ export function createSessionCache({
     await clear();
   }
 
-  /** @param {{ session: any, datePresetDays: number, fromDate?: string, toDate?: string }} req */
+  /** @param {{ session: SanitizedSession | null | undefined, datePresetDays: number, fromDate?: string, toDate?: string }} req */
   async function readRange({ session, datePresetDays, fromDate, toDate }) {
     const scope = buildScopeKey(session);
     if (!scope) return null;
 
-    const blob = await load(SESSION_CACHE_KEY);
-    if (!blob || typeof blob !== "object") return null;
+    const rawBlob = await load(SESSION_CACHE_KEY);
+    if (!rawBlob || typeof rawBlob !== "object") return null;
+    const blob = /** @type {SessionCacheBlob} */ (rawBlob);
 
     // Auto-invalidate RAM cache when the extension upgrades to a new version (new normalizer/hydration rules)
     if (normalizedAppVersion && String(blob.appVersion || "") !== normalizedAppVersion) {
@@ -125,9 +154,12 @@ export function createSessionCache({
     const ageMs = nowTs - Number(entry.savedAt || 0);
     if (ageMs < 0 || ageMs > ttlMs) return null;
 
-    const attentions = entry.attentions
-      .map((/** @type {any} */ item) => rehydrateAttention(item, clinical))
-      .filter(Boolean);
+    /** @type {Attention[]} */
+    const attentions = [];
+    for (const item of entry.attentions) {
+      const hydrated = rehydrateAttention(item, clinical);
+      if (hydrated) attentions.push(hydrated);
+    }
 
     return {
       attentions,
@@ -140,11 +172,11 @@ export function createSessionCache({
 
   /**
    * @param {{
-   *   session: any,
+   *   session: SanitizedSession | null | undefined,
    *   datePresetDays: number,
    *   fromDate?: string,
    *   toDate?: string,
-   *   attentions: any[],
+   *   attentions: Attention[],
    *   rawCount?: number,
    *   hitCap?: boolean,
    * }} params
@@ -165,16 +197,19 @@ export function createSessionCache({
     const rangeKey = buildRangeKey({ datePresetDays, fromDate, toDate }, nowTs);
     const compactAtts = (Array.isArray(attentions) ? attentions : [])
       .map(stripTransientForCache)
-      .filter(Boolean);
+      .filter((item) => item !== null);
 
-    const existing = await load(SESSION_CACHE_KEY);
+    const rawExisting = await load(SESSION_CACHE_KEY);
+    const existing =
+      rawExisting && typeof rawExisting === "object"
+        ? /** @type {SessionCacheBlob} */ (rawExisting)
+        : null;
     const sameAppVersion =
       !normalizedAppVersion ||
       String(existing?.appVersion || "") === normalizedAppVersion;
-    /** @type {Record<string, any>} */
+    /** @type {Record<string, CachedRangeEntry>} */
     const nextRanges =
       existing &&
-      typeof existing === "object" &&
       sameAppVersion &&
       existing.scope === scope &&
       existing.ranges

@@ -4,6 +4,21 @@
  */
 import { el, svgIcon } from "./dom.js";
 
+/**
+ * @typedef {import("../lib/clinical/types.js").Attention} Attention
+ * @typedef {import("../lib/clinical/types.js").EmittedDocument} EmittedDocument
+ * @typedef {import("./dom.js").DropdownMenuItem} DropdownMenuItem
+ * @typedef {NonNullable<Attention["archivosAdjuntos"]>[number]} ClinicalAttachment
+ * @typedef {{ id?: number | string, label?: string, code?: string, sublabel?: string }} DocLike
+ * @typedef {{
+ *   pathAzure?: string,
+ *   fileName?: string,
+ *   fechaShort?: string,
+ *   restricted?: boolean,
+ *   studyType?: { isSpecific?: boolean, label?: string, shortLabel?: string },
+ * }} AttachmentLike
+ */
+
 /** Emitted-document kinds, in display order. One source for list chips and reader chips. */
 export const DOC_KIND_META = [
   { kind: "receta", code: "Rx", name: "Receta", cls: "doc-icon-rx" },
@@ -14,7 +29,7 @@ export const DOC_KIND_META = [
 
 /**
  * Strips redundant type prefixes so menu rows and chips read cleanly.
- * @param {any} doc
+ * @param {DocLike | null | undefined} doc
  * @param {string} [fallback]
  */
 export function cleanDocLabel(doc, fallback = "Documento") {
@@ -29,7 +44,7 @@ export function cleanDocLabel(doc, fallback = "Documento") {
 /**
  * Disambiguates identical labels within a multi-document group (e.g. two
  * "Otras Crónicas" prescriptions become "Otras Crónicas #1" and "#2").
- * @param {any[]} group
+ * @param {ReadonlyArray<DocLike>} group
  * @param {string} [fallback]
  */
 function buildDisambiguatedLabels(group, fallback = "Documento") {
@@ -56,12 +71,21 @@ function buildDisambiguatedLabels(group, fallback = "Documento") {
 /**
  * Resolves encounter-matched attachments by merging `att.archivosAdjuntos` with
  * any cached `GestorDocumento` items whose `idAtencion` matches `att.id`.
- * @param {any} att
- * @param {any} clinical
- * @param {((att: any) => any) | null} [getPatientExtras]
+ * @template {Attention} [TAtt=Attention]
+ * @param {TAtt} att
+ * @param {{
+ *   mergeClinicalAttachments?: (
+ *     att: Attention | null | undefined,
+ *     patientAttachments?: unknown[]
+ *   ) => { encounter: ClinicalAttachment[] },
+ * } | null | undefined} clinical
+ * @param {((att: TAtt) => unknown) | null} [getPatientExtras]
+ * @returns {ClinicalAttachment[]}
  */
 export function resolveEncounterAttachments(att, clinical, getPatientExtras = null) {
-  const extras = typeof getPatientExtras === "function" ? getPatientExtras(att) : null;
+  const extras = /** @type {{ attachments?: unknown[] } | null | undefined} */ (
+    typeof getPatientExtras === "function" ? getPatientExtras(att) : null
+  );
   if (typeof clinical?.mergeClinicalAttachments === "function") {
     return clinical.mergeClinicalAttachments(att, extras?.attachments || []).encounter;
   }
@@ -73,17 +97,20 @@ export function resolveEncounterAttachments(att, clinical, getPatientExtras = nu
  * - Single Rx: quick text view + print/preview PDF.
  * - Multiple Rx: quick text view + each individual recipe PDF + print all.
  *
- * @param {any} att
- * @param {any[]} group
+ * @template {Attention} [TAtt=Attention]
+ * @template {EmittedDocument} [TDoc=EmittedDocument]
+ * @param {TAtt} att
+ * @param {TDoc[]} group
  * @param {{
- *   onOpenRxText?: ((att: any, docs: any[]) => void) | null,
- *   onOpenSingleDoc: (doc: any) => void,
- *   onOpenAllDocs: (docs: any[]) => void,
+ *   onOpenRxText?: ((att: TAtt, docs: TDoc[]) => void) | null,
+ *   onOpenSingleDoc: (doc: TDoc) => void,
+ *   onOpenAllDocs: (docs: TDoc[]) => void,
  * }} opts
+ * @returns {DropdownMenuItem[]}
  */
 export function buildRxMenuItems(att, group, { onOpenRxText = null, onOpenSingleDoc, onOpenAllDocs }) {
   const list = Array.isArray(group) ? group : [];
-  /** @type {Array<{ className: string, dataset?: Record<string, any>, disabled?: boolean, children: any[], onSelect: () => void }>} */
+  /** @type {DropdownMenuItem[]} */
   const items = [];
   const hasQuickText = typeof onOpenRxText === "function";
 
@@ -167,18 +194,20 @@ export function buildRxMenuItems(att, group, { onOpenRxText = null, onOpenSingle
 /**
  * Builds dropdown menu items for multi-document emitted groups (OA, IC, Ex).
  *
- * @param {any[]} group
+ * @template {EmittedDocument} [TDoc=EmittedDocument]
+ * @param {TDoc[]} group
  * @param {{
  *   kind: string,
  *   fallbackName: string,
- *   onOpenSingleDoc: (doc: any) => void,
- *   onOpenAllDocs: (docs: any[]) => void,
+ *   onOpenSingleDoc: (doc: TDoc) => void,
+ *   onOpenAllDocs: (docs: TDoc[]) => void,
  * }} opts
+ * @returns {DropdownMenuItem[]}
  */
 export function buildDocGroupMenuItems(group, { kind, fallbackName, onOpenSingleDoc, onOpenAllDocs }) {
   const list = Array.isArray(group) ? group : [];
   const labels = buildDisambiguatedLabels(list, fallbackName);
-  /** @type {Array<{ className: string, dataset?: Record<string, any>, disabled?: boolean, children: any[], onSelect: () => void }>} */
+  /** @type {DropdownMenuItem[]} */
   const items = list.map((doc, idx) => ({
     className: "print-menu-item doc-group-menu-item",
     dataset: {
@@ -213,12 +242,15 @@ export function buildDocGroupMenuItems(group, { kind, fallbackName, onOpenSingle
 /**
  * Builds dropdown menu items for multiple clinical attachments (Adj).
  *
- * @param {any} att
- * @param {any[]} attachments
+ * @template {Attention} [TAtt=Attention]
+ * @template [TAttach=ClinicalAttachment]
+ * @param {TAtt} att
+ * @param {ReadonlyArray<TAttach>} attachments
  * @param {{
  *   encounterPaths?: Set<string> | null,
- *   onOpenAttachment?: ((att: any, doc: any) => void) | null,
+ *   onOpenAttachment?: ((att: TAtt, doc: TAttach) => void) | null,
  * }} opts
+ * @returns {DropdownMenuItem[]}
  */
 export function buildAttachmentMenuItems(
   att,
@@ -226,7 +258,8 @@ export function buildAttachmentMenuItems(
   { encounterPaths = null, onOpenAttachment = null }
 ) {
   const list = Array.isArray(attachments) ? attachments : [];
-  return list.map((doc) => {
+  return list.map((rawDoc) => {
+    const doc = /** @type {AttachmentLike} */ (rawDoc || {});
     const key = String(doc.pathAzure || "").toLowerCase();
     const isFromOther = Boolean(encounterPaths && !encounterPaths.has(key));
     const subParts = [
@@ -252,7 +285,7 @@ export function buildAttachmentMenuItems(
       ],
       onSelect: () => {
         if (!doc.restricted && typeof onOpenAttachment === "function") {
-          onOpenAttachment(att, doc);
+          onOpenAttachment(att, rawDoc);
         }
       },
     };
@@ -263,7 +296,7 @@ export function buildAttachmentMenuItems(
  * Converts menu item descriptors into live `<button role="menuitem">` elements
  * for fixed popovers (used by `ui/list-view.js`).
  *
- * @param {Array<{ className: string, dataset?: Record<string, any>, disabled?: boolean, children: any[], onSelect: () => void }>} items
+ * @param {ReadonlyArray<DropdownMenuItem>} items
  * @param {() => void} onBeforeSelect
  */
 export function renderPopoverMenuItems(items, onBeforeSelect) {

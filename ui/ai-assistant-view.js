@@ -9,12 +9,24 @@ import { el, svgIcon } from "./dom.js";
 import { renderSafeMarkdownNodes } from "./safe-markdown.js";
 
 /**
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {ReturnType<ClinicalDomainApi["buildAiPromptBundle"]>} AiPromptBundle
+ * @typedef {ReturnType<ClinicalDomainApi["getAiClinicalTask"]>} AiClinicalTask
+ * @typedef {import("../lib/clinical/types.js").AiCompletionResult} AiCompletionResult
+ * @typedef {{
+ *   shortLabel: string,
+ *   defaultModel?: string,
+ *   models?: ReadonlyArray<{ readonly id: string, readonly label: string }>,
+ * }} AiProviderView
+ */
+
+/**
  * Compact display label for the currently selected model (e.g. "Sonnet 5.5").
- * @param {any} provider
+ * @param {AiProviderView | null | undefined} provider
  * @param {string} activeModel
  */
 function formatCompactModelLabel(provider, activeModel) {
-  const preset = provider?.models?.find((/** @type {any} */ m) => m.id === activeModel);
+  const preset = provider?.models?.find((m) => m.id === activeModel);
   if (preset) {
     return preset.label
       .replace(/\s*\([^)]*\)\s*$/, "")
@@ -24,7 +36,7 @@ function formatCompactModelLabel(provider, activeModel) {
   return activeModel || provider?.defaultModel || "";
 }
 
-/** @param {{ scope: "single"|"longitudinal", bundle: any, onClose: () => void }} opts */
+/** @param {{ scope: "single"|"longitudinal", bundle: AiPromptBundle | null, onClose: () => void }} opts */
 export function buildAiHeaderBar({ scope, bundle, onClose }) {
   const scopePillText =
     scope === "longitudinal"
@@ -50,8 +62,8 @@ export function buildAiHeaderBar({ scope, bundle, onClose }) {
 
 /**
  * @param {{
- *   bundle: any,
- *   provider: any,
+ *   bundle: AiPromptBundle | null,
+ *   provider: AiProviderView,
  *   activeKey: string,
  *   activeModel: string,
  *   isSafe: boolean,
@@ -180,11 +192,11 @@ export function buildAiTopStripAndPreview({
 
 /**
  * @param {{
- *   clinical: any,
- *   bundle: any,
- *   provider: any,
+ *   clinical: ClinicalDomainApi,
+ *   bundle: AiPromptBundle | null,
+ *   provider: AiProviderView,
  *   activeKey: string,
- *   activeTask: any,
+ *   activeTask: AiClinicalTask,
  *   selectedTaskId: string,
  *   customPrompts: Record<string, string>,
  *   activePromptIsCustom: boolean,
@@ -222,7 +234,7 @@ export function buildAiTaskCard({
   onCopyJson,
   onRunAi,
 }) {
-  const taskChips = clinical.AI_CLINICAL_TASKS.map((/** @type {any} */ task) => {
+  const taskChips = clinical.AI_CLINICAL_TASKS.map((task) => {
     const hasCustom = Boolean(customPrompts[task.id]);
     return el(
       "button",
@@ -249,6 +261,7 @@ export function buildAiTaskCard({
     onClick: onEditTaskPrompt,
   });
 
+  /** @type {HTMLTextAreaElement} */
   const questionArea = el("textarea", {
     className: "ai-textarea",
     dataset: { aiInput: "question" },
@@ -257,9 +270,10 @@ export function buildAiTaskCard({
         ? "Ej: ¿Qué exámenes prioritarios faltan según la evolución renal y terapia actual?"
         : "Indicación puntual adicional opcional (se anonimiza automáticamente)…",
     value: customQuestion,
-    onInput: (/** @type {any} */ e) => onQuestionInput(e.target.value),
+    onInput: (/** @type {Event} */ e) =>
+      onQuestionInput(/** @type {HTMLTextAreaElement} */ (e.target).value),
   });
-  /** @type {any} */ (questionArea).value = customQuestion;
+  questionArea.value = customQuestion;
 
   const exportMenuItems = [
     activeKey &&
@@ -355,8 +369,8 @@ export function buildAiTaskCard({
 
 /**
  * @param {{
- *   result: any,
- *   activeTask: any,
+ *   result: AiCompletionResult | null | undefined,
+ *   activeTask: AiClinicalTask,
  *   canSendToAnamnesis: boolean,
  *   onSendToAnamnesis: () => void,
  *   onCopyResponse: () => void,
@@ -406,7 +420,7 @@ export function buildAiResponseBox({
       }),
       el("div", { className: "ai-response-actions" }, responseActions),
     ]),
-    el("div", { className: "ai-response-content" }, renderSafeMarkdownNodes(result.text)),
+    el("div", { className: "ai-response-content" }, renderSafeMarkdownNodes(result.text || "")),
     el("div", { className: "ai-response-meta" }, [
       el("span", { text: usageParts.join(" · ") }),
       el("span", { text: "Apoyo clínico · Verifica siempre contra la ficha original" }),
