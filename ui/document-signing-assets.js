@@ -106,6 +106,46 @@ export function removeNearWhiteBackground(rgba) {
 }
 
 /**
+ * Finds the tight bounding box around non-transparent pixels (`alpha > 12`) so scanned
+ * or photographed signatures/stamps do not carry huge empty margins that restrict resizing.
+ * Returns `null` if the image is blank or already tightly cropped.
+ * @param {Uint8ClampedArray} rgba
+ * @param {number} width
+ * @param {number} height
+ * @param {number} [padding]
+ * @returns {{ sx: number, sy: number, sw: number, sh: number } | null}
+ */
+export function findOpaqueContentBounds(rgba, width, height, padding = 4) {
+  if (!rgba || width < 4 || height < 4 || rgba.length < width * height * 4) return null;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const rowOffset = y * width * 4;
+    for (let x = 0; x < width; x += 1) {
+      if (rgba[rowOffset + x * 4 + 3] > 12) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return null;
+  const pad = Math.max(0, Math.round(padding));
+  const sx = Math.max(0, minX - pad);
+  const sy = Math.max(0, minY - pad);
+  const ex = Math.min(width - 1, maxX + pad);
+  const ey = Math.min(height - 1, maxY + pad);
+  const sw = ex - sx + 1;
+  const sh = ey - sy + 1;
+  // Skip trivial trims (<4% area reduction)
+  if ((sw * sh) / (width * height) > 0.96) return null;
+  return { sx, sy, sw, sh };
+}
+
+/**
  * @param {File} file
  * @param {"signature" | "stamp"} kind
  * @param {boolean} neutral
@@ -135,6 +175,7 @@ export async function readSigningImage(file, kind, neutral, options = {}) {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("No se pudo preparar la imagen.");
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    let outputCanvas = canvas;
     if (
       removeWhiteBg &&
       typeof context.getImageData === "function" &&
@@ -144,13 +185,36 @@ export async function readSigningImage(file, kind, neutral, options = {}) {
       if (imageData?.data && removeNearWhiteBackground(imageData.data)) {
         context.putImageData(imageData, 0, 0);
       }
+      if (imageData?.data) {
+        const crop = findOpaqueContentBounds(imageData.data, canvas.width, canvas.height, 4);
+        if (crop) {
+          const cropped = document.createElement("canvas");
+          cropped.width = crop.sw;
+          cropped.height = crop.sh;
+          const croppedCtx = cropped.getContext("2d");
+          if (croppedCtx) {
+            croppedCtx.drawImage(
+              canvas,
+              crop.sx,
+              crop.sy,
+              crop.sw,
+              crop.sh,
+              0,
+              0,
+              crop.sw,
+              crop.sh
+            );
+            outputCanvas = cropped;
+          }
+        }
+      }
     }
     return {
       id: crypto.randomUUID(),
       kind,
       name: file.name.replace(/\.[^.]+$/, "").trim().slice(0, 80) || "Imagen",
       neutral: kind === "stamp" && neutral,
-      dataUrl: canvas.toDataURL("image/png"),
+      dataUrl: outputCanvas.toDataURL("image/png"),
     };
   } finally {
     bitmap.close();

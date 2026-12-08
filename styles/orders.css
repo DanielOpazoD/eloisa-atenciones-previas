@@ -938,7 +938,7 @@
   gap: 7px;
   padding-top: 6px;
   border-top: 1px solid var(--slate-200);
-  max-height: 280px;
+  max-height: 360px;
   overflow-y: auto;
 }
 
@@ -1008,7 +1008,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 46px;
+  height: 38px;
   padding: 3px 6px;
   border: 1px solid var(--slate-200);
   border-radius: var(--radius-sm);
@@ -1143,13 +1143,15 @@
 
 .lab-firma-preview-sheet {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px 10px;
+  gap: 12px;
+  padding: 24px 14px 22px;
+  min-height: 98px;
   border: 1.5px solid #111111;
   border-radius: 3px;
   background: #ffffff;
   color: #111111;
   font: 11px/1.3 Arial, Helvetica, sans-serif;
+  overflow: hidden;
 }
 
 .lab-firma-preview-line {
@@ -1178,9 +1180,12 @@
 
 .lab-firma-preview-slot {
   position: relative;
+  display: block;
   flex: 1;
+  min-width: 0;
+  container-type: inline-size;
   border-bottom: 1px solid #111111;
-  min-height: 26px;
+  min-height: 30px;
   overflow: visible;
 }
 
@@ -1203,11 +1208,42 @@
 }
 
 .lab-firma-overlay.is-dragging,
-.imaging-signing-item.is-dragging {
+.imaging-signing-item.is-dragging,
+.lab-firma-overlay.is-resizing,
+.imaging-signing-item.is-resizing {
   cursor: grabbing;
   border-color: var(--teal-600);
   background: rgba(0, 151, 136, 0.12);
   z-index: 5;
+}
+
+.lab-firma-overlay.is-resizing,
+.imaging-signing-item.is-resizing {
+  cursor: nwse-resize;
+}
+
+.order-signing-resize-handle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--teal-600);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.lab-firma-overlay:hover .order-signing-resize-handle,
+.imaging-signing-item:hover .order-signing-resize-handle,
+.lab-firma-overlay.is-dragging .order-signing-resize-handle,
+.imaging-signing-item.is-dragging .order-signing-resize-handle,
+.lab-firma-overlay.is-resizing .order-signing-resize-handle,
+.imaging-signing-item.is-resizing .order-signing-resize-handle {
+  opacity: 1;
 }
 
 .order-signing-overlay-img {
