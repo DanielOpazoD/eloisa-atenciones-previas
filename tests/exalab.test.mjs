@@ -12,6 +12,7 @@ import {
   fetchExalabReport,
 } from "../ui/exalab-client.js";
 import { createExalabModal } from "../ui/exalab-modal.js";
+import { buildExalabAnamnesisExcerpt } from "../lib/clinical/exalab-bridge.js";
 import { createFakeElement, collectText, installFakeDom } from "./helpers/fake-dom.mjs";
 
 function buildExalabModalEl() {
@@ -494,5 +495,94 @@ test("ui/exalab-client validates sessions, parses folios, enforces RUT/source sa
       globalThis.navigator.locks = prevLocks;
     }
     dom.restore();
+  }
+});
+
+test("buildExalabAnamnesisExcerpt strips boilerplate headers and createExalabModal sends verified folio text to Anamnesis only on own open encounter", async () => {
+  const excerpt = buildExalabAnamnesisExcerpt(
+    { id: "4001", date: "2026-12-02", laboratory: "Lab SSMO", exams: "HbA1c" },
+    [
+      "Servicio de Salud Metropolitano Oriente",
+      "RUT: 12.345.678-5",
+      "Paciente: Prueba Sintetica",
+      "Hemoglobina glicosilada HbA1c 7.4 % (ref 4.0 - 6.0)",
+      "Creatinina serica 1.12 mg/dL",
+      "Página 1 de 1",
+    ].join("\n")
+  );
+  assert.match(excerpt, /Exalab SSMO \(02-12-2026 · Lab SSMO\) · Folio 4001:/);
+  assert.match(excerpt, /HbA1c 7\.4 %/);
+  assert.doesNotMatch(excerpt, /12\.345\.678-5/);
+  assert.doesNotMatch(excerpt, /Página 1 de 1/);
+
+  const env = installFakeDom();
+  try {
+    const { modalEl, form } = buildExalabModalEl();
+    const sent = [];
+    const copied = [];
+    let reportFetches = 0;
+
+    const folio = {
+      id: "4001",
+      rut: "12345678-5",
+      date: "2026-12-02",
+      time: "09:15",
+      laboratory: "Lab SSMO",
+      exams: "HbA1c",
+      source: "https://exalab.saludoriente.cl/pdf/4001",
+    };
+
+    const modal = createExalabModal({
+      modalEl,
+      requestPermission: async () => true,
+      openExternalUrl: () => {},
+      openPdfBytes: () => {},
+      clinical: {
+        canEditAttentionAnamnesis: (att, session) =>
+          Boolean(att && session && att.estado === 1 && att.ownerId === session.fnpId),
+      },
+      onSendToAnamnesisEditor: (att, text, label) => sent.push({ att, text, label }),
+      onCopy: (text, msg) => copied.push({ text, msg }),
+      client: {
+        searchExalab: async () => [folio],
+        fetchExalabReport: async () => {
+          reportFetches += 1;
+          return { bytes: new Uint8Array([37, 80, 68, 70]), text: "HbA1c 7.4 %\nTSH 2.1 uUI/mL" };
+        },
+      },
+    });
+
+    const openAtt = { id: 10, rutRaw: "12345678-5", patientName: "Paciente Prueba", estado: 1, ownerId: 9 };
+    const session = { fnpId: 9 };
+    modal.open(openAtt, session);
+    form.dispatch("submit", { preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const sendBtn = modalEl.querySelector('[data-exalab-action="send-anamnesis"]');
+    const copyBtn = modalEl.querySelector('[data-exalab-action="copy-folio"]');
+    assert.ok(sendBtn, "own open attention exposes A Anamnesis button");
+    assert.ok(copyBtn, "folio exposes Copiar button");
+
+    sendBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(reportFetches, 1);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].label, "Exalab SSMO");
+    assert.match(sent[0].text, /HbA1c 7\.4 %/);
+
+    // Second click (Copiar) reuses per-session verified cache without re-downloading
+    copyBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(reportFetches, 1);
+    assert.equal(copied.length, 1);
+
+    // Closed encounter must NOT render A Anamnesis
+    modal.open({ id: 11, rutRaw: "12345678-5", patientName: "Paciente Prueba", estado: 2, ownerId: 9 }, session);
+    form.dispatch("submit", { preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(modalEl.querySelector('[data-exalab-action="send-anamnesis"]'), null);
+    modal.close();
+  } finally {
+    env.restore();
   }
 });
