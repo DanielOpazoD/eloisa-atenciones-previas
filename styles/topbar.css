@@ -104,41 +104,13 @@
   background: var(--topbar-pill-active-hover-bg);
 }
 
-/* "More" menu (expanded reader, theme, density) — ui/topbar-menu.js */
+/* Unified Settings Center trigger — ui/topbar-menu.js */
 .topbar-menu-slot {
   display: inline-flex;
 }
 
 .topbar-menu-trigger {
   padding: 0 4px;
-}
-
-.topbar-menu {
-  min-width: 212px;
-}
-
-.topbar-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.topbar-menu-item.is-group-start {
-  margin-top: 3px;
-  box-shadow: 0 -1px 0 var(--slate-200);
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-}
-
-.topbar-menu-item.is-checked {
-  font-weight: 650;
-  color: var(--teal-700);
-}
-
-.topbar-menu-check {
-  display: inline-flex;
-  margin-left: auto;
-  color: var(--teal-600);
 }
 
 /* Icon-only top bar buttons keep the footprint they had with text glyphs */

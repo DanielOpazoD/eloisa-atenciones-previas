@@ -208,6 +208,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *     loadUpcoming?: () => void,
  *     preparePreconsult?: (att: StoreAttention) => void,
  *     openClinicalTasks?: (att?: StoreAttention | null) => void,
+ *     openSettings?: () => void,
  *     showHealthStatus?: () => void,
  *   },
  * }} ctx
@@ -597,6 +598,17 @@ export function buildSidePanelCommands({
       subtitle: "Lista cifrada E2EE sincronizada con tu cuenta Firebase",
       keywords: "pendientes tareas recordar biopsia tac exalab syslab seguimiento firebase cifrado",
       run: () => actions.openClinicalTasks?.(att || null),
+    });
+  }
+
+  if (typeof actions.openSettings === "function") {
+    cmds.push({
+      id: "settings-center",
+      icon: "settings",
+      title: "Centro de Ajustes",
+      subtitle: "Apariencia · Cuenta/Sync · IA · Puentes Mac mini · Firma · Atajos",
+      keywords: "ajustes configuracion apariencia tema densidad cuenta firebase ia puentes firma timbre atajos",
+      run: () => actions.openSettings?.(),
     });
   }
 
