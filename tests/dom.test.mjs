@@ -94,7 +94,7 @@ test("populatePrintableClinicalDocument builds XSS-safe clinical print sheet wit
   assert.ok(bodyText.includes("Todas las atenciones médicas"));
   assert.ok(bodyText.includes("12.345.678-K"));
   assert.ok(bodyText.includes("Penicilina"));
-  assert.ok(bodyText.includes("Metotrexato 2,5 mg Comprimidos: 3 comp AM y 3 comp PM 1 vez a la semana"));
+  assert.ok(bodyText.includes("Metotrexato 2,5 mg: 3 comp AM y 3 comp PM 1 vez a la semana"));
   assert.equal(/pendiente|por despachar/i.test(bodyText), false);
   // Zero <script> elements created even when patient name contained a script tag
   const hasScriptTag = (n) =>

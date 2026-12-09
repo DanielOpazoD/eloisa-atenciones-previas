@@ -4,7 +4,12 @@ import { createRequire } from "node:module";
 
 import * as clinical from "../lib/clinical/index.js";
 import {
+  HHR_DRUG_ARSENAL_ENTRIES,
+  lookupHhrShortDrugName,
+} from "../lib/clinical/drug-arsenal-hhr.js";
+import {
   suggestSimplifiedDrugNames,
+  simplifyClinicalDrugName,
   normalizeArsenalDrugItem,
   normalizeDrugArsenalList,
   buildDrugArsenalXlsx,
@@ -17,29 +22,59 @@ const require = createRequire(import.meta.url);
 const contracts = require("../lib/rayen-contracts.js");
 const { createRayenClinicalOrdersHandlers } = require("../inpage/rayen-clinical-orders-handlers.js");
 
-test("suggestSimplifiedDrugNames strips Rayen boilerplate while preserving clinical forms & active salts", () => {
+test("HHR curated 383-drug formulary dictionary is complete, clean, and resolves 50-char Rayen truncations", () => {
+  assert.equal(HHR_DRUG_ARSENAL_ENTRIES.length, 383);
+  const ids = new Set();
+  for (const [id, raw, short] of HHR_DRUG_ARSENAL_ENTRIES) {
+    assert.ok(id > 0);
+    assert.equal(ids.has(id), false, `Duplicate Rayen Id ${id}`);
+    ids.add(id);
+    assert.ok(raw.length > 0 && short.length > 0);
+    assert.equal(/\b(?:comprimidos?|c[aá]psulas?|polvo|pomo|bl[ií]ster|prescribe|frasco)\b/i.test(short), false, short);
+    assert.equal(lookupHhrShortDrugName(raw), short);
+  }
+  // Truncated 50-char Rayen DescripcionArticulo resolves cleanly
+  assert.equal(
+    lookupHhrShortDrugName("Omeprazol 20 mg Capsulas con Granulos con recubrim"),
+    "Omeprazol 20 mg"
+  );
+  assert.equal(
+    simplifyClinicalDrugName("Aciclovir 250 mg Polvo Liofilizado para Solucion Inyectable, frasco ampolla"),
+    "Aciclovir 250 mg EV"
+  );
+  assert.equal(
+    simplifyClinicalDrugName("Acetato de Medroxiprogesterona 150mg/1ml Suspension Inyectable, ampolla"),
+    "Medroxiprogesterona 150 mg/ml IM"
+  );
+  assert.equal(
+    simplifyClinicalDrugName("Anfebutamona 150 mg Comprimidos (Bupropion)"),
+    "Bupropión 150 mg"
+  );
+});
+
+test("suggestSimplifiedDrugNames returns unified clean clinical/patient names while preserving forms & active salts", () => {
   assert.deepEqual(suggestSimplifiedDrugNames("Paracetamol 500 mg Comprimidos  "), {
     shortName: "Paracetamol 500 mg",
     patientName: "Paracetamol 500 mg",
   });
   assert.deepEqual(suggestSimplifiedDrugNames("Paracetamol 125mg Supositorios"), {
-    shortName: "Paracetamol 125 mg (supositorio)",
-    patientName: "Paracetamol 125 mg (supositorio)",
+    shortName: "Paracetamol 125 mg sup",
+    patientName: "Paracetamol 125 mg sup",
   });
   assert.deepEqual(
     suggestSimplifiedDrugNames(
       "Paracetamol 100 mg/1 ml Solucion para gotas Orales  , frasco 15 ml (1ml=25 gotas=100 mg)"
     ),
     {
-      shortName: "Paracetamol 100 mg/ml (gotas)",
-      patientName: "Paracetamol 100 mg/ml (gotas)",
+      shortName: "Paracetamol 100 mg/ml gotas",
+      patientName: "Paracetamol 100 mg/ml gotas",
     }
   );
   assert.deepEqual(
     suggestSimplifiedDrugNames("Paracetamol 10 mg/ml solución para perfusión, ampolla 100 ml"),
     {
-      shortName: "Paracetamol 10 mg/ml (inyectable)",
-      patientName: "Paracetamol 10 mg/ml (inyectable)",
+      shortName: "Paracetamol 10 mg/ml EV",
+      patientName: "Paracetamol 10 mg/ml EV",
     }
   );
   assert.deepEqual(suggestSimplifiedDrugNames("Metformina Clorhidrato 850 mg Comprimidos: 1 Comprimido"), {
@@ -53,12 +88,12 @@ test("suggestSimplifiedDrugNames strips Rayen boilerplate while preserving clini
   assert.deepEqual(
     suggestSimplifiedDrugNames("Metformina Clorhidrato 750 mg Comprimidos de liberacion prolongada"),
     {
-      shortName: "Metformina 750 mg (LP)",
-      patientName: "Metformina 750 mg (liberación prolongada)",
+      shortName: "Metformina 750 mg LP",
+      patientName: "Metformina 750 mg LP",
     }
   );
   // Active mineral compounds must NEVER have "de sodio" / "Sulfato" stripped
-  assert.match(suggestSimplifiedDrugNames("Cloruro de sodio 0.9% Solucion Inyectable").shortName, /Cloruro de sodio 0\.9%/i);
+  assert.match(suggestSimplifiedDrugNames("Cloruro de sodio 0.9% Solucion Inyectable").shortName, /Cloruro de sodio 0\.9% iny/i);
   assert.match(suggestSimplifiedDrugNames("Sulfato ferroso 200 mg Comprimidos").shortName, /^Sulfato ferroso 200 mg$/);
 });
 
@@ -98,7 +133,7 @@ test("normalizeDrugArsenalList extracts ATC/internal codes, filters deleted/inac
 
   assert.equal(list.length, 2);
   assert.equal(list[0].id, 980100);
-  assert.equal(list[0].shortName, "Losartan 50 mg");
+  assert.equal(list[0].shortName, "Losartán 50 mg");
   assert.equal(list[0].codigoInterno, "LOS-50");
   assert.equal(list[0].esGes, true);
 

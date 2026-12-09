@@ -396,7 +396,10 @@ export function renderPrescriptionsSection(att, query, { clinical, onCopy, secti
       el("li", { className: "item-row" }, [
         el(
           "div",
-          { className: `item-main phi ${p.suspendido ? "suspended" : ""}`.trim() },
+          {
+            className: `item-main phi ${p.suspendido ? "suspended" : ""}`.trim(),
+            title: p.descripcion && p.descripcion !== cleanLine ? p.descripcion : undefined,
+          },
           buildHighlightedNodes(cleanLine, query)
         ),
         badges.length > 0 && el("div", { className: "item-badges" }, badges),
@@ -404,9 +407,17 @@ export function renderPrescriptionsSection(att, query, { clinical, onCopy, secti
     );
   }
   for (const tp of att.tratamientoPaciente) {
+    const cleanTx = clinical.formatSimplifiedPrescription({ descripcion: tp.text, observacion: "" }) || tp.text;
     list.push(
       el("li", { className: "item-row" }, [
-        el("div", { className: "item-main phi" }, buildHighlightedNodes(tp.text, query)),
+        el(
+          "div",
+          {
+            className: "item-main phi",
+            title: tp.text && tp.text !== cleanTx ? tp.text : undefined,
+          },
+          buildHighlightedNodes(cleanTx, query)
+        ),
         tp.extra && el("div", { className: "item-sub phi", text: tp.extra }),
         el("div", { className: "item-badges" }, [
           el("span", { className: "badge badge-slate", text: "Tratamiento paciente" }),

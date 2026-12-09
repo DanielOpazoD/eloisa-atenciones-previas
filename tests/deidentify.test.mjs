@@ -178,7 +178,7 @@ test("deidentifyPatientHistory strips all direct & free-text PHI while preservin
   assert.ok(result.encounters[0].anamnesis[0].historia.includes("Enf. renal crónica etapa 3a estable"));
   assert.ok(result.encounters[0].anamnesis[0].historia.includes("PA 128/76 mmHg"));
   assert.ok(result.encounters[0].anamnesis[0].historia.includes("camino 30 minutos diarios"));
-  assert.ok(result.activeMedications.some((m) => m.includes("Losartan Potasico 50 mg: 1 comp c12h")));
+  assert.ok(result.activeMedications.some((m) => m.includes("Losartán 50 mg: 1 comp c12h")));
   assert.deepEqual(result.antecedentes.alergias, ["Alergia a penicilina"]);
   assert.deepEqual(result.antecedentes.quirurgicos, ["Colecistectomía laparoscópica"]);
   assert.ok(result.audit.redactionsCount > 10);
