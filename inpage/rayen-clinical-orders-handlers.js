@@ -621,6 +621,89 @@
           writeInFlight.delete(lockKey);
         }
       },
+
+      /**
+       * Fetches the active hospital drug formulary ("Arsenal Farmacológico") for the clinician's
+       * node via `Abastecimiento/ArticuloValidado/<nodeId>`. Tries a single unfiltered query first
+       * and falls back to polite A-Z + 0-9 prefix sweeps if Rayen requires a non-empty filter.
+       * @param {Record<string, unknown>} session
+       */
+      [ACTIONS.FETCH_DRUG_ARSENAL]: async (session) => {
+        const nodeId = Number(session.nodeId || 0);
+        if (!(nodeId > 0)) {
+          return {
+            ok: false,
+            code: ERROR_CODES.INVALID_WRITE_PAYLOAD,
+            error: "Inicia sesión en Eloísa para consultar el arsenal del establecimiento.",
+          };
+        }
+        /** @param {string} q */
+        const buildPath = (q) =>
+          `Abastecimiento/ArticuloValidado/${encodeURIComponent(Math.trunc(nodeId))}?paramsFiltro=` +
+          `NombreGenerico=${encodeURIComponent(q)};EsAlimento=2;EsFarmaco=1;EsInsumo=1;UsarBaseEstandar=2;` +
+          `TraerCaracteristicas=true;Activo=1;TraerCodigosArticulos=true;EsFarmaciaPopular=2;` +
+          `TraerProblemasDeSalud=true;TraerRestriccion=1;IdNodo=${encodeURIComponent(Math.trunc(nodeId))}`;
+
+        /** @type {Map<number, Record<string, unknown>>} */
+        const byId = new Map();
+        /** @param {unknown} raw */
+        const ingest = (raw) => {
+          if (!Array.isArray(raw)) return;
+          for (const item of raw) {
+            const rec = asRecord(item);
+            if (!rec || rec.EsBorrado === true || rec.Activo === false) continue;
+            const id = Number(rec.Id ?? rec.id ?? 0);
+            if (id > 0 && !byId.has(Math.trunc(id))) byId.set(Math.trunc(id), rec);
+          }
+        };
+
+        /** @param {readonly string[]} queries */
+        const sweepQueries = async (queries) => {
+          for (let i = 0; i < queries.length; i += 4) {
+            const batch = queries.slice(i, i + 4);
+            const results = await Promise.all(
+              batch.map((q) =>
+                rayenFetch(session, buildPath(q), { method: "GET", timeoutMs: 18000 }).catch(
+                  () => ({ ok: false, code: ERROR_CODES.API_ERROR, data: null })
+                )
+              )
+            );
+            for (const r of results) {
+              if (!r.ok && r.code === ERROR_CODES.SESSION_EXPIRED) return r;
+              if (r.ok) ingest(r.data);
+            }
+          }
+          return null;
+        };
+
+        const fullRes = await rayenFetch(session, buildPath(""), { method: "GET", timeoutMs: 25000 });
+        if (!fullRes.ok && fullRes.code === ERROR_CODES.SESSION_EXPIRED) return fullRes;
+        if (fullRes.ok) ingest(fullRes.data);
+
+        let mode = "full";
+        if (byId.size < 40) {
+          mode = "alphabet";
+          const authErr = await sweepQueries("ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""));
+          if (authErr) return authErr;
+        }
+        if (byId.size < 40) {
+          mode = "tokens";
+          const authErr = await sweepQueries([
+            "mg", "ml", "mcg", "ui", "%", "comp", "cap", "sol", "susp", "crema",
+            "gotas", "amp", "jar", "inh", "ung", "gel", "sup", "parche", "colir",
+            "iny", "polvo", "sobre", "sodio", "clor",
+          ]);
+          if (authErr) return authErr;
+        }
+
+        return {
+          ok: true,
+          nodeId: Math.trunc(nodeId),
+          mode,
+          totalCount: byId.size,
+          items: [...byId.values()],
+        };
+      },
     };
   }
 

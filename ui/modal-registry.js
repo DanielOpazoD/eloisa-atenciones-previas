@@ -521,6 +521,7 @@ export function createModalRegistry({
     prescriptionRenewalModal,
     sicInterconsultModal,
     rayenOrdersModal,
+    exportDrugArsenalExcel,
   } = createRayenDirectModals({
     dom,
     clinical,
@@ -639,6 +640,7 @@ export function createModalRegistry({
       exalabModal.open(att, state.session, { openConfig: true });
     },
     onCopyDiagnostics,
+    onExportDrugArsenal: exportDrugArsenalExcel,
     getSigningSummary: async () => {
       const scope = computeClinicianScope(state.session);
       if (!scope) return null;
@@ -821,6 +823,7 @@ export function createModalRegistry({
     clinicalTasks: { store: clinicalTasksStore, open: openClinicalTasks, indicator: clinicalTasksIndicator },
     openClinicalTasks,
     openSettingsCenter,
+    exportDrugArsenal: exportDrugArsenalExcel,
     preconsult: {
       drafts: preconsultDrafts,
       generator: preconsultGenerator,
