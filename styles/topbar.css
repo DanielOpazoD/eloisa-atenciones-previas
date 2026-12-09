@@ -104,21 +104,6 @@
   background: var(--topbar-pill-active-hover-bg);
 }
 
-/* Privacy toggle: always visible (it was near-invisible at rest), clearly lit when on */
-.privacy-toggle-btn {
-  padding: 0 5px;
-}
-
-.privacy-toggle-btn[aria-pressed="true"] {
-  background: var(--topbar-pill-active-bg);
-  border-color: var(--topbar-pill-active-border);
-  color: var(--topbar-pill-active-fg);
-}
-
-.privacy-toggle-btn[aria-pressed="true"]:hover {
-  background: var(--topbar-pill-active-hover-bg);
-}
-
 /* "More" menu (expanded reader, theme, density) — ui/topbar-menu.js */
 .topbar-menu-slot {
   display: inline-flex;

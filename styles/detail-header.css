@@ -93,8 +93,7 @@
   }
 }
 
-/* Compact 2-line patient banner. Same reading order as a list row: the name line carries
-   the state (exceptions only) and the second line always starts with the RUN. */
+/* Compact single-line patient banner: name + RUN/age/sex share one row with actions. */
 .patient-banner {
   background: var(--surface-banner-bg);
   border: 1px solid var(--surface-banner-border);
@@ -103,11 +102,22 @@
   margin-bottom: 6px;
 }
 
-.patient-banner-top {
+.patient-banner-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
+}
+
+.patient-banner-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 7px;
+  row-gap: 2px;
+  min-width: 0;
+  flex: 1;
 }
 
 .patient-name-wrap {
@@ -115,7 +125,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  flex: 1;
+  max-width: 100%;
 }
 
 .patient-banner-name {
@@ -139,24 +149,15 @@
   flex-shrink: 0;
 }
 
-.patient-banner-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 3px;
-}
-
 .patient-banner-meta {
   font-size: var(--fs-xs);
   color: var(--slate-600);
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 3px;
   line-height: 1.25;
   min-width: 0;
-  flex: 1;
 }
 
 .rut-copy-btn {
@@ -224,12 +225,6 @@
   background: var(--teal-600);
   border-color: var(--teal-600);
   color: var(--white);
-}
-
-.banner-date-pill {
-  flex-shrink: 0;
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 .patient-banner-context {

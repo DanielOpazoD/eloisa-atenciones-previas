@@ -270,3 +270,22 @@ test("truncateChipLabel uses clean ellipsis and never leaves an unclosed parenth
   assert.equal(truncateChipLabel("Control con exámenes de laboratorio pendientes", 26), "Control con exámenes de l…");
   assert.equal(truncateChipLabel("Neurología (estudio)", 26), "Neurología (estudio)");
 });
+
+test("compact single-line banner omits duplicated date pill and attachments omit redundant subtitle", () => {
+  const env = installFakeDom();
+  try {
+    const { banner, dom, view } = mountDetail(RAW.completedWithDocs);
+    assert.ok(banner.querySelector(".patient-banner-row"), "identity and actions share one row");
+    assert.equal(banner.querySelector(".banner-date-pill"), null, "duplicated date/time chip removed");
+    assert.ok(banner.querySelector(".patient-banner-identity"), "identity wraps name + meta");
+    assert.ok(banner.querySelector(".patient-banner-actions"), "actions sit on the same row");
+    assert.doesNotMatch(
+      collectText(dom.detailBody),
+      /Adjuntos registrados en la ficha del paciente/i,
+      "redundant attachments subtitle removed"
+    );
+    view.destroy();
+  } finally {
+    env.restore();
+  }
+});

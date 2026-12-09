@@ -80,7 +80,6 @@ const dom = {
   sessionDoctor: $("sessionDoctor"),
   sessionNode: $("sessionNode"),
   btnFollowPatient: $("btnFollowPatient"),
-  btnPrivacyMode: $("btnPrivacyMode"),
   btnRefresh: $("btnRefresh"),
   bridgeStatusSlot: $("bridgeStatusSlot"),
   topbarMenuSlot: $("topbarMenuSlot"),

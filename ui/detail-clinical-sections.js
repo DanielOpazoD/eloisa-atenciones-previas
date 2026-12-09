@@ -589,7 +589,6 @@ export function renderAttachmentsSection(
       );
     } else {
       content.push(
-        el("div", { className: "sub-heading", text: "Adjuntos registrados en la ficha del paciente" }),
         el("ul", { className: "item-list" }, merged.other.map(buildRow))
       );
     }
