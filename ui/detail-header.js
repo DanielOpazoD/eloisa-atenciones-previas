@@ -150,6 +150,12 @@ export function buildActionsMenuWrap(
   if (canEditAnamnesis) {
     items.push(
       makeActionItem({
+        icon: "calendar",
+        label: "Control y cierre de atención",
+        sub: "Orden de control interno · cerrar en Eloísa",
+        action: "encounter-control",
+      }),
+      makeActionItem({
         icon: "edit",
         label: "Editar anamnesis (Eloísa)",
         sub: "Guardar directo · atención abierta",

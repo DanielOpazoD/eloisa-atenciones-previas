@@ -314,14 +314,24 @@ export function buildSidePanelCommands({
     }
 
     if (clinical.canEditAttentionAnamnesis(att, state.session)) {
-      cmds.push({
-        id: "edit-anamnesis",
-        icon: "edit",
-        title: "Editar anamnesis en Eloísa",
-        subtitle: "Guardado directo sobre atención abierta",
-        keywords: "anamnesis editar guardar",
-        run: () => actions.clinicalAction(att, "edit-anamnesis"),
-      });
+      cmds.push(
+        {
+          id: "edit-anamnesis",
+          icon: "edit",
+          title: "Editar anamnesis en Eloísa",
+          subtitle: "Guardado directo sobre atención abierta",
+          keywords: "anamnesis editar guardar",
+          run: () => actions.clinicalAction(att, "edit-anamnesis"),
+        },
+        {
+          id: "encounter-control",
+          icon: "calendar",
+          title: "Control interno y cierre de atención",
+          subtitle: "Emitir/editar OA interna y cerrar atención abierta",
+          keywords: "control orden atencion interna oa cerrar finalizar cita",
+          run: () => actions.clinicalAction(att, "encounter-control"),
+        }
+      );
     }
 
     if (state.mode !== "patientHistory") {

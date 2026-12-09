@@ -161,6 +161,7 @@ const dom = {
   syslabModal: $("syslabModal"),
   exalabModal: $("exalabModal"),
   unifiedResultsModal: $("unifiedResultsModal"),
+  encounterControlModal: $("encounterControlModal"),
   recordExportModal: $("recordExportModal"),
   accountModal: $("accountModal"),
   preconsultModal: $("preconsultModal"),
@@ -333,6 +334,9 @@ const modalRegistry = createModalRegistry({
   },
   onPreconsultNavigate: (att) => handleSelectAttention(att),
   onCopyDiagnostics: () => void showPanelHealthStatus(),
+  onAttentionMutated: () => {
+    void (state.mode === "patientHistory" ? dataLoader.loadPatientHistory() : dataLoader.loadMyAttentions());
+  },
 });
 const preconsult = modalRegistry.preconsult;
 

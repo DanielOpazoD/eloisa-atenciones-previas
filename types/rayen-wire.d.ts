@@ -90,6 +90,44 @@ interface RayenOrdenAtencionWire {
 type RayenOrdenAtencionPutBody = readonly [RayenOrdenAtencionWire];
 
 /**
+ * 1b. `POST /API/api/rayen/FichaClinica/OrdenAtencionInterna` (headers: `RayenStandardHeaders`).
+ * Body MUST be a 1-element tuple `[oa]` with `Id: 0`, `EsNuevo: true`, `EsModificado: false`,
+ * `TimeStamp: ""`. Verified `IdIntervalo` codes: `0` = days, `2` = months.
+ */
+interface RayenOrdenAtencionCreateWire {
+  readonly Id: 0;
+  readonly IdAtencion: number;
+  readonly IdUsuarioAps: number;
+  readonly IdInstrumento: number;
+  readonly FechaEmision: RayenDateTimeString;
+  readonly CuantosDiasMas: number;
+  readonly IdIntervalo: 0 | 2 | number;
+  readonly FechaSugerida: RayenDateTimeString;
+  readonly PrioridadAlta: boolean;
+  readonly Motivo: string;
+  readonly Estado: 1;
+  readonly EsBorrado: false;
+  readonly EsNuevo: true;
+  readonly EsModificado: false;
+  readonly TimeStamp: "";
+}
+
+/** Required 1-element array envelope for `POST FichaClinica/OrdenAtencionInterna`. */
+type RayenOrdenAtencionCreateBody = readonly [RayenOrdenAtencionCreateWire];
+
+/**
+ * Response envelope of `GET /API/api/rayen/FichaClinica/RecuperarAtencion/<IdAtencion>`.
+ */
+interface RayenRecuperarAtencionWire {
+  readonly diagnosis?: readonly Record<string, unknown>[];
+  readonly prescriptions?: readonly Record<string, unknown>[];
+  readonly activity?: readonly Record<string, unknown>[];
+  readonly attentionOrder?: readonly Record<string, unknown>[];
+  readonly interconsultation?: readonly Record<string, unknown>[];
+  readonly anamnesis?: Record<string, unknown> | null;
+}
+
+/**
  * Nested prescription line inside `RayenRecetaWire.Prescripciones`.
  * Observed codes: `TipoUnidadIntervalo: 3` (hours), `TipoUnidadDuracion: 6` (months).
  */
@@ -208,10 +246,20 @@ interface RayenWriteContractMap {
     readonly headers: RayenStandardHeaders;
     readonly body: RayenAnamnesisPutBody;
   };
+  readonly "FichaClinica/OrdenAtencionInterna": {
+    readonly method: "POST";
+    readonly headers: RayenStandardHeaders;
+    readonly body: RayenOrdenAtencionCreateBody;
+  };
   readonly "FichaClinica/OrdenAtencionInterna/<IdOA>": {
     readonly method: "PUT";
     readonly headers: RayenStandardHeaders;
     readonly body: RayenOrdenAtencionPutBody;
+  };
+  readonly "DELETE FichaClinica/OrdenAtencionInterna/<IdOA>": {
+    readonly method: "DELETE";
+    readonly headers: RayenStandardHeaders;
+    readonly body: undefined;
   };
   readonly "Farmacia/Receta/<IdReceta>": {
     readonly method: "PUT";
