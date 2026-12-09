@@ -1,0 +1,230 @@
+/* Unified Patient Results Tray (SYSLAB + Exalab SSMO + MMRAD) — ui/unified-results-modal.js */
+.ur-sources-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ur-source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-200);
+  background: var(--surface-card-soft);
+  color: var(--slate-700);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ur-source-chip:hover {
+  background: var(--surface-hover);
+  border-color: var(--slate-300);
+}
+
+.ur-source-chip.is-ok {
+  border-color: var(--tone-ok-border);
+  background: var(--tone-ok-bg);
+  color: var(--tone-ok-fg);
+}
+
+.ur-source-chip.is-warn {
+  border-color: var(--tone-amber-border);
+  background: var(--tone-amber-bg);
+  color: var(--tone-amber-fg);
+}
+
+.ur-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ur-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ur-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+  color: var(--slate-700);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ur-tab.is-active {
+  background: var(--teal-600);
+  border-color: var(--teal-600);
+  color: var(--cta-fg);
+}
+
+.ur-search {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-900);
+  font-size: var(--fs-sm);
+}
+
+.ur-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: var(--teal-50);
+  border: 1px solid var(--surface-banner-border);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--teal-800);
+}
+
+.ur-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ur-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ur-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+}
+
+.ur-card.is-selected {
+  border-color: var(--teal-500);
+  background: var(--surface-hover);
+}
+
+.ur-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.ur-check {
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--teal-600);
+}
+
+.ur-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ur-source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.ur-source-pill.is-syslab {
+  background: var(--teal-100);
+  color: var(--teal-800);
+}
+
+.ur-source-pill.is-exalab {
+  background: var(--tone-blue-bg);
+  color: var(--tone-blue-fg);
+}
+
+.ur-source-pill.is-mmrad {
+  background: var(--tone-purple-bg);
+  color: var(--tone-purple-fg);
+}
+
+.ur-date {
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  color: var(--slate-600);
+  font-variant-numeric: tabular-nums;
+}
+
+.ur-title {
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  color: var(--slate-900);
+  overflow-wrap: anywhere;
+}
+
+.ur-subtitle {
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+  overflow-wrap: anywhere;
+}
+
+.ur-abnormals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ur-abnormal-chip {
+  display: inline-flex;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--tone-amber-bg);
+  border: 1px solid var(--tone-amber-border);
+  color: var(--tone-amber-fg);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.ur-preview {
+  margin: 0;
+  padding: 6px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-card-soft);
+  border: 1px solid var(--slate-200);
+  font-size: var(--fs-xs);
+  color: var(--slate-800);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ur-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.ur-empty {
+  padding: 16px 10px;
+  text-align: center;
+  color: var(--slate-600);
+  font-size: var(--fs-sm);
+}

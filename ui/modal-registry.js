@@ -72,6 +72,7 @@ import { createRecordExportModal } from "./record-export-modal.js";
 import { createClinicalSources } from "./clinical-sources.js";
 import { createReferralReportAction } from "./referral-report.js";
 import { createClinicalSnippetsStore } from "./snippet-picker.js";
+import { createUnifiedResultsModal } from "./unified-results-modal.js";
 import {
   createBridgeStatusIndicator,
   createMacMiniBridgeProber,
@@ -439,6 +440,30 @@ export function createModalRegistry({
   });
   bridgeStatusRef = bridgeStatus;
 
+  const unifiedResultsModal = createUnifiedResultsModal({
+    modalEl: dom.unifiedResultsModal || null,
+    clinical,
+    clinicalSources,
+    openPdfBytes: ({ bytes, title, fileName }) =>
+      pdfViewer.openPdfBlob({ bytes, title, fileName }),
+    openExternalUrl: (url) => openUrlInNewTab(url),
+    onOpenSourceModal: (source, att, opts = {}) => {
+      if (source === "syslab") {
+        closeAllModals({ except: syslabModal });
+        void syslabModal.open(att, state.session, opts);
+      } else if (source === "exalab") {
+        closeAllModals({ except: exalabModal });
+        exalabModal.open(att, state.session, opts);
+      } else if (source === "mmrad" && att) {
+        closeAllModals({ except: mmradModal });
+        void mmradModal.open(att, state.session);
+      }
+    },
+    onSendToAnamnesisEditor: sendDraftToAnamnesis,
+    onCopy: copyWithToast,
+    showToast,
+  });
+
   const recordExportModal = createRecordExportModal({
     modalEl: dom.recordExportModal,
     clinical,
@@ -582,6 +607,7 @@ export function createModalRegistry({
     mmradModal,
     syslabModal,
     exalabModal,
+    unifiedResultsModal,
     recordExportModal,
     accountModal,
     preconsultModal,
@@ -610,6 +636,7 @@ export function createModalRegistry({
     mmrad: mmradModal,
     syslab: syslabModal,
     exalab: exalabModal,
+    "unified-results": unifiedResultsModal,
     ai: aiAssistantModal,
     "edit-anamnesis": anamnesisEditorModal,
     "record-export": recordExportModal,
@@ -656,6 +683,7 @@ export function createModalRegistry({
   function clearExternalCaches() {
     mmradModal.clearCache();
     syslabModal.clearCache();
+    unifiedResultsModal.clearCache();
     exalabConfigStore.clearSessionTokenIfVolatile();
     clinicalSources.clear();
   }
@@ -700,6 +728,7 @@ export function createModalRegistry({
       mmradModal,
       syslabModal,
       exalabModal,
+      unifiedResultsModal,
       recordExportModal,
       accountModal,
       preconsultModal,

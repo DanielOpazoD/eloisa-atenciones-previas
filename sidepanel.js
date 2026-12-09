@@ -160,6 +160,7 @@ const dom = {
   mmradModal: $("mmradModal"),
   syslabModal: $("syslabModal"),
   exalabModal: $("exalabModal"),
+  unifiedResultsModal: $("unifiedResultsModal"),
   recordExportModal: $("recordExportModal"),
   accountModal: $("accountModal"),
   preconsultModal: $("preconsultModal"),

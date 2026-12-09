@@ -102,6 +102,12 @@ export function buildActionsMenuWrap(
       action: "imaging",
     }),
     makeActionItem({
+      icon: "list",
+      label: "Resultados del paciente (todos)",
+      sub: "SYSLAB + Exalab SSMO + MMRAD en una cronología",
+      action: "unified-results",
+    }),
+    makeActionItem({
       icon: "xray",
       label: "Imágenes e informes MMRAD",
       sub: "Estudios · Informes copiables · Universitas",

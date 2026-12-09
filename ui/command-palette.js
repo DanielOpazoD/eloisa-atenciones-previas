@@ -257,6 +257,14 @@ export function buildSidePanelCommands({
         run: () => actions.clinicalAction(att, "imaging"),
       },
       {
+        id: "unified-results",
+        icon: "list",
+        title: "Resultados del paciente (todos)",
+        subtitle: "Bandeja unificada SYSLAB + Exalab SSMO + MMRAD",
+        keywords: "resultados todos unificado bandeja syslab exalab mmrad laboratorio imagenes cronologia",
+        run: () => actions.clinicalAction(att, "unified-results"),
+      },
+      {
         id: "mmrad",
         icon: "xray",
         title: "Imágenes e informes MMRAD",
