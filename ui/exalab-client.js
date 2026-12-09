@@ -394,6 +394,15 @@ function bridgeFailureToError(res, fallback) {
  *   checkBridgeHealth: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
  *   searchBridgeExams: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
  *   fetchBridgePdf: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
+ *   syncBridgeSession?: ((payload: Record<string, unknown>) => Promise<Record<string, unknown>>) | null,
+ *   hasDirectPermission?: (() => Promise<boolean>) | null,
+ *   hasCookiePermission?: (() => Promise<boolean>) | null,
+ *   isAutoSyncEnabled?: (() => Promise<boolean>) | null,
+ *   directHandlers?: {
+ *     checkExalabSession?: typeof checkExalabSession,
+ *     searchExalab?: typeof searchExalab,
+ *     fetchExalabReport?: typeof fetchExalabReport,
+ *   } | null,
  * }} deps
  */
 export function createExalabClient({
@@ -401,7 +410,18 @@ export function createExalabClient({
   checkBridgeHealth,
   searchBridgeExams,
   fetchBridgePdf,
+  syncBridgeSession = null,
+  hasDirectPermission = null,
+  hasCookiePermission = null,
+  isAutoSyncEnabled = null,
+  directHandlers = null,
 }) {
+  const directCheck = directHandlers?.checkExalabSession || checkExalabSession;
+  const directSearch = directHandlers?.searchExalab || searchExalab;
+  const directFetchReport = directHandlers?.fetchExalabReport || fetchExalabReport;
+  let lastTransportNote = "";
+  let lastSyncUnsupported = false;
+
   async function resolveBridgeCreds() {
     await configStore.ensureLoaded();
     const valid = configStore.validateCurrent();
@@ -423,16 +443,82 @@ export function createExalabClient({
     return snap.originPattern || EXALAB_ORIGIN_PATTERN;
   }
 
-  async function checkSession() {
-    const snap = await configStore.ensureLoaded();
-    if (snap.mode !== "bridge") {
-      return await checkExalabSession();
+  /**
+   * Explicitly pushes Chrome's current Exalab `PHPSESSID` to the Mac mini bridge.
+   * @returns {Promise<{ ok: boolean, code: string, error?: string, sessionCheckedAt?: string }>}
+   */
+  async function syncSessionToBridge() {
+    if (typeof syncBridgeSession !== "function") {
+      return { ok: false, code: "EXALAB_SYNC_UNSUPPORTED", error: "Sincronización automática no disponible." };
     }
     const creds = await resolveBridgeCreds();
-    const res = await checkBridgeHealth({
+    const res = await syncBridgeSession({ baseUrl: creds.baseUrl, token: creds.token });
+    if (res && res.ok === true) {
+      lastSyncUnsupported = false;
+      return {
+        ok: true,
+        code: "OK",
+        sessionCheckedAt: typeof res.sessionCheckedAt === "string" ? res.sessionCheckedAt : "",
+      };
+    }
+    const code = typeof res?.code === "string" ? res.code : "EXALAB_ERROR";
+    if (code === "EXALAB_SYNC_UNSUPPORTED") lastSyncUnsupported = true;
+    return {
+      ok: false,
+      code,
+      error: typeof res?.error === "string" ? res.error : "No se pudo sincronizar la sesión de Exalab.",
+    };
+  }
+
+  /** @param {{ baseUrl: string, token: string }} creds */
+  async function trySilentAutoSync(creds) {
+    if (typeof syncBridgeSession !== "function") return { synced: false, code: "" };
+    const autoOn = typeof isAutoSyncEnabled === "function" ? await isAutoSyncEnabled().catch(() => false) : false;
+    const cookieOk = typeof hasCookiePermission === "function" ? await hasCookiePermission().catch(() => false) : false;
+    if (!autoOn || !cookieOk) return { synced: false, code: "" };
+    const res = await syncBridgeSession({ baseUrl: creds.baseUrl, token: creds.token }).catch(() => null);
+    if (res && res.ok === true) {
+      lastSyncUnsupported = false;
+      return { synced: true, code: "OK" };
+    }
+    const code = typeof res?.code === "string" ? res.code : "";
+    if (code === "EXALAB_SYNC_UNSUPPORTED") lastSyncUnsupported = true;
+    return { synced: false, code };
+  }
+
+  async function canFallbackToDirectChrome() {
+    if (typeof hasDirectPermission !== "function") return false;
+    const allowed = await hasDirectPermission().catch(() => false);
+    if (!allowed) return false;
+    try {
+      await directCheck();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function checkSession() {
+    lastTransportNote = "";
+    const snap = await configStore.ensureLoaded();
+    if (snap.mode !== "bridge") {
+      return await directCheck();
+    }
+    const creds = await resolveBridgeCreds();
+    let res = await checkBridgeHealth({
       baseUrl: creds.baseUrl,
       token: creds.token,
     });
+    if ((!res || res.ok !== true) && res?.code === "EXALAB_SESSION_EXPIRED") {
+      const healed = await trySilentAutoSync(creds);
+      if (healed.synced) {
+        res = await checkBridgeHealth({ baseUrl: creds.baseUrl, token: creds.token });
+        if (res && res.ok === true) {
+          lastTransportNote = "Sesión del puente renovada automáticamente desde Chrome.";
+          return;
+        }
+      }
+    }
     if (!res || res.ok !== true) {
       throw bridgeFailureToError(res, "No se pudo verificar la sesión de Exalab en el puente Mac mini.");
     }
@@ -440,9 +526,10 @@ export function createExalabClient({
 
   /** @param {{ rut: string, from: string, to: string, signal: AbortSignal }} opts */
   async function search({ rut, from, to, signal }) {
+    lastTransportNote = "";
     const snap = await configStore.ensureLoaded();
     if (snap.mode !== "bridge") {
-      return await searchExalab({ rut, from, to, signal });
+      return await directSearch({ rut, from, to, signal });
     }
     const patient = exalabRut(rut);
     if (!patient) throw patientMismatch();
@@ -451,12 +538,27 @@ export function createExalabClient({
     }
     const creds = await resolveBridgeCreds();
     signal.throwIfAborted();
-    const res = await searchBridgeExams({
+    let res = await searchBridgeExams({
       baseUrl: creds.baseUrl,
       token: creds.token,
       rut: patient,
     });
     signal.throwIfAborted();
+    if ((!res || res.ok !== true) && res?.code === "EXALAB_SESSION_EXPIRED") {
+      const healed = await trySilentAutoSync(creds);
+      if (healed.synced) {
+        res = await searchBridgeExams({ baseUrl: creds.baseUrl, token: creds.token, rut: patient });
+        signal.throwIfAborted();
+        if (res && res.ok === true) {
+          lastTransportNote = "Puente reconectado automáticamente";
+        }
+      }
+      if ((!res || res.ok !== true) && (await canFallbackToDirectChrome())) {
+        signal.throwIfAborted();
+        lastTransportNote = "Puente Mac mini vencido · usando sesión activa de este Chrome";
+        return await directSearch({ rut: patient, from, to, signal });
+      }
+    }
     if (!res || res.ok !== true) {
       throw bridgeFailureToError(res, "No se pudieron consultar los folios en el puente Exalab.");
     }
@@ -470,9 +572,10 @@ export function createExalabClient({
    * @returns {Promise<{ bytes: Uint8Array, text: string }>}
    */
   async function fetchReport({ exam, rut, signal }) {
+    lastTransportNote = "";
     const snap = await configStore.ensureLoaded();
     if (snap.mode !== "bridge") {
-      return await fetchExalabReport({ exam, rut, signal });
+      return await directFetchReport({ exam, rut, signal });
     }
     const patient = exalabRut(rut);
     if (!patient || exam?.rut !== patient) throw patientMismatch();
@@ -480,7 +583,7 @@ export function createExalabClient({
     const source = sourceParameter(exam.source, exam.id);
     const creds = await resolveBridgeCreds();
     signal.throwIfAborted();
-    const res = await fetchBridgePdf({
+    let res = await fetchBridgePdf({
       baseUrl: creds.baseUrl,
       token: creds.token,
       source,
@@ -489,6 +592,25 @@ export function createExalabClient({
       fileName: `Exalab_${exam.date}_${exam.id}.pdf`,
     });
     signal.throwIfAborted();
+    if ((!res || res.ok !== true) && res?.code === "EXALAB_SESSION_EXPIRED") {
+      const healed = await trySilentAutoSync(creds);
+      if (healed.synced) {
+        res = await fetchBridgePdf({
+          baseUrl: creds.baseUrl,
+          token: creds.token,
+          source,
+          id: exam.id,
+          rut: patient,
+          fileName: `Exalab_${exam.date}_${exam.id}.pdf`,
+        });
+        signal.throwIfAborted();
+      }
+      if ((!res || res.ok !== true) && (await canFallbackToDirectChrome())) {
+        signal.throwIfAborted();
+        lastTransportNote = "Puente Mac mini vencido · usando sesión activa de este Chrome";
+        return await directFetchReport({ exam, rut: patient, signal });
+      }
+    }
     if (!res || res.ok !== true || typeof res.base64 !== "string" || !res.base64) {
       throw bridgeFailureToError(res, "No se pudo descargar el PDF desde el puente Exalab.");
     }
@@ -521,6 +643,9 @@ export function createExalabClient({
     getMode: () => configStore.getMode(),
     getActiveMode,
     getRequiredOriginPattern,
+    syncBridgeSession: syncSessionToBridge,
+    getLastTransportNote: () => lastTransportNote,
+    isSyncUnsupported: () => lastSyncUnsupported,
     checkExalabSession: checkSession,
     searchExalab: search,
     searchExalabAll: async (/** @type {{ rut: string, signal: AbortSignal }} */ { rut, signal }) => {

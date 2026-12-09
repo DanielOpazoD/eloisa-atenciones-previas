@@ -24,6 +24,12 @@ import {
   searchExalab,
   validExalabDate,
 } from "./exalab-client.js";
+import { formatExalabBridgeErrorForClinician } from "./exalab-reconnect-card.js";
+import { createExalabReconnectController } from "./exalab-reconnect-controller.js";
+import {
+  requestExalabCookiePermission,
+  subscribeExalabSessionSynced,
+} from "./bridge.js";
 
 /**
  * @import { ExalabExam } from "./exalab-client.js"
@@ -44,9 +50,13 @@ import {
  *     searchExalabAll?: (opts: { rut: string, signal: AbortSignal }) => Promise<ExalabExam[]>,
  *     fetchExalabPdf?: (opts: { exam: ExalabExam, rut: string, signal: AbortSignal }) => Promise<Uint8Array>,
  *     fetchExalabReport?: (opts: { exam: ExalabExam, rut: string, signal: AbortSignal }) => Promise<{ bytes: Uint8Array, text: string }>,
+ *     syncBridgeSession?: () => Promise<{ ok: boolean, code: string, error?: string }>,
+ *     getLastTransportNote?: () => string,
  *     exalabErrorCode?: (error: unknown) => string,
  *   } | null,
  *   configStore?: ReturnType<typeof import("./exalab-config-store.js").createExalabConfigStore> | null,
+ *   requestCookiePermission?: (() => Promise<boolean>) | null,
+ *   subscribeSessionSynced?: ((cb: (ev: { ok?: boolean, code?: string, localSessionReady?: boolean, auto?: boolean }) => void) => (() => void)) | null,
  *   clinical?: { canEditAttentionAnamnesis?: (att: unknown, session: unknown) => boolean } | null,
  *   onSendToAnamnesisEditor?: ((att: ExalabAttentionLike, draftText: string, sourceLabel?: string) => void) | null,
  *   onCopy?: ((text: string, msg: string) => Promise<void> | void) | null,
@@ -63,6 +73,8 @@ export function createExalabModal({
   openMergedPdf = null,
   client = null,
   configStore = null,
+  requestCookiePermission = null,
+  subscribeSessionSynced = null,
   clinical = null,
   onSendToAnamnesisEditor = null,
   onCopy = null,
@@ -70,49 +82,38 @@ export function createExalabModal({
   onBridgeEvent = null,
   showToast = null,
 }) {
-  const exalabClient = {
-    checkExalabSession,
-    searchExalab,
-    fetchExalabPdf,
-    fetchExalabReport,
-    exalabErrorCode,
-    ...(client || {}),
-  };
+  const exalabClient = { checkExalabSession, searchExalab, fetchExalabPdf, fetchExalabReport, exalabErrorCode, ...(client || {}) };
   const focus = createFocusRestorer();
-  const closeButton = /** @type {HTMLButtonElement} */ (modalEl.querySelector("button[data-exalab-close]"));
-  const portalButton = /** @type {HTMLButtonElement} */ (modalEl.querySelector("button[data-exalab-portal]"));
-  const checkButton = /** @type {HTMLButtonElement} */ (modalEl.querySelector("button[data-exalab-check]"));
-  const configToggleButton = /** @type {HTMLButtonElement | null} */ (modalEl.querySelector("button[data-exalab-config-toggle]"));
-  const configToggleLabel = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-config-label]"));
-  const configHost = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-config-host]"));
-  const bundleButton = /** @type {HTMLButtonElement | null} */ (modalEl.querySelector("button[data-exalab-bundle]"));
-  const bundleLabel = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-bundle-label]"));
-  const showAllButton = /** @type {HTMLButtonElement | null} */ (modalEl.querySelector("button[data-exalab-show-all]"));
-  const showAllLabel = /** @type {HTMLElement | null} */ (modalEl.querySelector("[data-exalab-show-all-label]"));
-  const patientLabel = /** @type {HTMLElement} */ (modalEl.querySelector("[data-exalab-patient]"));
-  const form = /** @type {HTMLFormElement} */ (modalEl.querySelector("form"));
+  /** @param {string} sel */
+  const q = (sel) => modalEl.querySelector(sel);
+  const closeButton = /** @type {HTMLButtonElement} */ (q("button[data-exalab-close]"));
+  const portalButton = /** @type {HTMLButtonElement} */ (q("button[data-exalab-portal]"));
+  const checkButton = /** @type {HTMLButtonElement} */ (q("button[data-exalab-check]"));
+  const configToggleButton = /** @type {HTMLButtonElement | null} */ (q("button[data-exalab-config-toggle]"));
+  const configToggleLabel = /** @type {HTMLElement | null} */ (q("[data-exalab-config-label]"));
+  const configHost = /** @type {HTMLElement | null} */ (q("[data-exalab-config-host]"));
+  const reconnectHost = /** @type {HTMLElement | null} */ (q("[data-exalab-reconnect-host]"));
+  const bundleButton = /** @type {HTMLButtonElement | null} */ (q("button[data-exalab-bundle]"));
+  const bundleLabel = /** @type {HTMLElement | null} */ (q("[data-exalab-bundle-label]"));
+  const showAllButton = /** @type {HTMLButtonElement | null} */ (q("button[data-exalab-show-all]"));
+  const showAllLabel = /** @type {HTMLElement | null} */ (q("[data-exalab-show-all-label]"));
+  const patientLabel = /** @type {HTMLElement} */ (q("[data-exalab-patient]"));
+  const form = /** @type {HTMLFormElement} */ (q("form"));
   const fromInput = /** @type {HTMLInputElement} */ (form.querySelector("input[name=from]"));
   const toInput = /** @type {HTMLInputElement} */ (form.querySelector("input[name=to]"));
   const submit = /** @type {HTMLButtonElement} */ (form.querySelector("button[type=submit]"));
-  const status = /** @type {HTMLElement} */ (modalEl.querySelector("[role=status]"));
-  const results = /** @type {HTMLUListElement} */ (modalEl.querySelector("ul"));
-  /** @type {ExalabSelection | null} */
-  let selection = null;
-  /** @type {ExalabAttentionLike} */
-  let currentAtt = null;
-  /** @type {unknown} */
-  let currentSession = null;
-  /** @type {Map<string, string>} */
-  const verifiedExcerptCache = new Map();
+  const status = /** @type {HTMLElement} */ (q("[role=status]"));
+  const results = /** @type {HTMLUListElement} */ (q("ul"));
+  /** @type {ExalabSelection | null} */ let selection = null;
+  /** @type {ExalabAttentionLike} */ let currentAtt = null;
+  /** @type {unknown} */ let currentSession = null;
+  /** @type {Map<string, string>} */ const verifiedExcerptCache = new Map();
   let busy = false;
   let configExpanded = false;
   let configHealthMsg = "";
-  /** @type {"info" | "ok" | "error"} */
-  let configHealthTone = "info";
-  /** @type {ExalabExam[]} */
-  let listedFolios = [];
-  /** @type {ExalabExam[]} */
-  let outOfRangeFolios = [];
+  /** @type {"info" | "ok" | "error"} */ let configHealthTone = "info";
+  /** @type {ExalabExam[]} */ let listedFolios = [];
+  /** @type {ExalabExam[]} */ let outOfRangeFolios = [];
 
   /** @param {ExalabAttentionLike} att */
   const patientRut = (att) => exalabRut(att?.rutRaw || att?.rutFormatted);
@@ -124,6 +125,42 @@ export function createExalabModal({
   const activeMode = () => (configStore ? configStore.getMode() : "direct");
   const activeOriginPattern = () =>
     configStore ? configStore.getActiveOriginPattern() : EXALAB_ORIGIN_PATTERN;
+
+  const reconnect = createExalabReconnectController({
+    hostEl: reconnectHost,
+    insertBeforeEl: status,
+    configStore,
+    syncBridgeSession:
+      typeof exalabClient.syncBridgeSession === "function"
+        ? () => /** @type {() => Promise<{ ok: boolean, code: string, error?: string }>} */ (exalabClient.syncBridgeSession)()
+        : null,
+    checkDirectSession: () => checkExalabSession(),
+    requestCookiePermission: requestCookiePermission || requestExalabCookiePermission,
+    subscribeSessionSynced: subscribeSessionSynced || subscribeExalabSessionSynced,
+    openExternalUrl,
+    onCopy,
+    onReconnected: ({ message }) => {
+      configExpanded = false;
+      configHealthMsg = "";
+      renderConfigDrawer();
+      if (selection?.rut && validExalabDate(fromInput.value) && validExalabDate(toInput.value) && fromInput.value <= toInput.value) {
+        void runPortalOperation(message, async (active) => {
+          await performSearch(active, { from: fromInput.value, to: toInput.value, prefix: message });
+        });
+      } else {
+        say(message);
+      }
+    },
+    onSwitchedToDirect: () => {
+      configExpanded = false;
+      configHealthMsg = "";
+      onConfigChanged?.();
+      say("Modo Chrome local activo.");
+      syncControls();
+    },
+    onBridgeEvent,
+    showToast,
+  });
 
   function renderConfigDrawer() {
     if (configToggleButton) {
@@ -289,6 +326,7 @@ export function createExalabModal({
     busy = false;
     configExpanded = false;
     configHealthMsg = "";
+    reconnect.hide();
     modalEl.classList.add("hidden");
     patientLabel.textContent = "";
     results.replaceChildren();
@@ -300,8 +338,19 @@ export function createExalabModal({
     focus.restore();
   }
 
-  /** @param {ExalabAttentionLike} [att] @param {unknown} [session] @param {{ openConfig?: boolean }} [opts] */
-  function open(att = null, session = null, { openConfig = false } = {}) {
+  /** @param {string} code */
+  function reportBridgeFailure(code) {
+    const detail =
+      code === "EXALAB_SESSION_EXPIRED"
+        ? "Sesión caducada (ClaveÚnica)"
+        : code === "EXALAB_AUTH_ERROR"
+          ? "Token inválido"
+          : "Sin conexión";
+    onBridgeEvent?.({ ok: false, configured: true, code: code || "EXALAB_ERROR", detail });
+  }
+
+  /** @param {ExalabAttentionLike} [att] @param {unknown} [session] @param {{ openConfig?: boolean, autoReconnect?: boolean }} [opts] */
+  function open(att = null, session = null, { openConfig = false, autoReconnect = false } = {}) {
     close();
     focus.capture();
     if (openConfig && configStore) configExpanded = true;
@@ -323,13 +372,18 @@ export function createExalabModal({
     modalEl.classList.remove("hidden");
     closeButton.focus();
     if (configStore) {
+      void reconnect.loadPreference();
       void configStore.ensureLoaded().then(() => {
         if (selection !== active) return;
         const snap = configStore.getSnapshot();
-        if (snap.mode === "bridge" && !validateExalabBridgeToken(snap.tokenValue).ok) {
+        const tokenValid = validateExalabBridgeToken(snap.tokenValue).ok;
+        if (snap.mode === "bridge" && !tokenValid) {
           configExpanded = true;
           configHealthTone = "info";
           configHealthMsg = "Ingresa el token EXALAB_EXTENSION_TOKEN para consultar vía Mac mini.";
+        } else if (autoReconnect && snap.mode === "bridge" && tokenValid) {
+          configExpanded = false;
+          void handleTestBridgeHealth({ closeOnOk: true, active, autoSearch: Boolean(active.rut) });
         }
         renderConfigDrawer();
       });
@@ -515,12 +569,15 @@ export function createExalabModal({
     if (typeof exalabClient.searchExalabAll === "function") {
       const all = await exalabClient.searchExalabAll({ rut: active.rut, signal: active.lifetime.signal });
       if (selection !== active) return;
+      const transportNote = typeof exalabClient.getLastTransportNote === "function" ? exalabClient.getLastTransportNote() : "";
+      const effectivePrefix = prefix || transportNote;
       const inRange = all.filter((exam) => exam.date >= from && exam.date <= to);
-      showFolios(inRange, { outOfRange: inRange.length === 0 ? all : [], prefix });
+      showFolios(inRange, { outOfRange: inRange.length === 0 ? all : [], prefix: effectivePrefix });
       return;
     }
     const folios = await exalabClient.searchExalab({ rut: active.rut, from, to, signal: active.lifetime.signal });
-    if (selection === active) showFolios(folios, { prefix });
+    const transportNote = typeof exalabClient.getLastTransportNote === "function" ? exalabClient.getLastTransportNote() : "";
+    if (selection === active) showFolios(folios, { prefix: prefix || transportNote });
   }
 
   /** @param {Event} event */
@@ -624,6 +681,7 @@ export function createExalabModal({
       }
       await exalabClient.checkExalabSession();
       if (selection !== active) return;
+      reconnect.hide();
       configHealthTone = "ok";
       configHealthMsg = "Puente Mac mini conectado y sesión de Exalab activa.";
       onBridgeEvent?.({ ok: true, configured: true, code: "OK", detail: "Sesión activa" });
@@ -640,20 +698,21 @@ export function createExalabModal({
       }
     } catch (error) {
       if (selection !== active) return;
-      const msg = exalabErrorMessage(error);
-      const code =
-        typeof exalabClient.exalabErrorCode === "function"
-          ? exalabClient.exalabErrorCode(error)
-          : "";
-      configHealthTone = "error";
-      configHealthMsg = msg;
-      onBridgeEvent?.({
-        ok: false,
-        configured: true,
-        code: code || "EXALAB_ERROR",
-        detail: code === "EXALAB_SESSION_EXPIRED" ? "Sesión caducada (ClaveÚnica)" : "Sin conexión",
-      });
-      say(configExpanded ? "" : msg, !configExpanded);
+      const rawMsg = exalabErrorMessage(error);
+      const code = typeof exalabClient.exalabErrorCode === "function" ? exalabClient.exalabErrorCode(error) : "";
+      const msg = formatExalabBridgeErrorForClinician(rawMsg, code);
+      reportBridgeFailure(code);
+      if (code === "EXALAB_SESSION_EXPIRED" || code === "EXALAB_SYNC_UNSUPPORTED") {
+        configHealthTone = "info";
+        configHealthMsg = "";
+        configExpanded = false;
+        reconnect.showExpired({ code });
+        say("");
+      } else {
+        configHealthTone = "error";
+        configHealthMsg = msg;
+        say(configExpanded ? "" : msg, !configExpanded);
+      }
     } finally {
       if (selection === active) {
         busy = false;
@@ -688,28 +747,20 @@ export function createExalabModal({
       }
       await action(active);
       if (selection === active && activeMode() === "bridge") {
+        reconnect.hide();
         onBridgeEvent?.({ ok: true, configured: true, code: "OK", detail: "Sesión activa" });
       }
     } catch (error) {
       if (selection === active) {
-        const msg = exalabErrorMessage(error);
-        const code = typeof exalabClient.exalabErrorCode === "function"
-          ? exalabClient.exalabErrorCode(error)
-          : "";
-        if (activeMode() === "bridge") {
-          onBridgeEvent?.({
-            ok: false,
-            configured: true,
-            code: code || "EXALAB_ERROR",
-            detail:
-              code === "EXALAB_SESSION_EXPIRED"
-                ? "Sesión caducada (ClaveÚnica)"
-                : code === "EXALAB_AUTH_ERROR"
-                  ? "Token inválido"
-                  : "Sin conexión",
-          });
-        }
-        if (configStore && (code === "EXALAB_AUTH_ERROR" || code === "EXALAB_INVALID_CONFIG")) {
+        const rawMsg = exalabErrorMessage(error);
+        const code = typeof exalabClient.exalabErrorCode === "function" ? exalabClient.exalabErrorCode(error) : "";
+        const msg = formatExalabBridgeErrorForClinician(rawMsg, code);
+        if (activeMode() === "bridge") reportBridgeFailure(code);
+        if (configStore && activeMode() === "bridge" && (code === "EXALAB_SESSION_EXPIRED" || code === "EXALAB_SYNC_UNSUPPORTED")) {
+          configExpanded = false;
+          reconnect.showExpired({ code });
+          say("");
+        } else if (configStore && (code === "EXALAB_AUTH_ERROR" || code === "EXALAB_INVALID_CONFIG")) {
           configExpanded = true;
           configHealthTone = "error";
           configHealthMsg = msg;

@@ -352,6 +352,66 @@ export async function requestExalabPermission(originPattern = EXALAB_ORIGIN_PATT
   return await requestAiHostPermission(originPattern);
 }
 
+export async function hasExalabCookiePermission() {
+  try {
+    if (typeof chrome === "undefined" || !chrome.permissions?.contains) return true;
+    return Boolean(
+      await chrome.permissions.contains({
+        permissions: ["cookies"],
+        origins: [EXALAB_ORIGIN_PATTERN],
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function requestExalabCookiePermission() {
+  try {
+    if (typeof chrome === "undefined" || !chrome.permissions?.request) return true;
+    return Boolean(
+      await chrome.permissions.request({
+        permissions: ["cookies"],
+        origins: [EXALAB_ORIGIN_PATTERN],
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** @param {Record<string, unknown>} payload */
+export async function syncExalabBridgeSession(payload) {
+  return await trackedRuntimeCall("exalab", "SYNC_SESSION", {
+    type: RUNTIME_EVENTS.EXALAB_SYNC_SESSION,
+    payload,
+  });
+}
+
+/**
+ * Subscribes to silent Exalab session sync broadcasts emitted by `background.js`
+ * whenever `PHPSESSID` is renewed in Chrome after a ClaveÚnica login.
+ * @param {(event: { ok?: boolean, code?: string, sessionCheckedAt?: string, localSessionReady?: boolean, auto?: boolean }) => void} handler
+ */
+export function subscribeExalabSessionSynced(handler) {
+  if (typeof chrome === "undefined" || !chrome.runtime?.onMessage?.addListener || typeof handler !== "function") {
+    return () => {};
+  }
+  /** @param {Record<string, unknown> | null | undefined} message */
+  const listener = (message) => {
+    if (message?.type !== RUNTIME_EVENTS.EXALAB_SESSION_SYNCED) return;
+    handler({
+      ok: Boolean(message.ok),
+      code: typeof message.code === "string" ? message.code : "",
+      sessionCheckedAt: typeof message.sessionCheckedAt === "string" ? message.sessionCheckedAt : "",
+      localSessionReady: Boolean(message.localSessionReady),
+      auto: Boolean(message.auto),
+    });
+  };
+  chrome.runtime.onMessage.addListener(listener);
+  return () => chrome.runtime.onMessage.removeListener?.(listener);
+}
+
 /** @param {Record<string, unknown>} payload */
 export async function checkExalabBridgeHealth(payload) {
   return await trackedRuntimeCall("exalab", "HEALTH", {

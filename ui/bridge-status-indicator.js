@@ -556,3 +556,39 @@ export function createMacMiniBridgeProber({
     return { syslab, exalab };
   };
 }
+
+/**
+ * Summarizes configured host-permission & token readiness across SYSLAB, Exalab, and MMRAD.
+ * @param {{
+ *   getSyslabConfig: () => ({ token?: string, originPattern?: string } | null | undefined) | Promise<{ token?: string, originPattern?: string } | null | undefined>,
+ *   getExalabConfig: () => Promise<{ mode?: string, tokenValue?: string, originPattern?: string } | null | undefined>,
+ *   hasSyslabPermission: (origin?: string) => Promise<boolean>,
+ *   hasExalabPermission: (origin?: string) => Promise<boolean>,
+ *   hasMmradPermission: () => Promise<boolean>,
+ * }} deps
+ */
+export async function buildConnectionHealthSummary({
+  getSyslabConfig,
+  getExalabConfig,
+  hasSyslabPermission,
+  hasExalabPermission,
+  hasMmradPermission,
+}) {
+  const [sysCfg, exSnap, mmradPerm] = await Promise.all([
+    Promise.resolve(getSyslabConfig()).catch(() => null),
+    Promise.resolve(getExalabConfig()).catch(() => null),
+    hasMmradPermission().catch(() => false),
+  ]);
+  const syslabReady = Boolean(sysCfg && sysCfg.token);
+  const syslabPerm = syslabReady ? await hasSyslabPermission(sysCfg?.originPattern || undefined).catch(() => false) : false;
+  const exBridge = exSnap?.mode === "bridge";
+  const exHasTok = Boolean(exBridge && exSnap?.tokenValue && exSnap.tokenValue.length >= 32);
+  const exPerm = await hasExalabPermission(exSnap?.originPattern).catch(() => false);
+  return {
+    syslab: !syslabReady ? "Sin token" : syslabPerm ? "Mac mini OK" : "Sin permiso",
+    exalab: exBridge
+      ? !exHasTok ? "Mac mini (sin token)" : exPerm ? "Mac mini OK" : "Mac mini (sin permiso)"
+      : exPerm ? "Chrome local OK" : "Chrome local (sin permiso)",
+    mmrad: mmradPerm ? "Permiso OK" : "Sin permiso",
+  };
+}

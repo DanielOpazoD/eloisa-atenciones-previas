@@ -233,6 +233,137 @@
   display: block;
 }
 
+.exalab-reconnect-host {
+  display: block;
+}
+
+.exalab-rc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--tone-amber-border);
+  background: var(--tone-amber-bg);
+  color: var(--tone-amber-fg);
+}
+
+.exalab-rc-card.is-waiting,
+.exalab-rc-card.is-info {
+  border-color: var(--tone-info-border);
+  background: var(--tone-info-bg);
+  color: var(--tone-info-fg);
+}
+
+.exalab-rc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.exalab-rc-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.exalab-rc-title-wrap svg {
+  flex-shrink: 0;
+}
+
+.exalab-rc-title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.exalab-rc-badge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  background: var(--tone-ok-bg);
+  color: var(--tone-ok-fg);
+  border: 1px solid var(--tone-ok-border);
+}
+
+.exalab-rc-text {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.exalab-rc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.exalab-rc-card .pdf-btn:not(.primary) {
+  background: var(--white);
+  color: var(--slate-800);
+  border-color: var(--slate-300);
+}
+
+.exalab-rc-card .pdf-btn:not(.primary):hover:not(:disabled) {
+  background: var(--slate-50);
+  border-color: var(--teal-600);
+  color: var(--teal-800);
+}
+
+.exalab-rc-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.exalab-rc-toggle input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.exalab-rc-feedback {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  background: var(--white);
+  color: var(--slate-800);
+  border: 1px solid var(--slate-200);
+}
+
+.exalab-rc-feedback.is-ok {
+  background: var(--tone-ok-bg);
+  color: var(--tone-ok-fg);
+  border-color: var(--tone-ok-border);
+}
+
+.exalab-rc-feedback.is-error {
+  background: var(--tone-err-bg);
+  color: var(--tone-err-fg);
+  border-color: var(--tone-err-border);
+}
+
+.exalab-rc-upgrade {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--tone-info-border);
+}
+
+.exalab-rc-upgrade-note {
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+
 .exalab-status {
   margin: 0;
   color: var(--slate-700);

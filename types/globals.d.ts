@@ -85,6 +85,20 @@ declare const chrome: {
   permissions?: {
     contains(permissions: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
     request(permissions: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
+    onAdded?: {
+      addListener(callback: (permissions: { origins?: string[]; permissions?: string[] }) => void): void;
+    };
+  };
+  cookies?: {
+    get(details: { url: string; name: string }): Promise<{ name: string; value: string; domain?: string } | null>;
+    onChanged?: {
+      addListener(
+        callback: (changeInfo: {
+          removed: boolean;
+          cookie?: { name?: string; value?: string; domain?: string };
+        }) => void
+      ): void;
+    };
   };
   sidePanel?: {
     setPanelBehavior?: (opts: { openPanelOnActionClick: boolean }) => Promise<void>;
@@ -209,6 +223,8 @@ interface EloisaContractsApi {
     EXALAB_HEALTH: "ELOISA_EXALAB_HEALTH";
     EXALAB_SEARCH: "ELOISA_EXALAB_SEARCH";
     EXALAB_PDF: "ELOISA_EXALAB_PDF";
+    EXALAB_SYNC_SESSION: "ELOISA_EXALAB_SYNC_SESSION";
+    EXALAB_SESSION_SYNCED: "ELOISA_EXALAB_SESSION_SYNCED";
     FIREBASE_CALL: "ELOISA_FIREBASE_CALL";
   }>;
   readonly VAULT_DB_NAME: string;
@@ -420,6 +436,7 @@ interface Window {
   EloisaMacBridgeHttp: EloisaMacBridgeHttpApi;
   EloisaSyslab: EloisaSyslabApi;
   EloisaExalabBridge: EloisaExalabBridgeApi;
+  EloisaExalabAutoSync?: EloisaExalabAutoSyncApi;
   EloisaFirebase: EloisaFirebaseApi;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
@@ -466,6 +483,7 @@ declare var EloisaMmrad: EloisaMmradApi;
 declare var EloisaMacBridgeHttp: EloisaMacBridgeHttpApi;
 declare var EloisaSyslab: EloisaSyslabApi;
 declare var EloisaExalabBridge: EloisaExalabBridgeApi;
+declare var EloisaExalabAutoSync: EloisaExalabAutoSyncApi;
 declare var EloisaFirebase: EloisaFirebaseApi;
 declare var EloisaReliability: Window["EloisaReliability"];
 declare var EloisaDom: any;

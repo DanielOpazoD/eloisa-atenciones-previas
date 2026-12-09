@@ -2,13 +2,16 @@
   "manifest_version": 3,
   "name": "Atenciones Previas",
   "short_name": "Atenciones Previas",
-  "version": "6.21.0",
+  "version": "6.22.0",
   "description": "Panel lateral para revisar rápidamente las atenciones previas y el contenido clínico de los pacientes que has atendido en Eloísa.",
   "permissions": [
     "sidePanel",
     "tabs",
     "scripting",
     "storage"
+  ],
+  "optional_permissions": [
+    "cookies"
   ],
   "host_permissions": [
     "https://clinicohangaroa.eloisa.cl/*"
