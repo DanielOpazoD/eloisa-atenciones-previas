@@ -112,6 +112,12 @@
    *   domReader: RayenDomReaderApi,
    *   patientCatalogsModule?: PatientCatalogsModule | null,
    *   writeHandlersModule?: WriteHandlersModule | null,
+   *   recipeWriteHandlersModule?: {
+   *     createRayenRecipeWriteHandlers: (deps: {
+   *       contracts: ActionContractsApi,
+   *       rayenFetch: (session: RayenSessionRef, path: string, options?: UnknownRecord) => Promise<RayenFetchResult>,
+   *     }) => Record<string, (session: RayenSessionRef, message: UnknownRecord) => Promise<UnknownRecord>>,
+   *   } | null,
    * }} deps
    */
   function createRayenActionHandlers({
@@ -132,6 +138,10 @@
     writeHandlersModule = /** @type {WriteHandlersModule | null} */ (
       root.EloisaRayenWriteHandlers ||
       (typeof require === "function" ? require("./rayen-write-handlers.js") : null)
+    ),
+    recipeWriteHandlersModule = /** @type {{ createRayenRecipeWriteHandlers: (deps: Record<string, unknown>) => Record<string, (session: RayenSessionRef, message: UnknownRecord) => Promise<UnknownRecord>> } | null} */ (
+      root.EloisaRayenRecipeWriteHandlers ||
+      (typeof require === "function" ? require("./rayen-recipe-write-handlers.js") : null)
     ),
   }) {
     const {
@@ -175,6 +185,12 @@
         contracts,
         rayenFetch,
       }),
+      ...(recipeWriteHandlersModule
+        ? recipeWriteHandlersModule.createRayenRecipeWriteHandlers({
+            contracts,
+            rayenFetch,
+          })
+        : {}),
       [ACTIONS.GET_ACTIVE_PATIENT]: async (session) => ({
         ok: true,
         activePatient: readActivePatientFromDom(),

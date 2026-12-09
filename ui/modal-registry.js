@@ -75,6 +75,7 @@ import { createReferralReportAction } from "./referral-report.js";
 import { createClinicalSnippetsStore } from "./snippet-picker.js";
 import { createUnifiedResultsModal } from "./unified-results-modal.js";
 import { createEncounterControlModal } from "./encounter-control-modal.js";
+import { createPrescriptionRenewalModal } from "./prescription-renewal-modal.js";
 import {
   createBridgeStatusIndicator,
   createMacMiniBridgeProber,
@@ -481,6 +482,18 @@ export function createModalRegistry({
     showToast,
   });
 
+  const prescriptionRenewalModal = createPrescriptionRenewalModal({
+    modalEl: dom.prescriptionRenewalModal || null,
+    clinical,
+    callBridge: callEloisaBridge,
+    onAttentionMutated: (payload) => {
+      onAttentionMutated(payload);
+      if (state.mode === "mine") onScheduleSessionCacheSync();
+    },
+    onSessionLost,
+    showToast,
+  });
+
   const recordExportModal = createRecordExportModal({
     modalEl: dom.recordExportModal,
     clinical,
@@ -626,6 +639,7 @@ export function createModalRegistry({
     exalabModal,
     unifiedResultsModal,
     encounterControlModal,
+    prescriptionRenewalModal,
     recordExportModal,
     accountModal,
     preconsultModal,
@@ -658,6 +672,7 @@ export function createModalRegistry({
     ai: aiAssistantModal,
     "edit-anamnesis": anamnesisEditorModal,
     "encounter-control": encounterControlModal,
+    "prescription-renewal": prescriptionRenewalModal,
     "record-export": recordExportModal,
   };
 
@@ -749,6 +764,7 @@ export function createModalRegistry({
       exalabModal,
       unifiedResultsModal,
       encounterControlModal,
+      prescriptionRenewalModal,
       recordExportModal,
       accountModal,
       preconsultModal,

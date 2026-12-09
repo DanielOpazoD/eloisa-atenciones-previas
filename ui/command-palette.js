@@ -265,6 +265,14 @@ export function buildSidePanelCommands({
         run: () => actions.clinicalAction(att, "unified-results"),
       },
       {
+        id: "prescription-renewal",
+        icon: "pill",
+        title: "Recetas crónicas y renovación",
+        subtitle: "Alertas de vigencia · ajuste posología · emitir en Eloísa",
+        keywords: "recetas cronicas renovar vigencia farmacos vencimiento prescripcion",
+        run: () => actions.clinicalAction(att, "prescription-renewal"),
+      },
+      {
         id: "mmrad",
         icon: "xray",
         title: "Imágenes e informes MMRAD",
