@@ -280,9 +280,11 @@ test("detail-view patient banner opens the document generator, orders and Exalab
     view.render({ deferIfMenuOpen: true });
     assert.equal(view.isMenuOpen(), true);
 
-    const items = menu.querySelectorAll(".actions-menu-item");
+    const items = menu.querySelectorAll('[role="menuitem"]');
     assert.deepEqual(Array.from(items, (item) => item.dataset.clinicalAction), [
-      "generate-document", "lab", "imaging", "unified-results", "visor-ssmo", "prescription-renewal", "rx-schedule", "mmrad", "syslab", "exalab", "ai", "clinical-tasks",
+      "patient-summary", "unified-results", "syslab", "exalab", "mmrad", "visor-ssmo",
+      "prescription-renewal", "rx-schedule", "clinical-tasks",
+      "generate-document", "ai", "lab", "imaging", "command-palette",
     ]);
 
     menu.querySelector('[data-clinical-action="generate-document"]').click();

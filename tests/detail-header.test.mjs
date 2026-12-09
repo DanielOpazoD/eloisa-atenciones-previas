@@ -289,3 +289,52 @@ test("compact single-line banner omits duplicated date pill and attachments omit
     env.restore();
   }
 });
+
+test("Acciones menu groups by clinical intent, prioritizes open-encounter writes on top, and keeps every quick-pill accessible", () => {
+  const env = installFakeDom();
+  try {
+    /** @type {string[]} */
+    const triggered = [];
+    const openView = mountDetail(RAW.open, {
+      onClinicalAction: (_att, action) => triggered.push(action),
+    });
+    const openMenu = openView.banner.querySelector(".actions-menu");
+    const openSections = openMenu.querySelectorAll(".menu-section-head").map((n) => collectText(n));
+    assert.deepEqual(openSections, [
+      "En esta atención abierta",
+      "Consulta y resultados",
+      "Recetas y seguimiento",
+      "Documentos e IA",
+    ]);
+
+    const openItems = openMenu.querySelectorAll('[role="menuitem"]');
+    assert.equal(openItems[0].dataset.clinicalAction, "edit-anamnesis");
+    const pillActions = openMenu.querySelectorAll(".menu-quick-pill").map((n) => n.dataset.clinicalAction);
+    assert.deepEqual(pillActions, [
+      "syslab",
+      "exalab",
+      "mmrad",
+      "visor-ssmo",
+      "lab",
+      "imaging",
+      "command-palette",
+    ]);
+    const summaryBtn = openMenu.querySelector('[data-clinical-action="patient-summary"]');
+    assert.ok(summaryBtn);
+    summaryBtn.click();
+    assert.deepEqual(triggered, ["patient-summary"]);
+    openView.view.destroy();
+
+    const closedView = mountDetail(RAW.completedWithDocs);
+    const closedMenu = closedView.banner.querySelector(".actions-menu");
+    const closedSections = closedMenu.querySelectorAll(".menu-section-head").map((n) => collectText(n));
+    assert.deepEqual(closedSections, [
+      "Consulta y resultados",
+      "Recetas y seguimiento",
+      "Documentos e IA",
+    ]);
+    closedView.view.destroy();
+  } finally {
+    env.restore();
+  }
+});

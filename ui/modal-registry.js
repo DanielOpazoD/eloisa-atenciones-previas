@@ -103,7 +103,7 @@ import {
  *   onSessionLost: (msg?: string) => void,
  *   onScheduleSessionCacheSync: () => void,
  *   onOpenFullHistory: (att: Attention) => void,
- *   getCommandPalette: () => { close: () => void } | null,
+ *   getCommandPalette: () => { open?: () => void, close: () => void } | null,
  *   onAccountApplied?: (itemIds: string[]) => void,
  *   onPreconsultNavigate?: (att: Attention) => void,
  *   onCopyDiagnostics?: () => void,
@@ -728,22 +728,18 @@ export function createModalRegistry({
   /** @param {Attention | null | undefined} att @param {string} action */
   function handleClinicalAction(att, action) {
     if (!att) return;
-    if (action === "preconsult") {
-      openPreconsult(att);
-      return;
-    }
-    if (action === "clinical-tasks") {
-      openClinicalTasks(att);
-      return;
-    }
-    if (action === "visor-ssmo") {
-      void openVisorSsmo(att);
-      return;
+    if (action === "preconsult") return openPreconsult(att);
+    if (action === "clinical-tasks") return openClinicalTasks(att);
+    if (action === "visor-ssmo") return void openVisorSsmo(att);
+    if (action === "command-palette") return void getCommandPalette?.()?.open?.();
+    if (action === "patient-summary") {
+      closeAllModals({ except: patientSummaryModal });
+      patientSummaryModal.open(att);
+      return void patientExtras.load(att).catch(() => {});
     }
     if (action === "rayen-lab" || action === "rayen-oap") {
       closeAllModals({ except: rayenOrdersModal });
-      rayenOrdersModal.open(att, state.session, { tab: action === "rayen-oap" ? "oap" : "lab" });
-      return;
+      return void rayenOrdersModal.open(att, state.session, { tab: action === "rayen-oap" ? "oap" : "lab" });
     }
     if (action === "exalab" && !state.session?.loggedIn) return;
     const target = Object.prototype.hasOwnProperty.call(CLINICAL_ACTION_MODALS, action)

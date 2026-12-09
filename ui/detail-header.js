@@ -64,12 +64,12 @@ export function buildActionsMenuWrap(
 ) {
   if (!onClinicalAction || !att) return null;
 
-  /** @param {{ icon: string, label: string, sub?: string, action: string }} item */
-  const makeActionItem = ({ icon, label, sub, action }) => ({
-    className: "print-menu-item actions-menu-item",
+  /** @param {{ icon: string, label: string, sub?: string, action: string, accent?: boolean }} item */
+  const makeActionItem = ({ icon, label, sub, action, accent = false }) => ({
+    className: `print-menu-item actions-menu-item${accent ? " is-accent" : ""}`,
     dataset: { clinicalAction: action },
     children: [
-      el("span", { className: "actions-menu-icon" }, [svgIcon(icon, 14)]),
+      el("span", { className: "actions-menu-icon" }, [svgIcon(icon, 13)]),
       el("span", { className: "actions-menu-copy" }, [
         el("span", { className: "actions-menu-label", text: label }),
         sub && el("span", { className: "actions-menu-sub", text: sub }),
@@ -78,127 +78,150 @@ export function buildActionsMenuWrap(
     onSelect: () => onClinicalAction(att, action),
   });
 
+  /** @param {{ icon: string, label: string, title: string, action: string }} pill */
+  const makeQuickPill = ({ icon, label, title, action }) => ({
+    className: "menu-quick-pill",
+    title,
+    dataset: { clinicalAction: action },
+    children: [svgIcon(icon, 11), el("span", { text: label })],
+    onSelect: () => onClinicalAction(att, action),
+  });
+
   const canEditAnamnesis =
     typeof clinical?.canEditAttentionAnamnesis === "function" &&
     clinical.canEditAttentionAnamnesis(att, state?.session);
 
-  const items = [
+  const isPreconsult =
+    typeof clinical?.isPreconsultCandidate === "function" &&
+    clinical.isPreconsultCandidate(att);
+
+  /** @type {import("./dom.js").DropdownMenuEntry[]} */
+  const items = [];
+
+  if (canEditAnamnesis) {
+    items.push(
+      { kind: "section", label: "En esta atención abierta", tone: "accent" },
+      makeActionItem({
+        icon: "edit",
+        label: "Editar anamnesis",
+        sub: "Guardar directo en Eloísa",
+        action: "edit-anamnesis",
+        accent: true,
+      }),
+      makeActionItem({
+        icon: "flask",
+        label: "Órdenes Rayen (Lab · EDA · OAP)",
+        sub: "Lab interno · Procedimientos · ASA",
+        action: "rayen-orders",
+        accent: true,
+      }),
+      makeActionItem({
+        icon: "arrowRight",
+        label: "Interconsulta (SIC)",
+        sub: "Asistida por ficha/IA · Red SSMO",
+        action: "sic-interconsult",
+        accent: true,
+      }),
+      makeActionItem({
+        icon: "calendar",
+        label: "Actividad, GES y cierre",
+        sub: "Dx principal · Control · Cerrar",
+        action: "encounter-control",
+        accent: true,
+      })
+    );
+  }
+
+  items.push(
+    { kind: "section", label: "Consulta y resultados" },
     makeActionItem({
-      icon: "fileText",
-      label: "Generar documento",
-      sub: "Orden externa · Receta externa · Informe médico",
-      action: "generate-document",
-    }),
-    makeActionItem({
-      icon: "flask",
-      label: "Orden de laboratorio",
-      sub: "Autocompletada · exámenes HHR",
-      action: "lab",
-    }),
-    makeActionItem({
-      icon: "scan",
-      label: "Orden de imágenes",
-      sub: "Solicitud · Contraste · Consentimiento",
-      action: "imaging",
+      icon: "clipboard",
+      label: "Resumen clínico",
+      sub: "Alergias · Dx · Fármacos · Controles",
+      action: "patient-summary",
     }),
     makeActionItem({
       icon: "list",
-      label: "Resultados del paciente (todos)",
-      sub: "SYSLAB + Exalab SSMO + MMRAD en una cronología",
+      label: "Resultados unificados",
+      sub: "SYSLAB · Exalab · MMRAD en cronología",
       action: "unified-results",
     }),
-    makeActionItem({
-      icon: "external",
-      label: "Visor Clínico SSMO",
-      sub: "Abrir ficha de red SSMO en 1 clic desde Eloísa",
-      action: "visor-ssmo",
-    }),
+    {
+      kind: "pills",
+      items: [
+        makeQuickPill({ icon: "flask", label: "SYSLAB", title: "Resultados Lab SYSLAB HHR", action: "syslab" }),
+        makeQuickPill({ icon: "flask", label: "Exalab", title: "Resultados Exalab SSMO", action: "exalab" }),
+        makeQuickPill({ icon: "xray", label: "MMRAD", title: "Imágenes e informes MMRAD", action: "mmrad" }),
+        makeQuickPill({ icon: "external", label: "SSMO", title: "Visor Clínico SSMO en 1 clic", action: "visor-ssmo" }),
+      ],
+    },
+    { kind: "section", label: "Recetas y seguimiento" },
     makeActionItem({
       icon: "pill",
       label: "Recetas crónicas y renovación",
-      sub: "Vigencia · Diff Antes/Después · emitir en Eloísa",
+      sub: "Vigencia · Diff · Emitir en Eloísa",
       action: "prescription-renewal",
     }),
     makeActionItem({
       icon: "sun",
       label: "Recetario gráfico de horarios",
-      sub: "Hoja imprimible letra grande · Español / Rapa Nui",
+      sub: "Letra grande · Español / Rapa Nui",
       action: "rx-schedule",
     }),
     makeActionItem({
-      icon: "xray",
-      label: "Imágenes e informes MMRAD",
-      sub: "Estudios · Informes copiables · Universitas",
-      action: "mmrad",
+      icon: "clock",
+      label: "Pendientes clínicos",
+      sub: "Recordatorio cifrado personal",
+      action: "clinical-tasks",
     }),
+    ...(isPreconsult
+      ? [
+          makeActionItem({
+            icon: "edit",
+            label: "Preparar preconsulta",
+            sub: "Antecedentes y pendientes previos",
+            action: "preconsult",
+          }),
+        ]
+      : []),
+    { kind: "section", label: "Documentos e IA" },
     makeActionItem({
-      icon: "flask",
-      label: "Resultados Lab SYSLAB",
-      sub: "Exámenes · Evolución · PDF oficial",
-      action: "syslab",
-    }),
-    makeActionItem({
-      icon: "flask",
-      label: "Resultados Exalab SSMO",
-      sub: "Folios · PDF oficial",
-      action: "exalab",
+      icon: "fileText",
+      label: "Generar documento",
+      sub: "Receta/Orden externa · Informe",
+      action: "generate-document",
     }),
     makeActionItem({
       icon: "spark",
       label: "Asistente IA (sin ID)",
-      sub: "Resumen · Evolución · Fármacos · API",
+      sub: "Resumen · Evolución · Fármacos",
       action: "ai",
     }),
-    makeActionItem({
-      icon: "clipboard",
-      label: "Pendientes clínicos",
-      sub: "Recordatorio cifrado en tu cuenta Firebase",
-      action: "clinical-tasks",
-    }),
-  ];
-
-  if (
-    typeof clinical?.isPreconsultCandidate === "function" &&
-    clinical.isPreconsultCandidate(att)
-  ) {
-    items.push(
-      makeActionItem({
-        icon: "edit",
-        label: "Preparar preconsulta",
-        sub: "Molde previo con antecedentes y pendientes",
-        action: "preconsult",
-      })
-    );
-  }
-
-  if (canEditAnamnesis) {
-    items.push(
-      makeActionItem({
-        icon: "calendar",
-        label: "Actividad, GES, control y cierre",
-        sub: "Actividad · Dx Principal/GES · Control interno · Cerrar",
-        action: "encounter-control",
-      }),
-      makeActionItem({
-        icon: "arrowRight",
-        label: "Interconsulta (SIC) en Eloísa",
-        sub: "Asistida por ficha/IA · Red SSMO · Emitir o eliminar",
-        action: "sic-interconsult",
-      }),
-      makeActionItem({
-        icon: "flask",
-        label: "Órdenes Rayen (Lab · EDA · Imágenes)",
-        sub: "Combos Lab interno · EDA/OAP · ASA y anti-duplicados",
-        action: "rayen-orders",
-      }),
-      makeActionItem({
-        icon: "edit",
-        label: "Editar anamnesis (Eloísa)",
-        sub: "Guardar directo · atención abierta",
-        action: "edit-anamnesis",
-      })
-    );
-  }
+    {
+      kind: "pills",
+      className: "menu-footer-pills",
+      items: [
+        makeQuickPill({
+          icon: "flask",
+          label: "Lab PDF",
+          title: "Orden de laboratorio HHR imprimible",
+          action: "lab",
+        }),
+        makeQuickPill({
+          icon: "scan",
+          label: "Imágenes PDF",
+          title: "Solicitud de imágenes · Contraste · Consentimiento",
+          action: "imaging",
+        }),
+        makeQuickPill({
+          icon: "search",
+          label: "Ctrl+K",
+          title: "Paleta rápida: buscar cualquier acción del panel (Ctrl/Cmd+K)",
+          action: "command-palette",
+        }),
+      ],
+    }
+  );
 
   return createDropdownMenu({
     wrapClass: "print-menu-wrap actions-menu-wrap",
@@ -294,15 +317,20 @@ export function renderPatientBanner(
   if (att.flags.esENO) encBadges.push(el("span", { className: "badge badge-amber", text: "ENO" }));
   if (att.flags.enmendada) encBadges.push(el("span", { className: "badge badge-amber", text: "Enmendada" }));
 
+  /** @type {import("./dom.js").DropdownMenuEntry[]} */
   const printItems = [];
   if (onPrintOption) {
     if (!att.isScheduledOnly && att.id > 0) {
-      printItems.push({
-        text: "Imprimir atención actual",
-        onSelect: () => onPrintOption(att, "current"),
-      });
+      printItems.push(
+        { kind: "section", label: "Esta atención" },
+        {
+          text: "Imprimir atención actual",
+          onSelect: () => onPrintOption(att, "current"),
+        }
+      );
     }
     printItems.push(
+      { kind: "section", label: "Ficha del paciente" },
       {
         text: "Imprimir todas las atenciones médicas",
         onSelect: () => onPrintOption(att, "medical"),

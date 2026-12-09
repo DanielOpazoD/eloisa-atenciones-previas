@@ -201,12 +201,30 @@
 }
 
 .sp-palette-list {
-  max-height: 290px;
+  max-height: min(380px, 68vh);
   overflow-y: auto;
   padding: 5px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.sp-palette-group {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--slate-600);
+  padding: 6px 8px 2px;
+  margin-top: 3px;
+  border-top: 1px solid var(--slate-100);
+  user-select: none;
+}
+
+.sp-palette-group:first-child {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 2px;
 }
 
 .sp-palette-item {
@@ -252,12 +270,18 @@
   font-size: 12px;
   font-weight: 650;
   color: var(--slate-900);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sp-palette-sub,
 .rx-text-group-meta {
   font-size: var(--fs-xs);
   color: var(--slate-600);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sp-palette-empty {
