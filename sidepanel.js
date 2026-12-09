@@ -165,6 +165,7 @@ const dom = {
   encounterControlModal: $("encounterControlModal"),
   prescriptionRenewalModal: $("prescriptionRenewalModal"),
   clinicalTasksModal: $("clinicalTasksModal"),
+  settingsCenterModal: $("settingsCenterModal"),
   recordExportModal: $("recordExportModal"),
   accountModal: $("accountModal"),
   preconsultModal: $("preconsultModal"),
@@ -205,26 +206,11 @@ function toggleDensityMode() {
   showToast(densityToast(store.toggleDensity()));
 }
 
-// Top bar "more" menu: expanded reader, theme and density (rarely changed view preferences).
+// Single topbar gear button opening the Unified 6-tab Settings Center (Zen subtraction).
 const topbarMenu = createTopbarMenu({
   mount: dom.topbarMenuSlot,
-  getState: () => ({
-    theme: state.theme || "light",
-    density: state.density || "compact",
-    readerExpanded: Boolean(state.readerExpanded),
-    canExpand: !(state.mode === "patientHistory" && state.patientHistoryView === "timeline"),
-  }),
   actions: {
-    toggleExpand: () => store.toggleReaderExpanded(),
-    setTheme: (theme) => {
-      store.setTheme(theme);
-      showToast(themeToast(state.theme));
-    },
-    setDensity: (density) => {
-      store.setDensity(density);
-      showToast(densityToast(state.density));
-    },
-    openAccount: () => modalRegistry.openAccount(),
+    openSettings: () => modalRegistry.openSettingsCenter(),
   },
 });
 
@@ -454,6 +440,7 @@ const commandPalette = createCommandPalette({
         },
         preparePreconsult: (att) => preconsult.open(att),
         openClinicalTasks: (att) => modalRegistry.openClinicalTasks(att),
+        openSettings: () => modalRegistry.openSettingsCenter(),
         showHealthStatus: () => {
           showPanelHealthStatus().catch(() => {});
         },

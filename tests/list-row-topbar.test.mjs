@@ -5,7 +5,7 @@ import fs from "node:fs";
 import * as clinical from "../lib/clinical/index.js";
 import { createStore } from "../ui/store.js";
 import { createListView, formatResultCount } from "../ui/list-view.js";
-import { createTopbarMenu, describeTopbarMenu } from "../ui/topbar-menu.js";
+import { createTopbarMenu, themeToast, densityToast } from "../ui/topbar-menu.js";
 import { collectText, createFakeElement, installFakeDom } from "./helpers/fake-dom.mjs";
 import { createRequire } from "node:module";
 
@@ -214,77 +214,34 @@ test("sidepanel.html: top bar keeps follow and refresh (no privacy button); the 
   assert.doesNotMatch(controlRow, /resultCount/, "the search box gets the room the counter used");
 });
 
-test("describeTopbarMenu: expand entry follows the reader, theme and density are radio groups", () => {
-  const split = describeTopbarMenu({ theme: "light", density: "compact", readerExpanded: false, canExpand: true });
-  assert.deepEqual(
-    split.map((e) => e.id),
-    ["expand", "theme:light", "theme:dark", "theme:auto", "density:compact", "density:comfortable", "account"]
-  );
-  assert.equal(split[0].label, "Ampliar visor clínico");
-  assert.equal(split[0].icon, "expand");
-  assert.deepEqual(split.filter((e) => e.checked).map((e) => e.id), ["theme:light", "density:compact"]);
-  assert.deepEqual(split.filter((e) => e.groupStart).map((e) => e.id), ["theme:light", "density:compact", "account"]);
-  assert.ok(split.slice(1, -1).every((e) => e.radio) && !split[0].radio && !split.at(-1).radio);
-  assert.equal(split.at(-1).label, "Cuenta y sincronización");
-
-  const expanded = describeTopbarMenu({ theme: "dark", density: "comfortable", readerExpanded: true, canExpand: true });
-  assert.equal(expanded[0].label, "Volver a vista dividida");
-  assert.equal(expanded[0].icon, "collapse");
-  assert.deepEqual(expanded.filter((e) => e.checked).map((e) => e.id), ["theme:dark", "density:comfortable"]);
-
-  // The timeline already uses the whole panel: no expand entry, and theme leads without a separator.
-  const timeline = describeTopbarMenu({ theme: "auto", density: "compact", readerExpanded: false, canExpand: false });
-  assert.equal(timeline.some((e) => e.id === "expand"), false);
-  assert.equal(timeline[0].id, "theme:light");
-  assert.equal(timeline[0].groupStart, false);
-});
-
-test("createTopbarMenu: labelled trigger, radio state, actions, and no rebuild while nothing changed", () => {
+test("createTopbarMenu: single labelled Settings Center trigger mounts once and opens unified settings", () => {
   const env = installFakeDom();
   try {
     const mount = createFakeElement("div");
-    const menuState = { theme: "light", density: "compact", readerExpanded: false, canExpand: true };
-    const calls = [];
+    let opened = 0;
     const menu = createTopbarMenu({
       mount,
-      getState: () => menuState,
       actions: {
-        toggleExpand: () => calls.push("expand"),
-        setTheme: (t) => calls.push(`theme:${t}`),
-        setDensity: (d) => calls.push(`density:${d}`),
+        openSettings: () => {
+          opened += 1;
+        },
       },
     });
     menu.sync();
 
     const trigger = mount.querySelector(".topbar-menu-trigger");
+    assert.ok(trigger, "Settings Center trigger must mount in topbarMenuSlot");
     assert.ok(trigger.attributes.title && trigger.attributes["aria-label"], "icon-only trigger keeps title + aria-label");
-    assert.equal(trigger.attributes["aria-haspopup"], "menu");
-    assert.equal(trigger.querySelector("svg").attributes["data-icon-name"], "more");
+    assert.equal(trigger.querySelector("svg").attributes["data-icon-name"], "settings");
 
-    const item = (id) => mount.querySelectorAll(".topbar-menu-item").find((n) => n.dataset.topbarMenuItem === id);
-    assert.equal(item("expand").attributes.role, "menuitem");
-    assert.equal(item("theme:light").attributes.role, "menuitemradio");
-    assert.equal(item("theme:light").attributes["aria-checked"], "true");
-    assert.equal(item("theme:dark").attributes["aria-checked"], "false");
-    assert.ok(item("theme:light").querySelector(".topbar-menu-check"));
-    assert.equal(item("theme:dark").querySelector(".topbar-menu-check"), null);
+    trigger.click();
+    assert.equal(opened, 1);
 
-    item("expand").click();
-    item("theme:dark").click();
-    item("density:comfortable").click();
-    assert.deepEqual(calls, ["expand", "theme:dark", "density:comfortable"]);
-
-    // Unrelated header refreshes must not replace (and so close) an open menu.
-    const wrapBefore = mount.children[0];
+    const btnBefore = mount.children[0];
     menu.sync();
-    assert.equal(mount.children[0], wrapBefore);
-
-    menuState.theme = "dark";
-    menuState.readerExpanded = true;
-    menu.sync();
-    assert.notEqual(mount.children[0], wrapBefore);
-    assert.equal(item("theme:dark").attributes["aria-checked"], "true");
-    assert.equal(collectText(item("expand")), "Volver a vista dividida");
+    assert.equal(mount.children[0], btnBefore);
+    assert.match(themeToast("dark"), /oscuro/i);
+    assert.match(densityToast("comfortable"), /cómoda/i);
   } finally {
     env.restore();
   }
