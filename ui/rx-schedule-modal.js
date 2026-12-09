@@ -55,7 +55,7 @@ export function createRxScheduleModal({
   /** @type {ScheduleLanguageMode} */
   let languageMode = "es";
   /** @type {Set<string>} */
-  let selectedPhraseIds = new Set(["no-stop", "water", "bring-sheet"]);
+  let selectedPhraseIds = new Set(["no-stop", "bring-sheet"]);
   let customNote = "";
   let nextRowSeq = 1;
 
