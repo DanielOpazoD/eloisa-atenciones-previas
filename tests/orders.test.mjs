@@ -282,7 +282,7 @@ test("detail-view patient banner opens the document generator, orders and Exalab
 
     const items = menu.querySelectorAll(".actions-menu-item");
     assert.deepEqual(Array.from(items, (item) => item.dataset.clinicalAction), [
-      "generate-document", "lab", "imaging", "mmrad", "syslab", "exalab", "ai",
+      "generate-document", "lab", "imaging", "unified-results", "mmrad", "syslab", "exalab", "ai",
     ]);
 
     menu.querySelector('[data-clinical-action="generate-document"]').click();

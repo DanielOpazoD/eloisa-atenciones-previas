@@ -224,6 +224,24 @@ export function createClinicalSources({
   }
 
   /**
+   * Loads and returns the cached detail + compact clinical text of one SYSLAB order.
+   * @param {SyslabOrder} order
+   * @param {SyslabBridgeConfig} config
+   * @returns {Promise<{ ok: true, detail: SyslabDetail | null, summary: string, abnormal: string[] } | { ok: false, reason: string }>}
+   */
+  async function getLabOrderDetail(order, config) {
+    const loaded = await loadLabDetails([order], config);
+    if (!loaded.ok) return loaded;
+    const detail = /** @type {SyslabDetail | null} */ (labDetailsCache.get(orderKey(order)) || null);
+    return {
+      ok: true,
+      detail,
+      summary: detail ? buildSyslabUltraCompactText(order, detail) || "" : "",
+      abnormal: detail ? describeAbnormalFindings(detail) : [],
+    };
+  }
+
+  /**
    * Latest validated lab results as text.
    * @param {Attention | null | undefined} att
    * @param {{ maxOrders?: number }} [opts]
@@ -293,6 +311,19 @@ export function createClinicalSources({
       }
     }
     return { ok: true, reports };
+  }
+
+  /**
+   * All MMRAD studies for the patient (CT, RX, US, MG, etc.), newest first as returned by MMRAD.
+   * @param {Attention | null | undefined} att
+   * @returns {Promise<{ ok: true, exams: Array<Record<string, unknown>> } | { ok: false, reason: string }>}
+   */
+  async function listAllImagingExams(att) {
+    const listed = await listImagingReports(att);
+    if (!listed.ok) return listed;
+    const rut = cleanRutForMmrad(att?.rutRaw || att?.rutFormatted || "");
+    const cachedExams = /** @type {Array<Record<string, unknown>>} */ (imagingCache.get(rut) || []);
+    return { ok: true, exams: cachedExams };
   }
 
   /**
@@ -489,15 +520,13 @@ export function createClinicalSources({
   }
 
   /**
-   * Original PDF of one listed folio. The client verifies that it belongs to the
-   * patient before returning it; a failure is thrown with a message fit for the user.
+   * Original PDF bytes plus RUT-verified extracted text for one Exalab folio.
    * @param {Attention | null | undefined} att
-   * @param {ExalabFolio} folio  an entry of `listExalabFolios(att).folios`
-   * @returns {Promise<Uint8Array>}
+   * @param {ExalabFolio} folio
+   * @returns {Promise<{ bytes: Uint8Array, text: string }>}
    */
-  async function fetchExalabFolioPdf(att, folio) {
+  async function fetchExalabFolioReport(att, folio) {
     if (!exalabClient) throw new Error("Exalab no disponible");
-    // The RUN comes from the attention, not from the folio, so the check stays independent.
     const rut = exalabClient.exalabRut(att?.rutRaw || att?.rutFormatted);
     try {
       const report = await exalabClient.fetchExalabReport({
@@ -506,10 +535,21 @@ export function createClinicalSources({
         signal: AbortSignal.timeout(EXALAB_TIMEOUT_MS),
       });
       if (report.text) exalabTextCache.set(`${rut}|${folio.source}|${folio.id}`, report.text);
-      return report.bytes;
+      return report;
     } catch (error) {
       throw new Error(exalabClient.exalabErrorMessage(error));
     }
+  }
+
+  /**
+   * Original PDF of one listed folio. The client verifies that it belongs to the
+   * patient before returning it; a failure is thrown with a message fit for the user.
+   * @param {Attention | null | undefined} att
+   * @param {ExalabFolio} folio  an entry of `listExalabFolios(att).folios`
+   * @returns {Promise<Uint8Array>}
+   */
+  async function fetchExalabFolioPdf(att, folio) {
+    return (await fetchExalabFolioReport(att, folio)).bytes;
   }
 
   return {
@@ -517,16 +557,21 @@ export function createClinicalSources({
     checkLabAccess,
     checkImagingAccess,
     listLabOrders,
+    loadLabDetails,
+    getLabOrderDetail,
     filterLabOrdersSince,
     fetchLabOrderPdf,
     getLabResults,
     listImagingReports,
+    listAllImagingExams,
     filterImagingReportsSince,
     fetchImagingReportPdf,
+    fetchImagingReportText,
     getImagingReports,
     checkExalabAccess,
     listExalabFolios,
     getExalabReports,
+    fetchExalabFolioReport,
     fetchExalabFolioPdf,
   };
 }
