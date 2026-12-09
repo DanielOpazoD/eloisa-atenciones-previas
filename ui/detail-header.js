@@ -175,8 +175,8 @@ export function buildActionsMenuWrap(
     items.push(
       makeActionItem({
         icon: "calendar",
-        label: "Control y cierre de atención",
-        sub: "Orden de control interno · cerrar en Eloísa",
+        label: "Actividad, GES, control y cierre",
+        sub: "Actividad · Dx Principal/GES · Control interno · Cerrar",
         action: "encounter-control",
       }),
       makeActionItem({

@@ -19,6 +19,16 @@ import {
   formatControlIntervalLabel,
   summarizeCloseChecklist,
 } from "../lib/clinical/encounter-control.js";
+import {
+  normalizeRayenActivityCatalog,
+  normalizeLiveActivity,
+  normalizeLiveDiagnosis,
+  summarizeActivityAndGesChecks,
+} from "../lib/clinical/activity-ges.js";
+import {
+  buildActivitySection,
+  buildDiagnosesGesSection,
+} from "./encounter-activity-ges-section.js";
 
 /**
  * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
@@ -39,10 +49,14 @@ import {
  *   error?: string,
  *   record?: Record<string, unknown>,
  *   attentionOrders?: LiveControlOrder[],
+ *   diagnoses?: unknown[],
+ *   activities?: unknown[],
  *   diagnosesCount?: number,
  *   prescriptionsCount?: number,
  *   activitiesCount?: number,
  *   order?: LiveControlOrder,
+ *   activity?: unknown,
+ *   diagnosis?: unknown,
  *   created?: boolean,
  *   deletedId?: number,
  *   closed?: boolean,
@@ -83,6 +97,13 @@ export function createEncounterControlModal({
   let liveRecord = null;
   /** @type {LiveControlOrder[]} */
   let orders = [];
+  /** @type {import("../lib/clinical/activity-ges.js").LiveAttentionDiagnosis[]} */
+  let diagnoses = [];
+  /** @type {import("../lib/clinical/activity-ges.js").LiveAttentionActivity[]} */
+  let activities = [];
+  /** @type {import("../lib/clinical/activity-ges.js").RayenActivityOption[]} */
+  let activityCatalog = [];
+  let selectedActivityId = 0;
   let diagnosesCount = 0;
   let prescriptionsCount = 0;
   let activitiesCount = 0;
@@ -130,12 +151,20 @@ export function createEncounterControlModal({
     requiresEloisaUiClose = false;
     render();
     try {
-      const res = await callBridge({
-        action: ACTIONS.FETCH_OPEN_ATTENTION_STATE,
-        attentionId: currentAtt.id,
-        idCita: currentAtt.idCita || 0,
-      });
+      const [res, catRes] = await Promise.all([
+        callBridge({
+          action: ACTIONS.FETCH_OPEN_ATTENTION_STATE,
+          attentionId: currentAtt.id,
+          idCita: currentAtt.idCita || 0,
+        }),
+        activityCatalog.length
+          ? Promise.resolve(null)
+          : callBridge({ action: ACTIONS.FETCH_ACTIVITY_CATALOG }).catch(() => null),
+      ]);
       if (seq !== loadSeq) return;
+      if (catRes && catRes.ok && Array.isArray(catRes.activities)) {
+        activityCatalog = normalizeRayenActivityCatalog(catRes.activities);
+      }
       if (!res || !res.ok) {
         if (clinical.isSessionLost(res)) {
           close();
@@ -147,9 +176,16 @@ export function createEncounterControlModal({
       } else {
         liveRecord = res.record || null;
         orders = Array.isArray(res.attentionOrders) ? res.attentionOrders : [];
-        diagnosesCount = Number(res.diagnosesCount || 0);
+        const catalogById = new Map(activityCatalog.map((a) => [a.id, a]));
+        diagnoses = (Array.isArray(res.diagnoses) ? res.diagnoses : [])
+          .map((d) => normalizeLiveDiagnosis(d))
+          .filter((d) => d !== null);
+        activities = (Array.isArray(res.activities) ? res.activities : [])
+          .map((a) => normalizeLiveActivity(a, catalogById))
+          .filter((a) => a !== null);
+        diagnosesCount = Math.max(diagnoses.length, Number(res.diagnosesCount || 0));
         prescriptionsCount = Number(res.prescriptionsCount || 0);
-        activitiesCount = Number(res.activitiesCount || 0);
+        activitiesCount = Math.max(activities.length, Number(res.activitiesCount || 0));
       }
     } catch {
       if (seq !== loadSeq) return;
@@ -159,6 +195,76 @@ export function createEncounterControlModal({
         loading = false;
         render();
       }
+    }
+  }
+
+  /** @param {import("../lib/clinical/activity-ges.js").RayenActivityOption} act */
+  async function handleRegisterActivity(act) {
+    if (!currentAtt || !act || busy) return;
+    busy = true;
+    errorMsg = "";
+    noticeMsg = "";
+    render();
+    try {
+      const res = await callBridge({
+        action: ACTIONS.REGISTER_ATTENTION_ACTIVITY,
+        attentionId: currentAtt.id,
+        idCita: currentAtt.idCita || 0,
+        activity: act,
+      });
+      if (!res || !res.ok) {
+        if (clinical.isSessionLost(res)) {
+          close();
+          onSessionLost(res?.error);
+          return;
+        }
+        errorMsg = res?.error || "No se pudo registrar la actividad en Eloísa.";
+        return;
+      }
+      noticeMsg = `Actividad registrada: ${act.name}.`;
+      showToast(`Actividad registrada (${act.name})`);
+      onAttentionMutated({ att: currentAtt, closed: false });
+      await loadLiveState();
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  /**
+   * @param {import("../lib/clinical/activity-ges.js").LiveAttentionDiagnosis} dx
+   * @param {Partial<{ esPrincipal: boolean, esAuge: boolean, notifGes: boolean, estadoDiagnostico: number }>} patch
+   */
+  async function handleUpdateDiagnosis(dx, patch) {
+    if (!currentAtt || !dx || busy) return;
+    busy = true;
+    errorMsg = "";
+    noticeMsg = "";
+    render();
+    try {
+      const res = await callBridge({
+        action: ACTIONS.UPDATE_ATTENTION_DIAGNOSIS,
+        attentionId: currentAtt.id,
+        idCita: currentAtt.idCita || 0,
+        diagnosis: dx,
+        patch,
+      });
+      if (!res || !res.ok) {
+        if (clinical.isSessionLost(res)) {
+          close();
+          onSessionLost(res?.error);
+          return;
+        }
+        errorMsg = res?.error || "No se pudo actualizar el diagnóstico en Eloísa.";
+        return;
+      }
+      noticeMsg = `Diagnóstico actualizado: ${dx.nombre}.`;
+      showToast("Diagnóstico actualizado en Eloísa");
+      onAttentionMutated({ att: currentAtt, closed: false });
+      await loadLiveState();
+    } finally {
+      busy = false;
+      render();
     }
   }
 
@@ -351,7 +457,26 @@ export function createEncounterControlModal({
         el("p", { className: "ur-empty", text: "Leyendo atención abierta desde Eloísa…" })
       );
     } else if (liveRecord) {
-      // Section 1: Internal Control Orders (OA)
+      const actGesCheck = summarizeActivityAndGesChecks({ activities, diagnoses });
+      bodyChildren.push(
+        buildActivitySection({
+          activities,
+          catalog: activityCatalog,
+          selectedActivityId,
+          busy,
+          onSelectActivityId: (id) => {
+            selectedActivityId = id;
+          },
+          onRegisterActivity: (act) => void handleRegisterActivity(act),
+        }),
+        buildDiagnosesGesSection({
+          diagnoses,
+          busy,
+          onUpdateDiagnosis: (dx, patch) => void handleUpdateDiagnosis(dx, patch),
+        })
+      );
+
+      // Section 3: Internal Control Orders (OA)
       bodyChildren.push(
         el("section", { className: "order-card ec-card" }, [
           el("div", { className: "ec-card-head" }, [
@@ -537,6 +662,10 @@ export function createEncounterControlModal({
               text: checklist.hasAnamnesis ? "Anamnesis: OK" : "Anamnesis: vacía",
             }),
             el("span", {
+              className: `ec-stat-pill ${activitiesCount > 0 ? "is-ok" : "is-warn"}`,
+              text: `Actividades: ${activitiesCount}`,
+            }),
+            el("span", {
               className: `ec-stat-pill ${checklist.diagnosesCount > 0 ? "is-ok" : "is-warn"}`,
               text: `Diagnósticos: ${checklist.diagnosesCount}`,
             }),
@@ -549,11 +678,11 @@ export function createEncounterControlModal({
               text: `Controles: ${checklist.attentionOrdersCount}`,
             }),
           ]),
-          checklist.warnings.length > 0 &&
+          [...checklist.warnings, ...actGesCheck.warnings].length > 0 &&
             el(
               "div",
               { className: "ec-banner is-warn" },
-              checklist.warnings.map((w) => el("div", { text: w }))
+              [...new Set([...checklist.warnings, ...actGesCheck.warnings])].map((w) => el("div", { text: w }))
             ),
           el("label", { className: "ec-check-row" }, [
             el("input", {
@@ -596,6 +725,8 @@ export function createEncounterControlModal({
     currentSession = session;
     liveRecord = null;
     orders = [];
+    diagnoses = [];
+    activities = [];
     diagnosesCount = 0;
     prescriptionsCount = 0;
     activitiesCount = 0;

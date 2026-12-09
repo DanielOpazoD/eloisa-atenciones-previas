@@ -37,6 +37,7 @@
     "inpage/rayen-patient-catalogs.js",
     "inpage/rayen-write-handlers.js",
     "inpage/rayen-recipe-write-handlers.js",
+    "inpage/rayen-clinical-orders-handlers.js",
     "inpage/rayen-action-handlers.js",
     "inpage/rayen-read-client.js",
     "content.js",
