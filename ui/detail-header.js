@@ -108,6 +108,12 @@ export function buildActionsMenuWrap(
       action: "unified-results",
     }),
     makeActionItem({
+      icon: "pill",
+      label: "Recetas crónicas y renovación",
+      sub: "Vigencia · Diff Antes/Después · emitir en Eloísa",
+      action: "prescription-renewal",
+    }),
+    makeActionItem({
       icon: "xray",
       label: "Imágenes e informes MMRAD",
       sub: "Estudios · Informes copiables · Universitas",

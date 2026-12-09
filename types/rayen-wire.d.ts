@@ -193,6 +193,44 @@ interface RayenRecetaWire {
 type RayenRecetaPutBody = readonly [RayenRecetaWire];
 
 /**
+ * 2b. `POST /API/api/rayen/Farmacia/Recetas/` (note plural + trailing slash, headers: `RayenStandardHeaders`).
+ * Body MUST be a 1-element tuple `[receta]` with `EsNuevo: true`, `EsBorrado: false`, `Estado: 1`,
+ * and validated `Articulo` objects fetched from `GET Abastecimiento/ArticuloValidado/<IdNodo>`.
+ */
+interface RayenRecetaCreateWire {
+  readonly IdTipoReceta: string | number;
+  readonly IdAtencion: number;
+  readonly IdCita: number;
+  readonly IdNodo: number;
+  readonly IdUsuarioAps: number;
+  readonly IdInstitucionPrevisional: number;
+  readonly IdFuncionarioPrestador: number;
+  readonly IdFuncionarRegistrador: number;
+  readonly NombreFuncionarioPrestador: string;
+  readonly RutFuncionarioPrestador: string;
+  readonly NombreUsuarioAps: string;
+  readonly RutUsuarioAps: string;
+  readonly RutResponsable: string;
+  readonly NumeroIdentificacion: string;
+  readonly EdadUsuario: string;
+  readonly EtapaReceta: string;
+  readonly EsExterna: boolean;
+  readonly Periodicidad: number;
+  readonly Estado: 1;
+  readonly FechaGeneracion: RayenDateTimeString;
+  readonly TerminoVigencia: RayenDateTimeString;
+  readonly FechaProximoDespacho: RayenDateTimeString;
+  readonly FechaCita: RayenDateTimeString;
+  readonly FolioRecetaCheque: string;
+  readonly EsNuevo: true;
+  readonly EsBorrado: false;
+  readonly Prescripciones: readonly Record<string, unknown>[];
+}
+
+/** Required 1-element array envelope for `POST Farmacia/Recetas/`. */
+type RayenRecetaCreateBody = readonly [RayenRecetaCreateWire];
+
+/**
  * 3. `PUT /API/api/rayen/FichaClinica/Atencion/<IdAtencion>` (headers: `RayenStandardHeaders`).
  * Body MUST be a 1-element tuple `[atencion]` with `Estado: 1` and the latest `TimeStamp`
  * returned by `PUT Anamnesis`. Returns the fresh `TimeStamp` required to close the encounter.
@@ -261,10 +299,20 @@ interface RayenWriteContractMap {
     readonly headers: RayenStandardHeaders;
     readonly body: undefined;
   };
+  readonly "Farmacia/Recetas/": {
+    readonly method: "POST";
+    readonly headers: RayenStandardHeaders;
+    readonly body: RayenRecetaCreateBody;
+  };
   readonly "Farmacia/Receta/<IdReceta>": {
     readonly method: "PUT";
     readonly headers: RayenStandardHeaders;
     readonly body: RayenRecetaPutBody;
+  };
+  readonly "DELETE Farmacia/Receta/<IdReceta>/0": {
+    readonly method: "DELETE";
+    readonly headers: RayenStandardHeaders;
+    readonly body: undefined;
   };
   readonly "FichaClinica/Atencion/<IdAtencion>": {
     readonly method: "PUT";

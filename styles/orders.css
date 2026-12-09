@@ -495,6 +495,111 @@
   color: var(--tone-amber-fg);
 }
 
+.ec-stat-pill.is-error {
+  background: var(--tone-err-bg);
+  border-color: var(--tone-err-border);
+  color: var(--tone-err-fg);
+}
+
+/* Chronic Prescription Renewal Modal — ui/prescription-renewal-modal.js */
+.pr-drug-list,
+.pr-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pr-drug-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-card-soft);
+  border: 1px solid var(--slate-200);
+}
+
+.pr-drug-card.is-selected {
+  border-color: var(--teal-500);
+  background: var(--surface-hover);
+}
+
+.pr-drug-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.pr-drug-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pr-drug-name {
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  color: var(--slate-900);
+  overflow-wrap: anywhere;
+}
+
+.pr-drug-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pr-edit-grid {
+  display: grid;
+  grid-template-columns: 0.72fr 1fr 1.28fr;
+  gap: 6px;
+  padding-top: 5px;
+  border-top: 1px solid var(--slate-200);
+}
+
+.pr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-xs);
+  color: var(--slate-600);
+  min-width: 0;
+}
+
+.pr-field-wide {
+  grid-column: 1 / -1;
+}
+
+.pr-inline {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+.pr-inline select {
+  min-width: 0;
+  flex: 1;
+}
+
+.pr-mini-num {
+  width: 46px;
+  min-width: 0;
+}
+
+.pr-diff-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-card-soft);
+  border: 1px solid var(--slate-200);
+  font-size: var(--fs-xs);
+}
+
 .order-patient-summary {
   flex: 1;
   min-width: 140px;

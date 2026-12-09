@@ -123,6 +123,9 @@ interface EloisaContractsApi {
     SAVE_ORDEN_ATENCION_INTERNA: "SAVE_ORDEN_ATENCION_INTERNA";
     DELETE_ORDEN_ATENCION_INTERNA: "DELETE_ORDEN_ATENCION_INTERNA";
     CLOSE_OPEN_ATTENTION: "CLOSE_OPEN_ATTENTION";
+    FETCH_RECIPE_RENEWAL_CONTEXT: "FETCH_RECIPE_RENEWAL_CONTEXT";
+    CREATE_RENEWED_RECIPE: "CREATE_RENEWED_RECIPE";
+    DELETE_OPEN_RECIPE: "DELETE_OPEN_RECIPE";
     FETCH_PREVIOUS_RECIPES_FOR_PATIENT: "FETCH_PREVIOUS_RECIPES_FOR_PATIENT";
     FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT: "FETCH_PREVIOUS_DIAGNOSES_FOR_PATIENT";
     FETCH_ACTIVE_MEDS_BRIEF: "FETCH_ACTIVE_MEDS_BRIEF";
@@ -432,6 +435,7 @@ interface Window {
   EloisaRayenDomReader?: any;
   EloisaRayenPatientCatalogs?: any;
   EloisaRayenWriteHandlers?: any;
+  EloisaRayenRecipeWriteHandlers?: unknown;
   EloisaRayenActionHandlers?: any;
   EloisaRayenReadClient?: any;
 }
@@ -454,6 +458,7 @@ declare var EloisaRayenCatalogs: any;
 declare var EloisaRayenDomReader: any;
 declare var EloisaRayenPatientCatalogs: any;
 declare var EloisaRayenWriteHandlers: any;
+declare var EloisaRayenRecipeWriteHandlers: unknown;
 declare var EloisaRayenActionHandlers: any;
 declare var EloisaRayenReadClient: any;
 declare var __ELOISA_ATENCIONES_PREVIAS_BRIDGE__: boolean | undefined;

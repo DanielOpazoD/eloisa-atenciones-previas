@@ -162,6 +162,7 @@ const dom = {
   exalabModal: $("exalabModal"),
   unifiedResultsModal: $("unifiedResultsModal"),
   encounterControlModal: $("encounterControlModal"),
+  prescriptionRenewalModal: $("prescriptionRenewalModal"),
   recordExportModal: $("recordExportModal"),
   accountModal: $("accountModal"),
   preconsultModal: $("preconsultModal"),
