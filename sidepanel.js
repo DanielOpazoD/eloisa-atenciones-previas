@@ -156,6 +156,7 @@ const dom = {
   anamnesisEditorModal: $("anamnesisEditorModal"),
   commandPaletteModal: $("commandPaletteModal"),
   rxTextModal: $("rxTextModal"),
+  rxScheduleModal: $("rxScheduleModal"),
   patientSummaryModal: $("patientSummaryModal"),
   mmradModal: $("mmradModal"),
   syslabModal: $("syslabModal"),

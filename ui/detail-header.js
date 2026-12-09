@@ -120,6 +120,12 @@ export function buildActionsMenuWrap(
       action: "prescription-renewal",
     }),
     makeActionItem({
+      icon: "sun",
+      label: "Recetario gráfico de horarios",
+      sub: "Hoja imprimible letra grande · Español / Rapa Nui",
+      action: "rx-schedule",
+    }),
+    makeActionItem({
       icon: "xray",
       label: "Imágenes e informes MMRAD",
       sub: "Estudios · Informes copiables · Universitas",

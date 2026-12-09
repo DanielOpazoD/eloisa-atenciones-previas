@@ -258,6 +258,14 @@ export function buildSidePanelCommands({
         run: () => actions.clinicalAction(att, "visor-ssmo"),
       },
       {
+        id: "rx-schedule",
+        icon: "sun",
+        title: "Recetario gráfico de horarios (lectura fácil)",
+        subtitle: "Mañana · Mediodía · Noche · Español o bilingüe Rapa Nui",
+        keywords: "recetario grafico horarios paciente adulto mayor polifarmacia rapa nui imprimir",
+        run: () => actions.clinicalAction(att, "rx-schedule"),
+      },
+      {
         id: "imaging",
         icon: "scan",
         title: "Orden de imágenes",

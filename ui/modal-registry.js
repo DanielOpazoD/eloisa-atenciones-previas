@@ -53,6 +53,7 @@ import { createDocumentSigningStore } from "./document-signing-assets.js";
 import { createAiAssistantModal } from "./ai-assistant-modal.js";
 import { createAnamnesisEditorModal } from "./anamnesis-editor-modal.js";
 import { createRxTextModal } from "./rx-text-modal.js";
+import { createRxScheduleModal } from "./rx-schedule-modal.js";
 import { createPatientSummaryModal } from "./patient-summary-modal.js";
 import { createMmradModal } from "./mmrad-modal.js";
 import { createSyslabModal } from "./syslab-modal.js";
@@ -271,11 +272,20 @@ export function createModalRegistry({
     showToast,
   });
 
+  const rxScheduleModal = createRxScheduleModal({
+    modalEl: dom.rxScheduleModal || null,
+    clinical,
+    onPreviewHtml: (doc) => pdfViewer.openHtmlString(doc),
+    onPrintHtml: (doc) => pdfViewer.printHtmlString(doc),
+    showToast,
+  });
+
   const rxTextModal = createRxTextModal({
     modalEl: dom.rxTextModal,
     clinical,
     onCopy: copyWithToast,
     onPrintPdf: (docs) => pdfViewer.openDocs(docs, 0),
+    onOpenSchedule: (att) => handleClinicalAction(att, "rx-schedule"),
     getLatestAttention: (attId) => store.findAttentionById(attId),
   });
 
@@ -566,6 +576,7 @@ export function createModalRegistry({
     aiAssistantModal,
     anamnesisEditorModal,
     rxTextModal,
+    rxScheduleModal,
     patientSummaryModal,
     mmradModal,
     syslabModal,
@@ -607,6 +618,7 @@ export function createModalRegistry({
     "edit-anamnesis": anamnesisEditorModal,
     "encounter-control": encounterControlModal,
     "prescription-renewal": prescriptionRenewalModal,
+    "rx-schedule": rxScheduleModal,
     "record-export": recordExportModal,
   };
 
@@ -696,6 +708,7 @@ export function createModalRegistry({
       anamnesisEditorModal,
       aiAssistantModal,
       rxTextModal,
+      rxScheduleModal,
       patientSummaryModal,
       mmradModal,
       syslabModal,
