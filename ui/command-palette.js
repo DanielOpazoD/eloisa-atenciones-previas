@@ -207,6 +207,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *     refresh: () => void,
  *     loadUpcoming?: () => void,
  *     preparePreconsult?: (att: StoreAttention) => void,
+ *     openClinicalTasks?: (att?: StoreAttention | null) => void,
  *     showHealthStatus?: () => void,
  *   },
  * }} ctx
@@ -569,6 +570,17 @@ export function buildSidePanelCommands({
       subtitle: "Citas futuras sobre la lista (también con scroll hacia arriba)",
       keywords: "agenda proximos proximas citas futuras calendario semanas manana",
       run: () => actions.loadUpcoming?.(),
+    });
+  }
+
+  if (typeof actions.openClinicalTasks === "function") {
+    cmds.push({
+      id: "clinical-tasks",
+      icon: "clipboard",
+      title: att ? "Pendientes clínicos (agregar para este paciente)" : "Pendientes clínicos",
+      subtitle: "Lista cifrada E2EE sincronizada con tu cuenta Firebase",
+      keywords: "pendientes tareas recordar biopsia tac exalab syslab seguimiento firebase cifrado",
+      run: () => actions.openClinicalTasks?.(att || null),
     });
   }
 

@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="styles/preconsult.css" />
     <link rel="stylesheet" href="styles/snippets.css" />
     <link rel="stylesheet" href="styles/unified-results.css" />
+    <link rel="stylesheet" href="styles/clinical-tasks.css" />
   </head>
   <body>
     <div id="app" class="app">
@@ -52,6 +53,8 @@
           >
             <span class="btn-glyph" data-icon="refresh" data-icon-size="12" aria-hidden="true"></span>
           </button>
+          <!-- Personal encrypted clinical follow-up tasks counter: built by ui/clinical-tasks-modal.js -->
+          <div id="clinicalTasksSlot" class="clinical-tasks-slot"></div>
           <!-- Discreet Mac mini bridge status pill + popover: built by ui/bridge-status-indicator.js -->
           <div id="bridgeStatusSlot" class="bridge-status-slot"></div>
           <!-- View preferences (expand reader, theme, density): built by ui/topbar-menu.js -->
@@ -455,6 +458,13 @@
         role="dialog"
         aria-modal="true"
         aria-label="Recetas crónicas y renovación"
+      ></div>
+      <div
+        id="clinicalTasksModal"
+        class="order-modal hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Pendientes clínicos"
       ></div>
       <div id="exalabModal" class="order-modal hidden" role="dialog" aria-modal="true" aria-labelledby="exalabTitle">
         <div class="order-modal-bar">

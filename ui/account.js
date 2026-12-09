@@ -152,17 +152,18 @@ export function createAccount({
   }
 
   /**
-   * Sealed access to the `drafts` collection (pre-consultation drafts), or null
+   * Sealed access to the `drafts` collection for E2EE clinical data, or null
    * unless the account is signed in and unlocked. Same key and envelope as settings.
+   * @param {{ cloudSync: boolean }} opts
    */
-  function getDraftVault() {
+  function buildSealedVault({ cloudSync }) {
     const user = session.getUser();
     const accountKey = key;
     if (!user || !accountKey || !matchesClinicianScope()) return null;
     const uid = user.uid;
     return {
       uid,
-      cloudSync: syncDrafts,
+      cloudSync,
       seal: (/** @type {string} */ id, /** @type {any} */ value) => sealJson(accountKey, uid, id, value),
       open: (/** @type {string} */ id, /** @type {string} */ payload) => openJson(accountKey, uid, id, payload),
       list: () => session.request("list", { collection: DRAFTS_COLLECTION }),
@@ -171,6 +172,20 @@ export function createAccount({
         session.request("put", { collection: DRAFTS_COLLECTION, docId: id, payload, updatedAt }),
       remove: (/** @type {string} */ id) => session.request("delete", { collection: DRAFTS_COLLECTION, docId: id }),
     };
+  }
+
+  /** Pre-consultation drafts (`d*` docs): cloud upload requires explicit opt-in (`syncDrafts`). */
+  function getDraftVault() {
+    return buildSealedVault({ cloudSync: syncDrafts });
+  }
+
+  /**
+   * Personal clinical follow-up tasks (`t*` docs in `users/<uid>/drafts/`):
+   * always sealed client-side with AES-256-GCM (0 PHI in clear) and synced to Firebase
+   * whenever the clinician's personal account is unlocked.
+   */
+  function getTasksVault() {
+    return buildSealedVault({ cloudSync: true });
   }
 
   /** @returns {Promise<{ ok: boolean, error: string, meta: any }>} */
@@ -432,5 +447,6 @@ export function createAccount({
     syncNow,
     tick,
     getDraftVault,
+    getTasksVault,
   };
 }

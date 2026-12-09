@@ -274,7 +274,11 @@ export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredVa
         return { ok: false, error: (listed && listed.error) || "No se pudo conectar con Firebase.", pushed: 0, pulled: 0, removed: 0 };
       }
       /** @type {Map<string, number>} */
-      const remote = new Map((listed.docs || []).map((doc) => [doc.id, Number(doc.updatedAt || 0)]));
+      const remote = new Map(
+        (listed.docs || [])
+          .filter((doc) => String(doc?.id || "").startsWith("d"))
+          .map((doc) => [doc.id, Number(doc.updatedAt || 0)])
+      );
       const index = await readIndex();
       dropExpired(index);
       const docs = (index.users[vault.uid] = index.users[vault.uid] || {});
