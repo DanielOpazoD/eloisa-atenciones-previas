@@ -5,7 +5,7 @@
  *
  * Security & zero-PHI contract:
  *  - Every task is sealed with AES-256-GCM bound to `(uid, docId)` before touching
- *    `chrome.storage.local` or Firestore (`users/<uid>/drafts/t<hash>`).
+ *    local browser storage or Firestore (`users/<uid>/drafts/t<hash>`).
  *  - Zero PHI is stored in plaintext anywhere: both local storage and Firestore hold
  *    only opaque `t<40-hex>` document IDs, ciphertexts, and epoch timestamps.
  *  - Shares the existing `users/<uid>/drafts/` collection safely alongside pre-consultation
