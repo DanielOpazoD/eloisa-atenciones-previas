@@ -85,6 +85,9 @@ test("buildVisualMedicationScheduleHtml outputs XSS-safe large-print Español an
   assert.ok(htmlEs.includes("Mañana"));
   assert.ok(htmlEs.includes("Noche"));
   assert.equal(htmlEs.includes("Te hora o te rāʼau"), false);
+  assert.equal(htmlEs.includes("Marque el recuadro"), false);
+  assert.equal(htmlEs.includes("vaso de agua limpia"), false);
+  assert.equal(htmlEs.includes("check-box"), false);
 
   const htmlRap = buildVisualMedicationScheduleHtml({
     patientName: "Paciente Rapa Nui Demo",
