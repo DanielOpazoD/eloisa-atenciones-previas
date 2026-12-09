@@ -506,6 +506,7 @@ export function createModalRegistry({
     encounterControlModal,
     prescriptionRenewalModal,
     sicInterconsultModal,
+    rayenOrdersModal,
   } = createRayenDirectModals({
     dom,
     clinical,
@@ -666,6 +667,7 @@ export function createModalRegistry({
     encounterControlModal,
     prescriptionRenewalModal,
     sicInterconsultModal,
+    rayenOrdersModal,
     clinicalTasksModal,
     settingsCenterModal,
     recordExportModal,
@@ -702,6 +704,7 @@ export function createModalRegistry({
     "encounter-control": encounterControlModal,
     "prescription-renewal": prescriptionRenewalModal,
     "sic-interconsult": sicInterconsultModal,
+    "rayen-orders": rayenOrdersModal,
     "rx-schedule": rxScheduleModal,
     "record-export": recordExportModal,
   };
@@ -719,6 +722,11 @@ export function createModalRegistry({
     }
     if (action === "visor-ssmo") {
       void openVisorSsmo(att);
+      return;
+    }
+    if (action === "rayen-lab" || action === "rayen-oap") {
+      closeAllModals({ except: rayenOrdersModal });
+      rayenOrdersModal.open(att, state.session, { tab: action === "rayen-oap" ? "oap" : "lab" });
       return;
     }
     if (action === "exalab" && !state.session?.loggedIn) return;
@@ -807,6 +815,7 @@ export function createModalRegistry({
       encounterControlModal,
       prescriptionRenewalModal,
       sicInterconsultModal,
+      rayenOrdersModal,
       clinicalTasksModal,
       settingsCenterModal,
       recordExportModal,

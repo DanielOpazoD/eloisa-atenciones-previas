@@ -186,6 +186,12 @@ export function buildActionsMenuWrap(
         action: "sic-interconsult",
       }),
       makeActionItem({
+        icon: "flask",
+        label: "Órdenes Rayen (Lab · EDA · Imágenes)",
+        sub: "Combos Lab interno · EDA/OAP · ASA y anti-duplicados",
+        action: "rayen-orders",
+      }),
+      makeActionItem({
         icon: "edit",
         label: "Editar anamnesis (Eloísa)",
         sub: "Guardar directo · atención abierta",
