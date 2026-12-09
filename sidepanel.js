@@ -443,6 +443,7 @@ const commandPalette = createCommandPalette({
         preparePreconsult: (att) => preconsult.open(att),
         openClinicalTasks: (att) => modalRegistry.openClinicalTasks(att),
         openSettings: () => modalRegistry.openSettingsCenter(),
+        exportDrugArsenal: () => void modalRegistry.exportDrugArsenal(),
         showHealthStatus: () => {
           showPanelHealthStatus().catch(() => {});
         },

@@ -90,10 +90,69 @@ export function createRayenDirectModals({
     showToast,
   });
 
+  let exportingArsenal = false;
+
+  /**
+   * Queries the clinician's live Eloísa formulary (`Abastecimiento/ArticuloValidado/<nodeId>`),
+   * builds a zero-dependency `.xlsx` workbook with suggested chart/patient abbreviations, and
+   * triggers a direct browser download.
+   */
+  async function exportDrugArsenalExcel() {
+    if (exportingArsenal) {
+      showToast("Ya se está descargando el arsenal…");
+      return { ok: false, busy: true };
+    }
+    exportingArsenal = true;
+    showToast("Consultando arsenal farmacológico en Eloísa…");
+    try {
+      const res = await callEloisaBridge({ action: clinical.ACTIONS.FETCH_DRUG_ARSENAL });
+      if (!res?.ok) {
+        if (clinical.isSessionLost(res)) {
+          onSessionLost(res?.error);
+        } else {
+          showToast(res?.error || "No se pudo consultar el arsenal en Eloísa.");
+        }
+        return { ok: false, error: res?.error || "Error al consultar arsenal." };
+      }
+      const items = clinical.normalizeDrugArsenalList(res.items);
+      if (!items.length) {
+        showToast("Eloísa no devolvió fármacos activos para este establecimiento.");
+        return { ok: false, count: 0 };
+      }
+      const xlsxBytes = clinical.buildDrugArsenalXlsx(items);
+      const blob = new Blob([/** @type {BlobPart} */ (xlsxBytes)], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const dd = String(now.getDate()).padStart(2, "0");
+      const filename = `Arsenal_Farmacologico_HHR_${yyyy}-${mm}-${dd}.xlsx`;
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast(`Arsenal descargado (${items.length} fármacos en Excel .xlsx)`);
+      return { ok: true, count: items.length, filename };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "No se pudo generar el Excel del arsenal.";
+      showToast(msg);
+      return { ok: false, error: msg };
+    } finally {
+      exportingArsenal = false;
+    }
+  }
+
   return {
     encounterControlModal,
     prescriptionRenewalModal,
     sicInterconsultModal,
     rayenOrdersModal,
+    exportDrugArsenalExcel,
   };
 }

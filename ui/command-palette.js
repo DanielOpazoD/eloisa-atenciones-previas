@@ -209,6 +209,7 @@ export function createCommandPalette({ modalEl, getCommands }) {
  *     preparePreconsult?: (att: StoreAttention) => void,
  *     openClinicalTasks?: (att?: StoreAttention | null) => void,
  *     openSettings?: () => void,
+ *     exportDrugArsenal?: () => void,
  *     showHealthStatus?: () => void,
  *   },
  * }} ctx
@@ -633,6 +634,17 @@ export function buildSidePanelCommands({
       subtitle: "Apariencia · Cuenta/Sync · IA · Puentes Mac mini · Firma · Atajos",
       keywords: "ajustes configuracion apariencia tema densidad cuenta firebase ia puentes firma timbre atajos",
       run: () => actions.openSettings?.(),
+    });
+  }
+
+  if (typeof actions.exportDrugArsenal === "function") {
+    cmds.push({
+      id: "export-drug-arsenal",
+      icon: "download",
+      title: "Descargar Arsenal Farmacológico (Excel .xlsx)",
+      subtitle: "Catálogo activo de Eloísa con nombres sugeridos para ficha y paciente",
+      keywords: "arsenal farmacos medicamentos vademecum excel xlsx descargar exportar abreviar",
+      run: () => actions.exportDrugArsenal?.(),
     });
   }
 

@@ -76,6 +76,7 @@ const SHORTCUT_ITEMS = Object.freeze([
  *   onOpenSyslabConfig: () => void,
  *   onOpenExalabConfig: () => void,
  *   onCopyDiagnostics: () => void,
+ *   onExportDrugArsenal?: () => Promise<unknown> | unknown,
  *   getSigningSummary: () => Promise<SigningSummarySnapshot | null>,
  *   onOpenDocumentSigning: () => void,
  *   showToast: (msg: string) => void,
@@ -100,6 +101,7 @@ export function createSettingsCenterModal({
   onOpenSyslabConfig,
   onOpenExalabConfig,
   onCopyDiagnostics,
+  onExportDrugArsenal,
   getSigningSummary,
   onOpenDocumentSigning,
   showToast,
@@ -111,6 +113,7 @@ export function createSettingsCenterModal({
   /** @type {BridgeHealthSnapshot | null} */
   let bridgeHealth = null;
   let bridgesLoading = false;
+  let exportingArsenal = false;
   /** @type {SigningSummarySnapshot | null} */
   let signingSummary = null;
   let signingLoaded = false;
@@ -444,6 +447,41 @@ export function createSettingsCenterModal({
           onClick: () => onCopyDiagnostics(),
         }),
       ]),
+      typeof onExportDrugArsenal === "function" &&
+        el("div", { className: "sc-status-card" }, [
+          el("div", { className: "sc-status-head" }, [
+            svgIcon("pill", 15),
+            el("span", { className: "sc-card-title", text: "Arsenal farmacológico (Eloísa)" }),
+          ]),
+          el("p", {
+            className: "sc-card-sub",
+            text: "Descarga el vademécum activo de tu establecimiento en Excel (.xlsx) con sugerencias de nombres breves para ficha y pacientes.",
+          }),
+          el("div", { className: "sc-btn-row" }, [
+            el("button", {
+              type: "button",
+              className: "sc-action-btn",
+              disabled: exportingArsenal,
+              dataset: { scExportArsenal: "1" },
+              iconText: [
+                "download",
+                exportingArsenal ? "Descargando arsenal…" : "Descargar Arsenal (.xlsx)",
+                11,
+              ],
+              onClick: async () => {
+                if (exportingArsenal) return;
+                exportingArsenal = true;
+                render();
+                try {
+                  await onExportDrugArsenal();
+                } finally {
+                  exportingArsenal = false;
+                  render();
+                }
+              },
+            }),
+          ]),
+        ]),
     ]);
   }
 
