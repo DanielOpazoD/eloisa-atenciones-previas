@@ -233,7 +233,7 @@
   font-weight: 700;
 }
 
-:root:is([data-resolved-theme="dark"], [data-theme="dark"]) :is(.pdf-frame, .imaging-canvas) {
+:root:is([data-resolved-theme="dark"], [data-theme="dark"]) :is(.pdf-frame, .imaging-canvas, .pdf-page-shell) {
   background: #ffffff;
 }
 

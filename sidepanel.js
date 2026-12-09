@@ -174,6 +174,7 @@ const dom = {
   pdfDocTabs: $("pdfDocTabs"),
   pdfLoading: $("pdfLoading"),
   pdfError: $("pdfError"),
+  pdfStage: $("pdfStage"),
   pdfFrame: $("pdfFrame"),
   pdfImageWrap: $("pdfImageWrap"),
   pdfImage: $("pdfImage"),
