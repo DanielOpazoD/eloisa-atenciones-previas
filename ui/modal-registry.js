@@ -65,8 +65,7 @@ import { createClinicalSources } from "./clinical-sources.js";
 import { createReferralReportAction } from "./referral-report.js";
 import { createClinicalSnippetsStore } from "./snippet-picker.js";
 import { createUnifiedResultsModal } from "./unified-results-modal.js";
-import { createEncounterControlModal } from "./encounter-control-modal.js";
-import { createPrescriptionRenewalModal } from "./prescription-renewal-modal.js";
+import { createRayenDirectModals } from "./rayen-direct-registry.js";
 import { createSettingsCenterModal } from "./settings-center-modal.js";
 import { themeToast, densityToast } from "./topbar-menu.js";
 import {
@@ -503,27 +502,21 @@ export function createModalRegistry({
     showToast,
   });
 
-  const encounterControlModal = createEncounterControlModal({
-    modalEl: dom.encounterControlModal || null,
+  const {
+    encounterControlModal,
+    prescriptionRenewalModal,
+    sicInterconsultModal,
+  } = createRayenDirectModals({
+    dom,
     clinical,
-    callBridge: callEloisaBridge,
+    callEloisaBridge,
+    aiAssistantModal,
+    onOpenEncounterControl: (att) => handleClinicalAction(att, "encounter-control"),
     onAttentionMutated: (payload) => {
       onAttentionMutated(payload);
       if (state.mode === "mine") onScheduleSessionCacheSync();
     },
     onFocusEloisaTab: () => void openOrFocusEloisaTab(),
-    onSessionLost,
-    showToast,
-  });
-
-  const prescriptionRenewalModal = createPrescriptionRenewalModal({
-    modalEl: dom.prescriptionRenewalModal || null,
-    clinical,
-    callBridge: callEloisaBridge,
-    onAttentionMutated: (payload) => {
-      onAttentionMutated(payload);
-      if (state.mode === "mine") onScheduleSessionCacheSync();
-    },
     onSessionLost,
     showToast,
   });
@@ -672,6 +665,7 @@ export function createModalRegistry({
     unifiedResultsModal,
     encounterControlModal,
     prescriptionRenewalModal,
+    sicInterconsultModal,
     clinicalTasksModal,
     settingsCenterModal,
     recordExportModal,
@@ -707,6 +701,7 @@ export function createModalRegistry({
     "edit-anamnesis": anamnesisEditorModal,
     "encounter-control": encounterControlModal,
     "prescription-renewal": prescriptionRenewalModal,
+    "sic-interconsult": sicInterconsultModal,
     "rx-schedule": rxScheduleModal,
     "record-export": recordExportModal,
   };
@@ -811,6 +806,7 @@ export function createModalRegistry({
       unifiedResultsModal,
       encounterControlModal,
       prescriptionRenewalModal,
+      sicInterconsultModal,
       clinicalTasksModal,
       settingsCenterModal,
       recordExportModal,

@@ -352,10 +352,18 @@ export function buildSidePanelCommands({
         {
           id: "encounter-control",
           icon: "calendar",
-          title: "Control interno y cierre de atención",
-          subtitle: "Emitir/editar OA interna y cerrar atención abierta",
-          keywords: "control orden atencion interna oa cerrar finalizar cita",
+          title: "Actividad, GES, control y cierre",
+          subtitle: "Registrar actividad, verificar GES, OA interna y cerrar",
+          keywords: "actividad ges control orden atencion interna oa cerrar finalizar cita",
           run: () => actions.clinicalAction(att, "encounter-control"),
+        },
+        {
+          id: "sic-interconsult",
+          icon: "arrowRight",
+          title: "Interconsulta (SIC) en Eloísa",
+          subtitle: "Pre-redactar fundamentos, elegir destino SSMO y emitir",
+          keywords: "sic interconsulta derivar especialidad ssmo referencia",
+          run: () => actions.clinicalAction(att, "sic-interconsult"),
         }
       );
     }

@@ -180,6 +180,12 @@ export function buildActionsMenuWrap(
         action: "encounter-control",
       }),
       makeActionItem({
+        icon: "arrowRight",
+        label: "Interconsulta (SIC) en Eloísa",
+        sub: "Asistida por ficha/IA · Red SSMO · Emitir o eliminar",
+        action: "sic-interconsult",
+      }),
+      makeActionItem({
         icon: "edit",
         label: "Editar anamnesis (Eloísa)",
         sub: "Guardar directo · atención abierta",

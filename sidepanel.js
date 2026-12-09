@@ -164,6 +164,7 @@ const dom = {
   unifiedResultsModal: $("unifiedResultsModal"),
   encounterControlModal: $("encounterControlModal"),
   prescriptionRenewalModal: $("prescriptionRenewalModal"),
+  sicInterconsultModal: $("sicInterconsultModal"),
   clinicalTasksModal: $("clinicalTasksModal"),
   settingsCenterModal: $("settingsCenterModal"),
   recordExportModal: $("recordExportModal"),

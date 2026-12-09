@@ -627,10 +627,58 @@ export function createAiAssistantModal({
     return openFlag;
   }
 
+  /**
+   * Executes a single zero-PHI quick text completion using the clinician's saved AI provider
+   * & unlocked key (used by SIC / OAP clinical rationale polishers). Fail-closed on PHI.
+   * @param {{ systemPrompt: string, userPrompt: string }} opts
+   * @returns {Promise<{ ok: boolean, text?: string, error?: string }>}
+   */
+  async function runQuickZeroPhiPrompt({ systemPrompt, userPrompt }) {
+    await cfg.loadSavedConfig(selectedTaskId);
+    const provider = cfg.getActiveProvider();
+    const apiKey = cfg.getActiveApiKey();
+    if (!apiKey) {
+      return {
+        ok: false,
+        error: cfg.needsVaultUnlock()
+          ? "Desbloquea tu bóveda de claves en «Asistente IA» para pulir con IA."
+          : "Configura una clave API en «Asistente IA» para usar esta ayuda.",
+      };
+    }
+    const cleanUser = clinical.scrubFreeTextPhi(String(userPrompt || "").trim());
+    const phiCheck = clinical.assertNoObviousPhi(cleanUser);
+    if (!phiCheck.safe) {
+      return {
+        ok: false,
+        error: "Se detectaron datos identificatorios en el texto; revisa antes de enviar a IA.",
+      };
+    }
+    const hasPerm = await hasAiHostPermission(provider.originPattern);
+    if (!hasPerm) {
+      const granted = await requestAiHostPermission(provider.originPattern);
+      if (!granted) {
+        return { ok: false, error: `Permiso denegado para ${provider.label}.` };
+      }
+    }
+    const res = await callAiCompletion({
+      providerId: provider.id,
+      model: cfg.getActiveModel(),
+      apiKey,
+      systemPrompt,
+      userPrompt: cleanUser,
+      maxTokens: 550,
+    });
+    if (!res || !res.ok || !res.text) {
+      return { ok: false, error: res?.error || "La IA no devolvió respuesta." };
+    }
+    return { ok: true, text: String(res.text).trim() };
+  }
+
   return {
     open,
     close,
     isOpen,
     getLastBundle: () => lastBundle,
+    runQuickZeroPhiPrompt,
   };
 }
