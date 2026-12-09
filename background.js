@@ -86,6 +86,7 @@
    *   mmradApi?: EloisaMmradApi | null,
    *   syslabApi?: EloisaSyslabApi | null,
    *   exalabBridgeApi?: EloisaExalabBridgeApi | null,
+   *   exalabAutoSyncApi?: EloisaExalabAutoSyncApi | null,
    *   firebaseApi?: EloisaFirebaseApi | null,
    *   fetchImpl?: typeof fetch | null,
    *   delay?: (ms: number) => Promise<void>,
@@ -100,6 +101,7 @@
     mmradApi = null,
     syslabApi = null,
     exalabBridgeApi = null,
+    exalabAutoSyncApi = null,
     firebaseApi = null,
     fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
     delay = (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -484,16 +486,11 @@
           return await exalabBridgeApi.searchExalabBridgeExams({ fetchImpl, baseUrl, token, rut: String(payload.rut || ""), timeoutMs });
         }
         if (type === RUNTIME_EVENTS.EXALAB_PDF) {
-          return await exalabBridgeApi.fetchExalabBridgePdf({
-            fetchImpl,
-            baseUrl,
-            token,
-            source: String(payload.source || ""),
-            id: String(payload.id || ""),
-            rut: String(payload.rut || ""),
-            fileName: typeof payload.fileName === "string" ? payload.fileName : undefined,
-            timeoutMs,
-          });
+          return await exalabBridgeApi.fetchExalabBridgePdf({ fetchImpl, baseUrl, token, source: String(payload.source || ""), id: String(payload.id || ""), rut: String(payload.rut || ""), fileName: typeof payload.fileName === "string" ? payload.fileName : undefined, timeoutMs });
+        }
+        if (type === RUNTIME_EVENTS.EXALAB_SYNC_SESSION) {
+          if (!exalabAutoSyncApi) return { ok: false, code: ERROR_CODES.BACKGROUND_ERROR, error: "Auto-sync Exalab no disponible." };
+          return await exalabAutoSyncApi.syncExalabFromChrome({ chromeApi, fetchImpl, exalabBridgeApi, baseUrl, token, timeoutMs });
         }
         return { ok: false, code: ERROR_CODES.EXALAB_ERROR, error: "Acción puente Exalab desconocida." };
       });
@@ -671,7 +668,8 @@
       if (
         msgType === RUNTIME_EVENTS.EXALAB_HEALTH ||
         msgType === RUNTIME_EVENTS.EXALAB_SEARCH ||
-        msgType === RUNTIME_EVENTS.EXALAB_PDF
+        msgType === RUNTIME_EVENTS.EXALAB_PDF ||
+        msgType === RUNTIME_EVENTS.EXALAB_SYNC_SESSION
       ) {
         if (!isExtensionPageSender(sender)) {
           return rejectUnauthorizedSender(sendResponse, ERROR_CODES.EXALAB_ERROR);
@@ -792,6 +790,7 @@
       "lib/mac-bridge-http.js",
       "lib/syslab.js",
       "lib/exalab-bridge.js",
+      "lib/exalab-auto-sync.js",
       "lib/firebase.js"
     );
   }
@@ -803,7 +802,13 @@
     mmradApi: root.EloisaMmrad,
     syslabApi: root.EloisaSyslab,
     exalabBridgeApi: root.EloisaExalabBridge,
+    exalabAutoSyncApi: root.EloisaExalabAutoSync,
     firebaseApi: root.EloisaFirebase,
+  });
+  root.EloisaExalabAutoSync?.installExalabAutoSyncWatcher?.({
+    chromeApi: chrome,
+    exalabBridgeApi: root.EloisaExalabBridge,
+    runtimeEvents: root.EloisaContracts.RUNTIME_EVENTS,
   });
 
   chrome.runtime.onInstalled.addListener(() => {

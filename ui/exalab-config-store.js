@@ -14,6 +14,7 @@ import { createBridgeConfigStore } from "./bridge-config-store.js";
 
 export const EXALAB_CONFIG_META_KEY = "eloisa_ap_exalab_config_v1";
 export const EXALAB_TOKEN_KEY = "eloisa_ap_exalab_token_v1";
+export const EXALAB_AUTO_SYNC_KEY = "eloisa_ap_exalab_auto_sync_v1";
 const SYSLAB_CONFIG_META_KEY = "eloisa_ap_syslab_config_v1";
 
 /**
@@ -30,7 +31,7 @@ const SYSLAB_CONFIG_META_KEY = "eloisa_ap_syslab_config_v1";
  * }} deps
  */
 export function createExalabConfigStore(deps) {
-  return createBridgeConfigStore({
+  const base = createBridgeConfigStore({
     ...deps,
     metaKey: EXALAB_CONFIG_META_KEY,
     tokenKey: EXALAB_TOKEN_KEY,
@@ -47,4 +48,25 @@ export function createExalabConfigStore(deps) {
     toastSessionSaved: "Puente Exalab guardado solo en RAM de sesión",
     toastDirectSaved: "Exalab configurado en modo Chrome local",
   });
+
+  async function isAutoSyncEnabled() {
+    if (typeof deps.loadStoredValue !== "function") return false;
+    try {
+      return (await deps.loadStoredValue(EXALAB_AUTO_SYNC_KEY)) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** @param {boolean} enabled */
+  async function setAutoSyncEnabled(enabled) {
+    if (typeof deps.saveStoredValue !== "function") return;
+    await deps.saveStoredValue(EXALAB_AUTO_SYNC_KEY, Boolean(enabled));
+  }
+
+  return {
+    ...base,
+    isAutoSyncEnabled,
+    setAutoSyncEnabled,
+  };
 }

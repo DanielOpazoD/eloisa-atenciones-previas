@@ -35,9 +35,12 @@ import {
   fetchSyslabPdf,
   requestExalabPermission,
   hasExalabPermission,
+  hasExalabCookiePermission,
   checkExalabBridgeHealth,
   searchExalabBridgeExams,
   fetchExalabBridgePdf,
+  syncExalabBridgeSession,
+  subscribeExalabSessionSynced,
   getExtensionAssetUrl,
   isSyncStorageAvailable,
   loadPdfLib,
@@ -71,6 +74,7 @@ import { themeToast, densityToast } from "./topbar-menu.js";
 import {
   createBridgeStatusIndicator,
   createMacMiniBridgeProber,
+  buildConnectionHealthSummary,
 } from "./bridge-status-indicator.js";
 
 /**
@@ -221,6 +225,10 @@ export function createModalRegistry({
     checkBridgeHealth: checkExalabBridgeHealth,
     searchBridgeExams: searchExalabBridgeExams,
     fetchBridgePdf: fetchExalabBridgePdf,
+    syncBridgeSession: syncExalabBridgeSession,
+    hasDirectPermission: () => hasExalabPermission(),
+    hasCookiePermission: hasExalabCookiePermission,
+    isAutoSyncEnabled: () => exalabConfigStore.isAutoSyncEnabled(),
   });
 
   const clinicalSources = createClinicalSources({
@@ -439,12 +447,18 @@ export function createModalRegistry({
     onOpenExalab: () => {
       const att = store.findAttentionById(store.getDisplayedAttentionId()) || null;
       closeAllModals({ except: exalabModal });
-      exalabModal.open(att, state.session, { openConfig: true });
+      exalabModal.open(att, state.session, { autoReconnect: true });
     },
     onCopyDiagnostics,
     showToast,
   });
   bridgeStatusRef = bridgeStatus;
+  subscribeExalabSessionSynced((ev) => {
+    if (ev?.ok) {
+      bridgeStatus.recordEvent("exalab", { ok: true, configured: true, code: "OK", detail: "Sesión activa" });
+      if (!exalabModal.isOpen()) showToast("Puente Exalab reconectado automáticamente");
+    }
+  });
 
   /** Opens Rayen's authenticated Visor Clínico SSMO link for a patient in 1 click. @param {Attention | null | undefined} att */
   async function openVisorSsmo(att) {
@@ -770,33 +784,14 @@ export function createModalRegistry({
     clinicalSources.clear();
   }
 
-  async function getConnectionHealthSummary() {
-    const [sysCfg, exSnap, mmradPerm] = await Promise.all([
-      Promise.resolve(syslabModal.getExportConfig?.()).catch(() => null),
-      exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
-      hasMmradPermission().catch(() => false),
-    ]);
-    const syslabReady = Boolean(sysCfg && sysCfg.token);
-    const syslabPerm = syslabReady
-      ? await hasSyslabPermission(sysCfg?.originPattern || undefined).catch(() => false)
-      : false;
-    const exBridge = exSnap?.mode === "bridge";
-    const exHasTok = Boolean(exBridge && exSnap?.tokenValue && exSnap.tokenValue.length >= 32);
-    const exPerm = await hasExalabPermission(exSnap?.originPattern).catch(() => false);
-    return {
-      syslab: !syslabReady ? "Sin token" : syslabPerm ? "Mac mini OK" : "Sin permiso",
-      exalab: exBridge
-        ? !exHasTok
-          ? "Mac mini (sin token)"
-          : exPerm
-            ? "Mac mini OK"
-            : "Mac mini (sin permiso)"
-        : exPerm
-          ? "Chrome local OK"
-          : "Chrome local (sin permiso)",
-      mmrad: mmradPerm ? "Permiso OK" : "Sin permiso",
-    };
-  }
+  const getConnectionHealthSummary = () =>
+    buildConnectionHealthSummary({
+      getSyslabConfig: () => syslabModal.getExportConfig?.(),
+      getExalabConfig: () => exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
+      hasSyslabPermission,
+      hasExalabPermission,
+      hasMmradPermission,
+    });
 
   return {
     modals: {

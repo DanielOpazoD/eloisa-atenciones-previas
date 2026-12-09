@@ -637,12 +637,13 @@ test("exalab-modal bridge config flow + clinical-sources permission routing work
     assert.match(collectText(parts.configHost), /Token Exalab rechazado/i);
     assert.equal(parts.statusEl.textContent, "", "Avoid duplicate error message outside open config drawer");
 
-    // ClaveÚnica expired on Mac Mini reports distinct session-expired error inside open config card
+    // ClaveÚnica expired on Mac Mini collapses raw token config and presents the 1-click guided renewal card
     healthMode = "expired";
     const healthBtn = parts.configHost.querySelector('[data-exalab-action="test-health"]');
     healthBtn.click();
     await new Promise((r) => setTimeout(r, 20));
-    assert.match(collectText(parts.configHost), /expirada en el puente Mac mini/i);
+    assert.match(collectText(parts.modalEl), /Sesión de Exalab vencida en el Mac mini/i);
+    assert.match(collectText(parts.modalEl), /Renovar con ClaveÚnica/i);
     assert.equal(parts.statusEl.textContent, "");
     assert.equal(exalabErrorCode(new Error("plain")), "");
     assert.match(exalabErrorMessage(new Error("plain")), /No se pudo completar/i);

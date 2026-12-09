@@ -116,4 +116,38 @@ interface EloisaExalabBridgeApi {
     fileName?: string;
     timeoutMs?: number;
   }): Promise<Record<string, unknown>>;
+  syncExalabBridgeSession(opts: {
+    fetchImpl?: typeof fetch | null;
+    baseUrl?: string;
+    token: string;
+    cookies: ReadonlyArray<{ name: string; value: string; domain?: string }>;
+    userAgent?: string;
+    timeoutMs?: number;
+  }): Promise<Record<string, unknown>>;
+}
+
+interface EloisaExalabAutoSyncApi {
+  readonly EXALAB_AUTO_SYNC_KEY: string;
+  readonly EXALAB_COOKIE_URL: string;
+  readonly EXALAB_COOKIE_GRANT: Readonly<{
+    permissions: readonly ["cookies"];
+    origins: readonly ["https://exalab.saludoriente.cl/*"];
+  }>;
+  readExalabChromeCookies(chromeApi: unknown): Promise<Array<{ name: string; value: string; domain: string }>>;
+  syncExalabFromChrome(opts: {
+    chromeApi: unknown;
+    fetchImpl?: typeof fetch | null;
+    exalabBridgeApi: EloisaExalabBridgeApi;
+    baseUrl?: string;
+    token: string;
+    userAgent?: string;
+    timeoutMs?: number;
+  }): Promise<Record<string, unknown>>;
+  installExalabAutoSyncWatcher(opts: {
+    chromeApi: unknown;
+    fetchImpl?: typeof fetch | null;
+    exalabBridgeApi: EloisaExalabBridgeApi | null | undefined;
+    runtimeEvents: { readonly EXALAB_SESSION_SYNCED: string };
+    debounceMs?: number;
+  }): { triggerCheck: () => void };
 }
