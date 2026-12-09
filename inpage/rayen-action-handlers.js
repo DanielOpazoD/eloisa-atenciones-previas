@@ -118,6 +118,12 @@
    *       rayenFetch: (session: RayenSessionRef, path: string, options?: UnknownRecord) => Promise<RayenFetchResult>,
    *     }) => Record<string, (session: RayenSessionRef, message: UnknownRecord) => Promise<UnknownRecord>>,
    *   } | null,
+   *   clinicalOrdersHandlersModule?: {
+   *     createRayenClinicalOrdersHandlers: (deps: {
+   *       contracts: ActionContractsApi,
+   *       rayenFetch: (session: RayenSessionRef, path: string, options?: UnknownRecord) => Promise<RayenFetchResult>,
+   *     }) => Record<string, (session: RayenSessionRef, message: UnknownRecord) => Promise<UnknownRecord>>,
+   *   } | null,
    * }} deps
    */
   function createRayenActionHandlers({
@@ -142,6 +148,10 @@
     recipeWriteHandlersModule = /** @type {{ createRayenRecipeWriteHandlers: (deps: Record<string, unknown>) => Record<string, (session: RayenSessionRef, message: UnknownRecord) => Promise<UnknownRecord>> } | null} */ (
       root.EloisaRayenRecipeWriteHandlers ||
       (typeof require === "function" ? require("./rayen-recipe-write-handlers.js") : null)
+    ),
+    clinicalOrdersHandlersModule = /** @type {{ createRayenClinicalOrdersHandlers: (deps: Record<string, unknown>) => Record<string, (session: RayenSessionRef, message: UnknownRecord) => Promise<UnknownRecord>> } | null} */ (
+      root.EloisaRayenClinicalOrdersHandlers ||
+      (typeof require === "function" ? require("./rayen-clinical-orders-handlers.js") : null)
     ),
   }) {
     const {
@@ -187,6 +197,12 @@
       }),
       ...(recipeWriteHandlersModule
         ? recipeWriteHandlersModule.createRayenRecipeWriteHandlers({
+            contracts,
+            rayenFetch,
+          })
+        : {}),
+      ...(clinicalOrdersHandlersModule
+        ? clinicalOrdersHandlersModule.createRayenClinicalOrdersHandlers({
             contracts,
             rayenFetch,
           })

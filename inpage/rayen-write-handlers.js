@@ -299,6 +299,8 @@
           record: live.record,
           attentionOrders,
           prescriptions,
+          diagnoses,
+          activities,
           diagnosesCount: diagnoses.length,
           prescriptionsCount: prescriptions.length,
           activitiesCount: activities.length,
