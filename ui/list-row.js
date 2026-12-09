@@ -5,6 +5,7 @@
  */
 import { el, svgIcon, buildHighlightedNodes } from "./dom.js";
 import { DOC_KIND_META, resolveEncounterAttachments } from "./doc-menus.js";
+import { classifyAttentionIdentity } from "../lib/clinical/attention-identity.js";
 
 export function buildOpenLockNode(title = "Atención abierta (aún no cerrada)") {
   return el(
@@ -476,11 +477,18 @@ export function buildCompactRow(
     onOpenAttachmentMenu,
   });
 
+  const isMedical =
+    typeof clinical?.isMedicalAttention === "function"
+      ? clinical.isMedicalAttention(att)
+      : true;
+  const identity = classifyAttentionIdentity(att, { isMedical });
+
   return el(
     "div",
     {
       className: [
         "att-card",
+        identity.cssClass,
         isPinned ? "is-pinned" : "",
         att.flags.enmendada ? "is-amended" : "",
         att.isScheduledOnly ? "is-scheduled-only" : "",
@@ -489,13 +497,22 @@ export function buildCompactRow(
         .join(" "),
       role: "option",
       "aria-selected": String(isPinned),
-      dataset: { id: att.id },
+      dataset: { id: att.id, attKind: identity.kind },
       onClick: () => onPin(att),
       onDblclick: () => onExpand(att),
     },
     [
       el("div", { className: "att-top" }, [
         el("div", { className: "att-name-wrap" }, [
+          el(
+            "span",
+            {
+              className: `att-kind-icon ${identity.cssClass}`,
+              title: identity.label,
+              "aria-hidden": "true",
+            },
+            [svgIcon(identity.icon, 11)]
+          ),
           topLeftNode,
           el(
             "span",

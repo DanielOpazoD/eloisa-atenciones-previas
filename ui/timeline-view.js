@@ -2,13 +2,17 @@
  * Longitudinal patient timeline renderer (reverse-chronological continuous view)
  * with subtle year dividers, a "Solo médicas" toggle, and calm visual hierarchy.
  */
-import { el, createDropdownMenu, buildHighlightedNodes } from "./dom.js";
+import { el, svgIcon, createDropdownMenu, buildHighlightedNodes } from "./dom.js";
 import {
   resolveEncounterAttachments,
   buildRxMenuItems,
   buildDocGroupMenuItems,
   buildAttachmentMenuItems,
 } from "./doc-menus.js";
+import {
+  classifyAttentionIdentity,
+  extractMonthYearDivider,
+} from "../lib/clinical/attention-identity.js";
 
 const ADMIN_STUB_RE =
   /administrativ|renovac|receta\s*(?:cr[oó]nica|repetid|administrativ)|certificad|curaci[oó]n|toma\s+de\s+muestra|control\s+signos/i;
@@ -190,6 +194,7 @@ export function buildTimelineNodes({
 
   const listNodes = [];
   let currentYear = "";
+  let currentMonthKey = "";
 
   for (let idx = 0; idx < shown.length; idx += 1) {
     const att = shown[idx];
@@ -197,14 +202,25 @@ export function buildTimelineNodes({
     const year = extractYearLabel(att);
     if (year && year !== currentYear) {
       currentYear = year;
+      currentMonthKey = "";
       listNodes.push(
         el("div", { className: "timeline-year-sep", dataset: { timelineYear: year } }, [
           el("span", { text: year }),
         ])
       );
     }
+    const monthMeta = extractMonthYearDivider(att);
+    if (monthMeta && monthMeta.key !== currentMonthKey) {
+      currentMonthKey = monthMeta.key;
+      listNodes.push(
+        el("div", { className: "timeline-month-sep", dataset: { timelineMonth: monthMeta.key } }, [
+          el("span", { text: monthMeta.monthLabel }),
+        ])
+      );
+    }
 
     const isMedical = isMedFn(att);
+    const identity = classifyAttentionIdentity(att, { isMedical });
     const diagText = att.diagnosticos
       .map((/** @type {{ descripcion?: unknown, clasificacion?: unknown }} */ d) => clinical.getPrimaryDiagnosisLabel(d))
       .filter(Boolean)
@@ -393,14 +409,23 @@ export function buildTimelineNodes({
       const detailsNode = el(
         "details",
         {
-          className: `timeline-entry is-compact${isMedical ? " is-admin" : " is-non-medical"}`,
-          dataset: { timelineTier: "compact" },
+          className: `timeline-entry is-compact ${identity.cssClass}${isMedical ? " is-admin" : " is-non-medical"}`,
+          dataset: { timelineTier: "compact", attKind: identity.kind },
           open: hasActiveSearch ? true : null,
         },
         [
           el("summary", { className: "timeline-compact-summary" }, [
             el("div", { className: "timeline-compact-left" }, [
               el("span", { className: "timeline-compact-caret", text: "▸", "aria-hidden": "true" }),
+              el(
+                "span",
+                {
+                  className: `timeline-kind-icon ${identity.cssClass}`,
+                  title: identity.label,
+                  "aria-hidden": "true",
+                },
+                [svgIcon(identity.icon, 11)]
+              ),
               el("span", { className: "badge badge-slate", text: att.fechaDisplay }),
               el("span", {
                 className: "timeline-compact-summary-text phi",
@@ -432,12 +457,21 @@ export function buildTimelineNodes({
       el(
         "div",
         {
-          className: `timeline-entry${tier === "urgent" ? " is-urgent" : ""}${isMedical ? "" : " is-non-medical"}`,
-          dataset: { timelineTier: tier },
+          className: `timeline-entry ${identity.cssClass}${tier === "urgent" ? " is-urgent" : ""}${isMedical ? "" : " is-non-medical"}`,
+          dataset: { timelineTier: tier, attKind: identity.kind },
         },
         [
           el("div", { className: "timeline-entry-head" }, [
             el("div", { className: "timeline-meta" }, [
+              el(
+                "span",
+                {
+                  className: `timeline-kind-icon ${identity.cssClass}`,
+                  title: identity.label,
+                  "aria-hidden": "true",
+                },
+                [svgIcon(identity.icon, 11)]
+              ),
               el("span", {
                 className: `badge ${tier === "urgent" ? "badge-red" : isMedical ? "badge-teal" : "badge-slate"}`,
                 text: att.fechaDisplay,
