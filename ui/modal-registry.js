@@ -43,19 +43,9 @@ import {
   loadPdfLib,
   loadHhrLogoDataUrl,
   loadNeutralLogoDataUrl,
-  callFirebase,
-  requestHostPermissions,
   openOrFocusEloisaTab,
 } from "./bridge.js";
-import { createAccountSession } from "./account-session.js";
-import { createAccountKeyStore } from "./account-crypto.js";
-import { createAccountSyncItems } from "./account-sync-items.js";
-import { createAccount } from "./account.js";
-import { createAccountModal } from "./account-modal.js";
-import { createAiConfigStore } from "./ai-config-store.js";
-import { createPreconsultDrafts } from "./preconsult-drafts.js";
-import { createPreconsultGenerator } from "./preconsult-generator.js";
-import { createPreconsultModal } from "./preconsult-modal.js";
+import { createAccountFeatures } from "./account-features.js";
 import { createLabOrderModal } from "./lab-order-modal.js";
 import { createImagingOrderModal } from "./imaging-order-modal.js";
 import { createDocumentGenerator } from "./document-generator.js";
@@ -506,125 +496,36 @@ export function createModalRegistry({
     onSessionLost,
   });
 
-  // Optional extension account: settings only, encrypted before leaving this computer.
-  /** @type {ReturnType<typeof createAccount> | null} */
-  let accountRef = null;
-  const accountItems = createAccountSyncItems({
-    loadStoredValue,
-    saveStoredValue,
-    loadSyncedValue,
-    saveSyncedValue,
-    signingStore,
-    getScope: () => {
-      const scope = computeClinicianScope(state.session);
-      return scope && (!accountRef || accountRef.matchesClinicianScope(scope)) ? scope : "";
-    },
-  });
-  const account = createAccount({
-    session: createAccountSession({
-      callFirebase,
-      loadStoredValue,
-      saveStoredValue,
-      removeStoredValue,
-      loadSessionValue,
-      saveSessionValue,
-      removeSessionValue,
-    }),
-    keyStore: createAccountKeyStore(),
-    getItems: accountItems,
-    loadStoredValue,
-    saveStoredValue,
-    removeStoredValue,
-    getClinicianScope: () => computeClinicianScope(state.session),
-    onApplied: (itemIds) => {
-      if (Array.isArray(itemIds) && itemIds.includes("clinical-snippets")) {
-        void snippetsStore.load({ force: true });
-      }
-      onAccountApplied(itemIds);
-    },
-    onConflict: () => showToast("Sincronización: se conservó la versión más reciente"),
-  });
-  accountRef = account;
-  const accountModal = createAccountModal({
-    modalEl: dom.accountModal,
+  const {
     account,
-    itemLabels: () => accountItems().map((item) => item.label),
-    requestHostPermissions,
-    showToast,
-  });
-
-  // Pre-consultation drafts: clinical text, sealed with the account key before it is stored.
-  const preconsultDrafts = createPreconsultDrafts({
-    getVault: () => account.getDraftVault(),
-    loadStoredValue,
-    saveStoredValue,
+    accountModal,
+    preconsultDrafts,
+    preconsultGenerator,
+    preconsultModal,
+    clinicalTasksStore,
+    clinicalTasksModal,
+    clinicalTasksIndicator,
+    followAccount: followAccountForDrafts,
+    tick: tickPreconsult,
+  } = createAccountFeatures({
+    dom,
+    store,
     clinical,
-  });
-  const preconsultGenerator = createPreconsultGenerator({
-    clinical,
-    callBridge: callEloisaBridge,
-    callAiCompletion,
-    aiConfig: createAiConfigStore({
-      clinical,
-      hasAiHostPermission,
-      loadStoredValue,
-      saveStoredValue,
-      removeStoredValue,
-      loadSyncedValue,
-      saveSyncedValue,
-      removeSyncedValue,
-      loadSessionValue,
-      saveSessionValue,
-      removeSessionValue,
-    }),
-    hasAiHostPermission,
-    requestAiHostPermission,
-    loadPatientExtras: (att) => patientExtras.load(att),
+    patientExtras,
     clinicalSources,
-    getSession: () => state.session,
-    onSessionLost,
-  });
-  const preconsultModal = createPreconsultModal({
-    modalEl: dom.preconsultModal,
-    clinical,
-    drafts: preconsultDrafts,
-    generator: preconsultGenerator,
-    getNextAppointment: (att) =>
-      clinical.pickNextToPrepare(
-        [...state.upcomingAttentions, ...state.myAttentions].filter((row) => clinical.isPreconsultCandidate(row)),
-        att,
-        (row) => Boolean(preconsultDrafts.find(row))
-      ),
-    onNavigate: (att) => onPreconsultNavigate(att),
-    onOpenAccount: () => openAccount(),
-    onOpenAiAssistant: (att) => handleClinicalAction(att, "ai"),
+    signingStore,
+    snippetsStore,
+    computeClinicianScope,
+    callEloisaBridge,
     showToast,
+    onSessionLost,
+    onAccountApplied,
+    onOpenFullHistory,
+    onPreconsultNavigate,
+    onOpenAccount: () => openAccount(),
+    onOpenClinicalTasks: (att) => openClinicalTasks(att),
+    onOpenAiAssistant: (att) => handleClinicalAction(att, "ai"),
   });
-
-  let preconsultTicks = 0;
-  let draftsOwner = "";
-  let draftsCloud = false;
-  /** Drafts follow the account: readable only while unlocked; cloud upload only when opted in. */
-  function followAccountForDrafts() {
-    const vault = account.getDraftVault();
-    const owner = vault ? vault.uid : "";
-    const cloud = Boolean(vault && vault.cloudSync !== false);
-    if (owner === draftsOwner) {
-      if (owner && cloud && !draftsCloud) {
-        draftsCloud = true;
-        preconsultDrafts.sync().catch(() => {});
-      } else {
-        draftsCloud = cloud;
-      }
-      return;
-    }
-    draftsOwner = owner;
-    draftsCloud = cloud;
-    if (!owner) preconsultDrafts.forget();
-    else preconsultDrafts.load().then(() => (cloud ? preconsultDrafts.sync() : null)).catch(() => {});
-    preconsultModal.refreshIfOpen();
-  }
-  account.subscribe(followAccountForDrafts);
 
   const clinicalModals = [
     labOrderModal,
@@ -640,6 +541,7 @@ export function createModalRegistry({
     unifiedResultsModal,
     encounterControlModal,
     prescriptionRenewalModal,
+    clinicalTasksModal,
     recordExportModal,
     accountModal,
     preconsultModal,
@@ -683,6 +585,10 @@ export function createModalRegistry({
       openPreconsult(att);
       return;
     }
+    if (action === "clinical-tasks") {
+      openClinicalTasks(att);
+      return;
+    }
     if (action === "exalab" && !state.session?.loggedIn) return;
     const target = Object.prototype.hasOwnProperty.call(CLINICAL_ACTION_MODALS, action)
       ? CLINICAL_ACTION_MODALS[action]
@@ -704,14 +610,10 @@ export function createModalRegistry({
     preconsultModal.open(att, opts);
   }
 
-  /** Periodic pass: pushes waiting drafts and picks up the ones from other computers. */
-  async function tickPreconsult() {
-    followAccountForDrafts();
-    if (!preconsultDrafts.isLoaded()) return;
-    preconsultTicks += 1;
-    if (preconsultTicks % 5 === 0 || (await preconsultDrafts.hasPending().catch(() => false))) {
-      await preconsultDrafts.sync().catch(() => {});
-    }
+  /** @param {Attention | null} [att] */
+  function openClinicalTasks(att = null) {
+    closeAllModals({ except: clinicalTasksModal });
+    clinicalTasksModal.open(att);
   }
 
   function clearExternalCaches() {
@@ -765,11 +667,14 @@ export function createModalRegistry({
       unifiedResultsModal,
       encounterControlModal,
       prescriptionRenewalModal,
+      clinicalTasksModal,
       recordExportModal,
       accountModal,
       preconsultModal,
     },
     account,
+    clinicalTasks: { store: clinicalTasksStore, open: openClinicalTasks, indicator: clinicalTasksIndicator },
+    openClinicalTasks,
     preconsult: {
       drafts: preconsultDrafts,
       generator: preconsultGenerator,

@@ -137,6 +137,12 @@ export function buildActionsMenuWrap(
       sub: "Resumen · Evolución · Fármacos · API",
       action: "ai",
     }),
+    makeActionItem({
+      icon: "clipboard",
+      label: "Pendientes clínicos",
+      sub: "Recordatorio cifrado en tu cuenta Firebase",
+      action: "clinical-tasks",
+    }),
   ];
 
   if (

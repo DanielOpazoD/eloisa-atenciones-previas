@@ -81,6 +81,7 @@ const dom = {
   sessionNode: $("sessionNode"),
   btnFollowPatient: $("btnFollowPatient"),
   btnRefresh: $("btnRefresh"),
+  clinicalTasksSlot: $("clinicalTasksSlot"),
   bridgeStatusSlot: $("bridgeStatusSlot"),
   topbarMenuSlot: $("topbarMenuSlot"),
 
@@ -162,6 +163,7 @@ const dom = {
   unifiedResultsModal: $("unifiedResultsModal"),
   encounterControlModal: $("encounterControlModal"),
   prescriptionRenewalModal: $("prescriptionRenewalModal"),
+  clinicalTasksModal: $("clinicalTasksModal"),
   recordExportModal: $("recordExportModal"),
   accountModal: $("accountModal"),
   preconsultModal: $("preconsultModal"),
@@ -449,6 +451,7 @@ const commandPalette = createCommandPalette({
           upcomingAgenda.loadNext();
         },
         preparePreconsult: (att) => preconsult.open(att),
+        openClinicalTasks: (att) => modalRegistry.openClinicalTasks(att),
         showHealthStatus: () => {
           showPanelHealthStatus().catch(() => {});
         },
