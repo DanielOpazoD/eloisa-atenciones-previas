@@ -329,6 +329,9 @@ export function createPrescriptionRenewalModal({
     const expClass =
       expiry.tone === "expired" ? "is-error" : expiry.tone === "expiring" ? "is-warn" : expiry.tone === "active" ? "is-ok" : "";
 
+    const displayDrugName =
+      clinical.compactDrugName(row.edited.descripcionArticulo) || row.edited.descripcionArticulo;
+
     return el(
       "article",
       {
@@ -343,7 +346,7 @@ export function createPrescriptionRenewalModal({
               type: "checkbox",
               checked: row.selected,
               disabled: busy,
-              "aria-label": `Renovar ${row.edited.descripcionArticulo}`,
+              "aria-label": `Renovar ${displayDrugName}`,
               onChange: () => {
                 row.selected = !row.selected;
                 confirmed = false;
@@ -351,7 +354,14 @@ export function createPrescriptionRenewalModal({
               },
             }),
           el("div", { className: "pr-drug-meta" }, [
-            el("div", { className: "pr-drug-name phi", text: row.edited.descripcionArticulo }),
+            el("div", {
+              className: "pr-drug-name phi",
+              text: displayDrugName,
+              title:
+                row.edited.descripcionArticulo !== displayDrugName
+                  ? row.edited.descripcionArticulo
+                  : undefined,
+            }),
             el("div", { className: "pr-drug-badges" }, [
               el("span", { className: "ec-stat-pill", text: row.original.sourceTipoLabel }),
               el("span", { className: `ec-stat-pill ${expClass}`.trim(), text: expiry.label }),
@@ -554,7 +564,10 @@ export function createPrescriptionRenewalModal({
                 const rid = Number(rec.Id || 0);
                 const prescs = Array.isArray(rec.Prescripciones) ? rec.Prescripciones : [];
                 const names = prescs
-                  .map((p) => String(asRec(p)?.DescripcionArticulo || "").trim())
+                  .map((p) => {
+                    const raw = String(asRec(p)?.DescripcionArticulo || "").trim();
+                    return raw ? clinical.compactDrugName(raw) || raw : "";
+                  })
                   .filter(Boolean);
                 return el("div", { className: "ec-oa-row", dataset: { prOpenRecipeId: String(rid) } }, [
                   el("div", { className: "ec-oa-info" }, [
@@ -640,7 +653,13 @@ export function createPrescriptionRenewalModal({
               selectedRows.map((r) => {
                 const diff = diffRenewalItem(r.original, r.edited);
                 return el("div", { className: "pr-diff-row" }, [
-                  el("strong", { className: "phi", text: r.edited.descripcionArticulo }),
+                  el("strong", {
+                    className: "phi",
+                    text:
+                      clinical.compactDrugName(r.edited.descripcionArticulo) ||
+                      r.edited.descripcionArticulo,
+                    title: r.edited.descripcionArticulo,
+                  }),
                   el("span", {
                     className: "ec-oa-meta",
                     text: diff.changed

@@ -132,7 +132,7 @@ test("ai-assistant-modal renders zero-PHI preview, copies anonymized case offlin
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(copied.length, 1);
     assert.ok(!copied[0].includes("CONTRERAS"));
-    assert.ok(copied[0].includes("Levotiroxina Sodica 75 mcg: 1 comp/d"));
+    assert.ok(copied[0].includes("Levotiroxina 75 mcg: 1 comp/d"));
 
     // 3. Configure API key in RAM-only session mode and save
     const keyInput = modalEl.querySelector('[data-ai-input="apiKey"]');

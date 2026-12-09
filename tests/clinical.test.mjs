@@ -663,7 +663,7 @@ test("formatSimplifiedPrescription produces crisp single-line regimens without R
       observacion:
         "Levotiroxina 100 mcg: 2 comprimidos Lunes y Jueves, resto de los dias 1 comprimido = 9 comprimidos a la semana (900 mcg).",
     }),
-    "Levotiroxina Sodico 100 mcg Comprimidos: 2 comprimidos Lunes y Jueves, resto de los dias 1 comprimido = 9 comprimidos a la semana (900 mcg)."
+    "Levotiroxina 100 mcg: 2 comprimidos Lunes y Jueves, resto de los dias 1 comprimido = 9 comprimidos a la semana (900 mcg)."
   );
 
   assert.equal(
@@ -672,7 +672,7 @@ test("formatSimplifiedPrescription produces crisp single-line regimens without R
         "Metotrexato 2,5 mg Comprimidos : 6 Comprimidos cada 7 días por 30 días de la Receta Nº 500102",
       observacion: "3 comprimidos AM y 3 comprimidos PM 1 vez a la semana por 30 dias.",
     }),
-    "Metotrexato 2,5 mg Comprimidos: 3 comprimidos AM y 3 comprimidos PM 1 vez a la semana"
+    "Metotrexato 2,5 mg: 3 comprimidos AM y 3 comprimidos PM 1 vez a la semana"
   );
 
   assert.equal(
@@ -681,7 +681,7 @@ test("formatSimplifiedPrescription produces crisp single-line regimens without R
         "Calcio Carbonato 500 mg/Vitamina D 400 U.I, Comprimidos: 1 Comprimido cada 12 horas por 30 días de la Receta Nº 500102",
       observacion: "",
     }),
-    "Calcio Carbonato 500 mg/Vitamina D 400 U.I, Comprimidos: 1 comprimido cada 12 horas"
+    "Calcio 500 mg + Vitamina D 400 UI: 1 comprimido cada 12 horas"
   );
 
   assert.equal(
@@ -690,7 +690,7 @@ test("formatSimplifiedPrescription produces crisp single-line regimens without R
         "Clobetasol Propionato 0,05% Crema Topica , Pomo 25 gramos: 1 Pomo cada 30 días por 12 meses de la Receta Nº 500101",
       observacion: "1 aplicación cada 12 horas en manos/dedos SOS x 3-5 dias",
     }),
-    "Clobetasol Propionato 0,05% Crema Topica, Pomo 25 gramos: 1 aplicación cada 12 horas en manos/dedos SOS x 3-5 dias"
+    "Clobetasol 0,05% crema: 1 aplicación cada 12 horas en manos/dedos SOS x 3-5 dias"
   );
 
   assert.equal(
@@ -699,7 +699,7 @@ test("formatSimplifiedPrescription produces crisp single-line regimens without R
         "Acido Folico 5 mg Comprimidos: 1 Comprimido cada 7 días por 30 días de la Receta Nº 500102",
       observacion: "Acido fólico 5mg: 1 comprimido 1 vez a la semana dia después de metotrexato",
     }),
-    "Acido Folico 5 mg Comprimidos: 1 comprimido 1 vez a la semana dia después de metotrexato"
+    "Ácido fólico 5 mg: 1 comprimido 1 vez a la semana dia después de metotrexato"
   );
 });
 
@@ -983,9 +983,9 @@ test("formatCompactPrescription and Copiar activos produce ultra-brief inline cl
       "Omeprazol 20 mg: 1 cap/d",
       "Celecoxib 200 mg: 1 comp SOS",
       "Citalopram 20 mg: 1 comp/d",
-      "Tramadol Clorhidrato 100 mg/1 ml: 15 gt c12h",
+      "Tramadol 100 mg/ml gotas: 15 gt c12h",
       "Paracetamol 500 mg: 2 comp c12h",
-      "Atorvastatina Calcica 20 mg: 1 comp/d",
+      "Atorvastatina 20 mg: 1 comp/d",
       "Zopiclona 7,5 mg: 1 comp/d",
     ].join(", ")
   );
@@ -997,14 +997,14 @@ test("formatCompactPrescription and Copiar activos produce ultra-brief inline cl
       descripcion: "Salbutamol 100 mcg/dosis Aerosol para Inhalación, Frasco 200 dosis: 2 Inhalaciones cada 6 horas",
       observacion: "",
     }),
-    "Salbutamol 100 mcg/dosis: 2 puff c6h"
+    "Salbutamol 100 mcg inh: 2 puff c6h"
   );
   assert.equal(
     C.formatCompactPrescription({
       descripcion: "Acido Folico 5 mg Comprimidos: 1 Comprimido cada 7 días",
       observacion: "",
     }),
-    "Acido Folico 5 mg: 1 comp/sem"
+    "Ácido fólico 5 mg: 1 comp/sem"
   );
 });
 

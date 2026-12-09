@@ -71,6 +71,53 @@ test("buildVisualMedicationScheduleHtml outputs XSS-safe large-print Español an
   });
   assert.equal(rows.length, 2);
 
+  // Real Rayen HHR formulary strings with colon + dosage strip cleanly to curated short names
+  const hhrRows = extractMedicationScheduleRows({
+    prescripciones: [
+      {
+        id: 11,
+        idReceta: 20,
+        descripcion: "Metformina Clorhidrato 850 mg Comprimidos: 1 Comprimido cada 12 horas",
+        observacion: "",
+        duracion: 90,
+        tipoUnidadDuracion: 4,
+        suspendido: false,
+        esExterna: false,
+        receta: null,
+      },
+      {
+        id: 12,
+        idReceta: 20,
+        descripcion: "Levotiroxina Sodico 50 mcg Comprimidos : 0.5 Comprimidos cada 24 horas",
+        observacion: "",
+        duracion: 90,
+        tipoUnidadDuracion: 4,
+        suspendido: false,
+        esExterna: false,
+        receta: null,
+      },
+      {
+        id: 13,
+        idReceta: 20,
+        descripcion: "Salbutamol 100 mcg/dosis Aerosol Para Inhalacion , 200 dosis (prescribe dosis): 2 Inhalaciones cada 8 horas",
+        observacion: "",
+        duracion: 30,
+        tipoUnidadDuracion: 4,
+        suspendido: false,
+        esExterna: false,
+        receta: null,
+      },
+    ],
+  });
+  assert.deepEqual(
+    hhrRows.map((r) => r.drug),
+    ["Metformina 850 mg", "Levotiroxina 50 mcg", "Salbutamol 100 mcg inh"]
+  );
+  assert.deepEqual(
+    hhrRows.map((r) => r.dose),
+    ["1 comp.", "0.5 comp.", "2 puffs"]
+  );
+
   const htmlEs = buildVisualMedicationScheduleHtml({
     patientName: "Paciente <script>alert(1)</script>",
     rutFormatted: "12.345.678-5",

@@ -318,7 +318,7 @@ test("createPrescriptionRenewalModal displays expiry alerts read-only on closed 
 
     await modal.open(openAtt, session);
     assert.equal(modal.isOpen(), true);
-    assert.match(collectText(modalEl), /LOSARTAN 50 MG COMPRIMIDO/);
+    assert.match(collectText(modalEl), /Losartan 50 mg/);
     assert.match(collectText(modalEl), /Vencida/);
 
     // Select chronic drugs, tweak dose, confirm, and emit
@@ -339,6 +339,7 @@ test("createPrescriptionRenewalModal displays expiry alerts read-only on closed 
     const emitCall = bridgeCalls.find((c) => c.action === Contracts.ACTIONS.CREATE_RENEWED_RECIPE);
     assert.ok(emitCall);
     assert.equal(emitCall.items[0].dosisUnitaria, 2);
+    assert.equal(emitCall.items[0].descripcionArticulo, "LOSARTAN 50 MG COMPRIMIDO");
     assert.ok(mutatedCount >= 1);
 
     // Delete open recipe
