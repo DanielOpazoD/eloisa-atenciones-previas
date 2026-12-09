@@ -23,8 +23,8 @@ import {
 /**
  * Shared synced clinical snippets store (loads lazily, notifies subscribers on change).
  * @param {{
- *   loadSyncedValue?: (key: string) => Promise<any>,
- *   saveSyncedValue?: (key: string, val: any) => Promise<any>,
+ *   loadSyncedValue?: (key: string) => Promise<unknown>,
+ *   saveSyncedValue?: (key: string, val: unknown) => Promise<unknown>,
  * }} [deps]
  */
 export function createClinicalSnippetsStore({
@@ -404,8 +404,8 @@ export function buildSnippetManagerDrawer({
         maxlength: "24",
         dataset: { snippetInput: "trigger" },
         value: draftTrigger,
-        onInput: (/** @type {any} */ e) => {
-          draftTrigger = e.target.value;
+        onInput: (/** @type {Event} */ e) => {
+          draftTrigger = /** @type {HTMLInputElement} */ (e.target).value;
           formError = "";
         },
       });
@@ -418,8 +418,8 @@ export function buildSnippetManagerDrawer({
         maxlength: "60",
         dataset: { snippetInput: "label" },
         value: draftLabel,
-        onInput: (/** @type {any} */ e) => {
-          draftLabel = e.target.value;
+        onInput: (/** @type {Event} */ e) => {
+          draftLabel = /** @type {HTMLInputElement} */ (e.target).value;
           formError = "";
         },
       });
@@ -431,8 +431,8 @@ export function buildSnippetManagerDrawer({
         placeholder: "Texto de la plantilla (sin RUN ni nombres). Variables: {edad}, {sexo}, {dx}, {farmacos}, {fecha}",
         dataset: { snippetInput: "body" },
         value: draftBody,
-        onInput: (/** @type {any} */ e) => {
-          draftBody = e.target.value;
+        onInput: (/** @type {Event} */ e) => {
+          draftBody = /** @type {HTMLTextAreaElement} */ (e.target).value;
           formError = "";
         },
       });

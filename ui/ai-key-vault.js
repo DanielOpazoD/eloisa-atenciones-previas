@@ -55,15 +55,29 @@ function hexToBytes(hex) {
 }
 
 /**
+ * @typedef {{
+ *   v: 1,
+ *   alg: "AES-GCM",
+ *   kdf: "PBKDF2-SHA256",
+ *   iter: number,
+ *   salt: string,
+ *   iv: string,
+ *   ct: string,
+ *   providers: string[],
+ *   updatedAt: number,
+ * }} EncryptedAiVaultEnvelope
+ */
+
+/**
  * Sanitizes a `{ [providerId]: apiKey }` map into clean trimmed non-empty strings.
- * @param {any} rawKeys
+ * @param {unknown} rawKeys
  * @returns {Record<string, string>}
  */
 function sanitizeVaultApiKeys(rawKeys) {
   /** @type {Record<string, string>} */
   const clean = {};
   if (!rawKeys || typeof rawKeys !== "object" || Array.isArray(rawKeys)) return clean;
-  for (const [k, v] of Object.entries(rawKeys)) {
+  for (const [k, v] of Object.entries(/** @type {Record<string, unknown>} */ (rawKeys))) {
     const providerId = String(k || "").trim().toLowerCase();
     const apiKey = typeof v === "string" ? v.trim() : "";
     if (!ALLOWED_PROVIDER_ID_RE.test(providerId) || !apiKey) continue;
@@ -74,34 +88,35 @@ function sanitizeVaultApiKeys(rawKeys) {
 
 /**
  * Validates that an object is a structurally sound encrypted AI key vault envelope.
- * @param {any} value
- * @returns {boolean}
+ * @param {unknown} value
+ * @returns {value is EncryptedAiVaultEnvelope}
  */
 export function isEncryptedAiVaultEnvelope(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  if (value.v !== AI_VAULT_SCHEMA_VERSION) return false;
-  if (value.alg !== "AES-GCM" || value.kdf !== "PBKDF2-SHA256") return false;
-  const iter = Number(value.iter);
+  const env = /** @type {Record<string, unknown>} */ (value);
+  if (env.v !== AI_VAULT_SCHEMA_VERSION) return false;
+  if (env.alg !== "AES-GCM" || env.kdf !== "PBKDF2-SHA256") return false;
+  const iter = Number(env.iter);
   if (!Number.isInteger(iter) || iter < AI_VAULT_MIN_ITERATIONS || iter > AI_VAULT_MAX_ITERATIONS) {
     return false;
   }
-  if (typeof value.salt !== "string" || value.salt.length !== 32 || !HEX_RE.test(value.salt)) {
+  if (typeof env.salt !== "string" || env.salt.length !== 32 || !HEX_RE.test(env.salt)) {
     return false;
   }
-  if (typeof value.iv !== "string" || value.iv.length !== 24 || !HEX_RE.test(value.iv)) {
+  if (typeof env.iv !== "string" || env.iv.length !== 24 || !HEX_RE.test(env.iv)) {
     return false;
   }
   // Minimum AES-GCM ciphertext: 16-byte auth tag + at least 2 bytes payload => >= 36 hex chars
   if (
-    typeof value.ct !== "string" ||
-    value.ct.length < 36 ||
-    value.ct.length % 2 !== 0 ||
-    !HEX_RE.test(value.ct)
+    typeof env.ct !== "string" ||
+    env.ct.length < 36 ||
+    env.ct.length % 2 !== 0 ||
+    !HEX_RE.test(env.ct)
   ) {
     return false;
   }
-  if (!Array.isArray(value.providers)) return false;
-  if (!Number.isFinite(Number(value.updatedAt)) || Number(value.updatedAt) <= 0) return false;
+  if (!Array.isArray(env.providers)) return false;
+  if (!Number.isFinite(Number(env.updatedAt)) || Number(env.updatedAt) <= 0) return false;
   return true;
 }
 
@@ -215,7 +230,7 @@ export async function encryptAiKeyVault(
 /**
  * Decrypts and authenticates an encrypted AI key vault envelope using the user's PIN/passphrase.
  *
- * @param {any} envelope
+ * @param {unknown} envelope
  * @param {string} passphrase
  * @param {{ cryptoObj?: Crypto | null }} [opts]
  * @returns {Promise<{

@@ -31,23 +31,31 @@
 
   const INPAGE_SCRIPT_FILES = Object.freeze([
     "lib/rayen-contracts.js",
+    "lib/rayen-contract-payloads.js",
+    "lib/rayen-diagnosis-catalog.js",
     "lib/rayen-catalogs.js",
+    "inpage/dom-controls.js",
     "inpage/dom.js",
     "inpage/rayen-dom-reader.js",
     "inpage/rayen-patient-catalogs.js",
     "inpage/rayen-write-handlers.js",
     "inpage/rayen-recipe-write-handlers.js",
     "inpage/rayen-oap-handlers.js",
+    "inpage/rayen-activity-handlers.js",
     "inpage/rayen-clinical-orders-handlers.js",
+    "inpage/rayen-lookup-handlers.js",
     "inpage/rayen-action-handlers.js",
     "inpage/rayen-read-client.js",
+    "inpage/rayen-session-bridge.js",
     "content.js",
     "inpage/recipe-form-driver.js",
     "inpage/recipe-copier-view.js",
     "inpage/recipe-copier.js",
     "inpage/clinical-accelerators.js",
+    "inpage/diagnosis-copier-view.js",
     "inpage/diagnosis-copier.js",
     "inpage/encounter-quick-nav.js",
+    "inpage/encounter-hud.js",
     "inpage/encounter-ux.js",
     "inpage/agenda-ux.js",
   ]);
@@ -260,267 +268,6 @@
       return { ok: true, tabId: created.id, created: true };
     }
 
-    /** @param {readonly string[]} origins */
-    async function hasOriginPermissions(origins) {
-      if (!chromeApi?.permissions?.contains) return true;
-      try {
-        return Boolean(await chromeApi.permissions.contains({ origins: [...origins] }));
-      } catch {
-        return false;
-      }
-    }
-
-    /** @param {string} code @param {string} error @param {Record<string, unknown>} [extra] */
-    const fail = (code, error, extra) => ({ ok: false, code, error, ...extra });
-
-    /** @param {unknown} payload @param {{ isTest?: boolean }} [opts] */
-    async function handleAiRequest(payload, { isTest = false } = {}) {
-      if (!aiProviders) return fail(ERROR_CODES.BACKGROUND_ERROR, "Módulo de proveedores IA no disponible en el service worker.");
-      const reqPayload = payload && typeof payload === "object" ? /** @type {Record<string, unknown>} */ (payload) : {};
-      const providerDef = aiProviders.getAiProvider(String(reqPayload.provider || ""));
-      if (!providerDef) return fail(ERROR_CODES.AI_INVALID_CONFIG, "Proveedor de IA no soportado.");
-      if (!(await hasOriginPermissions([providerDef.originPattern]))) {
-        return fail(ERROR_CODES.AI_PERMISSION_DENIED, `Autoriza primero el acceso a ${providerDef.label} (${providerDef.originPattern}).`, {
-          originPattern: providerDef.originPattern,
-          provider: providerDef.id,
-        });
-      }
-
-      if (isTest) {
-        return await aiProviders.testAiProviderConnection({
-          fetchImpl,
-          provider: providerDef.id,
-          apiKey: reqPayload.apiKey,
-          model: reqPayload.model,
-          timeoutMs: reqPayload.timeoutMs,
-        });
-      }
-
-      return await aiProviders.executeAiCompletion({
-        fetchImpl,
-        provider: providerDef.id,
-        apiKey: reqPayload.apiKey,
-        model: reqPayload.model,
-        systemPrompt: reqPayload.systemPrompt,
-        userPrompt: reqPayload.userPrompt,
-        maxTokens: reqPayload.maxTokens,
-        temperature: reqPayload.temperature,
-        timeoutMs: reqPayload.timeoutMs,
-      });
-    }
-
-    /**
-     * Executes MMRAD RIS queries/reports/PDFs directly from the service worker using the
-     * clinician's own live Chrome session on `https://ris.mmrad.cl` (zero stored passwords).
-     * @param {string} type @param {unknown} reqPayload
-     */
-    async function handleMmradRequest(type, reqPayload) {
-      if (!mmradApi) return fail(ERROR_CODES.BACKGROUND_ERROR, "Módulo MMRAD no disponible en el service worker.");
-      if (typeof fetchImpl !== "function") return fail(ERROR_CODES.BACKGROUND_ERROR, "Fetch no disponible en el entorno de ejecución.");
-      if (!(await hasOriginPermissions([mmradApi.MMRAD_ORIGIN_PATTERN]))) {
-        return fail(ERROR_CODES.MMRAD_PERMISSION_DENIED, "Autoriza el acceso opcional a ris.mmrad.cl para consultar imágenes e informes.");
-      }
-
-      const payload = reqPayload && typeof reqPayload === "object" ? /** @type {Record<string, unknown>} */ (reqPayload) : {};
-      if (type === RUNTIME_EVENTS.MMRAD_SEARCH) {
-        return await mmradApi.searchMmradExams({
-          fetchImpl,
-          rut: payload.rut,
-          patientName: payload.patientName,
-          includeAltDv: Boolean(payload.includeAltDv),
-          dateFrom: payload.dateFrom,
-          dateTo: payload.dateTo,
-          timeoutMs: payload.timeoutMs,
-        });
-      }
-      if (type === RUNTIME_EVENTS.MMRAD_REPORT) {
-        return await mmradApi.fetchMmradReport({
-          fetchImpl,
-          reportUrl: payload.reportUrl,
-          timeoutMs: payload.timeoutMs,
-        });
-      }
-      if (type === RUNTIME_EVENTS.MMRAD_PDF) {
-        return await mmradApi.fetchMmradPdf({
-          fetchImpl,
-          pdfUrl: payload.pdfUrl,
-          fileName: payload.fileName,
-          timeoutMs: payload.timeoutMs,
-        });
-      }
-      return {
-        ok: false,
-        code: ERROR_CODES.MMRAD_ERROR,
-        error: "Acción MMRAD desconocida.",
-      };
-    }
-
-    /**
-     * Prevents Chrome MV3 service-worker idle termination (~30 s) during slower
-     * upstream SYSLAB scrapes (up to 4 sequential 20 s hops for PDF/details).
-     * @template T
-     * @param {() => Promise<T>} fn
-     * @returns {Promise<T>}
-     */
-    async function withWorkerKeepalive(fn) {
-      const intervalMs = Number(keepaliveIntervalMs);
-      /** @type {ReturnType<typeof setInterval> | null} */
-      let timer = null;
-      if (intervalMs > 0 && typeof setInterval === "function") {
-        timer = setInterval(() => {
-          try {
-            if (typeof chromeApi?.runtime?.getPlatformInfo === "function") {
-              Promise.resolve(chromeApi.runtime.getPlatformInfo()).catch(() => {});
-            } else if (typeof chromeApi?.storage?.session?.get === "function") {
-              Promise.resolve(chromeApi.storage.session.get("__eloisa_keepalive")).catch(() => {});
-            }
-          } catch {
-            // Best-effort keepalive ping
-          }
-        }, intervalMs);
-      }
-      try {
-        return await fn();
-      } finally {
-        if (timer != null) clearInterval(timer);
-      }
-    }
-
-    /**
-     * Routes SYSLAB Mac Mini bridge requests through the MV3 Service Worker with
-     * least-privilege optional_host_permissions enforcement and Bearer token hygiene.
-     * @param {string} type @param {unknown} reqPayload
-     */
-    async function handleSyslabRequest(type, reqPayload) {
-      if (!syslabApi) return fail(ERROR_CODES.BACKGROUND_ERROR, "Módulo SYSLAB no disponible en el service worker.");
-      if (typeof fetchImpl !== "function") return fail(ERROR_CODES.BACKGROUND_ERROR, "Fetch no disponible en el entorno de ejecución.");
-
-      const payload = reqPayload && typeof reqPayload === "object" ? /** @type {Record<string, unknown>} */ (reqPayload) : {};
-      const baseUrl = syslabApi.normalizeSyslabBaseUrl(
-        String(payload.baseUrl || syslabApi.DEFAULT_SYSLAB_BASE_URL)
-      );
-      const originPattern = baseUrl ? syslabApi.getSyslabOriginPattern(baseUrl) : null;
-      if (!baseUrl || !originPattern) {
-        return fail(ERROR_CODES.SYSLAB_INVALID_CONFIG, "URL del puente SYSLAB inválida. Debe ser HTTPS (o localhost/127.0.0.1).");
-      }
-
-      if (!(await hasOriginPermissions([originPattern]))) {
-        return fail(ERROR_CODES.SYSLAB_PERMISSION_DENIED, `Autoriza primero el acceso opcional al puente SYSLAB (${originPattern}).`, { originPattern });
-      }
-
-      return await withWorkerKeepalive(async () => {
-        if (type === RUNTIME_EVENTS.SYSLAB_HEALTH) {
-          return await syslabApi.checkSyslabHealth({
-            fetchImpl,
-            baseUrl,
-            token: payload.token,
-            timeoutMs: payload.timeoutMs,
-          });
-        }
-        if (type === RUNTIME_EVENTS.SYSLAB_SEARCH) {
-          return await syslabApi.searchSyslabExams({
-            fetchImpl,
-            baseUrl,
-            token: payload.token,
-            rut: payload.rut,
-            timeoutMs: payload.timeoutMs,
-          });
-        }
-        if (type === RUNTIME_EVENTS.SYSLAB_DETAILS) {
-          return await syslabApi.fetchSyslabDetails({
-            fetchImpl,
-            baseUrl,
-            token: payload.token,
-            links: payload.links,
-            timeoutMs: payload.timeoutMs,
-          });
-        }
-        if (type === RUNTIME_EVENTS.SYSLAB_PDF) {
-          return await syslabApi.fetchSyslabPdf({
-            fetchImpl,
-            baseUrl,
-            token: payload.token,
-            link: payload.link,
-            fileName: payload.fileName,
-            timeoutMs: payload.timeoutMs,
-          });
-        }
-        return {
-          ok: false,
-          code: ERROR_CODES.SYSLAB_ERROR,
-          error: "Acción SYSLAB desconocida.",
-        };
-      });
-    }
-
-    /**
-     * Routes Exalab Mac Mini bridge requests through the MV3 Service Worker with
-     * least-privilege optional_host_permissions enforcement and Bearer token hygiene.
-     * @param {string} type @param {Record<string, unknown> | null | undefined} reqPayload
-     */
-    async function handleExalabRequest(type, reqPayload) {
-      if (!exalabBridgeApi) {
-        return { ok: false, code: ERROR_CODES.BACKGROUND_ERROR, error: "Módulo puente Exalab no disponible en el service worker." };
-      }
-      if (typeof fetchImpl !== "function") {
-        return { ok: false, code: ERROR_CODES.BACKGROUND_ERROR, error: "Fetch no disponible en el entorno de ejecución." };
-      }
-      const payload = reqPayload && typeof reqPayload === "object" ? reqPayload : {};
-      const baseUrl = exalabBridgeApi.normalizeExalabBridgeBaseUrl(
-        payload.baseUrl || exalabBridgeApi.DEFAULT_EXALAB_BRIDGE_BASE_URL
-      );
-      const originPattern = baseUrl ? exalabBridgeApi.getExalabBridgeOriginPattern(baseUrl) : null;
-      if (!baseUrl || !originPattern) {
-        return { ok: false, code: ERROR_CODES.EXALAB_INVALID_CONFIG, error: "URL del puente Exalab inválida. Debe ser HTTPS (o localhost/127.0.0.1)." };
-      }
-      if (!(await hasOriginPermissions([originPattern]))) {
-        return { ok: false, code: ERROR_CODES.EXALAB_PERMISSION_DENIED, originPattern, error: `Autoriza primero el acceso opcional al puente Exalab (${originPattern}).` };
-      }
-      const token = String(payload.token || "");
-      const timeoutMs = typeof payload.timeoutMs === "number" ? payload.timeoutMs : undefined;
-      return await withWorkerKeepalive(async () => {
-        if (type === RUNTIME_EVENTS.EXALAB_HEALTH) {
-          return await exalabBridgeApi.checkExalabBridgeHealth({ fetchImpl, baseUrl, token, timeoutMs });
-        }
-        if (type === RUNTIME_EVENTS.EXALAB_SEARCH) {
-          return await exalabBridgeApi.searchExalabBridgeExams({ fetchImpl, baseUrl, token, rut: String(payload.rut || ""), timeoutMs });
-        }
-        if (type === RUNTIME_EVENTS.EXALAB_PDF) {
-          return await exalabBridgeApi.fetchExalabBridgePdf({ fetchImpl, baseUrl, token, source: String(payload.source || ""), id: String(payload.id || ""), rut: String(payload.rut || ""), fileName: typeof payload.fileName === "string" ? payload.fileName : undefined, timeoutMs });
-        }
-        if (type === RUNTIME_EVENTS.EXALAB_SYNC_SESSION) {
-          if (!exalabAutoSyncApi) return { ok: false, code: ERROR_CODES.BACKGROUND_ERROR, error: "Auto-sync Exalab no disponible." };
-          return await exalabAutoSyncApi.syncExalabFromChrome({ chromeApi, fetchImpl, exalabBridgeApi, baseUrl, token, timeoutMs });
-        }
-        return { ok: false, code: ERROR_CODES.EXALAB_ERROR, error: "Acción puente Exalab desconocida." };
-      });
-    }
-
-    /**
-     * Optional extension account (Firebase REST). The payload the panel sends is already
-     * encrypted client-side; this hop only enforces the optional host permissions.
-     * @param {unknown} reqPayload
-     */
-    async function handleFirebaseRequest(reqPayload) {
-      if (!firebaseApi) {
-        return {
-          ok: false,
-          code: ERROR_CODES.BACKGROUND_ERROR,
-          error: "Módulo de cuenta no disponible en el service worker.",
-        };
-      }
-      if (!(await hasOriginPermissions(firebaseApi.FIREBASE_ORIGIN_PATTERNS))) {
-        return {
-          ok: false,
-          code: ERROR_CODES.FIREBASE_PERMISSION_DENIED,
-          error: "Autoriza primero el acceso opcional a Firebase desde «Cuenta y sincronización».",
-        };
-      }
-      return await withWorkerKeepalive(() =>
-        firebaseApi.executeFirebaseOperation({ fetchImpl, tabsApi: chromeApi.tabs || null, payload: reqPayload })
-      );
-    }
-
     /** @param {BgMessageSender | null | undefined} sender */
     function isExtensionPageSender(sender) {
       if (!sender || typeof sender !== "object") return false;
@@ -559,6 +306,31 @@
       return false;
     }
 
+    const externalHandlersModule =
+      root.EloisaBgExternalHandlers ||
+      (typeof require === "function" ? require("./lib/bg-external-handlers.js") : null);
+    const {
+      handleAiRequest,
+      handleMmradRequest,
+      handleSyslabRequest,
+      handleExalabRequest,
+      handleFirebaseRequest,
+      dispatchExternalMessage,
+    } = externalHandlersModule.createBgExternalHandlers({
+      chromeApi,
+      contracts,
+      aiProviders,
+      mmradApi,
+      syslabApi,
+      exalabBridgeApi,
+      exalabAutoSyncApi,
+      firebaseApi,
+      fetchImpl,
+      keepaliveIntervalMs,
+      isExtensionPageSender,
+      rejectUnauthorizedSender,
+    });
+
     /** @param {Record<string, unknown> | null | undefined} message @param {BgMessageSender | null | undefined} sender @param {(res?: unknown) => void} sendResponse */
     function onMessage(message, sender, sendResponse) {
       const msgType = typeof message?.type === "string" ? message.type : "";
@@ -595,117 +367,14 @@
         return true;
       }
 
-      if (
-        msgType === RUNTIME_EVENTS.AI_COMPLETE ||
-        msgType === RUNTIME_EVENTS.AI_TEST_CONNECTION
-      ) {
-        if (!isExtensionPageSender(sender)) return rejectUnauthorizedSender(sendResponse);
-        handleAiRequest(message.payload, {
-          isTest: msgType === RUNTIME_EVENTS.AI_TEST_CONNECTION,
-        })
-          .then((res) => sendResponse(res))
-          .catch((err) =>
-            sendResponse({
-              ok: false,
-              code: ERROR_CODES.BACKGROUND_ERROR,
-              error: aiProviders
-                ? aiProviders.sanitizeErrorMessage(
-                    err && err.message ? err.message : err,
-                    typeof msgPayload?.apiKey === "string" ? msgPayload.apiKey : undefined
-                  )
-                : String(err && err.message ? err.message : err),
-            })
-          );
-        return true;
-      }
-
-      if (
-        msgType === RUNTIME_EVENTS.MMRAD_SEARCH ||
-        msgType === RUNTIME_EVENTS.MMRAD_REPORT ||
-        msgType === RUNTIME_EVENTS.MMRAD_PDF
-      ) {
-        if (!isExtensionPageSender(sender)) {
-          return rejectUnauthorizedSender(sendResponse, ERROR_CODES.MMRAD_ERROR);
-        }
-        handleMmradRequest(msgType, message.payload)
-          .then((res) => sendResponse(res))
-          .catch((err) =>
-            sendResponse({
-              ok: false,
-              code: ERROR_CODES.MMRAD_ERROR,
-              error: String(err && err.message ? err.message : err),
-            })
-          );
-        return true;
-      }
-
-      if (
-        msgType === RUNTIME_EVENTS.SYSLAB_HEALTH ||
-        msgType === RUNTIME_EVENTS.SYSLAB_SEARCH ||
-        msgType === RUNTIME_EVENTS.SYSLAB_DETAILS ||
-        msgType === RUNTIME_EVENTS.SYSLAB_PDF
-      ) {
-        if (!isExtensionPageSender(sender)) {
-          return rejectUnauthorizedSender(sendResponse, ERROR_CODES.SYSLAB_ERROR);
-        }
-        handleSyslabRequest(msgType, message.payload)
-          .then((res) => sendResponse(res))
-          .catch((err) =>
-            sendResponse({
-              ok: false,
-              code: ERROR_CODES.SYSLAB_ERROR,
-              error: syslabApi
-                ? syslabApi.sanitizeSyslabError(
-                    err && err.message ? err.message : err,
-                    typeof msgPayload?.token === "string" ? msgPayload.token : undefined
-                  )
-                : String(err && err.message ? err.message : err),
-            })
-          );
-        return true;
-      }
-
-      if (
-        msgType === RUNTIME_EVENTS.EXALAB_HEALTH ||
-        msgType === RUNTIME_EVENTS.EXALAB_SEARCH ||
-        msgType === RUNTIME_EVENTS.EXALAB_PDF ||
-        msgType === RUNTIME_EVENTS.EXALAB_SYNC_SESSION
-      ) {
-        if (!isExtensionPageSender(sender)) {
-          return rejectUnauthorizedSender(sendResponse, ERROR_CODES.EXALAB_ERROR);
-        }
-        handleExalabRequest(msgType, msgPayload)
-          .then((res) => sendResponse(res))
-          .catch((err) =>
-            sendResponse({
-              ok: false,
-              code: ERROR_CODES.EXALAB_ERROR,
-              error: exalabBridgeApi
-                ? exalabBridgeApi.sanitizeExalabBridgeError(
-                    err && err.message ? err.message : err,
-                    typeof msgPayload?.token === "string" ? msgPayload.token : undefined
-                  )
-                : String(err && err.message ? err.message : err),
-            })
-          );
-        return true;
-      }
-
-      if (msgType === RUNTIME_EVENTS.FIREBASE_CALL) {
-        if (!isExtensionPageSender(sender)) {
-          return rejectUnauthorizedSender(sendResponse, ERROR_CODES.FIREBASE_ERROR);
-        }
-        handleFirebaseRequest(message.payload)
-          .then((res) => sendResponse(res))
-          .catch(() =>
-            sendResponse({
-              ok: false,
-              code: ERROR_CODES.FIREBASE_ERROR,
-              error: "Error al comunicarse con Firebase.",
-            })
-          );
-        return true;
-      }
+      const externalResult = dispatchExternalMessage(
+        msgType,
+        message,
+        msgPayload,
+        sender,
+        sendResponse
+      );
+      if (externalResult !== null) return externalResult;
 
       if (msgType === RUNTIME_EVENTS.SESSION_CHANGED) {
         if (!isEloisaTabSender(sender)) return false;
@@ -784,6 +453,7 @@
   if (typeof importScripts === "function") {
     importScripts(
       "lib/rayen-contracts.js",
+      "lib/rayen-contract-payloads.js",
       "lib/ai/providers.js",
       "lib/mmrad-parser.js",
       "lib/mmrad.js",
@@ -791,7 +461,9 @@
       "lib/syslab.js",
       "lib/exalab-bridge.js",
       "lib/exalab-auto-sync.js",
-      "lib/firebase.js"
+      "lib/firebase-firestore.js",
+      "lib/firebase.js",
+      "lib/bg-external-handlers.js"
     );
   }
 

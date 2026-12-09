@@ -18,12 +18,20 @@ const ADMIN_STUB_RE =
   /administrativ|renovac|receta\s*(?:cr[oó]nica|repetid|administrativ)|certificad|curaci[oó]n|toma\s+de\s+muestra|control\s+signos/i;
 
 /**
+ * @import { Attention, EmittedDocument } from "../lib/clinical/types.js"
+ * @typedef {NonNullable<Attention["archivosAdjuntos"]>[number]} ClinicalAttachment
+ * @typedef {ReturnType<typeof import("./store.js").createStore>["state"]} StoreState
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {{ wrap: HTMLElement, close: () => void }} OpenMenuEntry
+ */
+
+/**
  * Classifies a longitudinal timeline entry into 3 visual tiers:
  * - "urgent": emergency encounters (strongest visual prominence)
  * - "clinical": substantive medical consultations (expanded card)
  * - "compact": non-medical, administrative, or brief recipe-renewal stubs (1-line collapsible)
- * @param {any} att
- * @param {any} clinical
+ * @param {Attention | null | undefined} att
+ * @param {ClinicalDomainApi | null | undefined} clinical
  * @returns {"urgent" | "clinical" | "compact"}
  */
 function classifyTimelineTier(att, clinical) {
@@ -59,19 +67,19 @@ function extractYearLabel(att) {
  * Builds the DOM nodes for the patient's longitudinal timeline view.
  *
  * @param {{
- *   state: any,
- *   visible: any[],
- *   clinical: any,
+ *   state: StoreState,
+ *   visible: Attention[],
+ *   clinical: ClinicalDomainApi,
  *   actionsMenuNode: HTMLElement | null,
- *   registerOpenMenu?: ((entry: { wrap: HTMLElement, close: () => void } | null) => void) | null,
+ *   registerOpenMenu?: ((entry: OpenMenuEntry | null) => void) | null,
  *   callbacks: {
  *     onCopy: (text: string, msg: string) => void,
- *     onSelectFromTimeline: (att: any) => void,
- *     onOpenDoc: (doc: any, mode: string) => void,
- *     onOpenDocGroup?: (docs: any[]) => void,
- *     onOpenRxText?: (att: any, docs: any[]) => void,
- *     onOpenAttachment?: (att: any, doc: any) => void,
- *     getPatientExtras?: (att: any) => any,
+ *     onSelectFromTimeline: (att: Attention) => void,
+ *     onOpenDoc: (doc: EmittedDocument, mode?: string) => void,
+ *     onOpenDocGroup?: (docs: EmittedDocument[]) => void,
+ *     onOpenRxText?: (att: Attention, docs?: EmittedDocument[]) => void,
+ *     onOpenAttachment?: (att: Attention, doc: ClinicalAttachment) => void,
+ *     getPatientExtras?: (att: Attention) => { attachments?: unknown[] } | null,
  *     onToggleTimelineOnlyMedical?: () => void,
  *   },
  * }} opts
@@ -133,9 +141,11 @@ export function buildTimelineNodes({
             for (const d of compactDetailNodes) {
               d.open = allCompactExpanded;
             }
-            toggleCompactBtn.textContent = allCompactExpanded
-              ? `Compactar (${compactCount})`
-              : `Expandir (${compactCount})`;
+            if (toggleCompactBtn) {
+              toggleCompactBtn.textContent = allCompactExpanded
+                ? `Compactar (${compactCount})`
+                : `Expandir (${compactCount})`;
+            }
           },
         })
       : null;
@@ -192,6 +202,7 @@ export function buildTimelineNodes({
     ];
   }
 
+  /** @type {HTMLElement[]} */
   const listNodes = [];
   let currentYear = "";
   let currentMonthKey = "";
@@ -232,6 +243,7 @@ export function buildTimelineNodes({
     const docs = clinical.getEmittedDocuments(att);
     const rxDocs = docs.filter((d) => d.kind === "receta");
     const nonRxDocs = docs.filter((d) => d.kind !== "receta");
+    /** @type {HTMLElement[]} */
     const docActionNodes = [];
 
     if (rxDocs.length > 0 && (typeof callbacks.onOpenRxText === "function" || rxDocs.length > 1)) {

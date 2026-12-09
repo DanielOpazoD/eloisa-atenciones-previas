@@ -585,16 +585,17 @@ export function isSyncStorageAvailable() {
   }
 }
 
-/** @type {Promise<any>|null} */
+/** @type {Promise<{ PDFDocument?: unknown }> | null} */
 let pdfLibLoadPromise = null;
 
 /**
  * Lazily loads the packaged vendor/pdf-lib.min.js script on first imaging PDF generation
  * (zero sidepanel startup cost, strictly MV3 'self' CSP compliant).
+ * @returns {Promise<{ PDFDocument?: unknown }>}
  */
 export function loadPdfLib() {
   if (typeof window !== "undefined" && window.PDFLib) {
-    return Promise.resolve(window.PDFLib);
+    return Promise.resolve(/** @type {{ PDFDocument?: unknown }} */ (window.PDFLib));
   }
   if (pdfLibLoadPromise) return pdfLibLoadPromise;
 
@@ -609,7 +610,7 @@ export function loadPdfLib() {
     script.async = true;
     script.onload = () => {
       if (window.PDFLib) {
-        resolve(window.PDFLib);
+        resolve(/** @type {{ PDFDocument?: unknown }} */ (window.PDFLib));
       } else {
         pdfLibLoadPromise = null;
         reject(new Error("pdf-lib se cargó pero no expuso PDFLib."));

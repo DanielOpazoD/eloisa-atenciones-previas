@@ -11,10 +11,9 @@
  *  - Supports 1-click deletion (`DELETE ReferenciaYContrarreferencia/SolicitudInterconsulta/<ID>`)
  *    with inline confirmation to prevent accidental removal.
  */
-import { el, createModalShell } from "./dom.js";
-import { svgIcon } from "./icons.js";
+import { createModalShell } from "./dom.js";
+import { renderSicInterconsultView } from "./sic-interconsult-view.js";
 import {
-  SIC_PRIORITIES,
   buildSpecialtyLookupMap,
   normalizeSicSpecialties,
   normalizeSicMotivos,
@@ -57,15 +56,6 @@ import { normalizeLiveDiagnosis } from "../lib/clinical/activity-ges.js";
 function formatWireNow(d = new Date()) {
   const p = (/** @type {number} */ n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
-/** @param {string} raw */
-function normFold(raw) {
-  return String(raw || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
 }
 
 /**
@@ -411,388 +401,95 @@ export function createSicInterconsultModal({
     }
   }
 
+  const viewActions = {
+    onClose: () => shell.hide(),
+    onReload: () => void loadContext(),
+    onRequestDelete: (/** @type {number} */ sicId) => {
+      confirmDeleteId = sicId;
+      render();
+    },
+    onCancelDelete: () => {
+      confirmDeleteId = 0;
+      render();
+    },
+    onConfirmDelete: (/** @type {number} */ sicId) => void handleDeleteSic(sicId),
+    onOpenEncounterControl: () => {
+      const att = currentAtt;
+      shell.hide();
+      if (att && onOpenEncounterControl) onOpenEncounterControl(att);
+    },
+    onSpecialtyQueryInput: (/** @type {string} */ val) => {
+      specialtyQuery = val;
+    },
+    onSelectSpecialty: (/** @type {number} */ specialtyId) => {
+      selectedSpecialtyId = specialtyId;
+      if (!fundamentosDirty) rebuildDeterministicDraft();
+      void loadDestinationsForSelected();
+    },
+    onSelectDestination: (/** @type {number} */ destId) => {
+      selectedDestinationId = destId;
+      render();
+    },
+    onSelectMotivo: (/** @type {number} */ motivoId) => {
+      selectedMotivoId = motivoId;
+      render();
+    },
+    onSelectPrioridad: (/** @type {number} */ prio) => {
+      selectedPrioridad = prio;
+    },
+    onObservacionMotivoInput: (/** @type {string} */ val) => {
+      observacionMotivo = val;
+    },
+    onRebuildDraft: () => {
+      rebuildDeterministicDraft();
+      render();
+    },
+    onPolishWithAi: () => void handlePolishWithAi(),
+    onFundamentosInput: (/** @type {string} */ val) => {
+      fundamentosText = val;
+      fundamentosDirty = true;
+    },
+    onExamenesInput: (/** @type {string} */ val) => {
+      examenesText = val;
+    },
+    onSubmit: () => void handleEmitSic(),
+  };
+
   function render() {
     if (!modalEl || !shell.isOpen()) return;
-    modalEl.textContent = "";
-
-    const patientSub = [currentAtt?.patientName, currentAtt?.rutFormatted]
-      .filter(Boolean)
-      .join(" · ");
-    const bar = el("div", { className: "order-modal-bar" }, [
-      el("button", {
-        type: "button",
-        className: "pdf-btn back-nav-btn",
-        title: "Volver (Esc)",
-        "aria-label": "Volver",
-        iconText: ["arrowLeft", "Volver", 12],
-        onClick: () => shell.hide(),
-      }),
-      el("div", { className: "order-modal-title-wrap" }, [
-        el("h2", { className: "order-modal-title", text: "Interconsulta (SIC) en Eloísa" }),
-        patientSub && el("span", { className: "order-modal-patient phi", text: patientSub }),
-      ]),
-      el("button", {
-        type: "button",
-        className: "pdf-btn",
-        title: "Recargar datos desde Eloísa",
-        "aria-label": "Recargar datos desde Eloísa",
-        disabled: loading || submitting,
-        icon: ["refresh", 12],
-        onClick: () => void loadContext(),
-      }),
-    ]);
-
-    const body = el("div", { className: "order-modal-body ro-body" });
-
-    if (loading) {
-      body.appendChild(
-        el("div", { className: "pdf-status" }, [
-          el("span", { className: "spinner", "aria-hidden": "true" }),
-          el("span", { text: "Cargando especialidades SIC y diagnósticos desde Eloísa…" }),
-        ])
-      );
-      modalEl.append(bar, body);
-      return;
-    }
-
-    if (errorMsg) {
-      body.appendChild(
-        el("div", { className: "ro-alert is-error", role: "alert" }, [
-          svgIcon("shield", 14),
-          el("div", { className: "ro-alert-body", text: errorMsg }),
-        ])
-      );
-    }
-
-    if (statusMsg) {
-      body.appendChild(
-        el("div", { className: `ro-alert is-${statusTone}`, role: "status" }, [
-          svgIcon(statusTone === "ok" ? "check" : "spark", 14),
-          el("div", { className: "ro-alert-body", text: statusMsg }),
-        ])
-      );
-    }
-
-    if (existingSics.length > 0) {
-      body.appendChild(
-        el("section", { className: "ro-card" }, [
-          el("div", { className: "ro-card-head" }, [
-            el("span", { className: "ro-card-title", text: `SICs emitidas (${existingSics.length})` }),
-          ]),
-          el(
-            "div",
-            { className: "ro-existing-list" },
-            existingSics.map((sic) =>
-              el("div", { className: "ro-existing-item" }, [
-                el("div", { className: "ro-existing-main" }, [
-                  el("span", { className: "ro-existing-title", text: sic.specialtyName }),
-                  el("span", {
-                    className: "ro-existing-meta",
-                    text: `${sic.motivoLabel} · Prioridad ${sic.prioridadLabel}${sic.esGes ? " · GES" : ""}`,
-                  }),
-                  sic.fundamentos && el("span", { className: "ro-existing-excerpt", text: sic.fundamentos }),
-                ]),
-                confirmDeleteId === sic.id
-                  ? el("div", { className: "ro-actions" }, [
-                      el("button", {
-                        type: "button",
-                        className: "ro-btn-inline is-danger",
-                        disabled: deletingId > 0,
-                        text: deletingId === sic.id ? "Eliminando…" : "Confirmar",
-                        onClick: () => void handleDeleteSic(sic.id),
-                      }),
-                      el("button", {
-                        type: "button",
-                        className: "ro-btn-inline",
-                        text: "No",
-                        onClick: () => { confirmDeleteId = 0; render(); },
-                      }),
-                    ])
-                  : el("button", {
-                      type: "button",
-                      className: "ro-btn-inline is-danger",
-                      title: "Eliminar interconsulta en Eloísa",
-                      "aria-label": `Eliminar interconsulta ${sic.specialtyName}`,
-                      disabled: deletingId > 0,
-                      iconText: ["trash", "Eliminar", 11],
-                      onClick: () => { confirmDeleteId = sic.id; render(); },
-                    }),
-              ])
-            )
-          ),
-        ])
-      );
-    }
-
-    const principal = getPrincipalDiagnosis();
-    if (!principal) {
-      body.appendChild(
-        el("div", { className: "ro-alert" }, [
-          svgIcon("shield", 14),
-          el("div", { className: "ro-alert-body" }, [
-            el("span", { className: "ro-alert-title", text: "Falta diagnóstico principal para emitir SIC" }),
-            el("span", { text: "Eloísa exige un diagnóstico marcado como Principal en la atención abierta." }),
-            onOpenEncounterControl && currentAtt &&
-              el("div", { className: "ro-actions" }, [
-                el("button", {
-                  type: "button",
-                  className: "ro-btn-inline",
-                  text: "Marcar en Actividad y GES",
-                  onClick: () => { const att = currentAtt; shell.hide(); if (att) onOpenEncounterControl(att); },
-                }),
-              ]),
-          ]),
-        ])
-      );
-    }
-
-    const specSelect = /** @type {HTMLSelectElement} */ (
-      el("select", {
-        className: "ro-select",
-        "aria-label": "Especialidad destino SIC",
-        disabled: submitting || !principal,
-        onChange: (/** @type {Event} */ ev) => {
-          const val = Number(/** @type {HTMLSelectElement} */ (ev.target).value || 0);
-          selectedSpecialtyId = val;
-          if (!fundamentosDirty) rebuildDeterministicDraft();
-          void loadDestinationsForSelected();
-        },
-      })
-    );
-    const populateSpecOptions = () => {
-      const foldQ = normFold(specialtyQuery);
-      const filteredSpecs = foldQ
-        ? specialties.filter((s) => normFold(`${s.nombre} ${s.codigoDeis}`).includes(foldQ))
-        : specialties;
-      specSelect.textContent = "";
-      specSelect.appendChild(
-        el("option", {
-          value: "0",
-          text:
-            filteredSpecs.length > 0
-              ? `Selecciona especialidad (${filteredSpecs.length})…`
-              : "Sin especialidades coincidentes",
-        })
-      );
-      for (const s of filteredSpecs) {
-        const opt = /** @type {HTMLOptionElement} */ (
-          el("option", {
-            value: String(s.idEspecialidad),
-            text: s.codigoDeis ? `${s.nombre} (${s.codigoDeis})` : s.nombre,
-          })
-        );
-        if (s.idEspecialidad === selectedSpecialtyId) opt.selected = true;
-        specSelect.appendChild(opt);
-      }
-    };
-    populateSpecOptions();
-
-    const destSelect = el("select", {
-      className: "ro-select",
-      "aria-label": "Establecimiento destino SSMO",
-      disabled: submitting || loadingDest || destinations.length === 0,
-      onChange: (/** @type {Event} */ ev) => {
-        selectedDestinationId = Number(/** @type {HTMLSelectElement} */ (ev.target).value || 0);
-        render();
+    renderSicInterconsultView(
+      modalEl,
+      {
+        currentAtt,
+        loading,
+        loadingDest,
+        submitting,
+        polishingAi,
+        deletingId,
+        confirmDeleteId,
+        errorMsg,
+        statusMsg,
+        statusTone,
+        existingSics,
+        principal: getPrincipalDiagnosis(),
+        specialties,
+        motivos,
+        destinations,
+        specialtyQuery,
+        selectedSpecialtyId,
+        selectedSpecialty: getSelectedSpecialty(),
+        selectedDestinationId,
+        selectedDestination: getSelectedDestination(),
+        selectedMotivoId,
+        observacionMotivo,
+        selectedPrioridad,
+        fundamentosText,
+        examenesText,
+        hasPolishAi: Boolean(onPolishFundamentos),
+        hasOpenEncounterControl: Boolean(onOpenEncounterControl),
       },
-    });
-    if (loadingDest) {
-      destSelect.appendChild(el("option", { value: "0", text: "Consultando destinos SSMO…" }));
-    } else if (selectedSpecialtyId <= 0) {
-      destSelect.appendChild(el("option", { value: "0", text: "Elige primero la especialidad" }));
-    } else if (destinations.length === 0) {
-      destSelect.appendChild(
-        el("option", { value: "0", text: "Sin establecimientos destino habilitados" })
-      );
-    } else {
-      for (const d of destinations) {
-        const opt = el("option", {
-          value: String(d.id),
-          text: d.codigoCentro ? `${d.centro} (${d.codigoCentro})` : d.centro,
-        });
-        if (d.id === selectedDestinationId) {
-          /** @type {HTMLOptionElement} */ (opt).selected = true;
-        }
-        destSelect.appendChild(opt);
-      }
-    }
-
-    const motivoSelect = el("select", {
-      className: "ro-select",
-      "aria-label": "Motivo de interconsulta",
-      disabled: submitting,
-      onChange: (/** @type {Event} */ ev) => {
-        selectedMotivoId = Number(/** @type {HTMLSelectElement} */ (ev.target).value || 1);
-        render();
-      },
-    });
-    for (const m of motivos) {
-      const opt = el("option", { value: String(m.id), text: m.descripcion });
-      if (m.id === selectedMotivoId) /** @type {HTMLOptionElement} */ (opt).selected = true;
-      motivoSelect.appendChild(opt);
-    }
-
-    const prioSelect = el("select", {
-      className: "ro-select",
-      "aria-label": "Prioridad clínica",
-      disabled: submitting,
-      onChange: (/** @type {Event} */ ev) => {
-        selectedPrioridad = Number(/** @type {HTMLSelectElement} */ (ev.target).value || 2);
-      },
-    });
-    for (const p of SIC_PRIORITIES) {
-      const opt = el("option", { value: String(p.value), text: p.label });
-      if (p.value === selectedPrioridad) /** @type {HTMLOptionElement} */ (opt).selected = true;
-      prioSelect.appendChild(opt);
-    }
-
-    const selectedDest = getSelectedDestination();
-    const needsOtherMotivo = selectedMotivoId === 5;
-    const computeCanSubmit = () =>
-      !submitting &&
-      !loadingDest &&
-      Boolean(principal) &&
-      Boolean(getSelectedSpecialty()) &&
-      Boolean(selectedDest) &&
-      fundamentosText.trim().length > 0 &&
-      (!needsOtherMotivo || observacionMotivo.trim().length > 0);
-
-    const submitBtn = /** @type {HTMLButtonElement} */ (
-      el("button", {
-        type: "button",
-        className: "pdf-btn primary",
-        disabled: !computeCanSubmit(),
-        iconText: ["arrowRight", submitting ? "Emitiendo…" : "Emitir SIC en Eloísa", 12],
-        onClick: () => void handleEmitSic(),
-      })
+      viewActions
     );
-    const polishBtn = onPolishFundamentos
-      ? /** @type {HTMLButtonElement} */ (
-          el("button", {
-            type: "button",
-            className: "ro-btn-inline",
-            disabled: submitting || polishingAi || !fundamentosText.trim(),
-            iconText: ["spark", polishingAi ? "Puliendo…" : "Pulir con IA", 11],
-            onClick: () => void handlePolishWithAi(),
-          })
-        )
-      : null;
-    const syncButtonStates = () => {
-      submitBtn.disabled = !computeCanSubmit();
-      if (polishBtn) polishBtn.disabled = submitting || polishingAi || !fundamentosText.trim();
-    };
-
-    const fundamentosTa = /** @type {HTMLTextAreaElement} */ (
-      el("textarea", {
-        className: "ro-textarea",
-        placeholder: "Resumen clínico, motivo de derivación y hallazgos relevantes…",
-        onInput: (/** @type {Event} */ ev) => {
-          fundamentosText = /** @type {HTMLTextAreaElement} */ (ev.target).value;
-          fundamentosDirty = true;
-          syncButtonStates();
-        },
-      })
-    );
-    fundamentosTa.value = fundamentosText;
-
-    const formCard = el("section", { className: "ro-card" }, [
-      el("div", { className: "ro-card-head" }, [
-        el("span", { className: "ro-card-title", text: "Nueva Solicitud de Interconsulta" }),
-        principal &&
-          el("span", {
-            className: "ro-badge is-ok",
-            text: `Dx: ${principal.nombre.slice(0, 34)}${principal.nombre.length > 34 ? "…" : ""}`,
-          }),
-      ]),
-      el("label", { className: "ro-field" }, [
-        el("span", { className: "ro-field-label", text: "Filtrar especialidad" }),
-        el("input", {
-          type: "search",
-          className: "ro-input",
-          value: specialtyQuery,
-          placeholder: "Ej: Cardiología, Gastroenterología, Cirugía…",
-          onInput: (/** @type {Event} */ ev) => {
-            specialtyQuery = /** @type {HTMLInputElement} */ (ev.target).value;
-            populateSpecOptions();
-          },
-        }),
-      ]),
-      el("label", { className: "ro-field" }, [
-        el("span", { className: "ro-field-label", text: "Especialidad destino" }),
-        specSelect,
-      ]),
-      el("label", { className: "ro-field" }, [
-        el("span", { className: "ro-field-label", text: "Establecimiento destino (Red SSMO)" }),
-        destSelect,
-      ]),
-      selectedDest?.requiereAsa &&
-        el("div", { className: "ro-alert" }, [
-          svgIcon("shield", 14),
-          el("div", {
-            className: "ro-alert-body",
-            text: "Este destino indica evaluación ASA. Verifica clasificación preoperatoria.",
-          }),
-        ]),
-      el("div", { className: "ro-row-2" }, [
-        el("label", { className: "ro-field" }, [
-          el("span", { className: "ro-field-label", text: "Motivo" }),
-          motivoSelect,
-        ]),
-        el("label", { className: "ro-field" }, [
-          el("span", { className: "ro-field-label", text: "Prioridad" }),
-          prioSelect,
-        ]),
-      ]),
-      needsOtherMotivo &&
-        el("label", { className: "ro-field" }, [
-          el("span", { className: "ro-field-label", text: "Especificar motivo (obligatorio)" }),
-          el("input", {
-            type: "text",
-            className: "ro-input",
-            value: observacionMotivo,
-            placeholder: "Describe brevemente el motivo de la derivación…",
-            onInput: (/** @type {Event} */ ev) => {
-              observacionMotivo = /** @type {HTMLInputElement} */ (ev.target).value;
-              syncButtonStates();
-            },
-          }),
-        ]),
-      el("div", { className: "ro-field" }, [
-        el("div", { className: "ro-card-head" }, [
-          el("span", { className: "ro-field-label", text: "Fundamentos clínicos" }),
-          el("div", { className: "ro-actions" }, [
-            el("button", {
-              type: "button",
-              className: "ro-btn-inline",
-              disabled: submitting || polishingAi,
-              iconText: ["refresh", "Desde ficha", 11],
-              onClick: () => {
-                rebuildDeterministicDraft();
-                render();
-              },
-            }),
-            polishBtn,
-          ]),
-        ]),
-        fundamentosTa,
-      ]),
-      el("label", { className: "ro-field" }, [
-        el("span", { className: "ro-field-label", text: "Exámenes realizados (opcional)" }),
-        el("input", {
-          type: "text",
-          className: "ro-input",
-          value: examenesText,
-          placeholder: "Ej: Hemograma, creatinina, ecografía abdominal…",
-          onInput: (/** @type {Event} */ ev) => {
-            examenesText = /** @type {HTMLInputElement} */ (ev.target).value;
-          },
-        }),
-      ]),
-      el("div", { className: "ro-actions" }, [submitBtn]),
-    ]);
-
-    body.appendChild(formCard);
-    modalEl.append(bar, body);
   }
 
   /** @param {Attention | null | undefined} att @param {SanitizedSession | null} [session] */

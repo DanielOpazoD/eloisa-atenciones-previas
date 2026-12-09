@@ -11,18 +11,33 @@
  * Strictly XSS-safe (createElement/textContent only — zero innerHTML/document.write),
  * zero direct extension API calls, zero direct store mutations.
  */
-import { el, svgIcon, createModalShell } from "./dom.js";
+import { el, createModalShell } from "./dom.js";
 import {
-  buildOrderPatientCard,
-  buildOrderModalTopbar,
   resolvePrintableOrderPatient,
   applyOrderFeedback,
 } from "./order-patient-card.js";
+import { resolveOrderClinicianScope } from "./order-signing-panel.js";
 import {
-  createDraggableSigningOverlay,
-  createOrderSigningPanel,
-  resolveOrderClinicianScope,
-} from "./order-signing-panel.js";
+  buildImagingOverlayNodes,
+  buildImagingOrderModalDom,
+  syncImagingTabBadges,
+  syncImagingFitUi,
+  syncImagingToolUi,
+} from "./imaging-order-view.js";
+
+/**
+ * @typedef {import("./imaging-order-view.js").ImagingDocId} ImagingDocId
+ * @typedef {import("./imaging-order-view.js").ImagingMark} ImagingMark
+ * @typedef {import("./imaging-order-view.js").ImagingOrderRefs} ImagingOrderRefs
+ */
+
+/** @param {unknown} err */
+function formatPdfError(err) {
+  if (err && typeof err === "object" && "message" in err && err.message) {
+    return String(err.message);
+  }
+  return String(err);
+}
 
 /**
  * @param {{
@@ -58,7 +73,7 @@ export function createImagingOrderModal({
   let draft = null;
   let blankMode = false;
   let editingPatient = false;
-  /** @type {"solicitud" | "encuesta" | "consentimiento"} */
+  /** @type {ImagingDocId} */
   let selectedDoc = "solicitud";
   /** @type {"cross"|"text"} */
   let toolMode = "cross";
@@ -66,23 +81,23 @@ export function createImagingOrderModal({
   let fitMode = "width";
   let physician = "";
   let printing = false;
-  /** @type {Record<string, Array<{ x: number, y: number, text?: string }>>} */
+  /** @type {Record<string, ImagingMark[]>} */
   let marksByDoc = { solicitud: [], encuesta: [], consentimiento: [] };
   let keyboardPoint = { x: 50, y: 50 };
   let keyboardActive = false;
 
-  /** @type {Record<string, any>} */
-  let refs = {};
+  /** @type {ImagingOrderRefs | null} */
+  let refs = null;
 
   const isOpen = shell.isOpen;
 
   function close() {
-    refs.signingPanel?.destroy?.();
+    refs?.signingPanel?.destroy?.();
     draft = null;
     printing = false;
     keyboardActive = false;
     marksByDoc = { solicitud: [], encuesta: [], consentimiento: [] };
-    refs = {};
+    refs = null;
     shell.hide();
   }
 
@@ -96,10 +111,10 @@ export function createImagingOrderModal({
   }
 
   function setFeedback(/** @type {string} */ text, isError = false) {
-    applyOrderFeedback(refs.feedback, text, isError);
+    applyOrderFeedback(refs?.feedback, text, isError);
   }
 
-  async function loadTemplateBytes(/** @type {"solicitud" | "encuesta" | "consentimiento"} */ docId) {
+  async function loadTemplateBytes(/** @type {ImagingDocId} */ docId) {
     const doc = clinical.IMAGING_DOCUMENTS[docId];
     if (!doc) throw new Error(`Formulario desconocido: ${docId}`);
     if (!templateBufferCache.has(docId)) {
@@ -125,148 +140,69 @@ export function createImagingOrderModal({
     return buf.slice(0);
   }
 
-  function updateTabBadges() {
-    if (!refs.docTabs) return;
-    for (const [docId, tabInfo] of Object.entries(refs.docTabs)) {
-      const active = docId === selectedDoc;
-      tabInfo.btn.setAttribute("aria-selected", String(active));
-      tabInfo.btn.classList.toggle("active", active);
-      const count = (marksByDoc[docId] || []).length;
-      tabInfo.badge.textContent = String(count);
-      tabInfo.badge.classList.toggle("hidden", count === 0);
-    }
-  }
-
   function updatePatientSummary() {
-    if (!isOpen() || !refs.printBtn) return;
+    if (!isOpen() || !refs) return;
     const printable = getPrintablePatient();
     refs.printBtn.disabled = printing || !printable;
-    if (refs.previewBtn) refs.previewBtn.disabled = printing || !printable;
-    if (refs.printAllBtn) refs.printAllBtn.disabled = printing || !printable;
+    refs.previewBtn.disabled = printing || !printable;
+    refs.printAllBtn.disabled = printing || !printable;
 
-    if (refs.headerPatient) {
-      refs.headerPatient.textContent = blankMode
-        ? "Sin identificación"
-        : draft?.name || draft?.run || "Paciente";
+    refs.headerPatient.textContent = blankMode
+      ? "Sin identificación"
+      : draft?.name || draft?.run || "Paciente";
+
+    let summaryText;
+    if (blankMode) {
+      summaryText = "Formularios en blanco (sin datos de identificación)";
+    } else {
+      const view = clinical.buildImagingPatientView(printable || {});
+      const parts = [
+        draft?.name,
+        view.rut,
+        view.edad,
+        view.nacimiento ? `F. Nac: ${view.nacimiento}` : "",
+        view.diagnostico ? `Dx: ${view.diagnostico}` : "",
+      ].filter(Boolean);
+      summaryText = parts.join(" · ") || "Completa al menos un campo del paciente.";
     }
-    if (refs.patientCard) {
-      let summaryText;
-      if (blankMode) {
-        summaryText = "Formularios en blanco (sin datos de identificación)";
-      } else {
-        const view = clinical.buildImagingPatientView(printable || {});
-        const parts = [
-          draft?.name,
-          view.rut,
-          view.edad,
-          view.nacimiento ? `F. Nac: ${view.nacimiento}` : "",
-          view.diagnostico ? `Dx: ${view.diagnostico}` : "",
-        ].filter(Boolean);
-        summaryText = parts.join(" · ") || "Completa al menos un campo del paciente.";
-      }
-      refs.patientCard.sync({ blankMode, editingPatient, summaryText });
-    }
+    refs.patientCard.sync({ blankMode, editingPatient, summaryText });
   }
 
   function renderOverlays() {
-    if (!refs.overlaysHost) return;
-    const doc = clinical.IMAGING_DOCUMENTS[selectedDoc];
-    if (!doc) return;
-
-    const nodes = [];
-    const printable = getPrintablePatient();
-    if (printable && !blankMode) {
-      const view = clinical.buildImagingPatientView(printable);
-      for (const overlay of doc.overlays(view, clinical.cleanText(physician))) {
-        if (!overlay.text) continue;
-        const node = el("div", {
-          className: `imaging-overlay${overlay.bold ? " is-bold" : ""}${
-            overlay.small ? " is-small" : ""
-          } phi`,
-          text: overlay.text.toUpperCase(),
-        });
-        node.style.left = overlay.left;
-        node.style.top = overlay.top;
-        nodes.push(node);
-      }
-    } else if (blankMode && clinical.cleanText(physician)) {
-      const emptyView = clinical.buildImagingPatientView({});
-      for (const overlay of doc.overlays(emptyView, clinical.cleanText(physician))) {
-        if (!overlay.text) continue;
-        const node = el("div", {
-          className: `imaging-overlay${overlay.bold ? " is-bold" : ""}${
-            overlay.small ? " is-small" : ""
-          }`,
-          text: overlay.text.toUpperCase(),
-        });
-        node.style.left = overlay.left;
-        node.style.top = overlay.top;
-        nodes.push(node);
-      }
-    }
-
+    if (!refs) return;
     const activeMarks = marksByDoc[selectedDoc] || [];
-    for (const mark of activeMarks) {
-      const node = el("div", {
-        className: `imaging-mark${mark.text ? " is-text" : ""}`,
-        text: mark.text ? mark.text.toUpperCase() : "X",
-      });
-      node.style.left = `${mark.x}%`;
-      node.style.top = `${mark.y}%`;
-      nodes.push(node);
-    }
+    const activeRefs = refs;
+    const nodes = buildImagingOverlayNodes({
+      clinical,
+      selectedDoc,
+      printable: getPrintablePatient(),
+      blankMode,
+      physician,
+      activeMarks,
+      activeSigning: activeRefs.signingPanel.getSigningForDoc(selectedDoc),
+      keyboardActive,
+      keyboardPoint,
+      getCanvasRect: () =>
+        typeof activeRefs.canvas.getBoundingClientRect === "function"
+          ? activeRefs.canvas.getBoundingClientRect()
+          : { width: 100, height: 100 },
+      onSigningCommit: (kind, next) => activeRefs.signingPanel.updatePlacement(kind, next),
+    });
 
-    const activeSigning = refs.signingPanel ? refs.signingPanel.getSigningForDoc(selectedDoc) : null;
-    if (activeSigning && (activeSigning.stamp || activeSigning.signature)) {
-      const bounds = clinical.getOrderSigningBounds(selectedDoc);
-      const ratio = clinical.parseAspectRatio(doc.aspectRatio);
-      const maxHeightCqw = Math.round((clinical.ORDER_SIGNING_MAX_HEIGHT_PCT / ratio) * 100) / 100;
-      /** @type {readonly ("stamp" | "signature")[]} */
-      const kinds = ["stamp", "signature"];
-      for (const kind of kinds) {
-        const item = activeSigning[kind];
-        if (!item) continue;
-        nodes.push(
-          createDraggableSigningOverlay({
-            kind,
-            dataUrl: item.dataUrl,
-            box: item.placement,
-            bounds,
-            className: "imaging-signing-item",
-            maxHeightStyle: `${maxHeightCqw}cqw`,
-            getContainerRect: () =>
-              typeof refs.canvas?.getBoundingClientRect === "function"
-                ? refs.canvas.getBoundingClientRect()
-                : { width: 100, height: 100 },
-            onCommit: (next) => refs.signingPanel?.updatePlacement(kind, next),
-          })
-        );
-      }
-    }
-
-    if (keyboardActive) {
-      const cursor = el("div", {
-        className: "imaging-keyboard-cursor",
-        "aria-hidden": "true",
-      });
-      cursor.style.left = `${keyboardPoint.x}%`;
-      cursor.style.top = `${keyboardPoint.y}%`;
-      nodes.push(cursor);
-    }
-
-    refs.overlaysHost.replaceChildren(...nodes);
-    if (refs.btnUndo) refs.btnUndo.disabled = activeMarks.length === 0;
-    if (refs.btnClearMarks) refs.btnClearMarks.disabled = activeMarks.length === 0;
-    updateTabBadges();
+    activeRefs.overlaysHost.replaceChildren(...nodes);
+    activeRefs.btnUndo.disabled = activeMarks.length === 0;
+    activeRefs.btnClearMarks.disabled = activeMarks.length === 0;
+    syncImagingTabBadges(activeRefs.docTabs, selectedDoc, marksByDoc);
   }
 
   function renderDocument() {
     const doc = clinical.IMAGING_DOCUMENTS[selectedDoc];
-    if (!doc || !refs.canvas || !refs.image) return;
+    if (!doc || !refs) return;
     if (typeof refs.canvas.style.setProperty === "function") {
       refs.canvas.style.setProperty("--sheet-ratio", doc.aspectRatio);
     } else {
-      refs.canvas.style["--sheet-ratio"] = doc.aspectRatio;
+      /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (refs.canvas.style))["--sheet-ratio"] =
+        doc.aspectRatio;
     }
     refs.image.src = getAssetUrl(doc.image);
     refs.image.alt = doc.title;
@@ -275,36 +211,24 @@ export function createImagingOrderModal({
 
   function setFitMode(/** @type {string} */ mode) {
     fitMode = mode === "page" ? "page" : "width";
-    if (refs.stage) {
-      refs.stage.dataset.fit = fitMode;
-      refs.stage.scrollTop = 0;
-    }
-    if (refs.btnFitWidth && refs.btnFitPage) {
-      refs.btnFitWidth.setAttribute("aria-pressed", String(fitMode === "width"));
-      refs.btnFitWidth.classList.toggle("active", fitMode === "width");
-      refs.btnFitPage.setAttribute("aria-pressed", String(fitMode === "page"));
-      refs.btnFitPage.classList.toggle("active", fitMode === "page");
-    }
+    syncImagingFitUi(refs, fitMode);
   }
 
   function setToolMode(/** @type {string} */ mode) {
     toolMode = mode === "text" ? "text" : "cross";
-    if (refs.btnToolCross && refs.btnToolText) {
-      refs.btnToolCross.setAttribute("aria-pressed", String(toolMode === "cross"));
-      refs.btnToolCross.classList.toggle("active", toolMode === "cross");
-      refs.btnToolText.setAttribute("aria-pressed", String(toolMode === "text"));
-      refs.btnToolText.classList.toggle("active", toolMode === "text");
-    }
+    syncImagingToolUi(refs, toolMode);
   }
 
   function openTextEditor(/** @type {number} */ x, /** @type {number} */ y) {
-    if (!refs.overlaysHost) return;
-    const editor = el("input", {
-      className: "imaging-text-editor",
-      type: "text",
-      maxlength: "80",
-      "aria-label": "Texto libre sobre el formulario",
-    });
+    if (!refs) return;
+    const editor = /** @type {HTMLInputElement} */ (
+      el("input", {
+        className: "imaging-text-editor",
+        type: "text",
+        maxlength: "80",
+        "aria-label": "Texto libre sobre el formulario",
+      })
+    );
     editor.style.left = `${x}%`;
     editor.style.top = `${y}%`;
 
@@ -324,8 +248,8 @@ export function createImagingOrderModal({
       }
       if (!restoreCanvasFocus) keyboardActive = false;
       renderOverlays();
-      if (restoreCanvasFocus && refs.canvas && typeof refs.canvas.focus === "function") {
-        setTimeout(() => refs.canvas?.focus({ preventScroll: true }), 0);
+      if (restoreCanvasFocus && refs?.canvas && typeof refs.canvas.focus === "function") {
+        setTimeout(() => refs?.canvas?.focus({ preventScroll: true }), 0);
       }
     };
 
@@ -363,7 +287,7 @@ export function createImagingOrderModal({
 
   async function handlePrintSingle({ previewOnly = false } = {}) {
     const printable = getPrintablePatient();
-    if (printing || !printable) return;
+    if (printing || !printable || !refs) return;
     const doc = clinical.IMAGING_DOCUMENTS[selectedDoc];
     if (!doc) return;
 
@@ -388,7 +312,7 @@ export function createImagingOrderModal({
         view,
         physician,
         marks: marksByDoc[selectedDoc],
-        signing: refs.signingPanel ? refs.signingPanel.getSigningForDoc(selectedDoc) : null,
+        signing: refs?.signingPanel ? refs.signingPanel.getSigningForDoc(selectedDoc) : null,
       });
       if (!isOpen()) return;
       const orderName = clinical.formatOrderPatientName(printable.name);
@@ -407,13 +331,10 @@ export function createImagingOrderModal({
       }
     } catch (err) {
       if (!isOpen()) return;
-      setFeedback(
-        `Error generando PDF: ${err && err.message ? err.message : String(err)}`,
-        true
-      );
+      setFeedback(`Error generando PDF: ${formatPdfError(err)}`, true);
     } finally {
       printing = false;
-      if (isOpen() && refs.printBtnLabel) {
+      if (isOpen() && refs?.printBtnLabel) {
         refs.printBtnLabel.textContent = "Imprimir";
         updatePatientSummary();
       }
@@ -422,11 +343,11 @@ export function createImagingOrderModal({
 
   async function handlePrintAllThree({ previewOnly = false } = {}) {
     const printable = getPrintablePatient();
-    if (printing || !printable) return;
+    if (printing || !printable || !refs) return;
 
     printing = true;
     updatePatientSummary();
-    if (refs.printAllBtn) refs.printAllBtn.textContent = "Preparando…";
+    refs.printAllBtn.textContent = "Preparando…";
     setFeedback("Generando PDF combinado (Solicitud + Encuesta contraste + Consentimiento)…");
 
     try {
@@ -451,8 +372,10 @@ export function createImagingOrderModal({
         view,
         physician,
         marksByDoc,
-        signingByDoc: refs.signingPanel
-          ? refs.signingPanel.getSigningByDoc(clinical.IMAGING_DOC_ORDER)
+        signingByDoc: refs?.signingPanel
+          ? refs.signingPanel.getSigningByDoc(
+              /** @type {readonly ImagingDocId[]} */ (clinical.IMAGING_DOC_ORDER)
+            )
           : {},
       });
       if (!isOpen()) return;
@@ -472,13 +395,10 @@ export function createImagingOrderModal({
       }
     } catch (err) {
       if (!isOpen()) return;
-      setFeedback(
-        `Error generando PDF combinado: ${err && err.message ? err.message : String(err)}`,
-        true
-      );
+      setFeedback(`Error generando PDF combinado: ${formatPdfError(err)}`, true);
     } finally {
       printing = false;
-      if (isOpen() && refs.printAllBtn) {
+      if (isOpen() && refs?.printAllBtn) {
         refs.printAllBtn.textContent = "3 en 1";
         updatePatientSummary();
       }
@@ -486,81 +406,26 @@ export function createImagingOrderModal({
   }
 
   function buildModalDom() {
-    refs = { docTabs: {} };
-
-    const headerPatient = el("span", { className: "order-modal-patient phi" });
-    refs.headerPatient = headerPatient;
-
-    const printAllBtn = el("button", {
-      className: "pdf-btn",
-      type: "button",
-      text: "3 en 1",
-      dataset: { orderAction: "print-all" },
-      title: "Imprimir los 3 formularios combinados (Solicitud + Contraste + Consentimiento)",
-      onClick: () => handlePrintAllThree({ previewOnly: false }),
-    });
-    refs.printAllBtn = printAllBtn;
-
-    const { topbar, previewBtn, printBtn, printBtnLabel } = buildOrderModalTopbar({
-      icon: "scan",
-      title: "Orden de imágenes",
-      backAriaLabel: "Volver desde orden de imágenes",
-      headerPatient,
-      extraActions: [printAllBtn],
-      previewTitle: "Ver vista previa del PDF antes de imprimir",
-      printTitle: "Imprimir formulario activo en 1 clic",
-      onClose: close,
-      onPreview: () => handlePrintSingle({ previewOnly: true }),
-      onPrint: () => handlePrintSingle({ previewOnly: false }),
-    });
-    refs.previewBtn = previewBtn;
-    refs.printBtn = printBtn;
-    refs.printBtnLabel = printBtnLabel;
-
-    // 3-Form Tab Bar
-    const tabButtons = clinical.IMAGING_DOC_ORDER.map((/** @type {"solicitud" | "encuesta" | "consentimiento"} */ docId) => {
-      const doc = clinical.IMAGING_DOCUMENTS[docId];
-      const badge = el("span", { className: "imaging-tab-badge hidden", text: "0" });
-      const btn = el(
-        "button",
-        {
-          className: `imaging-tab-btn ${docId === selectedDoc ? "active" : ""}`.trim(),
-          type: "button",
-          role: "tab",
-          dataset: { doc: docId },
-          "aria-selected": String(docId === selectedDoc),
-          title: doc.title,
-          onClick: () => {
-            if (selectedDoc === docId) return;
-            selectedDoc = docId;
-            refs.signingPanel?.setDocId(selectedDoc);
-            renderDocument();
-          },
-        },
-        [el("span", { text: doc.tabLabel }), badge]
-      );
-      refs.docTabs[docId] = { btn, badge };
-      return btn;
-    });
-
-    const tabsBar = el(
-      "div",
-      { className: "imaging-tabs-bar", role: "tablist", "aria-label": "Formularios de imagenología" },
-      tabButtons
-    );
-
-    // Patient summary & collapsible editor (shared order component)
-    const patientCardCtrl = buildOrderPatientCard({
+    const built = buildImagingOrderModalDom({
+      clinical,
       draft,
-      compact: true,
-      editing: editingPatient,
-      editHideLabel: "Ocultar",
-      fields: [
-        { key: "name", label: "Nombre y apellidos", maxLength: 160, wide: true },
-        { key: "run", label: "RUT o pasaporte", maxLength: 20 },
-        { key: "birthDate", label: "Fecha nacimiento", type: "date" },
-        { key: "diagnosis", label: "Diagnóstico", maxLength: 180, wide: true },
-      ],
+      editingPatient,
+      selectedDoc,
+      fitMode,
+      physician,
+      signingStore,
+      readSigningImageImpl,
+      showToast,
+      onClose: close,
+      onPreviewSingle: () => void handlePrintSingle({ previewOnly: true }),
+      onPrintSingle: () => void handlePrintSingle({ previewOnly: false }),
+      onPrintAllThree: () => void handlePrintAllThree({ previewOnly: false }),
+      onSelectDoc: (docId) => {
+        if (selectedDoc === docId) return;
+        selectedDoc = docId;
+        refs?.signingPanel?.setDocId(selectedDoc);
+        renderDocument();
+      },
       onBlankChange: (isBlank) => {
         blankMode = isBlank;
         updatePatientSummary();
@@ -572,235 +437,79 @@ export function createImagingOrderModal({
         updatePatientSummary();
         renderOverlays();
       },
-      onToggleEdit: () => {
+      onToggleEditPatient: () => {
         editingPatient = !editingPatient;
         updatePatientSummary();
       },
-    });
-    refs.patientCard = patientCardCtrl;
-    const patientCard = patientCardCtrl.card;
-
-    // Controls Bar (Physician + Fit + Cross/Text/Undo/Clear)
-    const physicianInput = el("input", {
-      className: "order-field-input imaging-physician-input",
-      type: "text",
-      maxlength: "120",
-      autocomplete: "off",
-      value: physician,
-      placeholder: "Médico solicitante",
-      "aria-label": "Médico solicitante",
-      onInput: (/** @type {Event} */ e) => {
-        physician = /** @type {HTMLInputElement} */ (e.target).value;
+      onPhysicianInput: (val) => {
+        physician = val;
         renderOverlays();
       },
-    });
-    refs.physicianInput = physicianInput;
-
-    const btnFitWidth = el(
-      "button",
-      {
-        className: "order-tool-btn active",
-        type: "button",
-        title: "Ajustar al ancho",
-        "aria-label": "Ajustar al ancho",
-        "aria-pressed": "true",
-        onClick: () => setFitMode("width"),
+      onSetFitMode: setFitMode,
+      onSetToolMode: setToolMode,
+      onUndoMark: () => {
+        marksByDoc[selectedDoc].pop();
+        renderOverlays();
       },
-      [svgIcon("fitWidth", 13)]
-    );
-    const btnFitPage = el(
-      "button",
-      {
-        className: "order-tool-btn",
-        type: "button",
-        title: "Hoja completa",
-        "aria-label": "Hoja completa",
-        "aria-pressed": "false",
-        onClick: () => setFitMode("page"),
+      onClearMarks: () => {
+        marksByDoc[selectedDoc] = [];
+        renderOverlays();
+        showToast("Marcas borradas en este formulario");
       },
-      [svgIcon("fitPage", 13)]
-    );
-    refs.btnFitWidth = btnFitWidth;
-    refs.btnFitPage = btnFitPage;
-
-    const btnToolCross = el("button", {
-      className: "order-tool-btn active",
-      type: "button",
-      text: "× Cruz",
-      title: "Marcar con cruz (×) al hacer clic",
-      "aria-pressed": "true",
-      dataset: { tool: "cross" },
-      onClick: () => setToolMode("cross"),
-    });
-    const btnToolText = el("button", {
-      className: "order-tool-btn",
-      type: "button",
-      text: "T Texto",
-      title: "Escribir texto libre sobre el formulario",
-      "aria-pressed": "false",
-      dataset: { tool: "text" },
-      onClick: () => setToolMode("text"),
-    });
-    const btnUndo = el(
-      "button",
-      {
-        className: "order-tool-btn",
-        type: "button",
-        title: "Deshacer última marca",
-        "aria-label": "Deshacer",
-        disabled: true,
-        onClick: () => {
-          marksByDoc[selectedDoc].pop();
-          renderOverlays();
-        },
+      onCanvasClick: (canvas, e) => {
+        if (!getPrintablePatient()) return;
+        const target = /** @type {HTMLElement | null} */ (e.target);
+        if (
+          target &&
+          typeof target.closest === "function" &&
+          (target.closest(".imaging-text-editor") || target.closest(".imaging-signing-item"))
+        ) {
+          return;
+        }
+        const rect =
+          typeof canvas.getBoundingClientRect === "function"
+            ? canvas.getBoundingClientRect()
+            : { left: 0, top: 0, width: 100, height: 100 };
+        const w = Math.max(1, rect.width);
+        const h = Math.max(1, rect.height);
+        const x = Math.max(0, Math.min(100, Math.round(((e.clientX - rect.left) / w) * 1000) / 10));
+        const y = Math.max(0, Math.min(100, Math.round(((e.clientY - rect.top) / h) * 1000) / 10));
+        markAt(x, y);
       },
-      [svgIcon("undo", 13)]
-    );
-    const btnClearMarks = el(
-      "button",
-      {
-        className: "order-tool-btn danger",
-        type: "button",
-        title: "Borrar todas las marcas de este formulario",
-        "aria-label": "Limpiar marcas",
-        disabled: true,
-        onClick: () => {
-          marksByDoc[selectedDoc] = [];
-          renderOverlays();
-          showToast("Marcas borradas en este formulario");
-        },
+      onCanvasFocus: () => {
+        keyboardActive = true;
+        renderOverlays();
       },
-      [svgIcon("trash", 13)]
-    );
-    refs.btnToolCross = btnToolCross;
-    refs.btnToolText = btnToolText;
-    refs.btnUndo = btnUndo;
-    refs.btnClearMarks = btnClearMarks;
-
-    const controlsBar = el("div", { className: "imaging-controls-bar" }, [
-      physicianInput,
-      el("div", { className: "imaging-tool-group", role: "group", "aria-label": "Herramientas de marcado" }, [
-        btnToolCross,
-        btnToolText,
-        btnUndo,
-        btnClearMarks,
-      ]),
-      el("div", { className: "imaging-tool-group", role: "group", "aria-label": "Ajuste de hoja" }, [
-        btnFitWidth,
-        btnFitPage,
-      ]),
-    ]);
-
-    // Interactive Form Canvas Stage
-    const image = el("img", {
-      className: "imaging-image",
-      alt: "",
-      draggable: "false",
-    });
-    const overlaysHost = el("div", { className: "imaging-overlays" });
-    refs.image = image;
-    refs.overlaysHost = overlaysHost;
-
-    const canvas = el(
-      "div",
-      {
-        className: "imaging-canvas",
-        role: "group",
-        tabindex: "0",
-        "aria-label": "Hoja interactiva del formulario de imagenología",
-        onClick: (/** @type {MouseEvent} */ e) => {
-          if (!getPrintablePatient()) return;
-          const target = /** @type {HTMLElement|null} */ (e.target);
-          if (
-            target &&
-            typeof target.closest === "function" &&
-            (target.closest(".imaging-text-editor") || target.closest(".imaging-signing-item"))
-          ) {
-            return;
-          }
-          const rect =
-            typeof canvas.getBoundingClientRect === "function"
-              ? canvas.getBoundingClientRect()
-              : { left: 0, top: 0, width: 100, height: 100 };
-          const w = Math.max(1, rect.width);
-          const h = Math.max(1, rect.height);
-          const x = Math.max(0, Math.min(100, Math.round(((e.clientX - rect.left) / w) * 1000) / 10));
-          const y = Math.max(0, Math.min(100, Math.round(((e.clientY - rect.top) / h) * 1000) / 10));
-          markAt(x, y);
-        },
-        onFocus: () => {
-          keyboardActive = true;
-          renderOverlays();
-        },
-        onBlur: (/** @type {FocusEvent} */ e) => {
-          const rel = /** @type {HTMLElement|null} */ (e.relatedTarget);
-          if (rel && typeof rel.closest === "function" && rel.closest(".imaging-text-editor")) {
-            return;
-          }
-          keyboardActive = false;
-          renderOverlays();
-        },
-        onKeydown: (/** @type {KeyboardEvent} */ e) => {
-          const step = e.shiftKey ? 5 : 1;
-          if (e.key === "ArrowLeft") keyboardPoint.x = Math.max(0, keyboardPoint.x - step);
-          else if (e.key === "ArrowRight") keyboardPoint.x = Math.min(100, keyboardPoint.x + step);
-          else if (e.key === "ArrowUp") keyboardPoint.y = Math.max(0, keyboardPoint.y - step);
-          else if (e.key === "ArrowDown") keyboardPoint.y = Math.min(100, keyboardPoint.y + step);
-          else if ((e.key === "Enter" || e.key === " ") && getPrintablePatient()) {
-            e.preventDefault();
-            markAt(keyboardPoint.x, keyboardPoint.y);
-            return;
-          } else {
-            return;
-          }
+      onCanvasBlur: (e) => {
+        const rel = /** @type {HTMLElement | null} */ (e.relatedTarget);
+        if (rel && typeof rel.closest === "function" && rel.closest(".imaging-text-editor")) {
+          return;
+        }
+        keyboardActive = false;
+        renderOverlays();
+      },
+      onCanvasKeydown: (e) => {
+        const step = e.shiftKey ? 5 : 1;
+        if (e.key === "ArrowLeft") keyboardPoint.x = Math.max(0, keyboardPoint.x - step);
+        else if (e.key === "ArrowRight") keyboardPoint.x = Math.min(100, keyboardPoint.x + step);
+        else if (e.key === "ArrowUp") keyboardPoint.y = Math.max(0, keyboardPoint.y - step);
+        else if (e.key === "ArrowDown") keyboardPoint.y = Math.min(100, keyboardPoint.y + step);
+        else if ((e.key === "Enter" || e.key === " ") && getPrintablePatient()) {
           e.preventDefault();
-          keyboardActive = true;
-          renderOverlays();
-        },
+          markAt(keyboardPoint.x, keyboardPoint.y);
+          return;
+        } else {
+          return;
+        }
+        e.preventDefault();
+        keyboardActive = true;
+        renderOverlays();
       },
-      [
-        el("span", {
-          className: "imaging-kbd-hint",
-          text: "Clic para marcar · Flechas + Enter con teclado",
-        }),
-        image,
-        overlaysHost,
-      ]
-    );
-    refs.canvas = canvas;
-
-    const stage = el("div", { className: "imaging-stage", dataset: { fit: fitMode } }, [canvas]);
-    refs.stage = stage;
-
-    const signingPanel = createOrderSigningPanel({
-      clinical,
-      signingStore,
-      initialDocId: selectedDoc,
-      compact: true,
-      draggableHint: true,
-      ...(readSigningImageImpl ? { readImageImpl: readSigningImageImpl } : {}),
-      onChange: renderOverlays,
-      showToast,
+      onSigningChange: renderOverlays,
     });
-    refs.signingPanel = signingPanel;
 
-    const feedback = el("div", {
-      className: "order-feedback hidden",
-      role: "status",
-      "aria-live": "polite",
-    });
-    refs.feedback = feedback;
-
-    const body = el("div", { className: "imaging-modal-body" }, [
-      tabsBar,
-      patientCard,
-      controlsBar,
-      signingPanel.el,
-      stage,
-      feedback,
-    ]);
-
-    modalEl.replaceChildren(topbar, body);
+    refs = built.refs;
+    modalEl.replaceChildren(built.topbar, built.body);
   }
 
   /**
@@ -826,7 +535,7 @@ export function createImagingOrderModal({
     buildModalDom();
     updatePatientSummary();
     renderDocument();
-    void refs.signingPanel?.load(resolveOrderClinicianScope(getClinicianScope, session));
+    void refs?.signingPanel?.load(resolveOrderClinicianScope(getClinicianScope, session));
   }
 
   return {

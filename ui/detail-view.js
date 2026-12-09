@@ -405,7 +405,7 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
         : null,
       renderFormsSection(att),
       renderAntecedentesSection(att, clinical),
-    ].filter(Boolean);
+    ].filter(/** @returns {s is HTMLElement} */ (s) => Boolean(s));
 
     nodes.push(...sections);
 

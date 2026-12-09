@@ -9,6 +9,20 @@ export { svgIcon, iconLabel };
 
 /**
  * @typedef {Node | string | false | null | undefined} ElChild
+ * @typedef {{
+ *   a: HTMLAnchorElement,
+ *   button: HTMLButtonElement,
+ *   canvas: HTMLCanvasElement,
+ *   details: HTMLDetailsElement,
+ *   dialog: HTMLDialogElement,
+ *   form: HTMLFormElement,
+ *   iframe: HTMLIFrameElement,
+ *   img: HTMLImageElement,
+ *   input: HTMLInputElement,
+ *   label: HTMLLabelElement,
+ *   select: HTMLSelectElement,
+ *   textarea: HTMLTextAreaElement,
+ * }} SpecificElTagMap
  */
 
 /**
@@ -18,10 +32,11 @@ export { svgIcon, iconLabel };
  *   `aria-label` on it);
  * - `iconText: ["name", "Label", size?, trailing?]` for an icon + label control.
  * Icon nodes are inserted before `children`.
- * @param {string} tag
+ * @template {string} T
+ * @param {T} tag
  * @param {Record<string, unknown>} [attrs]
  * @param {ElChild | ReadonlyArray<ElChild>} [children]
- * @returns {any}
+ * @returns {T extends keyof SpecificElTagMap ? SpecificElTagMap[T] : HTMLElement}
  */
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -59,7 +74,9 @@ export function el(tag, attrs = {}, children = []) {
     if (child == null || child === false) continue;
     node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
   }
-  return node;
+  return /** @type {T extends keyof SpecificElTagMap ? SpecificElTagMap[T] : HTMLElement} */ (
+    /** @type {unknown} */ (node)
+  );
 }
 
 /**
@@ -232,11 +249,11 @@ export function createDropdownMenu({
   items,
   registerOpenMenu = null,
 }) {
-  /** @type {HTMLDivElement | null} */
+  /** @type {HTMLElement | null} */
   let menuEl = null;
   /** @type {HTMLButtonElement | null} */
   let triggerBtn = null;
-  /** @type {HTMLDivElement | null} */
+  /** @type {HTMLElement | null} */
   let wrapEl = null;
 
   const closeThisMenu = () => {

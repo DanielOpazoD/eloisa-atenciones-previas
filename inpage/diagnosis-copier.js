@@ -23,11 +23,16 @@
   /** @typedef {{ status: string, dx: DxItem, reason?: string }} DxRunOutcome */
   /** @typedef {{ normalizeText: (s: unknown) => string, makeEl: (doc: Document, tag: string, attrs?: Record<string, unknown>, children?: unknown) => HTMLElement, sleep: (ms: number) => Promise<void>, waitFor: <T>(fn: () => T, ms: number, poll?: number) => Promise<T | null>, setReactValue: (el: Element | null, v: unknown, win?: Window | null) => void, isVisibleElement: (el: Element | null) => boolean, registerDomSync?: (doc: Document, win: Window | null, cb: () => void, opts?: { debounceMs?: number }) => () => void }} DxDomHelper */
   /** @typedef {{ handleAction: (msg: Record<string, unknown>) => Promise<{ ok?: boolean, error?: string, patientName?: string, rutRaw?: string, diagnoses?: DxItem[] } | null> }} DxBridge */
-  /** @param {{ contracts: EloisaContractsApi, bridge: DxBridge, domHelper: DxDomHelper, doc?: Document | null, win?: Window | null, timing?: Partial<typeof DEFAULT_TIMING> }} deps */
+  /** @typedef {{ buildDiagnosisCopierModal: (opts: Record<string, unknown>) => HTMLElement }} DxViewModule */
+  /** @param {{ contracts: EloisaContractsApi, bridge: DxBridge, domHelper: DxDomHelper, viewModule?: DxViewModule | null, doc?: Document | null, win?: Window | null, timing?: Partial<typeof DEFAULT_TIMING> }} deps */
   function createDiagnosisCopierController({
     contracts,
     bridge,
     domHelper,
+    viewModule = /** @type {DxViewModule | null} */ (
+      root.EloisaDiagnosisCopierView ||
+      (typeof require === "function" ? require("./diagnosis-copier-view.js") : null)
+    ),
     doc = typeof document !== "undefined" ? document : null,
     win = typeof window !== "undefined" ? window : null,
     timing = {},
@@ -396,329 +401,74 @@
     }
 
     function renderDxModal() {
-      if (!dxModalOpen || !dxOverlay || !doc) return;
-      const filtered = getFilteredDxList();
-      const selectedCount = dxList.filter((d) => dxSelectedKeys.has(d.key)).length;
-
-      const subParts = [dxPatientName, dxPatientRut ? `RUN ${dxPatientRut}` : ""].filter(Boolean);
-      const header = makeEl(doc, "div", { className: "eap-rc-header" }, [
-        makeEl(doc, "div", { className: "eap-rc-header-main" }, [
-          makeEl(doc, "div", {
-            className: "eap-rc-title",
-            text: "📋 Copiar diagnósticos previos",
-          }),
-          makeEl(doc, "div", {
-            className: "eap-rc-subtitle",
-            text: subParts.length
-              ? subParts.join(" · ")
-              : "Selecciona diagnósticos previos para cargarlos en esta atención",
-          }),
-        ]),
-        makeEl(doc, "div", { className: "eap-rc-header-actions" }, [
-          makeEl(doc, "button", {
-            className: "eap-rc-icon-btn",
-            type: "button",
-            disabled: dxLoading || dxRunning,
-            text: "↻",
-            title: "Actualizar diagnósticos previos",
-            onClick: () => fetchDxCatalog({ rutOverride: dxManualRut }),
-          }),
-          makeEl(doc, "button", {
-            className: "eap-rc-icon-btn",
-            type: "button",
-            disabled: dxRunning,
-            text: "← Volver",
-            title: "Volver al formulario (Esc)",
-            onClick: () => closeDxModal(),
-          }),
-        ]),
-      ]);
-
-      const searchInput = /** @type {HTMLInputElement} */ (makeEl(doc, "input", {
-        className: "eap-rc-input",
-        type: "search",
-        placeholder: "Filtrar por código CIE-10 o diagnóstico…",
-        disabled: dxRunning,
-        dataset: { eapDx: "search" },
-        value: dxSearch,
-        onFocus: () => {
-          dxFocusedKey = "search";
-        },
-        onBlur: () => {
-          if (dxFocusedKey === "search") dxFocusedKey = "";
-        },
-        onInput: (/** @type {Event} */ e) => {
-          dxFocusedKey = "search";
-          dxSearch = /** @type {HTMLInputElement} */ (e.target).value;
-          renderDxModal();
-        },
-      }));
-      searchInput.value = dxSearch;
-
-      const controls =
-        !dxLoading && dxList.length > 0
-          ? makeEl(doc, "div", { className: "eap-rc-controls" }, [
-              makeEl(doc, "div", { className: "eap-rc-toolbar" }, [
-                makeEl(doc, "div", { className: "eap-rc-search-wrap" }, [searchInput]),
-                makeEl(doc, "button", {
-                  className: "eap-rc-btn",
-                  type: "button",
-                  disabled: dxRunning,
-                  dataset: { eapDx: "selectAll" },
-                  text: "✓ Todos",
-                  onClick: () => {
-                    dxSelectedKeys = new Set(
-                      dxList
-                        .filter((d) => !isDxAlreadyInEncounter(d) && d.estadoId !== 5)
-                        .map((d) => d.key)
-                    );
-                    renderDxModal();
-                  },
-                }),
-                makeEl(doc, "button", {
-                  className: "eap-rc-btn",
-                  type: "button",
-                  disabled: dxRunning,
-                  dataset: { eapDx: "selectNone" },
-                  text: "Ninguno",
-                  onClick: () => {
-                    dxSelectedKeys = new Set();
-                    renderDxModal();
-                  },
-                }),
-              ]),
-            ])
-          : null;
-
-      const bodyNodes = [];
-      if (dxLoading) {
-        bodyNodes.push(
-          makeEl(doc, "div", {
-            className: "eap-rc-status info",
-            text: "Cargando historial de diagnósticos previos del paciente…",
-          })
-        );
-      }
-
-      if (dxError) {
-        const rutInput = /** @type {HTMLInputElement} */ (makeEl(doc, "input", {
-          className: "eap-rc-input",
-          type: "text",
-          placeholder: "Ej: 12.345.678-9",
-          value: dxManualRut,
-          onInput: (/** @type {Event} */ e) => {
-            dxManualRut = /** @type {HTMLInputElement} */ (e.target).value;
-          },
-        }));
-        rutInput.value = dxManualRut;
-        bodyNodes.push(
-          makeEl(doc, "div", { className: "eap-rc-status error" }, [
-            makeEl(doc, "div", { text: dxError }),
-            makeEl(doc, "div", { className: "eap-rc-rut-row", style: "margin-top:8px" }, [
-              rutInput,
-              makeEl(doc, "button", {
-                className: "eap-rc-btn",
-                type: "button",
-                text: "Buscar por RUN",
-                onClick: () => fetchDxCatalog({ rutOverride: dxManualRut }),
-              }),
-            ]),
-          ])
-        );
-      }
-
-      if (dxRunSummary && dxRunSummary.length > 0) {
-        const okItems = dxRunSummary.filter((r) => r.status === "added" || r.status === "filled");
-        const skipItems = dxRunSummary.filter((r) => r.status !== "added" && r.status !== "filled");
-        const tone = skipItems.length === 0 ? "ok" : okItems.length > 0 ? "warn" : "error";
-        bodyNodes.push(
-          makeEl(doc, "div", { className: `eap-rc-status ${tone}`, dataset: { eapDx: "summary" } }, [
-            makeEl(doc, "div", {
-              text: `✓ ${okItems.length} diagnóstico(s) cargado(s)${skipItems.length ? ` · ${skipItems.length} con revisión pendiente` : ""}.`,
-            }),
-            skipItems.length > 0 &&
-              makeEl(
-                doc,
-                "ul",
-                { className: "eap-rc-result-list" },
-                skipItems.map((s) =>
-                  makeEl(doc, "li", { text: `${s.dx.label}: ${s.reason}` })
-                )
-              ),
-          ])
-        );
-      }
-
-      if (!dxLoading && !dxError && filtered.length === 0) {
-        bodyNodes.push(
-          makeEl(doc, "div", {
-            className: "eap-rc-status info",
-            text:
-              dxList.length === 0
-                ? "No se encontraron diagnósticos previos en los últimos 24 meses."
-                : "Sin diagnósticos que coincidan con el filtro.",
-          })
-        );
-      }
-
-      if (!dxLoading && filtered.length > 0) {
-        for (const dx of filtered) {
-          const already = isDxAlreadyInEncounter(dx);
-          const checked = dxSelectedKeys.has(dx.key);
-          const badges = [];
-          if (dx.code) {
-            badges.push(makeEl(doc, "span", { className: "eap-rc-badge blue", text: dx.code }));
-          }
-          badges.push(
-            makeEl(doc, "span", {
-              className: `eap-rc-badge ${dx.estadoId === 2 ? "teal" : "amber"}`,
-              text: dx.estadoLabel,
-            })
-          );
-          if (dx.esAuge) {
-            badges.push(makeEl(doc, "span", { className: "eap-rc-badge red", text: "GES" }));
-          }
-          if (already) {
-            badges.push(makeEl(doc, "span", { className: "eap-rc-badge amber", text: "Ya en atención" }));
-          }
-
-          const cb = makeEl(doc, "input", {
-            className: "eap-rc-checkbox",
-            type: "checkbox",
-            checked,
-            disabled: dxRunning,
-            dataset: { eapDxKey: dx.key },
-            onChange: (/** @type {Event} */ e) => {
-              if (/** @type {HTMLInputElement} */ (e.target).checked) dxSelectedKeys.add(dx.key);
-              else dxSelectedKeys.delete(dx.key);
-              renderDxModal();
-            },
-          });
-
-          const subMeta = [
-            dx.fechaDisplay ? `Último: ${dx.fechaDisplay}` : "",
-            dx.count > 1 ? `${dx.count} registros` : "",
-            dx.doctorName,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-
-          bodyNodes.push(
-            makeEl(
-              doc,
-              "label",
-              {
-                className: [
-                  "eap-rc-item",
-                  checked ? "is-selected" : "",
-                  already ? "is-muted" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" "),
-              },
-              [
-                cb,
-                makeEl(doc, "div", { className: "eap-rc-item-main" }, [
-                  makeEl(doc, "div", { className: "eap-rc-item-top" }, [
-                    makeEl(doc, "span", { className: "eap-rc-drug-name", text: dx.label }),
-                    makeEl(doc, "span", { className: "eap-rc-badges" }, badges),
-                  ]),
-                  subMeta && makeEl(doc, "div", { className: "eap-rc-posology", text: subMeta }),
-                ]),
-              ]
-            )
-          );
-        }
-      }
-
-      const incSelect = /** @type {HTMLSelectElement} */ (makeEl(
+      if (!dxModalOpen || !dxOverlay || !doc || !viewModule) return;
+      const modalEl = viewModule.buildDiagnosisCopierModal({
         doc,
-        "select",
-        {
-          className: "eap-rc-select",
-          disabled: dxRunning,
-          dataset: { eapDx: "incidence" },
-          onChange: (/** @type {Event} */ e) => {
-            dxIncidence = /** @type {HTMLSelectElement} */ (e.target).value;
-          },
+        makeEl,
+        state: {
+          loading: dxLoading,
+          running: dxRunning,
+          error: dxError,
+          manualRut: dxManualRut,
+          patientName: dxPatientName,
+          patientRut: dxPatientRut,
+          dxList,
+          filtered: getFilteredDxList(),
+          search: dxSearch,
+          incidence: dxIncidence,
+          stateOverride: dxStateOverride,
+          selectedKeys: dxSelectedKeys,
+          runSummary: dxRunSummary,
         },
-        [
-          makeEl(doc, "option", { value: "2", text: "Repetida (recomendado)", selected: dxIncidence === "2" || undefined }),
-          makeEl(doc, "option", { value: "1", text: "Nueva", selected: dxIncidence === "1" || undefined }),
-        ]
-      ));
-      incSelect.value = dxIncidence;
-
-      const stateSelect = /** @type {HTMLSelectElement} */ (makeEl(
-        doc,
-        "select",
-        {
-          className: "eap-rc-select",
-          disabled: dxRunning,
-          dataset: { eapDx: "stateOverride" },
-          onChange: (/** @type {Event} */ e) => {
-            dxStateOverride = /** @type {HTMLSelectElement} */ (e.target).value;
-          },
+        helpers: {
+          isDxAlreadyInEncounter,
         },
-        [
-          makeEl(doc, "option", { value: "", text: "Mantener estado previo", selected: dxStateOverride === "" || undefined }),
-          makeEl(doc, "option", { value: "2", text: "Confirmado para todos", selected: dxStateOverride === "2" || undefined }),
-          makeEl(doc, "option", { value: "1", text: "Sospecha para todos", selected: dxStateOverride === "1" || undefined }),
-        ]
-      ));
-      stateSelect.value = dxStateOverride;
+        actions: {
+          onRefresh: () => fetchDxCatalog({ rutOverride: dxManualRut }),
+          onClose: () => closeDxModal(),
+          onSearchFocus: () => {
+            dxFocusedKey = "search";
+          },
+          onSearchBlur: () => {
+            if (dxFocusedKey === "search") dxFocusedKey = "";
+          },
+          onSearchInput: (/** @type {string} */ val) => {
+            dxFocusedKey = "search";
+            dxSearch = val;
+            renderDxModal();
+          },
+          onSelectAll: () => {
+            dxSelectedKeys = new Set(
+              dxList
+                .filter((d) => !isDxAlreadyInEncounter(d) && d.estadoId !== 5)
+                .map((d) => d.key)
+            );
+            renderDxModal();
+          },
+          onSelectNone: () => {
+            dxSelectedKeys = new Set();
+            renderDxModal();
+          },
+          onManualRutInput: (/** @type {string} */ val) => {
+            dxManualRut = val;
+          },
+          onManualRutSearch: () => fetchDxCatalog({ rutOverride: dxManualRut }),
+          onToggleDx: (/** @type {string} */ key, /** @type {boolean} */ checked) => {
+            if (checked) dxSelectedKeys.add(key);
+            else dxSelectedKeys.delete(key);
+            renderDxModal();
+          },
+          onIncidenceChange: (/** @type {string} */ val) => {
+            dxIncidence = val;
+          },
+          onStateOverrideChange: (/** @type {string} */ val) => {
+            dxStateOverride = val;
+          },
+          onConfirmCopy: () => handleExecuteDxCopy(),
+        },
+      });
 
-      const footer = makeEl(doc, "div", { className: "eap-rc-footer" }, [
-        makeEl(doc, "div", { className: "eap-rc-row" }, [
-          makeEl(doc, "label", { className: "eap-rc-field" }, [
-            makeEl(doc, "span", { className: "eap-rc-label", text: "Incidencia" }),
-            incSelect,
-          ]),
-          makeEl(doc, "label", { className: "eap-rc-field" }, [
-            makeEl(doc, "span", { className: "eap-rc-label", text: "Estado" }),
-            stateSelect,
-          ]),
-        ]),
-        makeEl(doc, "div", { className: "eap-rc-footer-actions" }, [
-          makeEl(doc, "span", {
-            className: "eap-rc-footer-hint",
-            text:
-              selectedCount === 1
-                ? "Rellenará el formulario de Eloísa para que revises y confirmes."
-                : "Usa el catálogo CIE-10 oficial de Eloísa en cada diagnóstico.",
-          }),
-          makeEl(doc, "div", { className: "eap-rc-footer-btns" }, [
-            makeEl(doc, "button", {
-              className: "eap-rc-btn",
-              type: "button",
-              disabled: dxRunning,
-              text: dxRunSummary ? "Listo — volver" : "← Volver",
-              onClick: () => closeDxModal(),
-            }),
-            makeEl(doc, "button", {
-              className: "eap-rc-btn primary",
-              type: "button",
-              disabled: dxLoading || dxRunning || selectedCount === 0,
-              dataset: { eapDx: "confirmCopy" },
-              text: dxRunning
-                ? "Cargando…"
-                : selectedCount > 0
-                  ? `Cargar ${selectedCount} diagnóstico${selectedCount === 1 ? "" : "s"}`
-                  : "Selecciona al menos 1 diagnóstico",
-              onClick: () => handleExecuteDxCopy(),
-            }),
-          ]),
-        ]),
-      ]);
-
-      dxOverlay.replaceChildren(
-        makeEl(doc, "div", { className: "eap-rc-modal" }, [
-          header,
-          controls,
-          makeEl(doc, "div", { className: "eap-rc-body" }, bodyNodes),
-          footer,
-        ])
-      );
+      dxOverlay.replaceChildren(modalEl);
 
       if (dxFocusedKey) {
         const inp = /** @type {HTMLInputElement | null} */ (

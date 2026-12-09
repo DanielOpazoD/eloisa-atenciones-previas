@@ -7,10 +7,33 @@
  */
 ((root) => {
   /**
+   * @typedef {{
+   *   id?: number,
+   *   idArticulo?: number,
+   *   descripcionArticulo: string,
+   *   descripcion?: string,
+   *   idTipoPrescripcion?: number,
+   *   suspendido?: boolean,
+   *   sourceTipoLabel?: string,
+   *   sourceFechaDisplay?: string,
+   *   sourceEsExterna?: boolean,
+   *   posologySummary?: string,
+   * }} RecipeCopierDrug
+   * @typedef {{
+   *   idReceta: number | string,
+   *   fechaDisplay?: string,
+   *   tipoLabel?: string,
+   *   activeCount: number,
+   *   totalCount: number,
+   *   doctorName?: string,
+   * }} RecipeCopierSummary
+   * @typedef {{ status: string, drug: RecipeCopierDrug, reason?: string }} RecipeCopierRunResult
+   * @typedef {(doc: Document, tag: string, attrs?: Record<string, unknown>, children?: unknown) => HTMLElement} RecipeCopierMakeEl
+   *
    * Builds the complete `.eap-rc-modal` subtree for the Previous-Recipe Copier.
    * @param {{
    *   doc: Document,
-   *   makeEl: Function,
+   *   makeEl: RecipeCopierMakeEl,
    *   durationOverrides: ReadonlyArray<{ value: string, label: string, duration: number, unitId: number }>,
    *   state: {
    *     loading: boolean,
@@ -19,8 +42,8 @@
    *     manualRutInput: string,
    *     patientName: string,
    *     patientRutRaw: string,
-   *     recipes: any[],
-   *     allDrugs: any[],
+   *     recipes: RecipeCopierSummary[],
+   *     allDrugs: RecipeCopierDrug[],
    *     selectedSource: string,
    *     searchFilter: string,
    *     showSuspended: boolean,
@@ -28,15 +51,15 @@
    *     selectedRecipeTypeValue: string,
    *     selectedKeys: Set<string>,
    *     progress: { done: number, total: number, currentName: string },
-   *     runResults: any[] | null,
-   *     filteredDrugs: any[],
-   *     selectedInSource: any[],
+   *     runResults: RecipeCopierRunResult[] | null,
+   *     filteredDrugs: RecipeCopierDrug[],
+   *     selectedInSource: RecipeCopierDrug[],
    *     needsRecipeType: boolean,
    *     recipeTypeOpts: Array<{ value: string, label: string }>,
    *   },
    *   helpers: {
-   *     drugKey: (drug: any) => string,
-   *     isAlreadyInOpenRecipe: (drug: any) => boolean,
+   *     drugKey: (drug: RecipeCopierDrug) => string,
+   *     isAlreadyInOpenRecipe: (drug: RecipeCopierDrug) => boolean,
    *   },
    *   actions: {
    *     onRefresh: () => void,
@@ -103,49 +126,55 @@
       if (state.loading || (state.recipes.length === 0 && state.allDrugs.length === 0)) return null;
 
       const activeAllCount = state.allDrugs.filter((d) => !d.suspendido).length;
-      const recipeSelect = makeEl(
-        doc,
-        "select",
-        {
-          className: "eap-rc-select",
-          disabled: state.running,
-          dataset: { eapRc: "recipeSelect" },
-          onChange: (/** @type {any} */ e) => actions.onSourceChange(e.target.value),
-        },
-        [
-          makeEl(doc, "option", {
-            value: "__all__",
-            text: `★ Todas las recetas previas (${activeAllCount} fármacos activos únicos)`,
-            selected: state.selectedSource === "__all__" || undefined,
-          }),
-          ...state.recipes.map((rec) => {
-            const labelParts = [
-              rec.fechaDisplay || "Sin fecha",
-              rec.tipoLabel,
-              `(${rec.activeCount} activos${rec.totalCount > rec.activeCount ? ` / ${rec.totalCount}` : ""})`,
-              rec.doctorName,
-            ].filter(Boolean);
-            return makeEl(doc, "option", {
-              value: String(rec.idReceta),
-              text: labelParts.join(" · "),
-              selected: String(state.selectedSource) === String(rec.idReceta) || undefined,
-            });
-          }),
-        ]
+      const recipeSelect = /** @type {HTMLSelectElement} */ (
+        makeEl(
+          doc,
+          "select",
+          {
+            className: "eap-rc-select",
+            disabled: state.running,
+            dataset: { eapRc: "recipeSelect" },
+            onChange: (/** @type {Event} */ e) =>
+              actions.onSourceChange(/** @type {HTMLSelectElement} */ (e.target).value),
+          },
+          [
+            makeEl(doc, "option", {
+              value: "__all__",
+              text: `★ Todas las recetas previas (${activeAllCount} fármacos activos únicos)`,
+              selected: state.selectedSource === "__all__" || undefined,
+            }),
+            ...state.recipes.map((rec) => {
+              const labelParts = [
+                rec.fechaDisplay || "Sin fecha",
+                rec.tipoLabel,
+                `(${rec.activeCount} activos${rec.totalCount > rec.activeCount ? ` / ${rec.totalCount}` : ""})`,
+                rec.doctorName,
+              ].filter(Boolean);
+              return makeEl(doc, "option", {
+                value: String(rec.idReceta),
+                text: labelParts.join(" · "),
+                selected: String(state.selectedSource) === String(rec.idReceta) || undefined,
+              });
+            }),
+          ]
+        )
       );
       recipeSelect.value = state.selectedSource;
 
-      const searchInput = makeEl(doc, "input", {
-        className: "eap-rc-input",
-        type: "search",
-        placeholder: "Filtrar fármaco o indicación…",
-        disabled: state.running,
-        dataset: { eapRc: "search" },
-        value: state.searchFilter,
-        onFocus: actions.onSearchFocus,
-        onBlur: actions.onSearchBlur,
-        onInput: (/** @type {any} */ e) => actions.onSearchInput(e.target.value),
-      });
+      const searchInput = /** @type {HTMLInputElement} */ (
+        makeEl(doc, "input", {
+          className: "eap-rc-input",
+          type: "search",
+          placeholder: "Filtrar fármaco o indicación…",
+          disabled: state.running,
+          dataset: { eapRc: "search" },
+          value: state.searchFilter,
+          onFocus: actions.onSearchFocus,
+          onBlur: actions.onSearchBlur,
+          onInput: (/** @type {Event} */ e) =>
+            actions.onSearchInput(/** @type {HTMLInputElement} */ (e.target).value),
+        })
+      );
       searchInput.value = state.searchFilter;
 
       const suspCheckbox = makeEl(doc, "input", {
@@ -153,7 +182,8 @@
         checked: state.showSuspended,
         disabled: state.running,
         dataset: { eapRc: "showSuspended" },
-        onChange: (/** @type {any} */ e) => actions.onToggleShowSuspended(Boolean(e.target.checked)),
+        onChange: (/** @type {Event} */ e) =>
+          actions.onToggleShowSuspended(Boolean(/** @type {HTMLInputElement} */ (e.target).checked)),
       });
 
       return makeEl(doc, "div", { className: "eap-rc-controls" }, [
@@ -189,7 +219,7 @@
       ]);
     }
 
-    /** @param {any} drug */
+    /** @param {RecipeCopierDrug} drug */
     function buildDrugRow(drug) {
       const key = helpers.drugKey(drug);
       const alreadyIn = helpers.isAlreadyInOpenRecipe(drug);
@@ -226,7 +256,8 @@
         checked: isChecked,
         disabled: state.running,
         dataset: { eapRcDrug: key },
-        onChange: (/** @type {any} */ e) => actions.onToggleDrug(key, Boolean(e.target.checked)),
+        onChange: (/** @type {Event} */ e) =>
+          actions.onToggleDrug(key, Boolean(/** @type {HTMLInputElement} */ (e.target).checked)),
       });
 
       return makeEl(
@@ -273,14 +304,17 @@
       }
 
       if (state.errorMsg) {
-        const rutInput = makeEl(doc, "input", {
-          className: "eap-rc-input",
-          type: "text",
-          placeholder: "Ej: 12.345.678-9",
-          dataset: { eapRc: "manualRut" },
-          value: state.manualRutInput,
-          onInput: (/** @type {any} */ e) => actions.onManualRutInput(e.target.value),
-        });
+        const rutInput = /** @type {HTMLInputElement} */ (
+          makeEl(doc, "input", {
+            className: "eap-rc-input",
+            type: "text",
+            placeholder: "Ej: 12.345.678-9",
+            dataset: { eapRc: "manualRut" },
+            value: state.manualRutInput,
+            onInput: (/** @type {Event} */ e) =>
+              actions.onManualRutInput(/** @type {HTMLInputElement} */ (e.target).value),
+          })
+        );
         rutInput.value = state.manualRutInput;
 
         bodyNodes.push(
@@ -368,21 +402,24 @@
       const overrideFields = [];
 
       if (state.needsRecipeType && state.recipeTypeOpts.length > 0) {
-        const typeSel = makeEl(
-          doc,
-          "select",
-          {
-            className: "eap-rc-select",
-            disabled: state.running,
-            dataset: { eapRc: "recipeTypeSelect" },
-            onChange: (/** @type {any} */ e) => actions.onRecipeTypeChange(e.target.value),
-          },
-          state.recipeTypeOpts.map((o) =>
-            makeEl(doc, "option", {
-              value: o.value,
-              text: o.label,
-              selected: o.value === state.selectedRecipeTypeValue || undefined,
-            })
+        const typeSel = /** @type {HTMLSelectElement} */ (
+          makeEl(
+            doc,
+            "select",
+            {
+              className: "eap-rc-select",
+              disabled: state.running,
+              dataset: { eapRc: "recipeTypeSelect" },
+              onChange: (/** @type {Event} */ e) =>
+                actions.onRecipeTypeChange(/** @type {HTMLSelectElement} */ (e.target).value),
+            },
+            state.recipeTypeOpts.map((o) =>
+              makeEl(doc, "option", {
+                value: o.value,
+                text: o.label,
+                selected: o.value === state.selectedRecipeTypeValue || undefined,
+              })
+            )
           )
         );
         typeSel.value = state.selectedRecipeTypeValue;
@@ -395,21 +432,24 @@
       }
 
       if (!state.loading && state.allDrugs.length > 0) {
-        const durSel = makeEl(
-          doc,
-          "select",
-          {
-            className: "eap-rc-select",
-            disabled: state.running,
-            dataset: { eapRc: "durationOverride" },
-            onChange: (/** @type {any} */ e) => actions.onDurationOverrideChange(e.target.value),
-          },
-          durationOverrides.map((d) =>
-            makeEl(doc, "option", {
-              value: d.value,
-              text: d.label,
-              selected: d.value === state.durationOverrideValue || undefined,
-            })
+        const durSel = /** @type {HTMLSelectElement} */ (
+          makeEl(
+            doc,
+            "select",
+            {
+              className: "eap-rc-select",
+              disabled: state.running,
+              dataset: { eapRc: "durationOverride" },
+              onChange: (/** @type {Event} */ e) =>
+                actions.onDurationOverrideChange(/** @type {HTMLSelectElement} */ (e.target).value),
+            },
+            durationOverrides.map((d) =>
+              makeEl(doc, "option", {
+                value: d.value,
+                text: d.label,
+                selected: d.value === state.durationOverrideValue || undefined,
+              })
+            )
           )
         );
         durSel.value = state.durationOverrideValue;

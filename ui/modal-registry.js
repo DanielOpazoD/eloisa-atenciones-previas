@@ -1,12 +1,10 @@
 /**
  * Central clinical modal registry for the Side Panel.
- * Instantiates and wires the 12 clinical/utility modals (`labOrderModal`,
- * `imagingOrderModal`, `documentGenerator`, `anamnesisEditorModal`,
- * `aiAssistantModal`, `rxTextModal`, `patientSummaryModal`, `mmradModal`,
- * `syslabModal`, `exalabModal`, `recordExportModal`, `accountModal`) plus the headless external
- * sources (`clinicalSources`) and exposes unified routing (`handleClinicalAction`,
- * `closeAllModals`, `hasBlockingModalOpen`, `clearExternalCaches`), keeping
- * `sidepanel.js` lean with low import fan-out.
+ * Lazily instantiates all 21 clinical/utility modal controllers on first `.open(...)`
+ * while keeping lightweight background stores (`account`, `clinicalTasksStore`,
+ * `preconsultDrafts`, `clinicalSources`, `bridgeStatus`) eager, and exposes unified
+ * routing (`handleClinicalAction`, `closeAllModals`, `hasBlockingModalOpen`,
+ * `clearExternalCaches`).
  */
 import {
   loadStoredValue,
@@ -22,25 +20,6 @@ import {
   requestAiHostPermission,
   callAiCompletion,
   testAiConnection,
-  hasMmradPermission,
-  requestMmradPermission,
-  searchMmradExams,
-  fetchMmradReport,
-  fetchMmradPdf,
-  hasSyslabPermission,
-  requestSyslabPermission,
-  checkSyslabHealth,
-  searchSyslabExams,
-  fetchSyslabDetails,
-  fetchSyslabPdf,
-  requestExalabPermission,
-  hasExalabPermission,
-  hasExalabCookiePermission,
-  checkExalabBridgeHealth,
-  searchExalabBridgeExams,
-  fetchExalabBridgePdf,
-  syncExalabBridgeSession,
-  subscribeExalabSessionSynced,
   getExtensionAssetUrl,
   isSyncStorageAvailable,
   loadPdfLib,
@@ -48,7 +27,9 @@ import {
   loadNeutralLogoDataUrl,
   openOrFocusEloisaTab,
 } from "./bridge.js";
+import { createLazyModal } from "./lazy-modal.js";
 import { createAccountFeatures } from "./account-features.js";
+import { createExternalBridgesRegistry } from "./external-bridges-registry.js";
 import { createLabOrderModal } from "./lab-order-modal.js";
 import { createImagingOrderModal } from "./imaging-order-modal.js";
 import { createDocumentGenerator } from "./document-generator.js";
@@ -58,24 +39,12 @@ import { createAnamnesisEditorModal } from "./anamnesis-editor-modal.js";
 import { createRxTextModal } from "./rx-text-modal.js";
 import { createRxScheduleModal } from "./rx-schedule-modal.js";
 import { createPatientSummaryModal } from "./patient-summary-modal.js";
-import { createMmradModal } from "./mmrad-modal.js";
-import { createSyslabModal } from "./syslab-modal.js";
-import { createExalabModal } from "./exalab-modal.js";
-import { createExalabClient } from "./exalab-client.js";
-import { createExalabConfigStore } from "./exalab-config-store.js";
 import { createRecordExportModal } from "./record-export-modal.js";
-import { createClinicalSources } from "./clinical-sources.js";
 import { createReferralReportAction } from "./referral-report.js";
 import { createClinicalSnippetsStore } from "./snippet-picker.js";
-import { createUnifiedResultsModal } from "./unified-results-modal.js";
 import { createRayenDirectModals } from "./rayen-direct-registry.js";
 import { createSettingsCenterModal } from "./settings-center-modal.js";
 import { themeToast, densityToast } from "./topbar-menu.js";
-import {
-  createBridgeStatusIndicator,
-  createMacMiniBridgeProber,
-  buildConnectionHealthSummary,
-} from "./bridge-status-indicator.js";
 
 /**
  * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
@@ -136,167 +105,165 @@ export function createModalRegistry({
   const signingStore = createDocumentSigningStore();
   const snippetsStore = createClinicalSnippetsStore({ loadSyncedValue, saveSyncedValue });
 
-  const labOrderModal = createLabOrderModal({
-    modalEl: /** @type {HTMLElement} */ (dom.labOrderModal),
-    clinical,
-    pdfViewer,
-    loadLogoDataUrl: loadHhrLogoDataUrl,
-    loadStoredGroups: () => loadSyncedValue(clinical.LAB_GROUPS_STORAGE_KEY),
-    saveStoredGroups: (groups) => {
-      saveSyncedValue(clinical.LAB_GROUPS_STORAGE_KEY, groups).catch(() => {});
-    },
-    loadPatientProfile: async (att) => {
-      const extras = await patientExtras.load(att);
-      return extras ? extras.profile : null;
-    },
-    signingStore,
-    getClinicianScope: () => computeClinicianScope(state.session),
-    showToast,
-  });
+  const labOrderModal = createLazyModal(() =>
+    createLabOrderModal({
+      modalEl: /** @type {HTMLElement} */ (dom.labOrderModal),
+      clinical,
+      pdfViewer,
+      loadLogoDataUrl: loadHhrLogoDataUrl,
+      loadStoredGroups: () => loadSyncedValue(clinical.LAB_GROUPS_STORAGE_KEY),
+      saveStoredGroups: (groups) => {
+        saveSyncedValue(clinical.LAB_GROUPS_STORAGE_KEY, groups).catch(() => {});
+      },
+      loadPatientProfile: async (att) => {
+        const extras = await patientExtras.load(att);
+        return extras ? extras.profile : null;
+      },
+      signingStore,
+      getClinicianScope: () => computeClinicianScope(state.session),
+      showToast,
+    })
+  );
 
-  const imagingOrderModal = createImagingOrderModal({
-    modalEl: /** @type {HTMLElement} */ (dom.imagingOrderModal),
-    clinical,
-    pdfViewer,
-    getAssetUrl: getExtensionAssetUrl,
-    loadPdfLib,
-    signingStore,
-    getClinicianScope: () => computeClinicianScope(state.session),
-    showToast,
-  });
+  const imagingOrderModal = createLazyModal(() =>
+    createImagingOrderModal({
+      modalEl: /** @type {HTMLElement} */ (dom.imagingOrderModal),
+      clinical,
+      pdfViewer,
+      getAssetUrl: getExtensionAssetUrl,
+      loadPdfLib,
+      signingStore,
+      getClinicianScope: () => computeClinicianScope(state.session),
+      showToast,
+    })
+  );
 
-  const documentGenerator = createDocumentGenerator({
-    dialog: /** @type {HTMLDialogElement} */ (dom.documentGenerator),
-    getContext: () => ({
-      attention: store.findAttentionById(store.getDisplayedAttentionId()),
-      scope: computeClinicianScope(state.session),
-      screenPatient: state.activePatientOnScreen,
-    }),
-    signingStore,
-    loadLogo: (variant) => (variant === "hhr" ? loadHhrLogoDataUrl() : loadNeutralLogoDataUrl()),
-    printHtml: pdfViewer.printHtmlString,
-    snippetsStore,
-    showToast,
-  });
+  const documentGenerator = createLazyModal(() =>
+    createDocumentGenerator({
+      dialog: /** @type {HTMLDialogElement} */ (dom.documentGenerator),
+      getContext: () => ({
+        attention: store.findAttentionById(store.getDisplayedAttentionId()),
+        scope: computeClinicianScope(state.session),
+        screenPatient: state.activePatientOnScreen,
+      }),
+      signingStore,
+      loadLogo: (variant) => (variant === "hhr" ? loadHhrLogoDataUrl() : loadNeutralLogoDataUrl()),
+      printHtml: pdfViewer.printHtmlString,
+      snippetsStore,
+      showToast,
+    })
+  );
 
-  const anamnesisEditorModal = createAnamnesisEditorModal({
-    modalEl: /** @type {HTMLElement} */ (dom.anamnesisEditorModal),
-    clinical,
-    callBridge: callEloisaBridge,
-    snippetsStore,
-    onSessionLost,
-    onSaved: ({ att, record, motivo, historia }) => {
-      store.applySavedAnamnesis({
-        attId: record?.id || att?.id || 0,
-        idCita: record?.idCita || att?.idCita || 0,
-        motivo,
-        historia,
-      });
-      if (state.mode === "mine") {
-        onScheduleSessionCacheSync();
-      }
-    },
-    showToast,
-  });
+  const anamnesisEditorModal = createLazyModal(() =>
+    createAnamnesisEditorModal({
+      modalEl: /** @type {HTMLElement} */ (dom.anamnesisEditorModal),
+      clinical,
+      callBridge: callEloisaBridge,
+      snippetsStore,
+      onSessionLost,
+      onSaved: ({ att, record, motivo, historia }) => {
+        store.applySavedAnamnesis({
+          attId: record?.id || att?.id || 0,
+          idCita: record?.idCita || att?.idCita || 0,
+          motivo,
+          historia,
+        });
+        if (state.mode === "mine") onScheduleSessionCacheSync();
+      },
+      showToast,
+    })
+  );
 
-  /**
-   * @param {Attention} att
-   * @param {string} draftText
-   * @param {string} [draftSourceLabel]
-   */
+  /** @param {Attention} att @param {string} draftText @param {string} [draftSourceLabel] */
   const sendDraftToAnamnesis = (att, draftText, draftSourceLabel) => {
     closeAllModals({ except: anamnesisEditorModal });
     anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
   };
 
-  const exalabConfigStore = createExalabConfigStore({
-    hasPermission: hasExalabPermission,
-    requestPermission: requestExalabPermission,
-    loadStoredValue,
-    saveStoredValue,
-    removeStoredValue,
-    loadSessionValue,
-    saveSessionValue,
-    removeSessionValue,
-    showToast,
-  });
-  const exalabClient = createExalabClient({
-    configStore: exalabConfigStore,
-    checkBridgeHealth: checkExalabBridgeHealth,
-    searchBridgeExams: searchExalabBridgeExams,
-    fetchBridgePdf: fetchExalabBridgePdf,
-    syncBridgeSession: syncExalabBridgeSession,
-    hasDirectPermission: () => hasExalabPermission(),
-    hasCookiePermission: hasExalabCookiePermission,
-    isAutoSyncEnabled: () => exalabConfigStore.isAutoSyncEnabled(),
-  });
-
-  const clinicalSources = createClinicalSources({
-    LruCache,
-    getSyslabConfig: () => syslabModal.getExportConfig(),
-    hasSyslabPermission,
-    searchSyslabExams,
-    fetchSyslabDetails,
-    fetchSyslabPdf,
-    hasMmradPermission,
-    searchMmradExams,
-    fetchMmradReport,
-    fetchMmradPdf,
-    hasExalabPermission,
-    exalabClient,
-  });
-
-  const aiAssistantModal = createAiAssistantModal({
-    modalEl: /** @type {HTMLElement} */ (dom.aiAssistantModal),
-    clinical,
-    callBridge: callEloisaBridge,
-    callAiCompletion,
-    testAiConnection,
-    hasAiHostPermission,
-    requestAiHostPermission,
-    loadStoredValue,
-    saveStoredValue,
-    removeStoredValue,
-    loadSyncedValue,
-    saveSyncedValue,
-    removeSyncedValue,
-    isSyncStorageAvailable,
-    loadSessionValue,
-    saveSessionValue,
-    removeSessionValue,
-    getLoadedPatientAttentions: (att) => {
-      if (!att) return [];
-      const pool =
-        state.mode === "patientHistory" ? state.patientAttentions : state.myAttentions;
-      return pool.filter(
-        (a) =>
-          (att.idUsuario > 0 && a.idUsuario === att.idUsuario) ||
-          (att.rutRaw && a.rutRaw === att.rutRaw)
-      );
-    },
-    loadPatientExtras: (att) => patientExtras.load(att),
+  const {
+    mmradModal,
+    syslabModal,
+    exalabModal,
+    unifiedResultsModal,
     clinicalSources,
-    onSendToAnamnesisEditor: sendDraftToAnamnesis,
+    bridgeStatus,
+    openVisorSsmo,
+    clearExternalCaches,
+    getConnectionHealthSummary,
+  } = createExternalBridgesRegistry({
+    dom,
+    store,
+    clinical,
+    LruCache,
+    pdfViewer,
+    pdfBundler,
+    callEloisaBridge,
+    openUrlInNewTab,
+    copyWithToast,
+    showToast,
     onSessionLost,
-    showToast,
+    onCopyDiagnostics,
+    sendDraftToAnamnesis,
+    closeAllModals: (opts) => closeAllModals(opts),
   });
 
-  const rxScheduleModal = createRxScheduleModal({
-    modalEl: dom.rxScheduleModal || null,
-    clinical,
-    onPreviewHtml: (doc) => pdfViewer.openHtmlString(doc),
-    onPrintHtml: (doc) => pdfViewer.printHtmlString(doc),
-    showToast,
-  });
+  const aiAssistantModal = createLazyModal(() =>
+    createAiAssistantModal({
+      modalEl: /** @type {HTMLElement} */ (dom.aiAssistantModal),
+      clinical,
+      callBridge: callEloisaBridge,
+      callAiCompletion,
+      testAiConnection,
+      hasAiHostPermission,
+      requestAiHostPermission,
+      loadStoredValue,
+      saveStoredValue,
+      removeStoredValue,
+      loadSyncedValue,
+      saveSyncedValue,
+      removeSyncedValue,
+      isSyncStorageAvailable,
+      loadSessionValue,
+      saveSessionValue,
+      removeSessionValue,
+      getLoadedPatientAttentions: (att) => {
+        if (!att) return [];
+        const pool =
+          state.mode === "patientHistory" ? state.patientAttentions : state.myAttentions;
+        return pool.filter(
+          (a) =>
+            (att.idUsuario > 0 && a.idUsuario === att.idUsuario) ||
+            (att.rutRaw && a.rutRaw === att.rutRaw)
+        );
+      },
+      loadPatientExtras: (att) => patientExtras.load(att),
+      clinicalSources,
+      onSendToAnamnesisEditor: sendDraftToAnamnesis,
+      onSessionLost,
+      showToast,
+    })
+  );
 
-  const rxTextModal = createRxTextModal({
-    modalEl: dom.rxTextModal,
-    clinical,
-    onCopy: copyWithToast,
-    onPrintPdf: (docs) => pdfViewer.openDocs(docs, 0),
-    onOpenSchedule: (att) => handleClinicalAction(att, "rx-schedule"),
-    getLatestAttention: (attId) => store.findAttentionById(attId),
-  });
+  const rxScheduleModal = createLazyModal(() =>
+    createRxScheduleModal({
+      modalEl: dom.rxScheduleModal || null,
+      clinical,
+      onPreviewHtml: (doc) => pdfViewer.openHtmlString(doc),
+      onPrintHtml: (doc) => pdfViewer.printHtmlString(doc),
+      showToast,
+    })
+  );
+
+  const rxTextModal = createLazyModal(() =>
+    createRxTextModal({
+      modalEl: dom.rxTextModal,
+      clinical,
+      onCopy: copyWithToast,
+      onPrintPdf: (docs) => pdfViewer.openDocs(docs, 0),
+      onOpenSchedule: (att) => handleClinicalAction(att, "rx-schedule"),
+      getLatestAttention: (attId) => store.findAttentionById(attId),
+    })
+  );
 
   const referralReport = createReferralReportAction({
     pdfViewer: {
@@ -316,205 +283,55 @@ export function createModalRegistry({
     getSession: () => state.session,
   });
 
-  const patientSummaryModal = createPatientSummaryModal({
-    modalEl: dom.patientSummaryModal,
-    clinical,
-    onCopy: copyWithToast,
-    onOpenFullHistory,
-    onOpenAttachment: (doc) =>
-      patientExtras.openAttachment(doc, state.patientContext?.idUsuario || 0),
-    onOpenReferral: (att, summary) => referralReport.open(att, summary),
-    getLiveContext: (seedAtt) => {
-      if (state.mode === "patientHistory") {
-        const ctx = state.patientContext || seedAtt || state.patientAttentions[0] || null;
-        const extras = patientExtras.getCached(ctx);
+  const patientSummaryModal = createLazyModal(() =>
+    createPatientSummaryModal({
+      modalEl: dom.patientSummaryModal,
+      clinical,
+      onCopy: copyWithToast,
+      onOpenFullHistory,
+      onOpenAttachment: (doc) =>
+        patientExtras.openAttachment(doc, state.patientContext?.idUsuario || 0),
+      onOpenReferral: (att, summary) => referralReport.open(att, summary),
+      getLiveContext: (seedAtt) => {
+        if (state.mode === "patientHistory") {
+          const ctx = state.patientContext || seedAtt || state.patientAttentions[0] || null;
+          const extras = patientExtras.getCached(ctx);
+          return {
+            attentions: state.patientAttentions,
+            patientContext: /** @type {Attention | null} */ (/** @type {unknown} */ (ctx)),
+            isFullHistory: true,
+            rangeDays: state.patientHistoryRangeDays,
+            loading: state.patientLoading,
+            profile: extras?.profile || null,
+            attachments: extras?.attachments || [],
+            farmacosEnUso: extras?.farmacosEnUso || [],
+            extrasLoading: patientExtras.isLoading(ctx),
+          };
+        }
+        const target = seedAtt || store.findAttentionById(store.getDisplayedAttentionId());
+        const matched = target
+          ? state.myAttentions.filter(
+              (a) =>
+                (target.idUsuario > 0 && a.idUsuario === target.idUsuario) ||
+                (target.rutRaw && a.rutRaw === target.rutRaw) ||
+                a.id === target.id
+            )
+          : [];
+        const extras = patientExtras.getCached(target);
         return {
-          attentions: state.patientAttentions,
-          patientContext: /** @type {Attention | null} */ (/** @type {unknown} */ (ctx)),
-          isFullHistory: true,
-          rangeDays: state.patientHistoryRangeDays,
-          loading: state.patientLoading,
+          attentions: matched,
+          patientContext: target || null,
+          isFullHistory: false,
+          rangeDays: state.datePresetDays,
+          loading: state.myLoading,
           profile: extras?.profile || null,
           attachments: extras?.attachments || [],
           farmacosEnUso: extras?.farmacosEnUso || [],
-          extrasLoading: patientExtras.isLoading(ctx),
+          extrasLoading: patientExtras.isLoading(target),
         };
-      }
-      const target = seedAtt || store.findAttentionById(store.getDisplayedAttentionId());
-      const matched = target
-        ? state.myAttentions.filter(
-            (a) =>
-              (target.idUsuario > 0 && a.idUsuario === target.idUsuario) ||
-              (target.rutRaw && a.rutRaw === target.rutRaw) ||
-              a.id === target.id
-          )
-        : [];
-      const extras = patientExtras.getCached(target);
-      return {
-        attentions: matched,
-        patientContext: target || null,
-        isFullHistory: false,
-        rangeDays: state.datePresetDays,
-        loading: state.myLoading,
-        profile: extras?.profile || null,
-        attachments: extras?.attachments || [],
-        farmacosEnUso: extras?.farmacosEnUso || [],
-        extrasLoading: patientExtras.isLoading(target),
-      };
-    },
-  });
-
-  const mmradModal = createMmradModal({
-    modalEl: dom.mmradModal,
-    LruCache,
-    clinical,
-    hasPermission: hasMmradPermission,
-    requestPermission: requestMmradPermission,
-    searchExams: searchMmradExams,
-    fetchReport: fetchMmradReport,
-    fetchPdf: fetchMmradPdf,
-    openPdfBytes: ({ bytes, title, fileName }) =>
-      pdfViewer.openPdfBlob({ bytes, title, fileName }),
-    openExternalUrl: (url) => openUrlInNewTab(url),
-    onSendToAnamnesisEditor: sendDraftToAnamnesis,
-    onCopy: copyWithToast,
-    showToast,
-  });
-
-  /** @type {ReturnType<typeof createBridgeStatusIndicator> | null} */
-  let bridgeStatusRef = null;
-
-  const syslabModal = createSyslabModal({
-    modalEl: dom.syslabModal,
-    LruCache,
-    clinical,
-    hasPermission: hasSyslabPermission,
-    requestPermission: requestSyslabPermission,
-    checkHealth: checkSyslabHealth,
-    searchExams: searchSyslabExams,
-    fetchDetails: fetchSyslabDetails,
-    fetchPdf: fetchSyslabPdf,
-    loadStoredValue,
-    saveStoredValue,
-    removeStoredValue,
-    loadSessionValue,
-    saveSessionValue,
-    removeSessionValue,
-    openPdfBytes: ({ bytes, title, fileName }) =>
-      pdfViewer.openPdfBlob({ bytes, title, fileName }),
-    openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
-    onSendToAnamnesisEditor: sendDraftToAnamnesis,
-    onBridgeEvent: (ev) => bridgeStatusRef?.recordEvent("syslab", ev),
-    onCopy: copyWithToast,
-    showToast,
-  });
-
-  const exalabModal = createExalabModal({
-    modalEl: /** @type {HTMLElement} */ (dom.exalabModal),
-    requestPermission: requestExalabPermission,
-    openExternalUrl: openUrlInNewTab,
-    openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
-    openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
-    client: exalabClient,
-    configStore: exalabConfigStore,
-    clinical,
-    onSendToAnamnesisEditor: sendDraftToAnamnesis,
-    onCopy: copyWithToast,
-    onConfigChanged: () => {
-      clinicalSources.clear();
-      void bridgeStatusRef?.probe({ silent: true });
-    },
-    onBridgeEvent: (ev) => bridgeStatusRef?.recordEvent("exalab", ev),
-    showToast,
-  });
-
-  const bridgeStatus = createBridgeStatusIndicator({
-    mount: dom.bridgeStatusSlot || null,
-    probeBridges: createMacMiniBridgeProber({
-      getSyslabConfig: () => syslabModal.getExportConfig(),
-      hasSyslabPermission,
-      checkSyslabHealth,
-      getExalabConfig: () => exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
-      hasExalabPermission,
-      checkExalabSession: () => exalabClient.checkExalabSession(),
-      exalabErrorCode: exalabClient.exalabErrorCode,
-    }),
-    onOpenSyslab: () => {
-      const att = store.findAttentionById(store.getDisplayedAttentionId()) || null;
-      closeAllModals({ except: syslabModal });
-      void syslabModal.open(att, state.session, { openConfig: true });
-    },
-    onOpenExalab: () => {
-      const att = store.findAttentionById(store.getDisplayedAttentionId()) || null;
-      closeAllModals({ except: exalabModal });
-      exalabModal.open(att, state.session, { autoReconnect: true });
-    },
-    onCopyDiagnostics,
-    showToast,
-  });
-  bridgeStatusRef = bridgeStatus;
-  subscribeExalabSessionSynced((ev) => {
-    if (ev?.ok) {
-      bridgeStatus.recordEvent("exalab", { ok: true, configured: true, code: "OK", detail: "Sesión activa" });
-      if (!exalabModal.isOpen()) showToast("Puente Exalab reconectado automáticamente");
-    }
-  });
-
-  /** Opens Rayen's authenticated Visor Clínico SSMO link for a patient in 1 click. @param {Attention | null | undefined} att */
-  async function openVisorSsmo(att) {
-    if (!att) return;
-    if (!state.session?.loggedIn) {
-      showToast("Inicia sesión en Eloísa para abrir el Visor SSMO");
-      return;
-    }
-    const rutRaw = clinical.normalizeVisorRut(att.rutRaw || att.rutFormatted || "");
-    if (!rutRaw) {
-      showToast("Este paciente no tiene un RUN válido para el Visor SSMO");
-      return;
-    }
-    showToast("Consultando Visor Clínico SSMO…");
-    const res = await callEloisaBridge({
-      action: clinical.ACTIONS.FETCH_VISOR_SSMO_URL,
-      rutRaw,
-      idUsuario: Number(att.idUsuario || 0),
-    }).catch(() => null);
-    if (res && clinical.isSessionLost(res)) {
-      onSessionLost(res.error);
-      return;
-    }
-    const safeUrl = res?.ok ? clinical.validateVisorSsmoUrl(res.url) : "";
-    if (!safeUrl) {
-      showToast((res && res.error) || "No se pudo abrir el Visor Clínico SSMO");
-      return;
-    }
-    openUrlInNewTab(safeUrl);
-    showToast("Visor Clínico SSMO abierto en nueva pestaña");
-  }
-
-  const unifiedResultsModal = createUnifiedResultsModal({
-    modalEl: dom.unifiedResultsModal || null,
-    clinical,
-    clinicalSources,
-    openPdfBytes: ({ bytes, title, fileName }) =>
-      pdfViewer.openPdfBlob({ bytes, title, fileName }),
-    openExternalUrl: (url) => openUrlInNewTab(url),
-    onOpenSourceModal: (source, att, opts = {}) => {
-      if (source === "syslab") {
-        closeAllModals({ except: syslabModal });
-        void syslabModal.open(att, state.session, opts);
-      } else if (source === "exalab") {
-        closeAllModals({ except: exalabModal });
-        exalabModal.open(att, state.session, opts);
-      } else if (source === "mmrad" && att) {
-        closeAllModals({ except: mmradModal });
-        void mmradModal.open(att, state.session);
-      }
-    },
-    onOpenVisorSsmo: (att) => openVisorSsmo(att),
-    onSendToAnamnesisEditor: sendDraftToAnamnesis,
-    onCopy: copyWithToast,
-    showToast,
-  });
+      },
+    })
+  );
 
   const {
     encounterControlModal,
@@ -526,7 +343,9 @@ export function createModalRegistry({
     dom,
     clinical,
     callEloisaBridge,
-    aiAssistantModal,
+    aiAssistantModal: {
+      runQuickZeroPhiPrompt: (opts) => aiAssistantModal.get().runQuickZeroPhiPrompt(opts),
+    },
     onOpenEncounterControl: (att) => handleClinicalAction(att, "encounter-control"),
     onAttentionMutated: (payload) => {
       onAttentionMutated(payload);
@@ -537,17 +356,19 @@ export function createModalRegistry({
     showToast,
   });
 
-  const recordExportModal = createRecordExportModal({
-    modalEl: dom.recordExportModal,
-    clinical,
-    store,
-    callBridge: callEloisaBridge,
-    pdfViewer,
-    pdfBundler,
-    patientExtras,
-    clinicalSources,
-    onSessionLost,
-  });
+  const recordExportModal = createLazyModal(() =>
+    createRecordExportModal({
+      modalEl: dom.recordExportModal,
+      clinical,
+      store,
+      callBridge: callEloisaBridge,
+      pdfViewer,
+      pdfBundler,
+      patientExtras,
+      clinicalSources,
+      onSessionLost,
+    })
+  );
 
   const {
     account,
@@ -580,92 +401,97 @@ export function createModalRegistry({
     onOpenAiAssistant: (att) => handleClinicalAction(att, "ai"),
   });
 
-  const settingsCenterModal = createSettingsCenterModal({
-    modalEl: dom.settingsCenterModal || null,
-    getAppearance: () => ({
-      theme: state.theme || "light",
-      density: state.density || "compact",
-      readerExpanded: Boolean(state.readerExpanded),
-      canExpand: !(state.mode === "patientHistory" && state.patientHistoryView === "timeline"),
-      privacyMode: Boolean(state.privacyMode),
-    }),
-    onSetTheme: (theme) => {
-      store.setTheme(theme);
-      showToast(themeToast(state.theme));
-    },
-    onSetDensity: (density) => {
-      store.setDensity(density);
-      showToast(densityToast(state.density));
-    },
-    onToggleExpand: () => store.toggleReaderExpanded(),
-    onTogglePrivacy: () => {
-      store.togglePrivacyMode();
-      showToast(
-        state.privacyMode
-          ? "Modo privacidad activado (pasa el cursor para revelar)"
-          : "Modo privacidad desactivado"
-      );
-    },
-    getAccountStatus: () => account.getStatus(),
-    getTasksSummary: () => clinicalTasksStore.getSummary(),
-    onOpenAccount: () => openAccount(),
-    onSyncAccount: async () => {
-      await account.syncNow();
-      if (clinicalTasksStore.isLoaded()) await clinicalTasksStore.sync().catch(() => {});
-    },
-    onSetSyncDrafts: (enabled) => account.setSyncDrafts(enabled),
-    onOpenClinicalTasks: () => openClinicalTasks(null),
-    onOpenAiAssistant: () => {
-      const id = store.getDisplayedAttentionId();
-      const att = id != null ? store.findAttentionById(id) : null;
-      if (att) {
-        handleClinicalAction(att, "ai");
-      } else {
-        closeAllModals({ except: aiAssistantModal });
-        aiAssistantModal.open(/** @type {Attention} */ (/** @type {unknown} */ ({ id: 0, flags: {} })), state.session);
-      }
-    },
-    getBridgeHealth: () => getConnectionHealthSummary(),
-    onProbeBridges: () => bridgeStatus.probe({ silent: false }),
-    onOpenSyslabConfig: () => {
-      const id = store.getDisplayedAttentionId();
-      const att = id != null ? store.findAttentionById(id) : null;
-      closeAllModals({ except: syslabModal });
-      void syslabModal.open(att, state.session, { openConfig: true });
-    },
-    onOpenExalabConfig: () => {
-      const id = store.getDisplayedAttentionId();
-      const att = id != null ? store.findAttentionById(id) : null;
-      closeAllModals({ except: exalabModal });
-      exalabModal.open(att, state.session, { openConfig: true });
-    },
-    onCopyDiagnostics,
-    onExportDrugArsenal: exportDrugArsenalExcel,
-    getSigningSummary: async () => {
-      const scope = computeClinicianScope(state.session);
-      if (!scope) return null;
-      const profile = await signingStore.load(scope).catch(() => null);
-      if (!profile) return null;
-      const assets = Array.isArray(profile.assets) ? profile.assets : [];
-      return {
-        signatureCount: assets.filter((a) => a.kind === "signature").length,
-        stampCount: assets.filter((a) => a.kind === "stamp").length,
-        subtitle: String(profile.professionalSubtitle || ""),
-        variant: String(profile.preferredVariant || "hhr"),
-        pageSize: String(profile.preferredPageSize || "a4"),
-      };
-    },
-    onOpenDocumentSigning: () => {
-      const id = store.getDisplayedAttentionId();
-      const att = id != null ? store.findAttentionById(id) : null;
-      closeAllModals({ except: documentGenerator });
-      documentGenerator.open(
-        att || /** @type {Attention} */ (/** @type {unknown} */ ({ id: 0, patientName: "", flags: {} })),
-        state.session
-      );
-    },
-    showToast,
-  });
+  const settingsCenterModal = createLazyModal(() =>
+    createSettingsCenterModal({
+      modalEl: dom.settingsCenterModal || null,
+      getAppearance: () => ({
+        theme: state.theme || "light",
+        density: state.density || "compact",
+        readerExpanded: Boolean(state.readerExpanded),
+        canExpand: !(state.mode === "patientHistory" && state.patientHistoryView === "timeline"),
+        privacyMode: Boolean(state.privacyMode),
+      }),
+      onSetTheme: (theme) => {
+        store.setTheme(theme);
+        showToast(themeToast(state.theme));
+      },
+      onSetDensity: (density) => {
+        store.setDensity(density);
+        showToast(densityToast(state.density));
+      },
+      onToggleExpand: () => store.toggleReaderExpanded(),
+      onTogglePrivacy: () => {
+        store.togglePrivacyMode();
+        showToast(
+          state.privacyMode
+            ? "Modo privacidad activado (pasa el cursor para revelar)"
+            : "Modo privacidad desactivado"
+        );
+      },
+      getAccountStatus: () => account.getStatus(),
+      getTasksSummary: () => clinicalTasksStore.getSummary(),
+      onOpenAccount: () => openAccount(),
+      onSyncAccount: async () => {
+        await account.syncNow();
+        if (clinicalTasksStore.isLoaded()) await clinicalTasksStore.sync().catch(() => {});
+      },
+      onSetSyncDrafts: (enabled) => account.setSyncDrafts(enabled),
+      onOpenClinicalTasks: () => openClinicalTasks(null),
+      onOpenAiAssistant: () => {
+        const id = store.getDisplayedAttentionId();
+        const att = id != null ? store.findAttentionById(id) : null;
+        if (att) {
+          handleClinicalAction(att, "ai");
+        } else {
+          closeAllModals({ except: aiAssistantModal });
+          aiAssistantModal.open(
+            /** @type {Attention} */ (/** @type {unknown} */ ({ id: 0, flags: {} })),
+            state.session
+          );
+        }
+      },
+      getBridgeHealth: () => getConnectionHealthSummary(),
+      onProbeBridges: () => bridgeStatus.probe({ silent: false }),
+      onOpenSyslabConfig: () => {
+        const id = store.getDisplayedAttentionId();
+        const att = id != null ? store.findAttentionById(id) : null;
+        closeAllModals({ except: syslabModal });
+        void syslabModal.open(att, state.session, { openConfig: true });
+      },
+      onOpenExalabConfig: () => {
+        const id = store.getDisplayedAttentionId();
+        const att = id != null ? store.findAttentionById(id) : null;
+        closeAllModals({ except: exalabModal });
+        exalabModal.open(att, state.session, { openConfig: true });
+      },
+      onCopyDiagnostics,
+      onExportDrugArsenal: exportDrugArsenalExcel,
+      getSigningSummary: async () => {
+        const scope = computeClinicianScope(state.session);
+        if (!scope) return null;
+        const profile = await signingStore.load(scope).catch(() => null);
+        if (!profile) return null;
+        const assets = Array.isArray(profile.assets) ? profile.assets : [];
+        return {
+          signatureCount: assets.filter((a) => a.kind === "signature").length,
+          stampCount: assets.filter((a) => a.kind === "stamp").length,
+          subtitle: String(profile.professionalSubtitle || ""),
+          variant: String(profile.preferredVariant || "hhr"),
+          pageSize: String(profile.preferredPageSize || "a4"),
+        };
+      },
+      onOpenDocumentSigning: () => {
+        const id = store.getDisplayedAttentionId();
+        const att = id != null ? store.findAttentionById(id) : null;
+        closeAllModals({ except: documentGenerator });
+        documentGenerator.open(
+          att || /** @type {Attention} */ (/** @type {unknown} */ ({ id: 0, patientName: "", flags: {} })),
+          state.session
+        );
+      },
+      showToast,
+    })
+  );
 
   const clinicalModals = [
     labOrderModal,
@@ -773,23 +599,6 @@ export function createModalRegistry({
     closeAllModals({ except: settingsCenterModal });
     settingsCenterModal.open(tab);
   }
-
-  function clearExternalCaches() {
-    mmradModal.clearCache();
-    syslabModal.clearCache();
-    unifiedResultsModal.clearCache();
-    exalabConfigStore.clearSessionTokenIfVolatile();
-    clinicalSources.clear();
-  }
-
-  const getConnectionHealthSummary = () =>
-    buildConnectionHealthSummary({
-      getSyslabConfig: () => syslabModal.getExportConfig?.(),
-      getExalabConfig: () => exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
-      hasSyslabPermission,
-      hasExalabPermission,
-      hasMmradPermission,
-    });
 
   return {
     modals: {

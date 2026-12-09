@@ -55,8 +55,14 @@ export function buildBannerStatusNode(status) {
 /**
  * Clinical actions menu. `labelled` (default) shows the "Acciones" text next to the icon;
  * the timeline header passes `labelled: false` because its title line has no room for it.
- * @param {any} att
- * @param {{ state: any, clinical: any, onClinicalAction: any, registerOpenMenu: any, labelled?: boolean }} ctx
+ * @param {import("../lib/clinical/types.js").Attention | null | undefined} att
+ * @param {{
+ *   state: Pick<ReturnType<typeof import("./store.js").createStore>["state"], "session">,
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   onClinicalAction?: ((att: import("../lib/clinical/types.js").Attention, action: string) => void) | null,
+ *   registerOpenMenu?: ((entry: { wrap: HTMLElement, close: () => void } | null) => void) | null,
+ *   labelled?: boolean,
+ * }} ctx
  */
 export function buildActionsMenuWrap(
   att,

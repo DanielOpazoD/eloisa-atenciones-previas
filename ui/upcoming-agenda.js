@@ -76,8 +76,19 @@ export function createOverscrollDetector({ gapMs = WHEEL_GESTURE_GAP_MS } = {}) 
 }
 
 /**
+ * @typedef {ReturnType<typeof import("./store.js").createStore>} SidePanelStore
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {{
+ *   ok?: boolean,
+ *   code?: string,
+ *   error?: string,
+ *   appointments?: unknown[],
+ * } | null | undefined} UpcomingBridgeResponse
+ */
+
+/**
  * What the bar above the list says for a given state (no DOM).
- * @param {{ upcomingPrompt: boolean, upcomingLoading: boolean, upcomingThroughTs: number, upcomingAttentions: any[] }} state
+ * @param {{ upcomingPrompt: boolean, upcomingLoading: boolean, upcomingThroughTs: number, upcomingAttentions: readonly unknown[] }} state
  * @param {boolean} canShow
  */
 export function describeUpcomingBar(state, canShow) {
@@ -101,10 +112,13 @@ export function describeUpcomingBar(state, canShow) {
 
 /**
  * @param {{
- *   dom: { attentionList: any, upcomingBar: any },
- *   store: any,
- *   clinical: any,
- *   callBridge: (payload: any) => Promise<any>,
+ *   dom: {
+ *     attentionList: HTMLElement | null | undefined,
+ *     upcomingBar: HTMLElement | null | undefined,
+ *   },
+ *   store: SidePanelStore,
+ *   clinical: ClinicalDomainApi,
+ *   callBridge: (payload: { action?: string, [key: string]: unknown }) => Promise<UpcomingBridgeResponse>,
  *   onSessionLost?: (msg?: string) => void,
  *   onLoaded?: (info: { first: boolean, added: number }) => void,
  *   showToast?: (msg: string) => void,
@@ -138,11 +152,11 @@ export function createUpcomingAgenda({
     });
   }
 
-  /** @param {any} res */
+  /** @param {UpcomingBridgeResponse} res */
   function handleFailure(res) {
     store.failLoadUpcoming();
     if (clinical.isSessionLost(res)) {
-      onSessionLost(res.error);
+      onSessionLost(res?.error);
       return;
     }
     showToast((res && res.error) || "No se pudo consultar la agenda en Eloísa.");
@@ -155,7 +169,7 @@ export function createUpcomingAgenda({
     const win = computeNextUpcomingWindow(state.upcomingThroughTs, now());
     const token = (requestToken += 1);
     store.beginLoadUpcoming();
-    /** @type {any} */
+    /** @type {UpcomingBridgeResponse} */
     let res = null;
     try {
       res = await fetchWindow(win);
@@ -167,7 +181,7 @@ export function createUpcomingAgenda({
       handleFailure(res);
       return false;
     }
-    const added = store.applyUpcomingAppointments(res.appointments, {
+    const added = store.applyUpcomingAppointments(res.appointments || [], {
       fromTs: win.fromTs,
       throughTs: win.throughTs,
     });
@@ -186,7 +200,7 @@ export function createUpcomingAgenda({
     let replace = true;
     while (loadedThrough < target) {
       const win = computeNextUpcomingWindow(loadedThrough, now());
-      /** @type {any} */
+      /** @type {UpcomingBridgeResponse} */
       let res = null;
       try {
         res = await fetchWindow(win);
@@ -197,10 +211,10 @@ export function createUpcomingAgenda({
       // A failed refresh keeps what is on screen rather than emptying the agenda,
       // unless the Eloísa session itself was lost.
       if (!res || !res.ok) {
-        if (clinical.isSessionLost(res)) onSessionLost(res.error);
+        if (clinical.isSessionLost(res)) onSessionLost(res?.error);
         return false;
       }
-      store.applyUpcomingAppointments(res.appointments, { fromTs: win.fromTs, throughTs: win.throughTs, replace });
+      store.applyUpcomingAppointments(res.appointments || [], { fromTs: win.fromTs, throughTs: win.throughTs, replace });
       replace = false;
       loadedThrough = win.throughTs;
     }
@@ -229,7 +243,7 @@ export function createUpcomingAgenda({
     }
   }
 
-  /** @param {any} event */
+  /** @param {{ deltaY?: number } | null | undefined} event */
   function onWheel(event) {
     const fired = detector.handle({
       deltaY: Number(event?.deltaY || 0),

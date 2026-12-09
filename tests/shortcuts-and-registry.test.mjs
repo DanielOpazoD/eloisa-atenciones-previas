@@ -5,6 +5,7 @@ import * as clinical from "../lib/clinical/index.js";
 import { createStore } from "../ui/store.js";
 import { bindSplitResize, bindKeyboardShortcuts } from "../ui/shortcuts.js";
 import { createModalRegistry } from "../ui/modal-registry.js";
+import { createLazyModal } from "../ui/lazy-modal.js";
 import {
   emptySigningProfile,
   normalizeSigningProfile,
@@ -485,7 +486,20 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
     });
 
     assert.equal(registry.clinicalModals.length, 21);
+    assert.equal(
+      registry.clinicalModals.every((m) => m.isInstantiated() === false),
+      true,
+      "all 21 clinical modals stay dormant at boot until first open"
+    );
     assert.equal(registry.hasBlockingModalOpen(), false);
+    registry.closeAllModals();
+    registry.clearExternalCaches();
+    paletteClosed = 0;
+    assert.equal(
+      registry.clinicalModals.every((m) => m.isInstantiated() === false),
+      true,
+      "passive lifecycle hooks never wake dormant modals"
+    );
 
     const att = {
       id: 501,
@@ -496,26 +510,35 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
       birthDateRaw: "1980-05-10",
     };
 
-    // Exalab is blocked while session is logged out
+    // Exalab is blocked while session is logged out (and remains dormant)
     registry.handleClinicalAction(att, "exalab");
     assert.equal(registry.modals.exalabModal.isOpen(), false);
+    assert.equal(registry.modals.exalabModal.isInstantiated(), false);
 
-    // Log in and open Exalab -> now opens and marks blocking state
+    // Log in and open Exalab -> instantiates ONLY exalabModal
     store.setSession({ loggedIn: true, nodeId: 5576, fnpId: 100001, doctorName: "Dr. Prueba" });
     registry.handleClinicalAction(att, "exalab");
+    assert.equal(registry.modals.exalabModal.isInstantiated(), true);
     assert.equal(registry.modals.exalabModal.isOpen(), true);
     assert.equal(registry.hasBlockingModalOpen(), true);
     assert.equal(paletteClosed, 1);
 
-    // Opening another action closes Exalab automatically
+    // Opening another action closes Exalab automatically and wakes only labOrderModal
     registry.handleClinicalAction(att, "lab");
     assert.equal(registry.modals.exalabModal.isOpen(), false);
+    assert.equal(registry.modals.labOrderModal.isInstantiated(), true);
     assert.equal(registry.modals.labOrderModal.isOpen(), true);
 
     // The full-record export dialog is a routed clinical action like the rest
     registry.handleClinicalAction(att, "record-export");
     assert.equal(registry.modals.labOrderModal.isOpen(), false);
+    assert.equal(registry.modals.recordExportModal.isInstantiated(), true);
     assert.equal(registry.modals.recordExportModal.isOpen(), true);
+    assert.equal(
+      registry.clinicalModals.filter((m) => m.isInstantiated()).length,
+      3,
+      "only the 3 opened modals were instantiated; the other 18 stay dormant"
+    );
     assert.equal(typeof registry.clinicalSources.getLabResults, "function");
 
     // closeAllModals with includePdf clears PDF cache and closes all modals
@@ -530,6 +553,63 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
   } finally {
     domEnv.restore();
   }
+});
+
+test("createLazyModal defers construction until first open/get and keeps passive calls zero-cost", () => {
+  let builds = 0;
+  let openFlag = false;
+  let cleared = 0;
+  let refreshed = 0;
+  /** @type {unknown[]} */
+  let lastArgs = [];
+  const lazy = createLazyModal(() => {
+    builds += 1;
+    return {
+      open: (a, b) => {
+        openFlag = true;
+        lastArgs = [a, b];
+        return `${a}:${b}`;
+      },
+      close: () => {
+        openFlag = false;
+      },
+      isOpen: () => openFlag,
+      clearCache: () => {
+        cleared += 1;
+      },
+      refreshIfOpen: () => {
+        refreshed += 1;
+      },
+      closeIfAttentionChanged: () => true,
+    };
+  });
+
+  assert.equal(builds, 0);
+  assert.equal(lazy.isInstantiated(), false);
+  assert.equal(lazy.isOpen(), false);
+  lazy.close();
+  lazy.clearCache();
+  lazy.refreshIfOpen();
+  lazy.refreshContext();
+  assert.equal(lazy.closeIfAttentionChanged({}), false);
+  assert.equal(builds, 0);
+
+  assert.equal(lazy.open("rut", 42), "rut:42");
+  assert.equal(builds, 1);
+  assert.equal(lazy.isInstantiated(), true);
+  assert.equal(lazy.isOpen(), true);
+  assert.deepEqual(lastArgs, ["rut", 42]);
+
+  lazy.clearCache();
+  lazy.refreshIfOpen();
+  assert.equal(lazy.closeIfAttentionChanged({}), true);
+  assert.equal(cleared, 1);
+  assert.equal(refreshed, 1);
+
+  lazy.close();
+  assert.equal(lazy.isOpen(), false);
+  assert.equal(lazy.open("next", 99), "next:99");
+  assert.equal(builds, 1);
 });
 
 test("ui/bridge wraps runtime RPC, session storage, permissions, broadcasts, and packaged logo data URLs cleanly", async () => {

@@ -18,15 +18,29 @@ const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 /**
  * @typedef {{ uid: string, email: string, refreshToken: string, idToken: string,
  *   expiresAt: number, remember: boolean, clinicianScope?: string }} AccountSession
+ * @typedef {{
+ *   ok: boolean,
+ *   code?: string,
+ *   error?: string,
+ *   status?: number,
+ *   uid?: string,
+ *   email?: string,
+ *   refreshToken?: string,
+ *   idToken?: string,
+ *   expiresInSec?: number | string,
+ *   found?: boolean,
+ *   doc?: { payload: string, updatedAt: number },
+ *   docs?: Array<{ id: string, updatedAt: number }>,
+ * }} FirebaseGatewayResponse
  *
  * @param {{
- *   callFirebase: (payload: any) => Promise<any>,
- *   loadStoredValue: (key: string) => Promise<any>,
- *   saveStoredValue: (key: string, value: any) => any,
- *   removeStoredValue: (key: string) => Promise<any>,
- *   loadSessionValue: (key: string) => Promise<any>,
- *   saveSessionValue: (key: string, value: any) => Promise<any>,
- *   removeSessionValue: (key: string) => Promise<any>,
+ *   callFirebase: (payload: { op?: string, [key: string]: unknown }) => Promise<FirebaseGatewayResponse | null | undefined>,
+ *   loadStoredValue: (key: string) => Promise<unknown>,
+ *   saveStoredValue: (key: string, value: unknown) => unknown,
+ *   removeStoredValue: (key: string) => Promise<unknown> | unknown,
+ *   loadSessionValue: (key: string) => Promise<unknown>,
+ *   saveSessionValue: (key: string, value: unknown) => Promise<unknown> | unknown,
+ *   removeSessionValue: (key: string) => Promise<unknown> | unknown,
  *   now?: () => number,
  * }} deps
  */
@@ -44,20 +58,22 @@ export function createAccountSession({
   let config = null;
   /** @type {AccountSession | null} */
   let session = null;
-  /** @type {Promise<any> | null} */
+  /** @type {Promise<FirebaseGatewayResponse> | null} */
   let refreshing = null;
 
-  /** @param {any} raw @returns {AccountSession | null} */
+  /** @param {unknown} raw @returns {AccountSession | null} */
   function parseSession(raw) {
-    if (!raw || typeof raw !== "object" || !raw.uid || !raw.refreshToken) return null;
+    if (!raw || typeof raw !== "object") return null;
+    const rec = /** @type {Record<string, unknown>} */ (raw);
+    if (!rec.uid || !rec.refreshToken) return null;
     return {
-      uid: String(raw.uid),
-      email: String(raw.email || ""),
-      refreshToken: String(raw.refreshToken),
-      idToken: String(raw.idToken || ""),
-      expiresAt: Number(raw.expiresAt || 0),
-      remember: Boolean(raw.remember),
-      clinicianScope: typeof raw.clinicianScope === "string" ? raw.clinicianScope : "",
+      uid: String(rec.uid),
+      email: String(rec.email || ""),
+      refreshToken: String(rec.refreshToken),
+      idToken: String(rec.idToken || ""),
+      expiresAt: Number(rec.expiresAt || 0),
+      remember: Boolean(rec.remember),
+      clinicianScope: typeof rec.clinicianScope === "string" ? rec.clinicianScope : "",
     };
   }
 
@@ -85,7 +101,7 @@ export function createAccountSession({
       : null;
   }
 
-  /** @param {any} raw pasted `firebaseConfig` snippet or object */
+  /** @param {unknown} raw pasted `firebaseConfig` snippet or object */
   async function saveConfig(raw) {
     const parsed = normalizeFirebaseConfig(raw);
     if (!parsed.ok || !parsed.config) return { ok: false, error: parsed.error || "Configuración inválida." };
@@ -120,16 +136,16 @@ export function createAccountSession({
     return await adopt(res, remember);
   }
 
-  /** Keeps the tokens of a successful sign-in, whatever the method. @param {any} res @param {boolean} remember */
+  /** Keeps the tokens of a successful sign-in, whatever the method. @param {FirebaseGatewayResponse | null | undefined} res @param {boolean} remember */
   async function adopt(res, remember) {
     if (!res || !res.ok) {
       return { ok: false, code: res?.code || "", error: res?.error || "No se pudo iniciar sesión." };
     }
     session = {
-      uid: res.uid,
-      email: res.email,
-      refreshToken: res.refreshToken,
-      idToken: res.idToken,
+      uid: res.uid || "",
+      email: res.email || "",
+      refreshToken: res.refreshToken || "",
+      idToken: res.idToken || "",
       expiresAt: now() + Number(res.expiresInSec || 3600) * 1000,
       remember: Boolean(remember),
       clinicianScope: "",
@@ -161,7 +177,7 @@ export function createAccountSession({
           if (res && res.ok && session === current) {
             session = {
               ...current,
-              idToken: res.idToken,
+              idToken: res.idToken || "",
               refreshToken: res.refreshToken || current.refreshToken,
               expiresAt: now() + Number(res.expiresInSec || 3600) * 1000,
             };
@@ -182,7 +198,8 @@ export function createAccountSession({
 
   /**
    * Runs one authenticated Firestore operation, renewing the ID token when needed.
-   * @param {string} op @param {Record<string, any>} [args]
+   * @param {string} op @param {Record<string, unknown>} [args]
+   * @returns {Promise<FirebaseGatewayResponse>}
    */
   async function request(op, args = {}) {
     if (!config || !session) return { ok: false, code: "FIREBASE_AUTH_ERROR", error: "Sin sesión de cuenta." };

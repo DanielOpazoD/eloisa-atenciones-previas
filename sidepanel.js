@@ -4,8 +4,8 @@
  * and all browser extension APIs flow through `ui/bridge.js`.
  */
 import * as C from "./lib/clinical/index.js";
-/** @import { Attention, EmittedDocument } from "./lib/clinical/types.js" */
-import { debounce, copyTextToClipboard } from "./ui/dom.js";
+/** @import { Attention } from "./lib/clinical/types.js" */
+import { debounce } from "./ui/dom.js";
 import { hydrateIconSlots, setIconSlot } from "./ui/icons.js";
 import {
   callEloisaBridge,
@@ -29,7 +29,7 @@ import {
 import { createStore } from "./ui/store.js";
 import { PREFS_KEY } from "./ui/preferences.js";
 import { createListView } from "./ui/list-view.js";
-import { createTopbarMenu, themeToast, densityToast } from "./ui/topbar-menu.js";
+import { createTopbarMenu } from "./ui/topbar-menu.js";
 import { createDetailView } from "./ui/detail-view.js";
 import { createFilterBar } from "./ui/filter-bar.js";
 import { createHeaderBar } from "./ui/header-bar.js";
@@ -46,12 +46,19 @@ import { createHydrator } from "./ui/hydrator.js";
 import { createDataLoader } from "./ui/data-loader.js";
 import { createUpcomingAgenda } from "./ui/upcoming-agenda.js";
 import { createPreconsultCard } from "./ui/preconsult-card.js";
-import { createCommandPalette, buildSidePanelCommands } from "./ui/command-palette.js";
 import { createPatientExtrasManager } from "./ui/patient-extras.js";
-import { createFollowPatientController } from "./ui/follow-patient.js";
-import { buildExtensionHealthReport } from "./ui/health-status.js";
 import { createSessionController } from "./ui/session-controller.js";
 import { createSidePanelSelection, bindSidePanelEvents } from "./ui/sidepanel-events.js";
+import {
+  createToastController,
+  createDisplayToggles,
+  createNavigationActions,
+  createSidePanelFollowWiring,
+  createSidePanelHealthReporter,
+  createSidePanelCommandPalette,
+  createSidePanelReactiveSync,
+  createSidePanelBoot,
+} from "./ui/sidepanel-wiring.js";
 
 const { LruCache, RequestGate } = window.EloisaReliability;
 
@@ -66,62 +73,57 @@ const sessionCache = createSessionCache({
   appVersion: getExtensionVersion(),
 });
 
-/** @type {ReturnType<typeof setTimeout>|null} */
-let toastTimer = null;
-/** @type {ReturnType<typeof setInterval>|null} */
-let accountTickTimer = null;
-
-/** @param {string} id @returns {any} */
-const $ = (id) => document.getElementById(id);
+/** @param {string} id @returns {HTMLElement} */
+const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 const dom = {
   app: $("app"),
   sessionSubtitle: $("sessionSubtitle"),
   sessionDoctor: $("sessionDoctor"),
   sessionNode: $("sessionNode"),
-  btnFollowPatient: $("btnFollowPatient"),
-  btnRefresh: $("btnRefresh"),
+  btnFollowPatient: /** @type {HTMLButtonElement} */ ($("btnFollowPatient")),
+  btnRefresh: /** @type {HTMLButtonElement} */ ($("btnRefresh")),
   clinicalTasksSlot: $("clinicalTasksSlot"),
   bridgeStatusSlot: $("bridgeStatusSlot"),
   topbarMenuSlot: $("topbarMenuSlot"),
 
   activePatientBar: $("activePatientBar"),
   activePatientText: $("activePatientText"),
-  btnFilterActivePatient: $("btnFilterActivePatient"),
-  btnDismissActivePatient: $("btnDismissActivePatient"),
+  btnFilterActivePatient: /** @type {HTMLButtonElement} */ ($("btnFilterActivePatient")),
+  btnDismissActivePatient: /** @type {HTMLButtonElement} */ ($("btnDismissActivePatient")),
 
   patientHistoryBar: $("patientHistoryBar"),
-  btnBackToMine: $("btnBackToMine"),
+  btnBackToMine: /** @type {HTMLButtonElement} */ ($("btnBackToMine")),
   drilldownPatientName: $("drilldownPatientName"),
   drilldownPatientSub: $("drilldownPatientSub"),
-  btnHistorySummary: $("btnHistorySummary"),
-  btnHistoryTimeline: $("btnHistoryTimeline"),
-  btnHistoryOnlyMine: $("btnHistoryOnlyMine"),
-  selectPatientRange: $("selectPatientRange"),
+  btnHistorySummary: /** @type {HTMLButtonElement} */ ($("btnHistorySummary")),
+  btnHistoryTimeline: /** @type {HTMLButtonElement} */ ($("btnHistoryTimeline")),
+  btnHistoryOnlyMine: /** @type {HTMLButtonElement} */ ($("btnHistoryOnlyMine")),
+  selectPatientRange: /** @type {HTMLSelectElement} */ ($("selectPatientRange")),
 
   filtersSection: $("filtersSection"),
-  searchInput: $("searchInput"),
-  btnClearSearch: $("btnClearSearch"),
+  searchInput: /** @type {HTMLInputElement} */ ($("searchInput")),
+  btnClearSearch: /** @type {HTMLButtonElement} */ ($("btnClearSearch")),
   rutLookupBar: $("rutLookupBar"),
-  btnLookupByRut: $("btnLookupByRut"),
+  btnLookupByRut: /** @type {HTMLButtonElement} */ ($("btnLookupByRut")),
   rutLookupLabel: $("rutLookupLabel"),
   rutLookupHint: $("rutLookupHint"),
-  selectDatePreset: $("selectDatePreset"),
-  btnToggleOptions: $("btnToggleOptions"),
+  selectDatePreset: /** @type {HTMLSelectElement} */ ($("selectDatePreset")),
+  btnToggleOptions: /** @type {HTMLButtonElement} */ ($("btnToggleOptions")),
   filterActiveDot: $("filterActiveDot"),
   activeFiltersStrip: $("activeFiltersStrip"),
   optionsDrawer: $("optionsDrawer"),
   customDateRow: $("customDateRow"),
-  inputFromDate: $("inputFromDate"),
-  inputToDate: $("inputToDate"),
-  btnApplyDates: $("btnApplyDates"),
+  inputFromDate: /** @type {HTMLInputElement} */ ($("inputFromDate")),
+  inputToDate: /** @type {HTMLInputElement} */ ($("inputToDate")),
+  btnApplyDates: /** @type {HTMLButtonElement} */ ($("btnApplyDates")),
   viewModeGroup: $("viewModeGroup"),
-  btnViewChrono: $("btnViewChrono"),
-  btnViewPatients: $("btnViewPatients"),
-  btnClearFilters: $("btnClearFilters"),
-  selectStatusFilter: $("selectStatusFilter"),
-  selectAttentionType: $("selectAttentionType"),
-  selectIcFilter: $("selectIcFilter"),
+  btnViewChrono: /** @type {HTMLButtonElement} */ ($("btnViewChrono")),
+  btnViewPatients: /** @type {HTMLButtonElement} */ ($("btnViewPatients")),
+  btnClearFilters: /** @type {HTMLButtonElement} */ ($("btnClearFilters")),
+  selectStatusFilter: /** @type {HTMLSelectElement} */ ($("selectStatusFilter")),
+  selectAttentionType: /** @type {HTMLSelectElement} */ ($("selectAttentionType")),
+  selectIcFilter: /** @type {HTMLSelectElement} */ ($("selectIcFilter")),
   icHydrationHint: $("icHydrationHint"),
   resultCount: $("resultCount"),
 
@@ -129,8 +131,8 @@ const dom = {
   gateIcon: $("gateIcon"),
   gateTitle: $("gateTitle"),
   gateMessage: $("gateMessage"),
-  btnOpenEloisa: $("btnOpenEloisa"),
-  btnRetryConnect: $("btnRetryConnect"),
+  btnOpenEloisa: /** @type {HTMLButtonElement} */ ($("btnOpenEloisa")),
+  btnRetryConnect: /** @type {HTMLButtonElement} */ ($("btnRetryConnect")),
 
   workspace: $("workspace"),
   listPane: $("listPane"),
@@ -151,7 +153,7 @@ const dom = {
 
   labOrderModal: $("labOrderModal"),
   imagingOrderModal: $("imagingOrderModal"),
-  documentGenerator: $("documentGenerator"),
+  documentGenerator: /** @type {HTMLDialogElement} */ ($("documentGenerator")),
   aiAssistantModal: $("aiAssistantModal"),
   anamnesisEditorModal: $("anamnesisEditorModal"),
   commandPaletteModal: $("commandPaletteModal"),
@@ -179,41 +181,39 @@ const dom = {
   pdfLoading: $("pdfLoading"),
   pdfError: $("pdfError"),
   pdfStage: $("pdfStage"),
-  pdfFrame: $("pdfFrame"),
+  pdfFrame: /** @type {HTMLIFrameElement} */ ($("pdfFrame")),
   pdfImageWrap: $("pdfImageWrap"),
-  pdfImage: $("pdfImage"),
-  btnPdfPrint: $("btnPdfPrint"),
-  btnPdfDownload: $("btnPdfDownload"),
-  btnPdfNewTab: $("btnPdfNewTab"),
-  btnPdfClose: $("btnPdfClose"),
+  pdfImage: /** @type {HTMLImageElement} */ ($("pdfImage")),
+  btnPdfPrint: /** @type {HTMLButtonElement} */ ($("btnPdfPrint")),
+  btnPdfDownload: /** @type {HTMLButtonElement} */ ($("btnPdfDownload")),
+  btnPdfNewTab: /** @type {HTMLButtonElement} */ ($("btnPdfNewTab")),
+  btnPdfClose: /** @type {HTMLButtonElement} */ ($("btnPdfClose")),
 };
 
 // Static sidepanel.html icons are declared as `data-icon` slots (single source: ui/icons.js)
 hydrateIconSlots(document);
 
-function togglePrivacyMode() {
-  store.togglePrivacyMode();
-  showToast(
-    state.privacyMode
-      ? "Modo privacidad activado (pasa el cursor para revelar)"
-      : "Modo privacidad desactivado"
-  );
-}
+const toast = createToastController(dom.toast);
+const { showToast, copyWithToast } = toast;
+const { togglePrivacyMode, cycleThemeMode, toggleDensityMode } = createDisplayToggles({
+  store,
+  showToast,
+});
 
-function cycleThemeMode() {
-  showToast(themeToast(store.cycleTheme()));
-}
-
-function toggleDensityMode() {
-  showToast(densityToast(store.toggleDensity()));
-}
+const nav = createNavigationActions({
+  store,
+  getDataLoader: () => dataLoader,
+  getHydrator: () => hydrator,
+  getSearchBar: () => searchBar,
+  getPdfViewer: () => pdfViewer,
+  getRxTextModal: () => rxTextModal,
+  getPatientExtras: () => patientExtras,
+});
 
 // Single topbar gear button opening the Unified 6-tab Settings Center (Zen subtraction).
 const topbarMenu = createTopbarMenu({
   mount: dom.topbarMenuSlot,
-  actions: {
-    openSettings: () => modalRegistry.openSettingsCenter(),
-  },
+  actions: { openSettings: () => modalRegistry.openSettingsCenter() },
 });
 
 const headerBar = createHeaderBar({
@@ -222,43 +222,6 @@ const headerBar = createHeaderBar({
   clinical: C,
   getPatientExtras: (ctx) => patientExtras.getCached(ctx),
 });
-
-/** @param {string} msg */
-function showToast(msg) {
-  dom.toast.textContent = msg;
-  dom.toast.classList.remove("hidden");
-  if (toastTimer != null) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => dom.toast.classList.add("hidden"), 2000);
-}
-
-/** @param {string} text @param {string} successMsg */
-async function copyWithToast(text, successMsg) {
-  await copyTextToClipboard(text);
-  showToast(successMsg);
-}
-
-async function showPanelHealthStatus() {
-  const [vaultStats, connections] = await Promise.all([
-    encryptedVault.getStats(),
-    modalRegistry.getConnectionHealthSummary?.().catch(() => null),
-  ]);
-  const openCount = Number(store.getFilterFacets().openCount || 0);
-  const report = buildExtensionHealthReport({
-    version: getExtensionVersion(),
-    connected: Boolean(state.session?.loggedIn),
-    nodeId: Number(state.session?.nodeId || 0),
-    loadedCount: state.myAttentions.length,
-    openCount,
-    datePresetDays: state.datePresetDays,
-    vaultStats,
-    syncAvailable: isSyncStorageAvailable(),
-    followActivePatient: state.followActivePatient,
-    privacyMode: state.privacyMode,
-    connections,
-    telemetry: getNetworkTelemetrySnapshot(),
-  });
-  await copyWithToast(report.text, report.toast);
-}
 
 const pdfViewer = createPdfViewer({
   dom,
@@ -283,26 +246,9 @@ const patientExtras = createPatientExtrasManager({
   openUrl: openUrlInNewTab,
   getSession: () => state.session,
   onSessionLost: handleSessionLost,
-  onUpdated: () => {
-    headerBar.syncHistorySummaryBadge();
-    patientSummaryModal.refreshIfOpen();
-    const displayedId = store.getDisplayedAttentionId();
-    if (displayedId != null) {
-      const displayedAtt = store.findAttentionById(displayedId);
-      if (displayedAtt) {
-        const key = patientExtras.getKey(displayedAtt);
-        for (const rowAtt of store.getVisibleAttentions()) {
-          if (rowAtt.id === displayedId || (key && patientExtras.getKey(rowAtt) === key)) {
-            listView.updateRow(rowAtt);
-          }
-        }
-      }
-      detailView.render({ deferIfMenuOpen: true });
-    }
-  },
+  onUpdated: () => reactiveSync.onPatientExtrasUpdated(),
   showToast,
 });
-
 
 const modalRegistry = createModalRegistry({
   dom,
@@ -319,12 +265,12 @@ const modalRegistry = createModalRegistry({
   showToast,
   onSessionLost: handleSessionLost,
   onScheduleSessionCacheSync: () => dataLoader.scheduleSessionCacheSync(),
-  onOpenFullHistory: (att) => openPatientFullHistory(att),
+  onOpenFullHistory: nav.openPatientFullHistory,
   getCommandPalette: () => commandPalette,
   onAccountApplied: (itemIds) => {
-    if (itemIds.includes(VIEW_PREFS_ITEM_ID)) applySyncedPreferences();
+    if (itemIds.includes(VIEW_PREFS_ITEM_ID)) void reactiveSync.applySyncedPreferences();
   },
-  onPreconsultNavigate: (att) => handleSelectAttention(att),
+  onPreconsultNavigate: nav.handleSelectAttention,
   onCopyDiagnostics: () => void showPanelHealthStatus(),
   onAttentionMutated: () => {
     void (state.mode === "patientHistory" ? dataLoader.loadPatientHistory() : dataLoader.loadMyAttentions());
@@ -348,10 +294,10 @@ const listView = createListView({
   store,
   clinical: C,
   callbacks: {
-    onPin: handleSelectAttention,
-    onExpand: handleExpandAttention,
-    onOpenDocGroup: handleListDocIconClick,
-    onOpenRxText: handleOpenRxText,
+    onPin: nav.handleSelectAttention,
+    onExpand: nav.handleExpandAttention,
+    onOpenDocGroup: nav.handleListDocIconClick,
+    onOpenRxText: nav.handleOpenRxText,
     onOpenAttachment: (att, doc) => patientExtras.openAttachment(doc, att),
     getPatientExtras: (att) => patientExtras.getCached(att),
     onTogglePatientGroup: (key) => store.togglePatientGroup(key),
@@ -375,9 +321,7 @@ preconsult.drafts.subscribe(() => {
   preconsultCard.render();
   listView.refreshDraftMarks();
 });
-modalRegistry.account.subscribe(() => {
-  preconsultCard.render();
-});
+modalRegistry.account.subscribe(() => preconsultCard.render());
 
 const filterBar = createFilterBar({ dom, store });
 
@@ -397,68 +341,13 @@ function handlePrintOption(att, mode) {
   return printController.handlePrintOption(att, mode);
 }
 
-const commandPalette = createCommandPalette({
-  modalEl: dom.commandPaletteModal,
-  getCommands: () => {
-    const activeId = store.getDisplayedAttentionId();
-    const activeAttention = activeId != null ? store.findAttentionById(activeId) : null;
-    const openCount =
-      state.mode === "mine" ? Number(store.getFilterFacets().openCount || 0) : 0;
-    return buildSidePanelCommands({
-      state,
-      activeAttention,
-      openCount,
-      clinical: C,
-      actions: {
-        openSummary: (att) => {
-          patientSummaryModal.open(att);
-          patientExtras.load(att).catch(() => {});
-        },
-        clinicalAction: (att, action) => handleClinicalAction(att, action),
-        openExalabSession: () => {
-          closeAllModals({ except: exalabModal });
-          exalabModal.open();
-        },
-        openRxText: (att) => handleOpenRxText(att),
-        openFullHistory: (att) => openPatientFullHistory(att),
-        printOption: (att, mode) => handlePrintOption(att, mode),
-        copyRut: (rutConDv) => copyWithToast(rutConDv, `RUT copiado (${rutConDv})`),
-        toggleTimeline: () => store.togglePatientHistoryView(),
-        backToMine: () => dom.btnBackToMine.click(),
-        toggleOpenOnly: () => store.toggleOpenOnlyFilter(),
-        toggleFollowPatient: () => toggleFollowActivePatient(),
-        focusSearch: () => {
-          dom.searchInput.focus();
-          dom.searchInput.select();
-        },
-        togglePrivacyMode: () => togglePrivacyMode(),
-        cycleTheme: () => cycleThemeMode(),
-        toggleDensity: () => toggleDensityMode(),
-        toggleExpand: () => store.toggleReaderExpanded(),
-        toggleFilters: () => dom.btnToggleOptions.click(),
-        refresh: () => dom.btnRefresh.click(),
-        loadUpcoming: () => {
-          upcomingAgenda.loadNext();
-        },
-        preparePreconsult: (att) => preconsult.open(att),
-        openClinicalTasks: (att) => modalRegistry.openClinicalTasks(att),
-        openSettings: () => modalRegistry.openSettingsCenter(),
-        exportDrugArsenal: () => void modalRegistry.exportDrugArsenal(),
-        showHealthStatus: () => {
-          showPanelHealthStatus().catch(() => {});
-        },
-      },
-    });
-  },
-});
-
 const detailView = createDetailView({
   dom,
   store,
   clinical: C,
   callbacks: {
     onCopy: copyWithToast,
-    onOpenHistory: openPatientFullHistory,
+    onOpenHistory: nav.openPatientFullHistory,
     onPrintOption: handlePrintOption,
     exportActions,
     onClinicalAction: handleClinicalAction,
@@ -467,7 +356,7 @@ const detailView = createDetailView({
       else pdfViewer.openDocs([doc], 0);
     },
     onOpenDocGroup: (docs) => pdfViewer.openDocs(docs, 0),
-    onOpenRxText: handleOpenRxText,
+    onOpenRxText: nav.handleOpenRxText,
     onOpenAttachment: (att, doc) => patientExtras.openAttachment(doc, att),
     getPatientExtras: (att) => patientExtras.getCached(att),
     onSelectFromTimeline: (att) => {
@@ -488,9 +377,7 @@ const selection = createSidePanelSelection({
 
 const refreshFiltersAfterHydration = debounce(() => {
   filterBar.sync();
-  if (state.icFilter) {
-    listView.render();
-  }
+  if (state.icFilter) listView.render();
 }, 240);
 
 const encryptedVault = createEncryptedVault();
@@ -524,7 +411,7 @@ const dataLoader = createDataLoader({
   sessionCache,
   encryptedVault,
   hydrator,
-  showWorkspace,
+  showWorkspace: () => sessionController.showWorkspace(),
   showToast,
   onSessionLost: handleSessionLost,
   onRowUpdated: (att) => {
@@ -550,29 +437,6 @@ const upcomingAgenda = createUpcomingAgenda({
   showToast,
 });
 
-/**
- * Draft lifecycle on every list change: drafts leave memory with the clinical
- * session, and a draft goes once its appointment's attention is completed.
- */
-function syncPreconsultLifecycle() {
-  const { drafts } = preconsult;
-  if (!state.session?.loggedIn) {
-    if (drafts.isLoaded()) drafts.forget();
-    return;
-  }
-  if (!drafts.isLoaded()) {
-    if (drafts.isAvailable()) drafts.load().catch(() => {});
-    return;
-  }
-  if (!drafts.count()) return;
-  drafts
-    .sweep({ attentions: state.myAttentions })
-    .then((removed) => {
-      if (removed) drafts.sync().catch(() => {});
-    })
-    .catch(() => {});
-}
-
 /** Refreshes the own list and, when it is on screen, the future agenda above it. */
 async function refreshMyList() {
   await dataLoader.loadMyAttentions({ forceFull: true });
@@ -590,96 +454,78 @@ const searchBar = createSearchBar({
   },
 });
 
-const followPatientController = createFollowPatientController({
+const { followPatientController, toggleFollowActivePatient } = createSidePanelFollowWiring({
+  dom,
   store,
   clinical: C,
+  listView,
+  dataLoader,
+  patientExtras,
+  searchBar,
   isBlockedByModal: hasBlockingModalOpen,
-  selectAttention: (att) => {
-    listView.ensureRendered(att.id);
-    store.pinAttention(att.id);
-    dataLoader.ensureAttentionDetail(att);
-    patientExtras.load(att).catch(() => {});
-    const card = dom.attentionList.querySelector(`.att-card[data-id="${att.id}"]`);
-    if (card) card.scrollIntoView({ block: "nearest" });
-  },
-  openFullHistory: (att) => openPatientFullHistory(att),
-  lookupByRut: (rutRaw) => searchBar.lookupByRut(rutRaw),
-  clearConflictingFilters: () => {
-    searchBar.clear();
-    store.setSearchQuery("", { silent: true });
-    store.clearClinicalFilters();
-  },
+  openFullHistory: nav.openPatientFullHistory,
+  getSessionController: () => sessionController,
   showToast,
 });
 
-function toggleFollowActivePatient() {
-  store.toggleFollowActivePatient();
-  if (state.followActivePatient) {
-    followPatientController.reset();
-    showToast("Seguimiento automático activado");
-    sessionController.syncActivePatientOnce({ forceFollow: true });
-  } else {
-    followPatientController.reset();
-    showToast("Seguimiento automático pausado");
-  }
-}
-
-function applySplitRatio() {
-  const ratio = store.getActiveSplitRatio();
-  const isWide = window.innerWidth >= 520;
-  if (isWide) {
-    dom.listPane.style.height = "";
-    dom.listPane.style.width = `${Math.round(ratio * 100)}%`;
-  } else {
-    dom.listPane.style.width = "";
-    dom.listPane.style.height = `${Math.round(ratio * 100)}%`;
-  }
-}
-
-/** Paints the "header" slice: the bars above the list and the list options. */
-function updateHeaderUI() {
-  headerBar.render();
-  topbarMenu.sync();
-  filterBar.sync();
-  filterBar.updateHydrationHint(hydrator.getHydrationProgress());
-  searchBar.syncLookup();
-  applySplitRatio();
-}
-
-const scheduleDisplayedPatientExtras = debounce(() => {
-  if (!state.session?.loggedIn) return;
-  const displayedId = store.getDisplayedAttentionId();
-  const att = displayedId != null ? store.findAttentionById(displayedId) : null;
-  if (att) patientExtras.load(att).catch(() => {});
-}, 140);
-
-// Reactive store subscription: UI slices stay automatically synchronized
-store.subscribe((slices) => {
-  if (documentGenerator.isOpen() && (slices.has("selection") || slices.has("detail") || slices.has("header"))) {
-    documentGenerator.refreshContext();
-  }
-  if (exalabModal.isOpen() && (slices.has("selection") || slices.has("detail"))) {
-    const attention = store.findAttentionById(store.getDisplayedAttentionId());
-    if (exalabModal.closeIfAttentionChanged(attention) && pdfViewer.isOpen()) pdfViewer.close();
-  }
-  if (slices.has("selection") || slices.has("detail")) {
-    scheduleDisplayedPatientExtras();
-  }
-  if (slices.has("header")) updateHeaderUI();
-  else if (slices.has("split")) applySplitRatio();
-
-  if (slices.has("list")) listView.render();
-  else if (slices.has("selection")) listView.syncSelection();
-  if (slices.has("upcoming") || slices.has("list") || slices.has("header")) upcomingAgenda.renderBar();
-
-  if (slices.has("detail")) detailView.render();
-  if (slices.has("detail") || slices.has("selection")) preconsultCard.render();
-  if (slices.has("list")) syncPreconsultLifecycle();
-  if (slices.has("list") || slices.has("detail")) patientSummaryModal.refreshIfOpen();
-  if (slices.has("prefs")) {
-    saveSyncedValue(PREFS_KEY, store.serializePreferences()).catch(() => {});
-  }
+const showPanelHealthStatus = createSidePanelHealthReporter({
+  store,
+  encryptedVault,
+  modalRegistry,
+  getExtensionVersion,
+  isSyncStorageAvailable,
+  getNetworkTelemetrySnapshot,
+  copyWithToast,
 });
+
+const commandPalette = createSidePanelCommandPalette({
+  dom,
+  store,
+  clinical: C,
+  modalRegistry,
+  patientExtras,
+  patientSummaryModal,
+  exalabModal,
+  closeAllModals,
+  upcomingAgenda,
+  preconsult,
+  copyWithToast,
+  actions: {
+    handleClinicalAction,
+    handleOpenRxText: nav.handleOpenRxText,
+    openPatientFullHistory: nav.openPatientFullHistory,
+    handlePrintOption,
+    toggleFollowActivePatient,
+    togglePrivacyMode,
+    cycleThemeMode,
+    toggleDensityMode,
+    showPanelHealthStatus,
+  },
+});
+
+const reactiveSync = createSidePanelReactiveSync({
+  dom,
+  store,
+  headerBar,
+  topbarMenu,
+  filterBar,
+  searchBar,
+  hydrator,
+  listView,
+  detailView,
+  upcomingAgenda,
+  preconsult,
+  preconsultCard,
+  documentGenerator,
+  exalabModal,
+  pdfViewer,
+  patientExtras,
+  patientSummaryModal,
+  saveSyncedValue,
+  loadSyncedValue,
+  prefsKey: PREFS_KEY,
+});
+reactiveSync.bindStoreSubscription();
 
 const sessionController = createSessionController({
   dom,
@@ -692,9 +538,7 @@ const sessionController = createSessionController({
   patientExtras,
   followPatientController,
   closeAllModals,
-  onClearExtraCaches: () => {
-    modalRegistry.clearExternalCaches();
-  },
+  onClearExtraCaches: () => modalRegistry.clearExternalCaches(),
   onClinicianScopeChanged: (scope) => {
     modalRegistry.account.handleClinicianScope(scope).catch(() => {});
   },
@@ -702,134 +546,55 @@ const sessionController = createSessionController({
   setGateIcon: (node, iconName) => setIconSlot(node, iconName, 28),
 });
 
-function showWorkspace() {
-  sessionController.showWorkspace();
-}
-
 /** @param {string} [message] */
 function handleSessionLost(message) {
   clearNetworkTelemetry();
   sessionController.handleSessionLost(message);
 }
 
-/** @param {Attention} att @param {EmittedDocument[]} docs */
-function handleListDocIconClick(att, docs) {
-  if (!att || !docs || !docs.length) return;
-  store.pinAttention(att.id);
-  dataLoader.ensureAttentionDetail(att);
-  pdfViewer.openDocs(docs, 0);
-}
+const bootController = createSidePanelBoot({
+  store,
+  modalRegistry,
+  preconsult,
+  sessionController,
+  loadSyncedValue,
+  subscribeSyncedChanges,
+  prefsKey: PREFS_KEY,
+  updateHeaderUI: reactiveSync.updateHeaderUI,
+  applySplitRatio: reactiveSync.applySplitRatio,
+  bindEvents: () =>
+    bindSidePanelEvents({
+      dom,
+      store,
+      clinical: C,
+      selection,
+      listView,
+      detailView,
+      searchBar,
+      filterBar,
+      hydrator,
+      dataLoader,
+      sessionController,
+      pdfViewer,
+      commandPalette,
+      clinicalModals,
+      patientSummaryModal,
+      patientExtras,
+      openOrFocusEloisaTab,
+      subscribeSessionBroadcast,
+      subscribeActivePatientBroadcast,
+      onRefreshMyList: refreshMyList,
+      onOpenFullHistory: nav.openPatientFullHistory,
+      onClinicalAction: handleClinicalAction,
+      onToggleFollowPatient: toggleFollowActivePatient,
+      onTogglePrivacyMode: togglePrivacyMode,
+      onApplySplitRatio: reactiveSync.applySplitRatio,
+      onPageHideCleanup: () => {
+        toast.clearTimer();
+        bootController.stopAccountTimer();
+      },
+      showToast,
+    }),
+});
 
-/** @param {Attention} att @param {EmittedDocument[]} [docs] */
-function handleOpenRxText(att, docs = []) {
-  if (!att) return;
-  store.pinAttention(att.id);
-  dataLoader.ensureAttentionDetail(att);
-  rxTextModal.open(store.findAttentionById(att.id) || att, docs);
-}
-
-/** @param {Attention} att */
-async function openPatientFullHistory(att) {
-  if (!att) return;
-  hydrator.cancel();
-  searchBar.clear();
-  store.enterPatientHistory(att);
-  patientExtras.load(att).catch(() => {});
-  await dataLoader.loadPatientHistory();
-}
-
-/** @param {Attention} att */
-function handleSelectAttention(att) {
-  if (!att) return;
-  store.pinAttention(att.id);
-  dataLoader.ensureAttentionDetail(att);
-}
-
-/** @param {Attention} att */
-function handleExpandAttention(att) {
-  if (!att) return;
-  store.expandAttention(att.id);
-  dataLoader.ensureAttentionDetail(att);
-}
-
-function bindEvents() {
-  bindSidePanelEvents({
-    dom,
-    store,
-    clinical: C,
-    selection,
-    listView,
-    detailView,
-    searchBar,
-    filterBar,
-    hydrator,
-    dataLoader,
-    sessionController,
-    pdfViewer,
-    commandPalette,
-    clinicalModals,
-    patientSummaryModal,
-    patientExtras,
-    openOrFocusEloisaTab,
-    subscribeSessionBroadcast,
-    subscribeActivePatientBroadcast,
-    onRefreshMyList: refreshMyList,
-    onOpenFullHistory: openPatientFullHistory,
-    onClinicalAction: handleClinicalAction,
-    onToggleFollowPatient: toggleFollowActivePatient,
-    onTogglePrivacyMode: togglePrivacyMode,
-    onApplySplitRatio: applySplitRatio,
-    onPageHideCleanup: () => {
-      if (toastTimer != null) {
-        clearTimeout(toastTimer);
-        toastTimer = null;
-      }
-      if (accountTickTimer != null) {
-        clearInterval(accountTickTimer);
-        accountTickTimer = null;
-      }
-    },
-    showToast,
-  });
-}
-
-const ACCOUNT_TICK_MS = 60000;
-
-/** Preferences brought by the account from another computer take effect at once. */
-async function applySyncedPreferences() {
-  const prefs = await loadSyncedValue(PREFS_KEY);
-  if (!prefs || typeof prefs !== "object") return;
-  store.applyPreferences(prefs);
-  updateHeaderUI();
-  applySplitRatio();
-}
-
-async function boot() {
-  const stored = await loadSyncedValue(PREFS_KEY);
-  store.applyPreferences(stored);
-  subscribeSyncedChanges([PREFS_KEY], (_key, newPrefs) => {
-    if (!newPrefs || typeof newPrefs !== "object") return;
-    store.applyPreferences(newPrefs);
-    updateHeaderUI();
-    applySplitRatio();
-  });
-  // Optional account: restored and reconciled in the background, never awaited by clinical use.
-  modalRegistry.account
-    .init()
-    .then(() => preconsult.followAccount())
-    .catch(() => {});
-  if (accountTickTimer != null) clearInterval(accountTickTimer);
-  accountTickTimer = setInterval(() => {
-    modalRegistry.account
-      .tick()
-      .then(() => preconsult.tick())
-      .catch(() => {});
-  }, ACCOUNT_TICK_MS);
-  bindEvents();
-  updateHeaderUI();
-  void modalRegistry.bridgeStatus.probe({ silent: true });
-  await sessionController.initializeConnection();
-  sessionController.startPolling(8000);
-}
-
-boot();
+bootController.boot();
