@@ -364,6 +364,22 @@ export function buildSidePanelCommands({
           subtitle: "Pre-redactar fundamentos, elegir destino SSMO y emitir",
           keywords: "sic interconsulta derivar especialidad ssmo referencia",
           run: () => actions.clinicalAction(att, "sic-interconsult"),
+        },
+        {
+          id: "rayen-lab",
+          icon: "flask",
+          title: "Laboratorio interno en Eloísa",
+          subtitle: "Combos locales · historial anti-duplicados · emitir o eliminar",
+          keywords: "laboratorio interno rayen combos sangre perfiles pscv emitir",
+          run: () => actions.clinicalAction(att, "rayen-lab"),
+        },
+        {
+          id: "rayen-oap",
+          icon: "scan",
+          title: "EDA / Imágenes / Procedimientos en Eloísa",
+          subtitle: "Orden OAP directa · alerta ASA/consentimiento · historial previo",
+          keywords: "eda endoscopia gastroduodenoscopia colonoscopia imagenes tac eco oap procedimiento asa",
+          run: () => actions.clinicalAction(att, "rayen-oap"),
         }
       );
     }

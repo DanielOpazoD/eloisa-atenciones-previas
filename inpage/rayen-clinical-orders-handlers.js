@@ -166,7 +166,22 @@
       return { ok: true, res, data: asRecord(res.data) || {} };
     }
 
+    const oapHandlersModule = /** @type {{ createRayenOapHandlers: (deps: Record<string, unknown>) => Record<string, (session: Record<string, unknown>, message: Record<string, unknown>) => Promise<Record<string, unknown>>> } | null} */ (
+      root.EloisaRayenOapHandlers ||
+      (typeof require === "function" ? require("./rayen-oap-handlers.js") : null)
+    );
+
     return {
+      ...(oapHandlersModule
+        ? oapHandlersModule.createRayenOapHandlers({
+            contracts,
+            rayenFetch,
+            fetchLiveOpenAttention,
+            fetchRecuperarAtencion,
+            writeInFlight,
+            isConflictResponse,
+          })
+        : {}),
       /** @param {Record<string, unknown>} session */
       [ACTIONS.FETCH_ACTIVITY_CATALOG]: async (session) => {
         const ids = Array.isArray(session.activityIds)

@@ -484,7 +484,7 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
       }),
     });
 
-    assert.equal(registry.clinicalModals.length, 20);
+    assert.equal(registry.clinicalModals.length, 21);
     assert.equal(registry.hasBlockingModalOpen(), false);
 
     const att = {

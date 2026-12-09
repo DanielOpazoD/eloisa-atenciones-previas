@@ -8,6 +8,7 @@
 import { createEncounterControlModal } from "./encounter-control-modal.js";
 import { createPrescriptionRenewalModal } from "./prescription-renewal-modal.js";
 import { createSicInterconsultModal } from "./sic-interconsult-modal.js";
+import { createRayenOrdersModal } from "./rayen-orders-modal.js";
 
 /**
  * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
@@ -74,9 +75,25 @@ export function createRayenDirectModals({
     showToast,
   });
 
+  const rayenOrdersModal = createRayenOrdersModal({
+    modalEl: dom.rayenOrdersModal || null,
+    clinical,
+    callBridge: callEloisaBridge,
+    onPolishFundamentos: async ({ examName, draft }) =>
+      aiAssistantModal.runQuickZeroPhiPrompt({
+        systemPrompt:
+          "Eres un médico clínico en Chile redactando los fundamentos clínicos de una orden de examen diagnóstico o endoscopía en el sistema público. Devuelve solo texto plano breve en español (1 párrafo conciso, sin Markdown, sin nombres ni RUT).",
+        userPrompt: `Estudio solicitado: ${examName || "Procedimiento / Imagen"}.\n\nBorrador clínico a pulir:\n${draft}`,
+      }),
+    onAttentionMutated,
+    onSessionLost,
+    showToast,
+  });
+
   return {
     encounterControlModal,
     prescriptionRenewalModal,
     sicInterconsultModal,
+    rayenOrdersModal,
   };
 }
