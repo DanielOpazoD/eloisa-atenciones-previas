@@ -97,6 +97,11 @@
   --accent-plan: #d97706;
   --accent-exams: #059669;
   --accent-leave: #c026d3;
+  --kind-medical: #00897b;
+  --kind-emergency: #d97706;
+  --kind-inpatient: #6d28d9;
+  --kind-telemedicine: #2563eb;
+  --kind-nursing: #64748b;
   --radius-sm: 5px;
   --radius-md: 7px;
   --radius-lg: 10px;
@@ -213,6 +218,11 @@
   --accent-plan: #fbbf24;
   --accent-exams: #34d399;
   --accent-leave: #e879f9;
+  --kind-medical: #2dd4bf;
+  --kind-emergency: #fbbf24;
+  --kind-inpatient: #a78bfa;
+  --kind-telemedicine: #60a5fa;
+  --kind-nursing: #94a3b8;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.48);
 }

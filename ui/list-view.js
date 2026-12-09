@@ -19,6 +19,7 @@ import {
   syncDraftMarks,
 } from "./list-row.js";
 import { formatUpcomingDayLabel } from "./upcoming-agenda.js";
+import { extractMonthYearDivider } from "../lib/clinical/attention-identity.js";
 
 export const INITIAL_RENDER_LIMIT = 80;
 const RENDER_INCREMENT = 80;
@@ -81,7 +82,7 @@ export function formatResultCount(attentionCount, patientCount, isHistory) {
  * }} deps
  */
 export function createListView({ dom, store, clinical, callbacks }) {
-  /** @type {{ items: ListAttention[], renderedCount: number, rowBase: Parameters<typeof buildCompactRow>[1] | null, compactPatient: boolean, dayKey: number, sawUpcoming: boolean, todayMarked: boolean }} */
+  /** @type {{ items: ListAttention[], renderedCount: number, rowBase: Parameters<typeof buildCompactRow>[1] | null, compactPatient: boolean, dayKey: number, sawUpcoming: boolean, todayMarked: boolean, showMonthDividers: boolean, monthKey: string }} */
   let progressive = {
     items: [],
     renderedCount: 0,
@@ -90,6 +91,8 @@ export function createListView({ dom, store, clinical, callbacks }) {
     dayKey: 0,
     sawUpcoming: false,
     todayMarked: false,
+    showMonthDividers: false,
+    monthKey: "",
   };
   /** Future appointments held by the store at the previous render. */
   let lastUpcomingCount = 0;
@@ -136,6 +139,20 @@ export function createListView({ dom, store, clinical, callbacks }) {
           text: "Hoy y anteriores",
         })
       );
+    }
+    if (progressive.showMonthDividers) {
+      const m = extractMonthYearDivider(att);
+      if (m && m.key !== progressive.monthKey) {
+        progressive.monthKey = m.key;
+        frag.appendChild(
+          el("div", {
+            className: "list-month-divider",
+            role: "presentation",
+            dataset: { listMonth: m.key },
+            text: m.fullLabel,
+          })
+        );
+      }
     }
   }
 
@@ -440,6 +457,8 @@ export function createListView({ dom, store, clinical, callbacks }) {
       dayKey: 0,
       sawUpcoming: false,
       todayMarked: false,
+      showMonthDividers: false,
+      monthKey: "",
     };
     dom.attentionList.replaceChildren();
 
@@ -571,6 +590,17 @@ export function createListView({ dom, store, clinical, callbacks }) {
       return;
     }
 
+    const pastMonthKeys = new Set();
+    for (const rawAtt of visible) {
+      const att = /** @type {ListAttention} */ (rawAtt);
+      if (att.isUpcoming) continue;
+      const m = extractMonthYearDivider(att);
+      if (m) {
+        pastMonthKeys.add(m.key);
+        if (pastMonthKeys.size > 1) break;
+      }
+    }
+
     progressive = {
       items: visible,
       renderedCount: 0,
@@ -579,6 +609,8 @@ export function createListView({ dom, store, clinical, callbacks }) {
       dayKey: 0,
       sawUpcoming: false,
       todayMarked: false,
+      showMonthDividers: pastMonthKeys.size > 1,
+      monthKey: "",
     };
     appendNextFlatSlice(INITIAL_RENDER_LIMIT);
     if (upcomingCount > 0) keepTodayInPlace(visible, previousTodayOffset, revealUpcoming);

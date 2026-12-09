@@ -143,9 +143,78 @@
   background: var(--surface-hover);
 }
 
+/* Editorial 3px chromatic bar + subtle type icon (accessible light & dark) */
+.att-card.kind-medical {
+  border-left-color: var(--kind-medical);
+}
+
+.att-card.kind-emergency {
+  border-left-color: var(--kind-emergency);
+}
+
+.att-card.kind-inpatient {
+  border-left-color: var(--kind-inpatient);
+}
+
+.att-card.kind-telemedicine {
+  border-left-color: var(--kind-telemedicine);
+}
+
+.att-card.kind-nursing {
+  border-left-color: var(--kind-nursing);
+}
+
 .att-card.is-pinned {
-  border-left-color: var(--teal-600);
   background: var(--surface-active);
+  box-shadow: inset 1px 0 0 var(--teal-600);
+}
+
+.att-kind-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.86;
+}
+
+.att-kind-icon.kind-medical {
+  color: var(--kind-medical);
+}
+
+.att-kind-icon.kind-emergency {
+  color: var(--kind-emergency);
+}
+
+.att-kind-icon.kind-inpatient {
+  color: var(--kind-inpatient);
+}
+
+.att-kind-icon.kind-telemedicine {
+  color: var(--kind-telemedicine);
+}
+
+.att-kind-icon.kind-nursing {
+  color: var(--kind-nursing);
+}
+
+.list-month-divider {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px 3px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--slate-600);
+  background: var(--slate-50);
+  border-bottom: 1px solid var(--slate-200);
+}
+
+.list-month-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--slate-200);
 }
 
 /* Amended rows say so with a badge: striking the patient name read as "deleted"

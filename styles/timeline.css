@@ -465,6 +465,76 @@ details.timeline-entry.is-compact[open] .timeline-compact-caret {
   background: var(--slate-200);
 }
 
+.timeline-month-sep {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 3px;
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  color: var(--slate-600);
+}
+
+.timeline-month-sep::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--slate-200);
+  opacity: 0.7;
+}
+
+/* Editorial 3px bar & subtle icon on timeline entries */
+.timeline-entry {
+  border-left-width: 3px;
+}
+
+.timeline-entry.kind-medical {
+  border-left-color: var(--kind-medical);
+}
+
+.timeline-entry.kind-emergency {
+  border-left-color: var(--kind-emergency);
+}
+
+.timeline-entry.kind-inpatient {
+  border-left-color: var(--kind-inpatient);
+}
+
+.timeline-entry.kind-telemedicine {
+  border-left-color: var(--kind-telemedicine);
+}
+
+.timeline-entry.kind-nursing {
+  border-left-color: var(--kind-nursing);
+}
+
+.timeline-kind-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.timeline-kind-icon.kind-medical {
+  color: var(--kind-medical);
+}
+
+.timeline-kind-icon.kind-emergency {
+  color: var(--kind-emergency);
+}
+
+.timeline-kind-icon.kind-inpatient {
+  color: var(--kind-inpatient);
+}
+
+.timeline-kind-icon.kind-telemedicine {
+  color: var(--kind-telemedicine);
+}
+
+.timeline-kind-icon.kind-nursing {
+  color: var(--kind-nursing);
+}
+
 .timeline-med-toggle.active {
   background: var(--teal-600);
   border-color: var(--teal-600);
