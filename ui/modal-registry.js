@@ -45,6 +45,7 @@ import {
   loadNeutralLogoDataUrl,
   callFirebase,
   requestHostPermissions,
+  openOrFocusEloisaTab,
 } from "./bridge.js";
 import { createAccountSession } from "./account-session.js";
 import { createAccountKeyStore } from "./account-crypto.js";
@@ -73,6 +74,7 @@ import { createClinicalSources } from "./clinical-sources.js";
 import { createReferralReportAction } from "./referral-report.js";
 import { createClinicalSnippetsStore } from "./snippet-picker.js";
 import { createUnifiedResultsModal } from "./unified-results-modal.js";
+import { createEncounterControlModal } from "./encounter-control-modal.js";
 import {
   createBridgeStatusIndicator,
   createMacMiniBridgeProber,
@@ -108,6 +110,7 @@ import {
  *   onAccountApplied?: (itemIds: string[]) => void,
  *   onPreconsultNavigate?: (att: Attention) => void,
  *   onCopyDiagnostics?: () => void,
+ *   onAttentionMutated?: (payload: { att: Attention | null, closed?: boolean }) => void,
  * }} deps
  */
 export function createModalRegistry({
@@ -130,6 +133,7 @@ export function createModalRegistry({
   onAccountApplied = () => {},
   onPreconsultNavigate = () => {},
   onCopyDiagnostics = () => {},
+  onAttentionMutated = () => {},
 }) {
   const { state } = store;
   const signingStore = createDocumentSigningStore();
@@ -464,6 +468,19 @@ export function createModalRegistry({
     showToast,
   });
 
+  const encounterControlModal = createEncounterControlModal({
+    modalEl: dom.encounterControlModal || null,
+    clinical,
+    callBridge: callEloisaBridge,
+    onAttentionMutated: (payload) => {
+      onAttentionMutated(payload);
+      if (state.mode === "mine") onScheduleSessionCacheSync();
+    },
+    onFocusEloisaTab: () => void openOrFocusEloisaTab(),
+    onSessionLost,
+    showToast,
+  });
+
   const recordExportModal = createRecordExportModal({
     modalEl: dom.recordExportModal,
     clinical,
@@ -608,6 +625,7 @@ export function createModalRegistry({
     syslabModal,
     exalabModal,
     unifiedResultsModal,
+    encounterControlModal,
     recordExportModal,
     accountModal,
     preconsultModal,
@@ -639,6 +657,7 @@ export function createModalRegistry({
     "unified-results": unifiedResultsModal,
     ai: aiAssistantModal,
     "edit-anamnesis": anamnesisEditorModal,
+    "encounter-control": encounterControlModal,
     "record-export": recordExportModal,
   };
 
@@ -729,6 +748,7 @@ export function createModalRegistry({
       syslabModal,
       exalabModal,
       unifiedResultsModal,
+      encounterControlModal,
       recordExportModal,
       accountModal,
       preconsultModal,
