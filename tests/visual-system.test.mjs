@@ -158,7 +158,7 @@ test("secondary clinical data (date, RUN, age, sub-items, date tags) keeps >= 4.
     }
   }
   assert.equal(colorOf(".search-hit"), "var(--slate-900)", "Search highlight must not inherit a lighter text color");
-  for (const pillSelector of ['.follow-toggle-btn[aria-pressed="true"]', '.privacy-toggle-btn[aria-pressed="true"]']) {
+  for (const pillSelector of ['.follow-toggle-btn[aria-pressed="true"]']) {
     const rule = rules.find((r) => r.selector.split(",").some((s) => s.trim() === pillSelector));
     assert.ok(rule, `${pillSelector} must exist`);
     assert.equal(declaration(rule.body, "color"), "var(--topbar-pill-active-fg)");

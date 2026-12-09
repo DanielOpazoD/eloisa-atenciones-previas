@@ -322,13 +322,8 @@ export function renderPatientBanner(
     (typeof clinical?.formatOrderPatientName === "function" &&
       clinical.formatOrderPatientName(att.patientName)) ||
     att.patientName;
-  const compactDate =
-    (typeof clinical?.formatCompactDateTime === "function" &&
-      att.fechaRaw &&
-      clinical.formatCompactDateTime(att.fechaRaw)) ||
-    att.fechaDisplay;
 
-  // Discreet contextual 3rd line only when it adds distinct clinical context
+  // Discreet contextual subline only when it adds distinct clinical context
   const showContextSubline = Boolean(
     otherProviders ||
       state.mode === "patientHistory" ||
@@ -360,44 +355,39 @@ export function renderPatientBanner(
       : null;
 
   return el("div", { className: "patient-banner" }, [
-    el("div", { className: "patient-banner-top" }, [
+    el("div", { className: "patient-banner-row" }, [
       backToListBtn,
-      el("div", { className: "patient-name-wrap" }, [
-        el("h2", {
-          className: "patient-banner-name phi",
-          text: cleanName,
-          title: att.patientName,
-        }),
-        statusNode,
-        att.flags.abierta &&
-          resolvedStatus?.key !== "iniciado" &&
-          el(
-            "span",
-            {
-              className: "open-lock-icon",
-              title: "Atención abierta (aún no cerrada)",
-              "aria-label": "Atención abierta",
-            },
-            [svgIcon("unlock", 11)]
-          ),
-        isMine &&
-          el(
-            "span",
-            {
-              className: "mine-indicator",
-              title: "Atención realizada por ti",
-            },
-            [svgIcon("mine", 12)]
-          ),
+      el("div", { className: "patient-banner-identity" }, [
+        el("div", { className: "patient-name-wrap" }, [
+          el("h2", {
+            className: "patient-banner-name phi",
+            text: cleanName,
+            title: att.patientName,
+          }),
+          statusNode,
+          att.flags.abierta &&
+            resolvedStatus?.key !== "iniciado" &&
+            el(
+              "span",
+              {
+                className: "open-lock-icon",
+                title: "Atención abierta (aún no cerrada)",
+                "aria-label": "Atención abierta",
+              },
+              [svgIcon("unlock", 11)]
+            ),
+          isMine &&
+            el(
+              "span",
+              {
+                className: "mine-indicator",
+                title: "Atención realizada por ti",
+              },
+              [svgIcon("mine", 12)]
+            ),
+        ]),
+        el("div", { className: "patient-banner-meta" }, [...metaParts, ...encBadges]),
       ]),
-      el("span", {
-        className: "badge badge-teal banner-date-pill",
-        text: compactDate,
-        title: [att.fechaDisplay, att.tipoDeAtencion].filter(Boolean).join(" · "),
-      }),
-    ]),
-    el("div", { className: "patient-banner-bottom" }, [
-      el("div", { className: "patient-banner-meta" }, [...metaParts, ...encBadges]),
       el("div", { className: "patient-banner-actions" }, actions),
     ]),
     contextLine,

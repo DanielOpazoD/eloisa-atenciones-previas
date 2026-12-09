@@ -197,11 +197,12 @@ test("list counter is written in full and follows the list", () => {
   }
 });
 
-test("sidepanel.html: top bar keeps follow, privacy and refresh; the counter shares one line with the filter pills", () => {
+test("sidepanel.html: top bar keeps follow and refresh (no privacy button); the counter shares one line with the filter pills", () => {
   const html = read("sidepanel.html");
   const topbar = html.slice(html.indexOf('<header class="topbar">'), html.indexOf("</header>"));
   const buttonIds = [...topbar.matchAll(/<button[^>]*?\sid="([^"]+)"/gs)].map((m) => m[1]);
-  assert.deepEqual(buttonIds, ["btnFollowPatient", "btnPrivacyMode", "btnRefresh"]);
+  assert.deepEqual(buttonIds, ["btnFollowPatient", "btnRefresh"]);
+  assert.doesNotMatch(topbar, /btnPrivacyMode/);
   assert.match(topbar, /id="topbarMenuSlot"/);
   assert.doesNotMatch(html, /btnThemeToggle|btnToggleExpand|expandGlyph/);
 
