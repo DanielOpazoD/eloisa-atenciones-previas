@@ -11,17 +11,32 @@ import { debounce } from "./dom.js";
 const DEFAULT_REVALIDATE_RECENT_DAYS = 7;
 
 /**
+ * @import { SanitizedSession } from "../lib/clinical/types.js"
+ * @import { StoreAttention, ClinicalDomainApi, ActivePatientOnScreen } from "./store-reconcilers.js"
+ * @typedef {ReturnType<typeof import("./store.js").createStore>} DataLoaderStore
+ * @typedef {ReturnType<typeof import("./session-cache.js").createSessionCache>} DataLoaderSessionCache
+ * @typedef {ReturnType<typeof import("./encrypted-vault.js").createEncryptedVault>} DataLoaderVault
+ * @typedef {ReturnType<typeof import("./hydrator.js").createHydrator>} DataLoaderHydrator
+ * @typedef {{
+ *   ok?: boolean, code?: string, error?: string,
+ *   session?: SanitizedSession | null, activePatient?: ActivePatientOnScreen,
+ *   idUsuario?: number, attentions?: Array<Record<string, unknown>>, appointments?: Array<Record<string, unknown>>,
+ *   openFallbacks?: Array<{ idCita?: number, fullAttention?: Record<string, unknown> | null, detail?: Record<string, unknown> | null }>,
+ *   detail?: Record<string, unknown> | null, fullAttention?: Record<string, unknown> | null,
+ *   hitCap?: boolean, partial?: boolean,
+ *   patient?: { idUsuario?: number, rutRaw?: string, patientName?: string, birthDateRaw?: string, edadExacta?: string, sexLabel?: string } | null,
+ * }} DataLoaderBridgeResponse
  * @param {{
- *   store: any,
- *   clinical: any,
- *   callBridge: (msg: any) => Promise<any>,
- *   sessionCache: any,
- *   encryptedVault?: any,
- *   hydrator: any,
+ *   store: DataLoaderStore,
+ *   clinical: ClinicalDomainApi,
+ *   callBridge: (msg: Record<string, unknown>) => Promise<DataLoaderBridgeResponse | null | undefined>,
+ *   sessionCache: DataLoaderSessionCache,
+ *   encryptedVault?: DataLoaderVault | null,
+ *   hydrator: DataLoaderHydrator,
  *   showWorkspace: () => void,
  *   showToast: (msg: string) => void,
  *   onSessionLost: (msg?: string) => void,
- *   onRowUpdated: (att: any) => void,
+ *   onRowUpdated: (att: StoreAttention) => void,
  *   onRenderDetail: (opts?: { deferIfMenuOpen?: boolean }) => void,
  *   setRefreshing: (spinning: boolean) => void,
  *   syncCustomDateInputs: (fromInput: string, toInput: string) => void,
@@ -49,7 +64,7 @@ export function createDataLoader({
   const { state, myGate, patientGate } = store;
   const { ACTIONS, ERROR_CODES } = clinical;
 
-  /** Local request deduplication map for detail fetches (not UI state). */
+  /** @type {Map<number, Promise<void>>} Local request deduplication map for detail fetches (not UI state). */
   const detailInFlight = new Map();
   /** @type {{ datePresetDays: number, fromDate: string, toDate: string }|null} */
   let activeMyRange = null;
@@ -133,7 +148,7 @@ export function createDataLoader({
     };
   }
 
-  /** @param {any[]} [extraTargets] */
+  /** @param {StoreAttention[]} [extraTargets] */
   function kickOffPostLoadHydration(extraTargets = []) {
     if (!state.session?.loggedIn) return;
     if (state.icFilter) {
@@ -146,14 +161,14 @@ export function createDataLoader({
     hydrator.hydrateVisible(25);
   }
 
-  /** @param {any} att */
+  /** @param {StoreAttention} att */
   async function hydrateScheduledOpenAttention(att) {
     if (detailInFlight.has(att.id)) {
       return detailInFlight.get(att.id);
     }
 
     const promise = (async () => {
-      /** @type {any} */
+      /** @type {StoreAttention | null} */
       let promoted = null;
       try {
         store.setDetailLoadingState(att.id, { loading: true, error: "" });
@@ -188,7 +203,7 @@ export function createDataLoader({
 
         if (!res || !res.ok) {
           if (clinical.isSessionLost(res)) {
-            onSessionLost(res.error);
+            onSessionLost(res?.error);
             return;
           }
           store.setDetailLoadingState(att.id, { loading: false, error: "" });
@@ -201,7 +216,7 @@ export function createDataLoader({
         const resolvedUid = Number(res.idUsuario || att.idUsuario || 0);
         const latest = store.findAttentionById(att.id) || att;
         const returned = Array.isArray(res.attentions) ? res.attentions : [];
-        const matchedRaw = returned.find((/** @type {any} */ rawItem) =>
+        const matchedRaw = returned.find((rawItem) =>
           clinical.matchesScheduledOpenRecord(latest, rawItem, state.session?.fnpId)
         );
         if (matchedRaw) {
@@ -209,7 +224,7 @@ export function createDataLoader({
         } else if (Array.isArray(res.openFallbacks) && res.openFallbacks.length) {
           const fb =
             res.openFallbacks.find(
-              (/** @type {any} */ item) =>
+              (item) =>
                 latest.idCita > 0 &&
                 Number(item?.idCita || item?.fullAttention?.IdCita || 0) === latest.idCita
             ) || res.openFallbacks[0];
@@ -251,7 +266,7 @@ export function createDataLoader({
     return promise;
   }
 
-  /** @param {any} att */
+  /** @param {StoreAttention | null | undefined} att */
   async function ensureAttentionDetail(att) {
     if (
       att &&
@@ -276,7 +291,7 @@ export function createDataLoader({
     if (state.detailCache.has(att.id) && (att.docsHydrated || state.fullAttCache.has(att.id))) {
       const merged = store.applyCachedDataToAttention(att);
       store.replaceAttention(merged);
-      onRowUpdated(merged);
+      if (merged) onRowUpdated(merged);
       if (store.getDisplayedAttentionId() === att.id) onRenderDetail();
       return;
     }
@@ -342,7 +357,7 @@ export function createDataLoader({
         const current = store.findAttentionById(att.id) || activeAtt;
         if (!res || !res.ok) {
           if (clinical.isSessionLost(res)) {
-            onSessionLost(res.error);
+            onSessionLost(res?.error);
             return;
           }
           store.setDetailLoadingState(current.id, {
@@ -438,7 +453,7 @@ export function createDataLoader({
           if (!res || !res.ok) {
             if (res && res.code === ERROR_CODES.ABORTED) return;
             if (clinical.isSessionLost(res)) {
-              onSessionLost(res.error);
+              onSessionLost(res?.error);
               return;
             }
             store.setMyStale(true);
@@ -449,7 +464,7 @@ export function createDataLoader({
           store.mergeRecentMyAttentionsResult({
             session: res.session,
             activePatient: res.activePatient,
-            rawAttentions: res.attentions,
+            rawAttentions: res.attentions || [],
             rawAppointments: res.appointments,
             hitCap: res.hitCap,
             partial: res.partial,
@@ -488,7 +503,7 @@ export function createDataLoader({
       if (!res || !res.ok) {
         if (res && res.code === ERROR_CODES.ABORTED) return;
         if (clinical.isSessionLost(res)) {
-          onSessionLost(res.error);
+          onSessionLost(res?.error);
           return;
         }
         store.setMyError((res && res.error) || "Error al consultar atenciones.");
@@ -497,9 +512,9 @@ export function createDataLoader({
 
       showWorkspace();
       store.applyMyAttentionsResult({
-        session: res.session,
+        session: res.session || null,
         activePatient: res.activePatient,
-        rawAttentions: res.attentions,
+        rawAttentions: res.attentions || [],
         rawAppointments: res.appointments,
         hitCap: res.hitCap,
         partial: res.partial,
@@ -541,7 +556,7 @@ export function createDataLoader({
       if (!res || !res.ok) {
         if (res && res.code === ERROR_CODES.ABORTED) return;
         if (clinical.isSessionLost(res)) {
-          onSessionLost(res.error);
+          onSessionLost(res?.error);
           return;
         }
         store.setPatientError(
@@ -552,7 +567,7 @@ export function createDataLoader({
 
       store.applyPatientHistoryResult({
         idUsuario: res.idUsuario || 0,
-        rawAttentions: res.attentions,
+        rawAttentions: res.attentions || [],
         hitCap: res.hitCap,
         partial: res.partial,
       });
@@ -593,8 +608,8 @@ export function createDataLoader({
         }
         if (clinical.isSessionLost(res)) {
           onRutLookupState({ loading: false, error: "" });
-          onSessionLost(res.error);
-          return { ok: false, error: res.error };
+          onSessionLost(res?.error);
+          return { ok: false, error: res?.error };
         }
         const errMsg =
           (res && res.error) ||
@@ -624,7 +639,7 @@ export function createDataLoader({
       onRutLookupState({ loading: false, error: "" });
       hydrator.cancel();
       showWorkspace();
-      store.enterPatientHistory(patientCtx);
+      store.enterPatientHistory(/** @type {StoreAttention} */ (/** @type {unknown} */ (patientCtx)));
       await loadPatientHistory();
       return { ok: true, patient: patientCtx };
     } catch (err) {

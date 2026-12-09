@@ -1,5 +1,5 @@
 /**
- * Pure reactive side-panel state store (testable in Node without Chrome/DOM APIs).
+ * Pure reactive side-panel state store (testable in Node without browser/DOM APIs).
  * All state mutations flow through explicit store actions that emit dirty UI slices:
  * "header" | "list" | "detail" | "selection" | "split" | "prefs" | "upcoming".
  * Zero explicit `any`.
@@ -7,7 +7,6 @@
 
 import {
   sanitizePreferences,
-  serializePreferences as pickPreferences,
   THEMES,
   DENSITIES,
   nextTheme,
@@ -15,22 +14,30 @@ import {
 import {
   createInitialStoreState,
   createStoreDerivedCaches,
-  applyCachedAttentionData,
   buildMergedUpcomingList,
-  buildReconciledRecentList,
   buildLiveScheduledMerge,
   buildResetOpenHydrationList,
-  buildPatientContextFromAttention,
-  computeStoreDateRange,
-  patchAttentionInList,
-  findAttentionInLists,
   computeActivePatientKey,
-  buildNormalizedMyAttentions,
-  buildHydratedCachedAttentions,
   buildPatientHistoryPlan,
   buildPromotedLists,
 } from "./store-reconcilers.js";
 import { createStoreAttentionActions } from "./store-attention-actions.js";
+import {
+  EMPTY_LIST_FILTERS_PATCH,
+  buildClearClinicalMemoryPatch,
+  computeClearUpcomingPlan,
+  computeReplaceAttentionPatch,
+  computeApplyMyAttentionsPatch,
+  computeApplyCachedMyAttentionsPatch,
+  computeMergeRecentMyAttentionsPatch,
+  computeEnterPatientHistoryPatch,
+  computeExitPatientHistoryPatch,
+  resolveNextPinnedId,
+  computeSavedAnamnesisPatch,
+  clampSplitRatio,
+  hasActiveClinicalFilters,
+  createStoreQueries,
+} from "./store-queries.js";
 
 /**
  * @import { SanitizedSession } from "../lib/clinical/types.js"
@@ -41,6 +48,11 @@ import { createStoreAttentionActions } from "./store-attention-actions.js";
  *   RequestGateCtor,
  *   ClinicalDomainApi,
  * } from "./store-reconcilers.js"
+ * @import {
+ *   MyAttentionsResultInput,
+ *   CachedMyAttentionsInput,
+ *   MergeRecentMyAttentionsInput,
+ * } from "./store-queries.js"
  */
 
 export const ELOISA_SERVER_CAP = 600;
@@ -60,6 +72,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     fullAttCache: new LruCache(160),
   });
 
+  const queries = createStoreQueries({
+    getState: () => state,
+    derived,
+    clinical,
+  });
+
   /**
    * Writes one field and emits its slices, only when the value really changes.
    * @template {keyof typeof state} K
@@ -74,19 +92,16 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return true;
   }
 
-  /** Back to the unfiltered list (the search box is left to the caller). */
-  function resetListFilters() {
-    state.statusFilter = "";
-    state.attentionTypeFilter = "";
-    state.icFilter = "";
-    state.openOnlyFilter = false;
-  }
-
-  function resetPatientHistoryData() {
-    state.patientAttentions = [];
-    state.patientRawCount = 0;
-    state.patientHitCap = false;
-    state.patientPartial = false;
+  /**
+   * Applies a pure state patch computed by a read-only helper, optionally invalidates
+   * derived selector caches, and emits the resulting dirty UI slices.
+   * @param {Partial<typeof state>} patch
+   * @param {{ invalidate?: boolean, slices?: readonly string[] }} [opts]
+   */
+  function commitPatch(patch, { invalidate = false, slices = [] } = {}) {
+    Object.assign(state, patch);
+    if (invalidate) derived.invalidate();
+    if (slices.length) emit(...slices);
   }
 
   /** @param {...string} sliceNames */
@@ -104,45 +119,12 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return () => listeners.delete(listener);
   }
 
-  function resetUpcomingState() {
-    state.upcomingAttentions = [];
-    state.upcomingThroughTs = 0;
-    state.upcomingLoading = false;
-    state.upcomingPrompt = false;
-  }
-
   function clearClinicalMemory() {
     myGate.invalidate();
     patientGate.invalidate();
-    resetUpcomingState();
-    state.myAttentions = [];
-    state.myRawCount = 0;
-    state.myHitCap = false;
-    state.myPartial = false;
-    state.myStale = false;
-    resetPatientHistoryData();
-    state.patientContext = null;
-    state.mode = "mine";
-    state.patientHistoryView = "individual";
-    resetListFilters();
-    state.pinnedId = null;
+    commitPatch(buildClearClinicalMemoryPatch(), { invalidate: true });
     state.detailCache.clear();
     state.fullAttCache.clear();
-    state.activePatientOnScreen = null;
-    derived.invalidate();
-  }
-
-  /** The future agenda belongs above ranges that end today, never above a custom range. */
-  function canShowUpcoming() {
-    return state.mode === "mine" && state.datePresetDays !== -1;
-  }
-
-  function getActiveSourceList() {
-    if (state.mode === "patientHistory") return state.patientAttentions;
-    const mine = state.myAttentions;
-    const upcoming = state.upcomingAttentions;
-    if (!upcoming.length || !canShowUpcoming()) return mine;
-    return derived.mergeUpcoming(mine, upcoming);
   }
 
   /** @param {boolean} asking */
@@ -151,14 +133,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function beginLoadUpcoming() {
-    state.upcomingLoading = true;
-    state.upcomingPrompt = false;
-    emit("upcoming");
+    commitPatch({ upcomingLoading: true, upcomingPrompt: false }, { slices: ["upcoming"] });
   }
 
   function failLoadUpcoming() {
-    state.upcomingLoading = false;
-    emit("upcoming");
+    commitPatch({ upcomingLoading: false }, { slices: ["upcoming"] });
   }
 
   /**
@@ -174,83 +153,28 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       rawAppointments,
       { clinical, session: state.session, fromTs, throughTs, replace }
     );
-    state.upcomingAttentions = nextUpcoming;
-    state.upcomingThroughTs = Math.max(replace ? 0 : state.upcomingThroughTs, throughTs);
-    state.upcomingLoading = false;
-    state.upcomingPrompt = false;
-    derived.invalidate();
-    emit("header", "list", "upcoming");
+    commitPatch(
+      {
+        upcomingAttentions: nextUpcoming,
+        upcomingThroughTs: Math.max(replace ? 0 : state.upcomingThroughTs, throughTs),
+        upcomingLoading: false,
+        upcomingPrompt: false,
+      },
+      { invalidate: true, slices: ["header", "list", "upcoming"] }
+    );
     return addedCount;
   }
 
   function clearUpcoming() {
-    const had = state.upcomingAttentions.length > 0;
-    const pinnedUpcoming = state.upcomingAttentions.some((att) => att.id === state.pinnedId);
-    resetUpcomingState();
-    if (pinnedUpcoming) state.pinnedId = null;
-    derived.invalidate();
-    if (had) emit("header", "list", "detail", "upcoming");
-    else emit("upcoming");
-  }
-
-  function getVisibleAttentions() {
-    const src = getActiveSourceList();
-    const openOnly = state.mode === "mine" && state.openOnlyFilter;
-    const onlyMineFnpId =
-      state.mode === "patientHistory" && state.patientHistoryOnlyMine
-        ? state.session?.fnpId || 0
-        : 0;
-    return derived.filterVisible(
-      src,
-      src.length,
-      state.searchQuery,
-      openOnly,
-      state.statusFilter,
-      state.attentionTypeFilter,
-      state.icFilter,
-      onlyMineFnpId
-    );
-  }
-
-  function getFilterFacets() {
-    const src = getActiveSourceList();
-    return derived.facetsOf(src, src.length);
-  }
-
-  function getDisplayedAttentionId() {
-    return state.pinnedId;
-  }
-
-  /** @param {number | null | undefined} id */
-  function findAttentionById(id) {
-    if (id == null) return null;
-    return findAttentionInLists(
-      [getActiveSourceList(), state.myAttentions, state.patientAttentions],
-      id
-    );
+    const { patch, slices } = computeClearUpcomingPlan(state);
+    commitPatch(patch, { invalidate: true, slices });
   }
 
   /** @param {StoreAttention | null | undefined} updated */
   function replaceAttention(updated) {
     if (!updated) return;
-    /** @param {StoreAttention} a */
-    const match = (a) => a.id === updated.id;
-    const pMine = patchAttentionInList(state.myAttentions, match, updated);
-    const pPat = patchAttentionInList(state.patientAttentions, match, updated);
-    const pUpc = patchAttentionInList(state.upcomingAttentions, match, updated);
-    if (pMine.changed) state.myAttentions = pMine.list;
-    if (pPat.changed) state.patientAttentions = pPat.list;
-    if (pUpc.changed) state.upcomingAttentions = pUpc.list;
-    if (pMine.changed || pPat.changed || pUpc.changed) derived.invalidate();
-  }
-
-  /** @param {StoreAttention | null | undefined} att */
-  function applyCachedDataToAttention(att) {
-    return applyCachedAttentionData(att, {
-      clinical,
-      fullAttCache: state.fullAttCache,
-      detailCache: state.detailCache,
-    });
+    const { patch, changed } = computeReplaceAttentionPatch(state, updated);
+    if (changed) commitPatch(patch, { invalidate: true });
   }
 
   // --- Explicit State Actions (zero external state.* writes) ---
@@ -278,140 +202,56 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     if (computeActivePatientKey(nextAp) === computeActivePatientKey(state.activePatientOnScreen)) {
       return false;
     }
-    state.activePatientOnScreen = nextAp || null;
-    state.activePatientDismissed = false;
-    emit("header");
+    commitPatch(
+      { activePatientOnScreen: nextAp || null, activePatientDismissed: false },
+      { slices: ["header"] }
+    );
     return true;
   }
 
   function dismissActivePatient() {
-    state.activePatientDismissed = true;
-    emit("header");
+    commitPatch({ activePatientDismissed: true }, { slices: ["header"] });
   }
 
   function beginLoadMyAttentions() {
-    state.myLoading = true;
-    state.myError = "";
-    emit("list");
+    commitPatch({ myLoading: true, myError: "" }, { slices: ["list"] });
   }
 
   /** @param {string} fromInput @param {string} toInput */
   function setCustomDateInputs(fromInput, toInput) {
-    state.customFrom = fromInput;
-    state.customTo = toInput;
+    commitPatch({ customFrom: fromInput, customTo: toInput });
   }
 
-  /**
-   * @param {{
-   *   session: SanitizedSession | null,
-   *   activePatient?: ActivePatientOnScreen,
-   *   rawAttentions: unknown[],
-   *   rawAppointments?: unknown[],
-   *   hitCap?: boolean,
-   *   partial?: boolean,
-   * }} res
-   */
-  function applyMyAttentionsResult({
-    session,
-    activePatient,
-    rawAttentions,
-    rawAppointments = [],
-    hitCap,
-    partial = false,
-  }) {
-    state.session = session;
-    state.activePatientOnScreen = activePatient || null;
-    const { rawCount, list } = buildNormalizedMyAttentions({
-      rawAttentions,
-      rawAppointments,
-      session,
-      clinical,
-      hydrate: applyCachedDataToAttention,
-    });
-    state.myRawCount = rawCount;
-    state.myHitCap = Boolean(hitCap);
-    state.myPartial = Boolean(partial);
-    state.myStale = false;
-    state.myAttentions = list;
-    derived.invalidate();
-    emit("header");
+  /** @param {MyAttentionsResultInput} res */
+  function applyMyAttentionsResult(res) {
+    commitPatch(
+      computeApplyMyAttentionsPatch(res, clinical, queries.applyCachedDataToAttention),
+      { invalidate: true, slices: ["header"] }
+    );
   }
 
   /**
    * Paints a RAM-cached range immediately on panel reopen (< 50 ms) while
    * background incremental revalidation fetches recent changes.
-   * @param {{
-   *   session?: SanitizedSession | null,
-   *   activePatient?: ActivePatientOnScreen,
-   *   cachedAttentions: unknown[],
-   *   rawCount?: number,
-   *   hitCap?: boolean,
-   * }} res
+   * @param {CachedMyAttentionsInput} res
    */
-  function applyCachedMyAttentions({
-    session,
-    activePatient,
-    cachedAttentions,
-    rawCount,
-    hitCap,
-  }) {
-    if (session) state.session = session;
-    if (activePatient !== undefined) {
-      state.activePatientOnScreen = activePatient || null;
-    }
-    state.myLoading = false;
-    state.myError = "";
-    const list = buildHydratedCachedAttentions(cachedAttentions, applyCachedDataToAttention);
-    state.myAttentions = list;
-    state.myRawCount = Number(rawCount || list.length);
-    state.myHitCap = Boolean(hitCap);
-    state.myPartial = false;
-    state.myStale = false;
-    derived.invalidate();
-    emit("header", "list", "detail");
+  function applyCachedMyAttentions(res) {
+    commitPatch(
+      computeApplyCachedMyAttentionsPatch(res, queries.applyCachedDataToAttention),
+      { invalidate: true, slices: ["header", "list", "detail"] }
+    );
   }
 
   /**
    * Reconciles a fresh recent-window fetch (e.g. last 7 days) into cached
    * myAttentions without discarding older historical records or hydrated docs.
-   * @param {{
-   *   session?: SanitizedSession | null,
-   *   activePatient?: ActivePatientOnScreen,
-   *   rawAttentions: unknown[],
-   *   rawAppointments?: unknown[],
-   *   hitCap?: boolean,
-   *   partial?: boolean,
-   *   windowFromTs: number,
-   * }} res
+   * @param {MergeRecentMyAttentionsInput} res
    */
-  function mergeRecentMyAttentionsResult({
-    session,
-    activePatient,
-    rawAttentions,
-    rawAppointments = [],
-    hitCap,
-    partial = false,
-    windowFromTs,
-  }) {
-    if (session) state.session = session;
-    if (activePatient !== undefined) {
-      state.activePatientOnScreen = activePatient || null;
-    }
-    const combined = buildReconciledRecentList(state.myAttentions, {
-      clinical,
-      session: session || state.session,
-      rawAttentions,
-      rawAppointments,
-      windowFromTs,
-      hydrate: applyCachedDataToAttention,
-    });
-    state.myAttentions = combined;
-    state.myRawCount = Math.max(combined.length, state.myRawCount);
-    state.myHitCap = Boolean(state.myHitCap || hitCap);
-    state.myPartial = Boolean(state.myPartial || partial);
-    state.myStale = false;
-    derived.invalidate();
-    emit("header", "list", "detail");
+  function mergeRecentMyAttentionsResult(res) {
+    commitPatch(
+      computeMergeRecentMyAttentionsPatch(state, res, clinical, queries.applyCachedDataToAttention),
+      { invalidate: true, slices: ["header", "list", "detail"] }
+    );
   }
 
   /**
@@ -433,9 +273,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     });
     if (!merged) return false;
 
-    state.myAttentions = merged;
-    derived.invalidate();
-    emit("header", "list", "detail");
+    commitPatch({ myAttentions: merged }, { invalidate: true, slices: ["header", "list", "detail"] });
     return true;
   }
 
@@ -448,11 +286,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       state.myAttentions,
       clinical
     );
-    state.myAttentions = nextMine;
-    if (changed) {
-      derived.invalidate();
-      emit("list");
-    }
+    commitPatch({ myAttentions: nextMine }, { invalidate: changed, slices: changed ? ["list"] : [] });
     return openTargets;
   }
 
@@ -467,43 +301,32 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function finishLoadMyAttentions() {
-    state.myLoading = false;
-    emit(...(state.session?.loggedIn ? ["list", "detail"] : ["list"]));
+    commitPatch(
+      { myLoading: false },
+      { slices: state.session?.loggedIn ? ["list", "detail"] : ["list"] }
+    );
   }
 
   /** @param {StoreAttention | null | undefined} att */
   function enterPatientHistory(att) {
     if (!att) return;
     patientGate.invalidate();
-    state.mode = "patientHistory";
-    state.patientContext = buildPatientContextFromAttention(att);
-    state.patientHistoryOnlyMine = false;
-    state.patientHistoryView = "individual";
-    resetPatientHistoryData();
-    state.searchQuery = "";
-    resetListFilters();
-    state.pinnedId = att.id > 0 ? att.id : null;
-    derived.invalidate();
-    emit("header", "split");
+    commitPatch(computeEnterPatientHistoryPatch(att), {
+      invalidate: true,
+      slices: ["header", "split"],
+    });
   }
 
   function exitPatientHistory() {
     patientGate.invalidate();
-    state.mode = "mine";
-    state.patientHistoryView = "individual";
-    state.patientContext = null;
-    resetPatientHistoryData();
-    state.searchQuery = "";
-    resetListFilters();
-    state.readerExpanded = false;
-    derived.invalidate();
-    emit("header", "list", "detail", "split");
+    commitPatch(computeExitPatientHistoryPatch(), {
+      invalidate: true,
+      slices: ["header", "list", "detail", "split"],
+    });
   }
 
   function beginLoadPatientHistory() {
-    state.patientLoading = true;
-    state.patientError = "";
-    emit("list");
+    commitPatch({ patientLoading: true, patientError: "" }, { slices: ["list"] });
   }
 
   /**
@@ -521,9 +344,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       detailCache: state.detailCache,
       clinical,
     });
-    state.patientRawCount = plan.rawCount;
-    state.patientHitCap = Boolean(hitCap);
-    state.patientPartial = Boolean(partial);
+    commitPatch({
+      patientRawCount: plan.rawCount,
+      patientHitCap: Boolean(hitCap),
+      patientPartial: Boolean(partial),
+    });
 
     for (const entry of plan.fullCacheEntries) {
       state.fullAttCache.set(entry.id, {
@@ -536,13 +361,13 @@ export function createStore({ LruCache, RequestGate, clinical }) {
       else attentionActions.promoteScheduledAttention(upd.targetId, upd.raw, upd.uid);
     }
 
-    state.patientAttentions = plan.normalized;
-    derived.invalidate();
-    if (plan.normalized.length && !plan.normalized.some((a) => a.id === state.pinnedId)) {
-      state.pinnedId = plan.normalized[0].id;
-    } else if (!plan.normalized.length) {
-      state.pinnedId = null;
-    }
+    commitPatch(
+      {
+        patientAttentions: plan.normalized,
+        pinnedId: resolveNextPinnedId(plan.normalized, state.pinnedId),
+      },
+      { invalidate: true }
+    );
   }
 
   /** @param {string} errorMsg */
@@ -551,8 +376,7 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   }
 
   function finishLoadPatientHistory() {
-    state.patientLoading = false;
-    emit("header", "list", "detail");
+    commitPatch({ patientLoading: false }, { slices: ["header", "list", "detail"] });
   }
 
   /** @param {unknown} query @param {{ silent?: boolean }} [opts] */
@@ -563,23 +387,21 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   /** @param {number | string} days */
   function setDatePreset(days) {
-    state.datePresetDays = Number(days);
-    emit("header", "prefs");
+    commitPatch({ datePresetDays: Number(days) }, { slices: ["header", "prefs"] });
   }
 
   /** @param {string} fromVal @param {string} toVal */
   function setCustomDateRange(fromVal, toVal) {
-    state.datePresetDays = -1;
-    state.customFrom = fromVal;
-    state.customTo = toVal;
-    emit("header");
+    commitPatch(
+      { datePresetDays: -1, customFrom: fromVal, customTo: toVal },
+      { slices: ["header"] }
+    );
   }
 
   /** @param {string} viewMode */
   function setViewMode(viewMode) {
     if (viewMode !== "chrono" && viewMode !== "patients") return;
-    state.viewMode = viewMode;
-    emit("header", "list", "prefs");
+    commitPatch({ viewMode }, { slices: ["header", "list", "prefs"] });
   }
 
   /** @param {string} value */
@@ -601,16 +423,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   const togglePrivacyMode = () => setPrivacyMode(!state.privacyMode);
 
   function clearClinicalFilters() {
-    if (
-      !state.statusFilter &&
-      !state.attentionTypeFilter &&
-      !state.icFilter &&
-      !state.openOnlyFilter
-    ) {
-      return;
-    }
-    resetListFilters();
-    emit("header", "list");
+    if (!hasActiveClinicalFilters(state)) return;
+    commitPatch(EMPTY_LIST_FILTERS_PATCH, { slices: ["header", "list"] });
   }
 
   /** @param {string} key */
@@ -625,32 +439,32 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     update("readerExpanded", Boolean(expanded), "header", "detail");
 
   function toggleReaderExpanded() {
-    state.readerExpanded = !state.readerExpanded;
-    emit("header", "detail");
+    commitPatch({ readerExpanded: !state.readerExpanded }, { slices: ["header", "detail"] });
   }
 
   function toggleTimelineOnlyMedical() {
-    state.timelineOnlyMedical = !state.timelineOnlyMedical;
-    emit("detail");
-  }
-
-  function getActiveSplitRatio() {
-    return state.mode === "patientHistory" ? state.historySplitRatio : state.splitRatio;
+    commitPatch({ timelineOnlyMedical: !state.timelineOnlyMedical }, { slices: ["detail"] });
   }
 
   /** @param {string} view */
   function setPatientHistoryView(view) {
     if (view !== "individual" && view !== "timeline") return;
-    state.patientHistoryView = view;
-    emit("header", "detail");
+    commitPatch({ patientHistoryView: view }, { slices: ["header", "detail"] });
   }
 
   const togglePatientHistoryView = () =>
     setPatientHistoryView(state.patientHistoryView === "timeline" ? "individual" : "timeline");
 
   function togglePatientHistoryOnlyMine() {
-    state.patientHistoryOnlyMine = !state.patientHistoryOnlyMine;
-    emit(...(state.patientHistoryView === "timeline" ? ["header", "list", "detail"] : ["header", "list"]));
+    commitPatch(
+      { patientHistoryOnlyMine: !state.patientHistoryOnlyMine },
+      {
+        slices:
+          state.patientHistoryView === "timeline"
+            ? ["header", "list", "detail"]
+            : ["header", "list"],
+      }
+    );
   }
 
   /** @param {number | string} days */
@@ -660,10 +474,11 @@ export function createStore({ LruCache, RequestGate, clinical }) {
 
   /** @param {number | string} ratio @param {{ persist?: boolean }} [opts] */
   function setSplitRatio(ratio, { persist = false } = {}) {
-    const clamped = Math.max(0.22, Math.min(0.68, Number(ratio) || 0.36));
-    if (state.mode === "patientHistory") state.historySplitRatio = clamped;
-    else state.splitRatio = clamped;
-    emit(...(persist ? ["split", "prefs"] : ["split"]));
+    const clamped = clampSplitRatio(ratio);
+    commitPatch(
+      state.mode === "patientHistory" ? { historySplitRatio: clamped } : { splitRatio: clamped },
+      { slices: persist ? ["split", "prefs"] : ["split"] }
+    );
   }
 
   const commitSplitRatio = () => emit("prefs");
@@ -671,33 +486,29 @@ export function createStore({ LruCache, RequestGate, clinical }) {
   /** @param {number | null} attId */
   function pinAttention(attId) {
     if (state.pinnedId === attId) return;
-    state.pinnedId = attId;
-    emit("selection", "detail");
+    commitPatch({ pinnedId: attId }, { slices: ["selection", "detail"] });
   }
 
   /** @param {number | null} attId */
   function expandAttention(attId) {
-    state.pinnedId = attId;
-    state.readerExpanded = true;
-    emit("header", "selection", "detail");
+    commitPatch(
+      { pinnedId: attId, readerExpanded: true },
+      { slices: ["header", "selection", "detail"] }
+    );
   }
 
   /** @param {number | null} attId */
   function selectFromTimeline(attId) {
-    state.patientHistoryView = "individual";
-    state.pinnedId = attId;
-    emit("header", "list", "detail");
+    commitPatch(
+      { patientHistoryView: "individual", pinnedId: attId },
+      { slices: ["header", "list", "detail"] }
+    );
   }
 
   const attentionActions = createStoreAttentionActions({
     clinical,
-    findAttentionById,
-    findAttentionByIdOrCita: (attId, idCita) =>
-      findAttentionInLists(
-        [getActiveSourceList(), state.myAttentions, state.patientAttentions],
-        attId,
-        idCita
-      ),
+    findAttentionById: queries.findAttentionById,
+    findAttentionByIdOrCita: queries.findAttentionByIdOrCita,
     replaceAttention,
     cacheFullAttention: (attId, fullAttention, idUsuario) => {
       state.fullAttCache.set(attId, { fullAttention, idUsuario });
@@ -712,35 +523,23 @@ export function createStore({ LruCache, RequestGate, clinical }) {
         syntheticId,
         promoted,
       });
-      state.myAttentions = nextMine;
-      state.upcomingAttentions = nextUpcoming;
+      commitPatch({ myAttentions: nextMine, upcomingAttentions: nextUpcoming });
       const result = duplicateReal ? onDuplicateReal() || promoted : promoted;
       if (state.pinnedId === syntheticId) state.pinnedId = result.id;
       derived.invalidate();
       emit("header", "list", ...(state.pinnedId === result.id ? ["detail"] : []));
       return result;
     },
-    commitSavedAnamnesis({ oldId, idCita, updated }) {
-      /** @param {StoreAttention} a */
-      const match = (a) => a.id === oldId || (idCita > 0 && Number(a.idCita) === Number(idCita));
-      const pMine = patchAttentionInList(state.myAttentions, match, updated);
-      const pPat = patchAttentionInList(state.patientAttentions, match, updated);
-      if (pMine.changed) state.myAttentions = pMine.list;
-      if (pPat.changed) state.patientAttentions = pPat.list;
-      derived.invalidate();
-      if (state.pinnedId === oldId && updated.id !== oldId) state.pinnedId = updated.id;
-      state.detailCache.delete(oldId);
-      state.fullAttCache.delete(oldId);
-      if (updated.id !== oldId) {
-        state.detailCache.delete(updated.id);
-        state.fullAttCache.delete(updated.id);
+    commitSavedAnamnesis(payload) {
+      const { patch, cacheKeysToDelete } = computeSavedAnamnesisPatch(state, payload);
+      commitPatch(patch, { invalidate: true });
+      for (const key of cacheKeysToDelete) {
+        state.detailCache.delete(key);
+        state.fullAttCache.delete(key);
       }
       emit("list", "detail");
     },
   });
-
-  /** @param {number} days @param {Date} [now] */
-  const computeDateRange = (days, now = new Date()) => computeStoreDateRange(days, clinical, now);
 
   /** @param {unknown} prefs */
   function applyPreferences(prefs) {
@@ -773,15 +572,20 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     return state.density;
   }
 
-  const serializePreferences = () => pickPreferences(state);
-
   return {
     // Core state, gates & subscriptions
-    state, myGate, patientGate, subscribe, clearClinicalMemory, computeDateRange,
+    state, myGate, patientGate, subscribe, clearClinicalMemory,
+    computeDateRange: queries.computeDateRange,
     // Selectors & record lookup
-    getActiveSourceList, canShowUpcoming, getVisibleAttentions, getFilterFacets,
-    getDisplayedAttentionId, findAttentionById, replaceAttention, applyCachedDataToAttention,
-    getActiveSplitRatio,
+    getActiveSourceList: queries.getActiveSourceList,
+    canShowUpcoming: queries.canShowUpcoming,
+    getVisibleAttentions: queries.getVisibleAttentions,
+    getFilterFacets: queries.getFilterFacets,
+    getDisplayedAttentionId: queries.getDisplayedAttentionId,
+    findAttentionById: queries.findAttentionById,
+    replaceAttention,
+    applyCachedDataToAttention: queries.applyCachedDataToAttention,
+    getActiveSplitRatio: queries.getActiveSplitRatio,
     // Upcoming future agenda
     setUpcomingPrompt, beginLoadUpcoming, failLoadUpcoming, applyUpcomingAppointments, clearUpcoming,
     // Session & active patient
@@ -801,7 +605,8 @@ export function createStore({ LruCache, RequestGate, clinical }) {
     setReaderExpanded, toggleReaderExpanded, setSplitRatio, commitSplitRatio,
     // Preferences & theme
     setFollowActivePatient, toggleFollowActivePatient, setPrivacyMode, togglePrivacyMode,
-    setTheme, cycleTheme, setDensity, toggleDensity, applyPreferences, serializePreferences,
+    setTheme, cycleTheme, setDensity, toggleDensity, applyPreferences,
+    serializePreferences: queries.serializePreferences,
     // Single-encounter hydration, promotion, detail & saved anamnesis
     ...attentionActions,
   };

@@ -4,15 +4,45 @@
  */
 ((root) => {
   /**
-   * @param {{ doc?: Document | null, domHelper?: any }} [opts]
+   * @typedef {{
+   *   hora: number,
+   *   estado: number,
+   *   nombre: number,
+   *   tipoCupo?: number | null,
+   *   llegada?: number | null,
+   *   llamada?: number | null,
+   *   razon?: number | null,
+   *   tipoAtencion?: number | null,
+   * }} PacientesCitadosColMap
+   * @typedef {{ rutRaw: string, ageText: string }} DomPatientBannerMeta
+   * @typedef {{
+   *   findSelectedPatientBanner?: (doc: Document) => DomPatientBannerMeta | null,
+   *   findPacientesCitadosTable?: (doc: Document) => { table: Element, colMap: PacientesCitadosColMap } | null,
+   * }} RayenDomHelper
+   * @typedef {{ fnpId?: number, nodeId?: number, doctorName?: string }} RayenDomSession
+   * @typedef {{
+   *   _fromDom: boolean,
+   *   FechaHoraInicio: string,
+   *   NombreUsuarioAps: string,
+   *   RutUsuarioAps: string,
+   *   AgeText: string,
+   *   EstadoCita: { Nombre: string },
+   *   TipoCupo: string,
+   *   HoraLlegada: string,
+   *   HoraLlamada: string,
+   *   RazonCita: string,
+   *   TipoDeAtencion: string,
+   *   FuncionarioPrestador: { Id?: number, IdNodo?: number, NombreCompleto?: string } | null,
+   * }} DomScheduledAppointment
+   * @param {{ doc?: Document | null, domHelper?: RayenDomHelper | null }} [opts]
    */
   function createRayenDomReader({ doc = null, domHelper = null } = {}) {
-    /** In-memory cache of DOM-read "Pacientes citados" snapshots keyed by YYYYMMDD (never persisted). */
+    /** @type {Map<string, DomScheduledAppointment[]>} In-memory cache of DOM-read "Pacientes citados" snapshots keyed by YYYYMMDD (never persisted). */
     const domAppointmentsByDay = new Map();
-    /** In-memory patient RUT/age enrichment learned when clinician selects a row in "Pacientes citados". */
+    /** @type {Map<string, DomPatientBannerMeta>} In-memory patient RUT/age enrichment learned when clinician selects a row in "Pacientes citados". */
     const domPatientMetaByName = new Map();
 
-    /** @param {any} text */
+    /** @param {unknown} text */
     function normalizeColHeader(text) {
       return String(text || "")
         .trim()
@@ -56,7 +86,7 @@
      * Reads visible rows from Eloísa's "Pacientes citados" table (same non-invasive pattern
      * as `readActivePatientFromDom`), capturing every appointment state (Agendado, Iniciado,
      * Completado, Inasistente, etc.) and caching by day in RAM.
-     * @param {any} [session]
+     * @param {RayenDomSession | null} [session]
      */
     function readScheduledAppointmentsFromDom(session) {
       if (!doc || !domHelper?.findPacientesCitadosTable) return null;
@@ -69,6 +99,7 @@
         const bannerInfo = extractSelectedBannerInfoFromDom();
         const bodyRows = targetTable.querySelectorAll("tbody tr");
         const rows = bodyRows.length > 0 ? bodyRows : targetTable.querySelectorAll("tr");
+        /** @type {DomScheduledAppointment[]} */
         const parsed = [];
 
         for (let r = 0; r < rows.length; r += 1) {
@@ -122,11 +153,12 @@
       }
     }
 
-    /** @param {string} fromDate @param {string} toDate @param {any} [session] */
+    /** @param {string} fromDate @param {string} toDate @param {RayenDomSession | null} [session] */
     function collectDomAppointmentsForRange(fromDate, toDate, session) {
       readScheduledAppointmentsFromDom(session);
       const fromKey = String(fromDate || "").replace(/[^0-9]/g, "").slice(0, 8);
       const toKey = String(toDate || "").replace(/[^0-9]/g, "").slice(0, 8);
+      /** @type {DomScheduledAppointment[]} */
       const collected = [];
       for (const [dayKey, items] of domAppointmentsByDay.entries()) {
         if (fromKey && dayKey < fromKey) continue;

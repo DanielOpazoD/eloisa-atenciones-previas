@@ -201,8 +201,8 @@ test("static secret-leak guard across all tracked non-vendor source, test, and d
   }
 });
 
-test("module line-budget invariant: every production JS module is <= 850 lines (zero legacy exceptions)", () => {
-  const MAX_LINES = 850;
+test("module line-budget invariant: every production JS module is <= 700 lines (zero legacy exceptions)", () => {
+  const MAX_LINES = 700;
   for (const rel of PRODUCTION_JS) {
     const lines = readRel(rel).split("\n").length;
     assert.ok(
@@ -286,43 +286,16 @@ test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no no
   }
 });
 
-test("global explicit-any ratchet: zero explicit `any` in clean/new files and global total <= 170", () => {
-  // Replaces per-file magic numbers with two low-maintenance invariants:
-  // 1) Any clean or newly created production JS file MUST stay at 0 explicit `any`.
-  // 2) Total explicit `any` across legacy files can only ratchet downward (<= 170).
-  const GLOBAL_EXPLICIT_ANY_CAP = 170;
-  const LEGACY_ANY_FILES = new Set([
-    "sidepanel.js",
-    "inpage/rayen-dom-reader.js", "inpage/rayen-write-handlers.js", "inpage/recipe-copier-view.js",
-    "lib/lru.js", "lib/ai/providers.js",
-    "lib/clinical/ai-context.js", "lib/clinical/ai-sources.js", "lib/clinical/document-generator.js",
-    "lib/clinical/mmrad.js", "lib/clinical/orders-common.js", "lib/clinical/orders-lab.js",
-    "lib/clinical/patient-profile.js", "lib/clinical/patient-summary.js", "lib/clinical/pdf-merge.js",
-    "lib/clinical/pdf-text.js", "lib/clinical/queries.js", "lib/clinical/record-updates.js",
-    "lib/clinical/snippets.js",
-    "ui/account-session.js", "ui/account.js", "ui/ai-key-vault.js", "ui/bridge.js",
-    "ui/data-loader.js", "ui/detail-docs-bar.js", "ui/detail-header.js", "ui/dom.js",
-    "ui/icons.js", "ui/imaging-order-modal.js",
-    "ui/preconsult-card.js", "ui/preconsult-drafts.js", "ui/preferences.js",
-    "ui/section-print.js", "ui/snippet-picker.js", "ui/syslab-data-controller.js",
-    "ui/timeline-view.js", "ui/upcoming-agenda.js",
-  ]);
-  const explicitAnyRe = /@(?:param|type|returns?)\s*\{[^}]*\bany\b[^}]*\}/g;
+test("global explicit-any invariant: zero explicit `any` across ALL production JS modules", () => {
+  const explicitAnyRe =
+    /@(?:param|type|returns?|typedef|template|callback|property|prop)\s*\{[^}]*\bany\b[^}]*\}/g;
 
-  let total = 0;
   for (const rel of PRODUCTION_JS) {
     const count = (readRel(rel).match(explicitAnyRe) || []).length;
-    total += count;
-    if (!LEGACY_ANY_FILES.has(rel)) {
-      assert.equal(
-        count,
-        0,
-        `${rel} has ${count} explicit \`any\` JSDoc annotations (clean/new files must stay at 0). Use \`unknown\` + narrowing or typedefs in lib/clinical/types.js.`
-      );
-    }
+    assert.equal(
+      count,
+      0,
+      `${rel} has ${count} explicit \`any\` JSDoc annotations (production JS must stay at 0). Use \`unknown\` + narrowing or typedefs in lib/clinical/types.js.`
+    );
   }
-  assert.ok(
-    total <= GLOBAL_EXPLICIT_ANY_CAP,
-    `Global explicit \`any\` count is ${total} (ratchet cap <= ${GLOBAL_EXPLICIT_ANY_CAP}). Reduce legacy \`any\` instead of adding new ones.`
-  );
 });

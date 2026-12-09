@@ -42,9 +42,9 @@ const INDEX_VERSION = 1;
  * }} deps
  */
 export function createPreconsultDrafts({ getVault, loadStoredValue, saveStoredValue, clinical, now = () => Date.now() }) {
-  /** @type {Map<string, any>} decrypted drafts by document id */
+  /** @type {Map<string, PreconsultDraft>} decrypted drafts by document id */
   const cache = new Map();
-  /** @type {Map<string, string>} appointment key → document id */
+  /** @type {Map<string, string>} appointment key to document id */
   const byKey = new Map();
   /** @type {Set<() => void>} */
   const listeners = new Set();

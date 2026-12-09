@@ -9,17 +9,16 @@
  * Uses the already-bundled `vendor/pdfjs/pdf.mjs` + `vendor/pdfjs/pdf.worker.mjs`
  * (zero build step, zero remote CDN calls). Strictly XSS-safe (`el` + `textContent` only).
  */
-import { el, svgIcon, copyTextToClipboard } from "./dom.js";
+import { el, copyTextToClipboard } from "./dom.js";
 import {
   normalizePdfSelectionText,
   formatPdfPageText,
   findPdfTextMatches,
-  buildItemHighlightParts,
   stepPdfRotation,
-  stepPdfZoom,
   clampPdfZoom,
   multiplyAffine2D,
 } from "../lib/clinical/pdf-viewer-text.js";
+import { applyTextLayerHighlights, createPdfStageToolbar } from "./pdf-stage-toolbar.js";
 
 /**
  * @typedef {{
@@ -133,14 +132,46 @@ export function createPdfCanvasStage({
   let scrollEl = null;
   /** @type {HTMLElement | null} */
   let pagesEl = null;
-  /** @type {HTMLElement | null} */
-  let findBarEl = null;
-  /** @type {HTMLInputElement | null} */
-  let findInputEl = null;
-  /** @type {HTMLElement | null} */
-  let findCountEl = null;
-  /** @type {HTMLElement | null} */
-  let floatingBarEl = null;
+
+  const toolbar = createPdfStageToolbar({
+    onSearch: (query) => runSearch(query),
+    onStepMatch: (delta) => stepMatch(delta),
+    onCloseFind: () => toggleFindBar(false),
+    onZoomTo: (nextZoom) => {
+      void setZoom(nextZoom);
+    },
+    onFitWidth: () => {
+      zoomMode = "fit";
+      void rerenderAllPages();
+    },
+    onRotate: () => {
+      void rotateClockwise();
+    },
+    onToggleFind: () => toggleFindBar(),
+    onCopyClean: () => {
+      void copyCleanText();
+    },
+  });
+
+  function syncFindBar() {
+    toolbar.renderFindBar({
+      open: findOpen,
+      query: findQuery,
+      matchCount: matches.length,
+      activeMatchIdx,
+    });
+  }
+
+  function syncFloatingBar() {
+    toolbar.renderFloatingBar({
+      currentPage,
+      numPages,
+      zoomMode,
+      zoomFactor,
+      extraRotation,
+      findOpen,
+    });
+  }
 
   function cancelActiveRenders() {
     for (const task of activeRenderTasks) {
@@ -176,10 +207,7 @@ export function createPdfCanvasStage({
     activeMatchIdx = -1;
     scrollEl = null;
     pagesEl = null;
-    findBarEl = null;
-    findInputEl = null;
-    findCountEl = null;
-    floatingBarEl = null;
+    toolbar.reset();
     if (stageEl) {
       stageEl.classList.add("hidden");
       stageEl.replaceChildren();
@@ -197,165 +225,13 @@ export function createPdfCanvasStage({
     }
     if (bestPage !== currentPage) {
       currentPage = bestPage;
-      renderFloatingBar();
+      syncFloatingBar();
     }
   }
 
-  function renderFindBar() {
-    if (!findBarEl) return;
-    findBarEl.classList.toggle("hidden", !findOpen);
-    if (!findOpen) return;
-
-    if (findCountEl) {
-      if (!findQuery.trim()) findCountEl.textContent = "";
-      else if (!matches.length) findCountEl.textContent = "0 / 0";
-      else findCountEl.textContent = `${activeMatchIdx + 1} / ${matches.length}`;
-      findCountEl.classList.toggle("is-empty", Boolean(findQuery.trim() && !matches.length));
-    }
-  }
-
-  function renderFloatingBar() {
-    if (!floatingBarEl) return;
-    const zoomPct = `${Math.round(zoomFactor * 100)}%`;
-    const rotLabel = extraRotation > 0 ? `${extraRotation}°` : "";
-
-    floatingBarEl.replaceChildren(
-      el("span", {
-        className: "pdf-float-page",
-        dataset: { pdfPageIndicator: "1" },
-        text: `${currentPage} / ${Math.max(1, numPages)}`,
-      }),
-      el("span", { className: "pdf-float-sep", "aria-hidden": "true" }),
-      el(
-        "button",
-        {
-          type: "button",
-          className: "pdf-float-btn",
-          dataset: { pdfAction: "zoom-out" },
-          title: "Alejar zoom",
-          "aria-label": "Alejar zoom",
-          onClick: () => void setZoom(stepPdfZoom(zoomFactor, "out")),
-        },
-        [svgIcon("minus", 11)]
-      ),
-      el("button", {
-        type: "button",
-        className: `pdf-float-btn pdf-float-zoom${zoomMode === "fit" ? " is-active" : ""}`,
-        dataset: { pdfAction: "zoom-fit" },
-        title: zoomMode === "fit" ? "Cambiar a escala 100%" : "Ajustar al ancho del panel",
-        text: zoomMode === "fit" ? "Ajustar" : zoomPct,
-        onClick: () => {
-          if (zoomMode === "fit") void setZoom(1.0);
-          else {
-            zoomMode = "fit";
-            void rerenderAllPages();
-          }
-        },
-      }),
-      el(
-        "button",
-        {
-          type: "button",
-          className: "pdf-float-btn",
-          dataset: { pdfAction: "zoom-in" },
-          title: "Acercar zoom",
-          "aria-label": "Acercar zoom",
-          onClick: () => void setZoom(stepPdfZoom(zoomFactor, "in")),
-        },
-        [svgIcon("plus", 11)]
-      ),
-      el("span", { className: "pdf-float-sep", "aria-hidden": "true" }),
-      el(
-        "button",
-        {
-          type: "button",
-          className: `pdf-float-btn${extraRotation > 0 ? " is-active" : ""}`,
-          dataset: { pdfAction: "rotate", pdfRotation: String(extraRotation) },
-          title: "Rotar páginas 90° (escaneos chuecos)",
-          "aria-label": "Rotar páginas 90 grados",
-          onClick: () => void rotateClockwise(),
-        },
-        [svgIcon("rotateCw", 12), rotLabel && el("span", { className: "pdf-float-deg", text: rotLabel })]
-      ),
-      el(
-        "button",
-        {
-          type: "button",
-          className: `pdf-float-btn${findOpen ? " is-active" : ""}`,
-          dataset: { pdfAction: "find" },
-          title: "Buscar texto en el PDF (Ctrl+F)",
-          "aria-label": "Buscar texto en el PDF",
-          onClick: () => toggleFindBar(),
-        },
-        [svgIcon("search", 12)]
-      ),
-      el(
-        "button",
-        {
-          type: "button",
-          className: "pdf-float-btn",
-          dataset: { pdfAction: "copy-clean" },
-          title: "Copiar texto seleccionado limpio (o página actual)",
-          "aria-label": "Copiar texto limpio del PDF",
-          onClick: () => void copyCleanText(),
-        },
-        [svgIcon("copy", 12)]
-      )
-    );
-  }
-
-  /** Rewrites each text span's children with `<mark>` highlights for the current search query. */
   function applyHighlights() {
-    /** @type {Map<string, Array<{ start: number, end: number, isCurrent: boolean }>>} */
-    const rangeMap = new Map();
-    for (let i = 0; i < matches.length; i += 1) {
-      const m = matches[i];
-      const isCurrent = i === activeMatchIdx;
-      for (const seg of m.segments) {
-        const key = `${m.pageNumber}:${seg.itemIndex}`;
-        const list = rangeMap.get(key) || [];
-        list.push({ start: seg.start, end: seg.end, isCurrent });
-        rangeMap.set(key, list);
-      }
-    }
-
-    /** @type {HTMLElement | null} */
-    let currentMarkEl = null;
-
-    for (const page of renderedPages) {
-      for (let idx = 0; idx < page.spanEls.length; idx += 1) {
-        const span = page.spanEls[idx];
-        const rawText = String(page.rawItems[idx]?.str || "");
-        const ranges = rangeMap.get(`${page.pageNumber}:${idx}`);
-        if (!ranges || !ranges.length) {
-          if (span.children?.length > 0 || span.textContent !== rawText) {
-            span.textContent = rawText;
-          }
-          continue;
-        }
-        const parts = buildItemHighlightParts(rawText, ranges);
-        const nodes = parts.map((part) => {
-          if (!part.hit) return document.createTextNode(part.text);
-          const mark = el("mark", {
-            className: `pdf-find-hit${part.isCurrent ? " is-current" : ""}`,
-            text: part.text,
-          });
-          if (part.isCurrent && !currentMarkEl) currentMarkEl = mark;
-          return mark;
-        });
-        span.replaceChildren(...nodes);
-      }
-    }
-
-    const targetMark = /** @type {HTMLElement | null} */ (currentMarkEl);
-    if (targetMark && typeof targetMark.scrollIntoView === "function") {
-      try {
-        targetMark.scrollIntoView({ behavior: "smooth", block: "center" });
-      } catch {
-        targetMark.scrollIntoView();
-      }
-    }
-    renderFindBar();
+    applyTextLayerHighlights(renderedPages, matches, activeMatchIdx);
+    syncFindBar();
   }
 
   /** @param {string} nextQuery */
@@ -369,7 +245,7 @@ export function createPdfCanvasStage({
     activeMatchIdx = matches.length ? 0 : -1;
     if (matches.length) {
       currentPage = matches[0].pageNumber;
-      renderFloatingBar();
+      syncFloatingBar();
     }
     applyHighlights();
   }
@@ -379,7 +255,7 @@ export function createPdfCanvasStage({
     if (!matches.length) return;
     activeMatchIdx = ((activeMatchIdx + delta) % matches.length + matches.length) % matches.length;
     currentPage = matches[activeMatchIdx].pageNumber;
-    renderFloatingBar();
+    syncFloatingBar();
     applyHighlights();
   }
 
@@ -391,15 +267,12 @@ export function createPdfCanvasStage({
       findQuery = "";
       matches = [];
       activeMatchIdx = -1;
-      if (findInputEl) findInputEl.value = "";
+      toolbar.clearFindInput();
       applyHighlights();
     }
-    renderFindBar();
-    renderFloatingBar();
-    if (findOpen && findInputEl && typeof findInputEl.focus === "function") {
-      findInputEl.focus();
-      findInputEl.select?.();
-    }
+    syncFindBar();
+    syncFloatingBar();
+    if (findOpen) toolbar.focusFindInput();
   }
 
   async function rotateClockwise() {
@@ -574,76 +447,13 @@ export function createPdfCanvasStage({
       await renderSinglePage(page, entry, mySeq);
     }
     if (renderSeq !== mySeq) return;
-    renderFloatingBar();
+    syncFloatingBar();
     if (findQuery.trim()) applyHighlights();
   }
 
   function mountStageChrome() {
     if (!stageEl) return;
-    findInputEl = /** @type {HTMLInputElement} */ (
-      el("input", {
-        type: "search",
-        className: "pdf-find-input",
-        placeholder: "Buscar en el PDF…",
-        "aria-label": "Buscar texto dentro del PDF",
-        dataset: { pdfFindInput: "1" },
-        onInput: (/** @type {Event} */ e) => {
-          runSearch(String(/** @type {HTMLInputElement} */ (e.target).value || ""));
-        },
-        onKeydown: (/** @type {KeyboardEvent} */ e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            stepMatch(e.shiftKey ? -1 : 1);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            toggleFindBar(false);
-          }
-        },
-      })
-    );
-    findCountEl = el("span", { className: "pdf-find-count", dataset: { pdfFindCount: "1" }, text: "" });
-
-    const findBar = el("div", { className: "pdf-find-bar hidden", dataset: { pdfFindBar: "1" } }, [
-      findInputEl,
-      findCountEl,
-      el(
-        "button",
-        {
-          type: "button",
-          className: "pdf-float-btn",
-          dataset: { pdfFindPrev: "1" },
-          title: "Coincidencia anterior (Shift+Enter)",
-          "aria-label": "Coincidencia anterior",
-          onClick: () => stepMatch(-1),
-        },
-        [svgIcon("arrowUp", 11)]
-      ),
-      el(
-        "button",
-        {
-          type: "button",
-          className: "pdf-float-btn",
-          dataset: { pdfFindNext: "1" },
-          title: "Siguiente coincidencia (Enter)",
-          "aria-label": "Siguiente coincidencia",
-          onClick: () => stepMatch(1),
-        },
-        [svgIcon("arrowDown", 11)]
-      ),
-      el(
-        "button",
-        {
-          type: "button",
-          className: "pdf-float-btn",
-          dataset: { pdfFindClose: "1" },
-          title: "Cerrar búsqueda (Esc)",
-          "aria-label": "Cerrar búsqueda en PDF",
-          onClick: () => toggleFindBar(false),
-        },
-        [svgIcon("close", 11)]
-      ),
-    ]);
-    findBarEl = findBar;
+    const { findBar, floatingBar } = toolbar.mount();
 
     const pages = el("div", { className: "pdf-pages-stack" });
     pagesEl = pages;
@@ -669,14 +479,6 @@ export function createPdfCanvasStage({
         // Allow default browser copy fallback
       }
     });
-
-    const floatingBar = el("div", {
-      className: "pdf-floating-bar",
-      role: "toolbar",
-      "aria-label": "Controles del visor PDF",
-      dataset: { pdfFloatingBar: "1" },
-    });
-    floatingBarEl = floatingBar;
 
     stageEl.replaceChildren(findBar, scroll, floatingBar);
     stageEl.classList.remove("hidden");
@@ -715,7 +517,7 @@ export function createPdfCanvasStage({
       currentPage = 1;
       activeFlag = true;
       mountStageChrome();
-      renderFloatingBar();
+      syncFloatingBar();
 
       for (let pageNumber = 1; pageNumber <= numPages; pageNumber += 1) {
         if (docSeq !== myDocSeq || renderSeq !== myRenderSeq) return true;
@@ -750,7 +552,7 @@ export function createPdfCanvasStage({
         await renderSinglePage(page, entry, myRenderSeq);
       }
 
-      if (docSeq === myDocSeq) renderFloatingBar();
+      if (docSeq === myDocSeq) syncFloatingBar();
       return true;
     } catch {
       if (docSeq === myDocSeq) clear();

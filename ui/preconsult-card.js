@@ -12,8 +12,30 @@ import { el } from "./dom.js";
 import { formatDraftStamp } from "./preconsult-modal.js";
 
 /**
+ * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
+ * @import { PreconsultDraft, SourceFingerprint } from "../lib/clinical/preconsult.js"
+ * @typedef {Omit<PreconsultDraft, "fingerprint"> & { fingerprint?: SourceFingerprint }} FreshnessDraftInput
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {ReturnType<typeof import("./store.js").createStore>} SidePanelStore
+ * @typedef {
+ *   | { kind: "hidden" }
+ *   | { kind: "offer", available: boolean }
+ *   | { kind: "draft", state: "none" | "ready" | "outdated", canInsert: boolean }
+ * } PreconsultCardView
+ */
+
+/**
  * What the reader shows for an attention (no DOM).
- * @param {{ att: any, draft: any, available: boolean, accountConfigured?: boolean, clinical: any, session: any, nowTs?: number }} input
+ * @param {{
+ *   att: Attention | null | undefined,
+ *   draft: PreconsultDraft | null | undefined,
+ *   available: boolean,
+ *   accountConfigured?: boolean,
+ *   clinical: ClinicalDomainApi,
+ *   session: SanitizedSession | null | undefined,
+ *   nowTs?: number,
+ * }} input
+ * @returns {PreconsultCardView}
  */
 export function describePreconsultCard({
   att,
@@ -40,14 +62,14 @@ export function describePreconsultCard({
 /**
  * @param {{
  *   slotEl: HTMLElement | null,
- *   clinical: any,
- *   store: any,
+ *   clinical: ClinicalDomainApi,
+ *   store: SidePanelStore,
  *   drafts: ReturnType<typeof import("./preconsult-drafts.js").createPreconsultDrafts>,
- *   onPrepare: (att: any) => void,
- *   onInsert: (att: any, text: string) => void,
+ *   onPrepare: (att: Attention) => void,
+ *   onInsert: (att: Attention, text: string) => void,
  *   onCopy: (text: string, toast: string) => void,
  *   isAccountConfigured?: () => boolean,
- *   checkFreshness?: (att: any, draft: any) => Promise<string[]>,
+ *   checkFreshness?: (att: Attention, draft: FreshnessDraftInput) => Promise<string[]>,
  *   now?: () => number,
  * }} deps
  */
@@ -69,12 +91,16 @@ export function createPreconsultCard({
   /** Drafts already compared against the patient's current data in this panel session. */
   const checked = new Set();
 
-  /** @param {any} att @param {any} draft */
+  /** @param {Attention} att @param {PreconsultDraft} draft */
   function scheduleFreshnessCheck(att, draft) {
     const id = `${draft.key}|${draft.updatedAt}`;
     if (checked.has(id) || draft.outdated) return;
     checked.add(id);
-    checkFreshness(att, draft)
+    /** @type {FreshnessDraftInput} */
+    const draftArg = draft.fingerprint
+      ? /** @type {PreconsultDraft & { fingerprint: SourceFingerprint }} */ (draft)
+      : { ...draft, fingerprint: undefined };
+    checkFreshness(att, draftArg)
       .then((reasons) => {
         if (reasons.length) return drafts.markOutdated(att, reasons);
         return false;
@@ -98,7 +124,7 @@ export function createPreconsultCard({
     });
     slotEl.classList.toggle("hidden", view.kind === "hidden");
     slotEl.dataset.preconsultCard = view.kind;
-    if (view.kind === "hidden") {
+    if (view.kind === "hidden" || !att) {
       slotEl.replaceChildren();
       lastKey = "";
       return;
@@ -126,16 +152,19 @@ export function createPreconsultCard({
       return;
     }
 
+    if (!draft) return;
     scheduleFreshnessCheck(att, draft);
+    const outdatedReasons = draft.outdated ? draft.outdated.reasons.join(", ") : "";
     const outdated = view.state === "outdated";
     const text = clinical.composePreconsultText(draft);
+    /** @type {Array<HTMLElement | false>} */
     const nodes = [
       el("div", { className: "preconsult-card-head" }, [
         el("span", { className: "preconsult-card-title", text: "Preconsulta" }),
         el("span", {
           className: `preconsult-chip ${outdated ? "is-outdated" : "is-ready"}`,
           text: outdated ? "Desactualizado" : `Preparado ${formatDraftStamp(draft.updatedAt).slice(0, 5)}`,
-          title: outdated ? draft.outdated.reasons.join(", ") : "",
+          title: outdated ? outdatedReasons : "",
         }),
         el("span", { className: "preconsult-card-spacer" }),
         el("button", {
@@ -169,7 +198,7 @@ export function createPreconsultCard({
         el("div", {
           className: "preconsult-card-warn",
           role: "status",
-          text: `Hay datos nuevos desde que se preparó: ${draft.outdated.reasons.join(", ")}.`,
+          text: `Hay datos nuevos desde que se preparó: ${outdatedReasons}.`,
         }),
       el("div", {
         className: `preconsult-card-body pii${expanded ? " is-expanded" : ""}`,
@@ -188,7 +217,9 @@ export function createPreconsultCard({
       }),
     ];
     // replaceChildren would print a skipped node as the text "false".
-    slotEl.replaceChildren(.../** @type {any[]} */ (nodes.filter(Boolean)));
+    slotEl.replaceChildren(
+      ...nodes.filter(/** @returns {node is HTMLElement} */ (node) => Boolean(node))
+    );
   }
 
   return { render };

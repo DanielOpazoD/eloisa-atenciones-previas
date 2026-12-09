@@ -31,16 +31,16 @@ const FULL_SYNC_EVERY_TICKS = 5;
  *   syncDrafts: boolean,
  *   vaultExists: boolean | null,
  *   syncing: boolean,
- *   lastSync: any,
+ *   lastSync: import("./account-sync.js").SyncReport | null,
  * }} AccountStatus
  *
  * @param {{
  *   session: ReturnType<typeof import("./account-session.js").createAccountSession>,
  *   keyStore: { load: (uid: string) => Promise<CryptoKey | null>, save: (uid: string, key: CryptoKey) => Promise<void>, clear: () => Promise<void> },
  *   getItems: () => import("./account-sync.js").SyncItem[],
- *   loadStoredValue: (key: string) => Promise<any>,
- *   saveStoredValue: (key: string, value: any) => any,
- *   removeStoredValue: (key: string) => Promise<any>,
+ *   loadStoredValue: (key: string) => Promise<unknown>,
+ *   saveStoredValue: (key: string, value: unknown) => unknown,
+ *   removeStoredValue: (key: string) => Promise<unknown> | unknown,
  *   onApplied?: (itemIds: string[]) => void,
  *   onConflict?: (itemIds: string[]) => void,
  *   getClinicianScope?: () => string,
@@ -68,7 +68,7 @@ export function createAccount({
   /** @type {boolean | null} */
   let vaultExists = null;
   let syncing = false;
-  /** @type {any} */
+  /** @type {import("./account-sync.js").SyncReport | null} */
   let lastSync = null;
   let ticks = 0;
   /** @type {Set<(status: AccountStatus) => void>} */
@@ -136,7 +136,7 @@ export function createAccount({
       scope: uid,
       now,
       loadState: () => loadStoredValue(ACCOUNT_SYNC_STATE_KEY),
-      saveState: (state) => saveStoredValue(ACCOUNT_SYNC_STATE_KEY, state),
+      saveState: (state) => Promise.resolve(saveStoredValue(ACCOUNT_SYNC_STATE_KEY, state)),
       codec: {
         seal: (id, value) => sealJson(accountKey, uid, id, value),
         open: (id, payload) => openJson(accountKey, uid, id, payload),
@@ -164,7 +164,7 @@ export function createAccount({
     return {
       uid,
       cloudSync,
-      seal: (/** @type {string} */ id, /** @type {any} */ value) => sealJson(accountKey, uid, id, value),
+      seal: (/** @type {string} */ id, /** @type {unknown} */ value) => sealJson(accountKey, uid, id, value),
       open: (/** @type {string} */ id, /** @type {string} */ payload) => openJson(accountKey, uid, id, payload),
       list: () => session.request("list", { collection: DRAFTS_COLLECTION }),
       get: (/** @type {string} */ id) => session.request("get", { collection: DRAFTS_COLLECTION, docId: id }),
@@ -188,15 +188,15 @@ export function createAccount({
     return buildSealedVault({ cloudSync: true });
   }
 
-  /** @returns {Promise<{ ok: boolean, error: string, meta: any }>} */
+  /** @returns {Promise<{ ok: boolean, error: string, meta: import("./account-crypto.js").AccountMeta | null }>} */
   async function readAccountMeta() {
     const res = await session.request("get", { collection: COLLECTION, docId: ACCOUNT_META_DOC_ID });
     if (!res.ok) return { ok: false, error: res.error || "No se pudo consultar la cuenta.", meta: null };
     if (!res.found) return { ok: true, error: "", meta: null };
-    /** @type {any} */
+    /** @type {unknown} */
     let meta = null;
     try {
-      meta = JSON.parse(res.doc.payload);
+      if (res.doc) meta = JSON.parse(res.doc.payload);
     } catch {
       meta = null;
     }
@@ -288,7 +288,7 @@ export function createAccount({
     }
   }
 
-  /** @param {any} raw */
+  /** @param {unknown} raw */
   async function saveConfig(raw) {
     const res = await session.saveConfig(raw);
     if (res.ok && !session.getUser()) dropKey();
@@ -306,7 +306,12 @@ export function createAccount({
     return await afterSignIn(() => session.signInWithGoogle(opts));
   }
 
-  /** A new sign-in never reuses the previous user's key or vault state. @param {() => Promise<any>} attempt */
+  /**
+   * A new sign-in never reuses the previous user's key or vault state.
+   * @template {{ ok: boolean }} T
+   * @param {() => Promise<T>} attempt
+   * @returns {Promise<T>}
+   */
   async function afterSignIn(attempt) {
     dropKey();
     vaultExists = null;

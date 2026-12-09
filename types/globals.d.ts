@@ -403,6 +403,21 @@ interface EloisaSyslabApi {
   fetchSyslabPdf(opts: Record<string, any>): Promise<any>;
 }
 
+interface EloisaFirebaseFirestoreApi {
+  readonly FIRESTORE_ORIGIN: string;
+  readonly FIREBASE_COLLECTIONS: readonly string[];
+  readonly FIREBASE_MAX_PAYLOAD_CHARS: number;
+  decodeDocument(doc: unknown): { id: string; payload: string; updatedAt: number };
+  encodeDocumentBody(payload: string, stamp: number): string;
+  createFirestoreGateway(deps: Record<string, unknown>): {
+    buildDocumentUrl: EloisaFirebaseApi["buildDocumentUrl"];
+    listDocuments: EloisaFirebaseApi["listDocuments"];
+    getDocument: EloisaFirebaseApi["getDocument"];
+    putDocument: EloisaFirebaseApi["putDocument"];
+    deleteDocument: EloisaFirebaseApi["deleteDocument"];
+  };
+}
+
 interface EloisaFirebaseApi {
   readonly FIREBASE_ORIGIN_PATTERNS: readonly string[];
   readonly FIREBASE_COLLECTIONS: readonly string[];
@@ -438,7 +453,9 @@ interface Window {
   EloisaSyslab: EloisaSyslabApi;
   EloisaExalabBridge: EloisaExalabBridgeApi;
   EloisaExalabAutoSync?: EloisaExalabAutoSyncApi;
+  EloisaFirebaseFirestore?: EloisaFirebaseFirestoreApi;
   EloisaFirebase: EloisaFirebaseApi;
+  EloisaBgExternalHandlers?: any;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
     RequestGate: new () => {
@@ -462,19 +479,27 @@ interface Window {
   __ELOISA_RECIPE_COPIER__?: unknown;
   PDFLib?: any;
   EloisaDom?: any;
+  EloisaInPageDomControls?: any;
   EloisaInPageDom?: any;
   EloisaEncounterQuickNav?: any;
+  EloisaEncounterHud?: any;
   EloisaRecipeFormDriver?: any;
   EloisaRecipeCopierView?: any;
+  EloisaDiagnosisCopierView?: any;
+  EloisaRayenContractPayloads?: any;
+  EloisaRayenDiagnosisCatalog?: any;
   EloisaRayenCatalogs?: any;
   EloisaRayenDomReader?: any;
   EloisaRayenPatientCatalogs?: any;
   EloisaRayenWriteHandlers?: any;
   EloisaRayenRecipeWriteHandlers?: unknown;
   EloisaRayenOapHandlers?: unknown;
+  EloisaRayenActivityHandlers?: unknown;
   EloisaRayenClinicalOrdersHandlers?: unknown;
+  EloisaRayenLookupHandlers?: unknown;
   EloisaRayenActionHandlers?: any;
   EloisaRayenReadClient?: any;
+  EloisaRayenSessionBridge?: any;
 }
 
 declare var EloisaContracts: EloisaContractsApi;
@@ -485,22 +510,32 @@ declare var EloisaMacBridgeHttp: EloisaMacBridgeHttpApi;
 declare var EloisaSyslab: EloisaSyslabApi;
 declare var EloisaExalabBridge: EloisaExalabBridgeApi;
 declare var EloisaExalabAutoSync: EloisaExalabAutoSyncApi;
+declare var EloisaFirebaseFirestore: EloisaFirebaseFirestoreApi;
 declare var EloisaFirebase: EloisaFirebaseApi;
+declare var EloisaBgExternalHandlers: any;
 declare var EloisaReliability: Window["EloisaReliability"];
 declare var EloisaDom: any;
+declare var EloisaInPageDomControls: any;
 declare var EloisaInPageDom: any;
 declare var EloisaEncounterQuickNav: any;
+declare var EloisaEncounterHud: any;
 declare var EloisaRecipeFormDriver: any;
 declare var EloisaRecipeCopierView: any;
+declare var EloisaDiagnosisCopierView: any;
+declare var EloisaRayenContractPayloads: any;
+declare var EloisaRayenDiagnosisCatalog: any;
 declare var EloisaRayenCatalogs: any;
 declare var EloisaRayenDomReader: any;
 declare var EloisaRayenPatientCatalogs: any;
 declare var EloisaRayenWriteHandlers: any;
 declare var EloisaRayenRecipeWriteHandlers: unknown;
 declare var EloisaRayenOapHandlers: unknown;
+declare var EloisaRayenActivityHandlers: unknown;
 declare var EloisaRayenClinicalOrdersHandlers: unknown;
+declare var EloisaRayenLookupHandlers: unknown;
 declare var EloisaRayenActionHandlers: any;
 declare var EloisaRayenReadClient: any;
+declare var EloisaRayenSessionBridge: any;
 declare var __ELOISA_ATENCIONES_PREVIAS_BRIDGE__: boolean | undefined;
 declare var __ELOISA_INPAGE_DOM_BOOTED__: boolean | undefined;
 declare var __ELOISA_CONTENT_BRIDGE__: any;

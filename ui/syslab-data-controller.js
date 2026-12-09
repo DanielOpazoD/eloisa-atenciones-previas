@@ -20,15 +20,51 @@ import Contracts from "../lib/clinical/contracts.js";
 const { ERROR_CODES } = Contracts;
 
 /**
+ * @typedef {import("./syslab-results-view.js").SyslabOrder} SyslabOrder
+ * @typedef {import("./syslab-results-view.js").SyslabDetail} SyslabDetail
+ * @typedef {import("./syslab-pdf-menu.js").SyslabPdfBundleMode} SyslabPdfBundleMode
+ * @typedef {import("./syslab-pdf-menu.js").SyslabPdfResponse} SyslabPdfResponse
+ * @typedef {ReturnType<typeof import("./syslab-config-store.js").createSyslabConfigStore>} SyslabConfigStore
+ * @typedef {ReturnType<SyslabConfigStore["getSnapshot"]>} SyslabConfigSnapshot
+ * @typedef {{
+ *   has: (key: string) => boolean,
+ *   get: (key: string) => unknown,
+ *   set: (key: string, value: unknown) => void,
+ *   clear: () => void,
+ * }} UnknownLruCache
+ * @typedef {{
+ *   has: (key: string) => boolean,
+ *   get: (key: string) => SyslabOrder[] | undefined,
+ *   set: (key: string, value: SyslabOrder[]) => void,
+ *   clear: () => void,
+ * }} SyslabOrdersCache
+ * @typedef {{
+ *   has: (key: string) => boolean,
+ *   get: (key: string) => SyslabDetail | undefined,
+ *   set: (key: string, value: SyslabDetail) => void,
+ *   clear: () => void,
+ * }} SyslabDetailsCache
+ * @typedef {(payload: Record<string, unknown>) => Promise<Record<string, unknown> | null>} SyslabBridgeCall
+ */
+
+/** @param {unknown} err */
+function readErrorDetail(err) {
+  if (err && typeof err === "object" && "message" in err && err.message) {
+    return String(err.message);
+  }
+  return String(err);
+}
+
+/**
  * @param {{
- *   LruCache: any,
- *   configStore: any,
- *   checkHealth: (payload: any) => Promise<any>,
- *   searchExams: (payload: any) => Promise<any>,
- *   fetchDetails: (payload: any) => Promise<any>,
- *   fetchPdf: (payload: any) => Promise<any>,
+ *   LruCache: new (maxEntries?: number) => UnknownLruCache,
+ *   configStore: SyslabConfigStore,
+ *   checkHealth: SyslabBridgeCall,
+ *   searchExams: SyslabBridgeCall,
+ *   fetchDetails: SyslabBridgeCall,
+ *   fetchPdf: SyslabBridgeCall,
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
- *   openMergedPdf?: ((opts: any) => any) | null,
+ *   openMergedPdf?: ((opts: Record<string, unknown>) => unknown) | null,
  * }} deps
  */
 export function createSyslabDataController({
@@ -41,8 +77,12 @@ export function createSyslabDataController({
   openPdfBytes,
   openMergedPdf = null,
 }) {
-  const ordersCache = new LruCache(30);
-  const detailsCache = new LruCache(60);
+  const ordersCache = /** @type {SyslabOrdersCache} */ (/** @type {unknown} */ (new LruCache(30)));
+  const detailsCache = /** @type {SyslabDetailsCache} */ (/** @type {unknown} */ (new LruCache(60)));
+
+  /** @param {{ baseUrl: string, token: string, link: string, fileName: string }} payload */
+  const fetchOrderPdf = async (payload) =>
+    /** @type {SyslabPdfResponse} */ (await fetchPdf(payload));
 
   let requestSeq = 0;
   /** @type {Set<string>} */
@@ -83,13 +123,13 @@ export function createSyslabDataController({
       }
       return {
         ok: false,
-        message: (res && res.error) || "El puente SYSLAB no respondió connected: true.",
+        message: (res && typeof res.error === "string" && res.error) || "El puente SYSLAB no respondió connected: true.",
       };
     } catch (err) {
       if (seq !== requestSeq) return { stale: true, ok: false, message: "" };
       return {
         ok: false,
-        message: `Error de red: ${err && err.message ? err.message : err}`,
+        message: `Error de red: ${readErrorDetail(err)}`,
       };
     }
   }
@@ -97,6 +137,14 @@ export function createSyslabDataController({
   /**
    * Queries SYSLAB orders for `rutBody` using bounded LRU cache and host permission checks.
    * @param {{ rutBody: string, forceRefresh?: boolean }} opts
+   * @returns {Promise<
+   *   | { kind: "error", error: string }
+   *   | { kind: "needsConfig" }
+   *   | { kind: "ok", cached: true, orders: SyslabOrder[] }
+   *   | { kind: "stale" }
+   *   | { kind: "needsPermission" }
+   *   | { kind: "fetchReady", seq: number, cacheKey: string, cfg: SyslabConfigSnapshot }
+   * >}
    */
   async function queryOrders({ rutBody, forceRefresh = false }) {
     if (!rutBody) {
@@ -129,7 +177,14 @@ export function createSyslabDataController({
 
   /**
    * Executes the network `searchExams` call started by `queryOrders`.
-   * @param {{ seq: number, cacheKey: string, cfg: any, rutBody: string }} req
+   * @param {{ seq: number, cacheKey: string, cfg: SyslabConfigSnapshot, rutBody: string }} req
+   * @returns {Promise<
+   *   | { kind: "stale" }
+   *   | { kind: "needsPermission" }
+   *   | { kind: "authError", message: string }
+   *   | { kind: "error", error: string }
+   *   | { kind: "ok", orders: SyslabOrder[] }
+   * >}
    */
   async function executeOrdersFetch({ seq, cacheKey, cfg, rutBody }) {
     try {
@@ -141,6 +196,7 @@ export function createSyslabDataController({
       if (seq !== requestSeq) return { kind: "stale" };
 
       if (!res || !res.ok) {
+        const resError = res && typeof res.error === "string" ? res.error : "";
         if (res?.code === ERROR_CODES.SYSLAB_PERMISSION_DENIED) {
           return { kind: "needsPermission" };
         }
@@ -154,23 +210,23 @@ export function createSyslabDataController({
               : "";
           return {
             kind: "authError",
-            message: `${res.error || "Credencial SYSLAB rechazada."}${doubleHint}`,
+            message: `${resError || "Credencial SYSLAB rechazada."}${doubleHint}`,
           };
         }
         return {
           kind: "error",
-          error: (res && res.error) || "No se pudieron consultar los exámenes en SYSLAB.",
+          error: resError || "No se pudieron consultar los exámenes en SYSLAB.",
         };
       }
 
-      const orders = Array.isArray(res.data) ? res.data : [];
+      const orders = Array.isArray(res.data) ? /** @type {SyslabOrder[]} */ (res.data) : [];
       ordersCache.set(cacheKey, orders);
       return { kind: "ok", orders };
     } catch (err) {
       if (seq !== requestSeq) return { kind: "stale" };
       return {
         kind: "error",
-        error: `Error al consultar SYSLAB: ${err && err.message ? err.message : err}`,
+        error: `Error al consultar SYSLAB: ${readErrorDetail(err)}`,
       };
     }
   }
@@ -178,6 +234,7 @@ export function createSyslabDataController({
   /**
    * Fetches structured details for any links not already present in `detailsCache`/`omittedLinks`.
    * @param {string[]} linksToLoad
+   * @returns {Promise<{ ok: boolean, stale?: boolean, authError?: boolean, error?: string }>}
    */
   async function fetchMissingDetails(linksToLoad) {
     const unique = [...new Set(linksToLoad.filter(Boolean))];
@@ -197,32 +254,34 @@ export function createSyslabDataController({
       return {
         ok: false,
         authError: res?.code === ERROR_CODES.SYSLAB_AUTH_ERROR,
-        error: (res && res.error) || "No se pudieron leer los resultados de laboratorio.",
+        error: (res && typeof res.error === "string" && res.error) || "No se pudieron leer los resultados de laboratorio.",
       };
     }
 
-    for (const item of res.data || []) {
-      if (item && item.url) {
+    const items = Array.isArray(res.data) ? /** @type {Array<SyslabDetail & { url?: string }>} */ (res.data) : [];
+    for (const item of items) {
+      if (item && typeof item.url === "string" && item.url) {
         detailsCache.set(item.url, item);
         omittedLinks.delete(item.url);
       }
     }
-    for (const omitted of res.omittedUrls || []) {
-      if (omitted) omittedLinks.add(omitted);
+    const omittedList = Array.isArray(res.omittedUrls) ? res.omittedUrls : [];
+    for (const omitted of omittedList) {
+      if (typeof omitted === "string" && omitted) omittedLinks.add(omitted);
     }
     return { ok: true };
   }
 
   /**
    * Downloads and opens an official SYSLAB PDF in the built-in viewer.
-   * @param {any} order
+   * @param {SyslabOrder} order
    */
   async function fetchAndOpenPdf(order) {
     const seq = requestSeq;
     const cfg = configStore.getSnapshot();
     try {
       const file = await fetchSyslabOrderPdf({
-        fetchPdf,
+        fetchPdf: fetchOrderPdf,
         baseUrl: cfg.baseUrl,
         token: cfg.tokenValue,
         order,
@@ -232,17 +291,19 @@ export function createSyslabDataController({
       return { ok: true };
     } catch (err) {
       if (seq !== requestSeq) return { stale: true, ok: false };
+      const errMsg =
+        err && typeof err === "object" && "message" in err && err.message ? String(err.message) : "";
       return {
         ok: false,
         authError: isSyslabAuthError(err),
-        error: err && err.message ? err.message : "No se pudo descargar el PDF de SYSLAB",
+        error: errMsg || "No se pudo descargar el PDF de SYSLAB",
       };
     }
   }
 
   /**
    * Opens a merged multi-order PDF bundle using the active SYSLAB session config.
-   * @param {{ mode: "selected"|"visible"|"recent"|"abnormal", orders: any[], selectedKeys: Set<string>, visibleOrders: any[], patientName: string }} opts
+   * @param {{ mode: SyslabPdfBundleMode, orders: SyslabOrder[], selectedKeys: Set<string>, visibleOrders: SyslabOrder[], patientName: string }} opts
    */
   function openPdfBundle({ mode, orders, selectedKeys, visibleOrders, patientName }) {
     if (typeof openMergedPdf !== "function") return;
@@ -257,7 +318,7 @@ export function createSyslabDataController({
         getDetail: (o) => detailsCache.get(orderKey(o)),
         ensureDetails: (links) => fetchMissingDetails(links),
         fetchOrderBytes: async (order) =>
-          (await fetchSyslabOrderPdf({ fetchPdf, baseUrl: cfg.baseUrl, token: cfg.tokenValue, order }))
+          (await fetchSyslabOrderPdf({ fetchPdf: fetchOrderPdf, baseUrl: cfg.baseUrl, token: cfg.tokenValue, order }))
             .bytes,
       })
     );

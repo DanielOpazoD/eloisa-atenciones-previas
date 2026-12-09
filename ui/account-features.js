@@ -29,6 +29,7 @@ import { createAccountKeyStore } from "./account-crypto.js";
 import { createAccountSyncItems } from "./account-sync-items.js";
 import { createAccount } from "./account.js";
 import { createAccountModal } from "./account-modal.js";
+import { createLazyModal } from "./lazy-modal.js";
 import { createAiConfigStore } from "./ai-config-store.js";
 import { createPreconsultDrafts } from "./preconsult-drafts.js";
 import { createPreconsultGenerator } from "./preconsult-generator.js";
@@ -128,13 +129,15 @@ export function createAccountFeatures({
   });
   accountRef = account;
 
-  const accountModal = createAccountModal({
-    modalEl: dom.accountModal,
-    account,
-    itemLabels: () => accountItems().map((item) => item.label),
-    requestHostPermissions,
-    showToast,
-  });
+  const accountModal = createLazyModal(() =>
+    createAccountModal({
+      modalEl: dom.accountModal,
+      account,
+      itemLabels: () => accountItems().map((item) => item.label),
+      requestHostPermissions,
+      showToast,
+    })
+  );
 
   const preconsultDrafts = createPreconsultDrafts({
     getVault: () => account.getDraftVault(),
@@ -168,24 +171,26 @@ export function createAccountFeatures({
     onSessionLost,
   });
 
-  const preconsultModal = createPreconsultModal({
-    modalEl: dom.preconsultModal,
-    clinical,
-    drafts: preconsultDrafts,
-    generator: preconsultGenerator,
-    getNextAppointment: (att) =>
-      clinical.pickNextToPrepare(
-        [...state.upcomingAttentions, ...state.myAttentions].filter((row) =>
-          clinical.isPreconsultCandidate(row)
+  const preconsultModal = createLazyModal(() =>
+    createPreconsultModal({
+      modalEl: dom.preconsultModal,
+      clinical,
+      drafts: preconsultDrafts,
+      generator: preconsultGenerator,
+      getNextAppointment: (att) =>
+        clinical.pickNextToPrepare(
+          [...state.upcomingAttentions, ...state.myAttentions].filter((row) =>
+            clinical.isPreconsultCandidate(row)
+          ),
+          att,
+          (row) => Boolean(preconsultDrafts.find(row))
         ),
-        att,
-        (row) => Boolean(preconsultDrafts.find(row))
-      ),
-    onNavigate: (att) => onPreconsultNavigate(att),
-    onOpenAccount,
-    onOpenAiAssistant,
-    showToast,
-  });
+      onNavigate: (att) => onPreconsultNavigate(att),
+      onOpenAccount,
+      onOpenAiAssistant,
+      showToast,
+    })
+  );
 
   const clinicalTasksStore = createClinicalTasksStore({
     getVault: () => account.getTasksVault(),
@@ -193,41 +198,43 @@ export function createAccountFeatures({
     saveStoredValue,
   });
 
-  const clinicalTasksModal = createClinicalTasksModal({
-    modalEl: dom.clinicalTasksModal,
-    tasksStore: clinicalTasksStore,
-    getAccountStatus: () => account.getStatus(),
-    getActiveAttention: () => {
-      const id = store.getDisplayedAttentionId();
-      return id != null ? store.findAttentionById(id) : null;
-    },
-    onOpenAccount,
-    onOpenPatient: (task) => {
-      const pool = [...state.myAttentions, ...state.upcomingAttentions, ...state.patientAttentions];
-      const matched = pool.find((row) => clinical.matchesClinicalTaskPatient(task, row));
-      if (matched) {
-        onOpenFullHistory(matched);
-        return;
-      }
-      if (task.idUsuario > 0) {
-        onOpenFullHistory(
-          /** @type {Attention} */ (
-            /** @type {unknown} */ ({
-              id: 0,
-              idUsuario: task.idUsuario,
-              rutRaw: task.rutRaw,
-              rutFormatted: task.rutFormatted,
-              patientName: task.patientName || task.rutFormatted || `Paciente #${task.idUsuario}`,
-              flags: {},
-            })
-          )
-        );
-      } else {
-        showToast("No hay identificador de ficha en este pendiente");
-      }
-    },
-    showToast,
-  });
+  const clinicalTasksModal = createLazyModal(() =>
+    createClinicalTasksModal({
+      modalEl: dom.clinicalTasksModal,
+      tasksStore: clinicalTasksStore,
+      getAccountStatus: () => account.getStatus(),
+      getActiveAttention: () => {
+        const id = store.getDisplayedAttentionId();
+        return id != null ? store.findAttentionById(id) : null;
+      },
+      onOpenAccount,
+      onOpenPatient: (task) => {
+        const pool = [...state.myAttentions, ...state.upcomingAttentions, ...state.patientAttentions];
+        const matched = pool.find((row) => clinical.matchesClinicalTaskPatient(task, row));
+        if (matched) {
+          onOpenFullHistory(matched);
+          return;
+        }
+        if (task.idUsuario > 0) {
+          onOpenFullHistory(
+            /** @type {Attention} */ (
+              /** @type {unknown} */ ({
+                id: 0,
+                idUsuario: task.idUsuario,
+                rutRaw: task.rutRaw,
+                rutFormatted: task.rutFormatted,
+                patientName: task.patientName || task.rutFormatted || `Paciente #${task.idUsuario}`,
+                flags: {},
+              })
+            )
+          );
+        } else {
+          showToast("No hay identificador de ficha en este pendiente");
+        }
+      },
+      showToast,
+    })
+  );
 
   const clinicalTasksIndicator = createClinicalTasksIndicator({
     mount: dom.clinicalTasksSlot,

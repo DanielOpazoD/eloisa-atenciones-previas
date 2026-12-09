@@ -13,24 +13,20 @@
 import { el, createModalShell } from "./dom.js";
 import {
   DEFAULT_RECIPE_TYPES,
-  classifyRecipeExpiry,
   isChronicRecipeType,
-  computePrescriptionTotals,
-  diffRenewalItem,
 } from "../lib/clinical/prescription-renewal.js";
 import { formatControlDateDisplay } from "../lib/clinical/encounter-control.js";
+import {
+  buildRenewalModalHeader,
+  buildOpenRecipesSection,
+  buildPreviousDrugsSection,
+  buildEmitPreviewSection,
+} from "./prescription-renewal-view.js";
 
 /**
  * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
  * @import { RenewalDrugItem } from "../lib/clinical/prescription-renewal.js"
- * @typedef {{ id: number, label: string }} RecipeTypeOption
- * @typedef {{
- *   key: string,
- *   original: RenewalDrugItem,
- *   edited: RenewalDrugItem,
- *   isChronic: boolean,
- *   selected: boolean,
- * }} EditableRenewalRow
+ * @import { RecipeTypeOption, EditableRenewalRow } from "./prescription-renewal-view.js"
  */
 
 /** @param {unknown} v @returns {Record<string, unknown> | null} */
@@ -60,7 +56,9 @@ export function buildRenewalRowsFromRecipes(previousRecipes, typeLabelById) {
     if (!rec || rec.EsBorrado) continue;
     const recId = Number(rec.Id || 0);
     const tipoId = Number(rec.IdTipoReceta || 0);
-    const tipoLabel = typeLabelById.get(tipoId) || (tipoId === 2 ? "Crónica" : tipoId === 1 ? "Morbilidad" : `Tipo ${tipoId}`);
+    const tipoLabel =
+      typeLabelById.get(tipoId) ||
+      (tipoId === 2 ? "Crónica" : tipoId === 1 ? "Morbilidad" : `Tipo ${tipoId}`);
     const isChronic = isChronicRecipeType(tipoId, tipoLabel) && !rec.EsExterna;
     const terminoVigencia = String(rec.TerminoVigencia || "");
     const fechaDisplay = formatControlDateDisplay(String(rec.FechaGeneracion || ""));
@@ -318,184 +316,6 @@ export function createPrescriptionRenewalModal({
     }
   }
 
-  /** @param {EditableRenewalRow} row @param {number} periodicidad */
-  function buildDrugCard(row, periodicidad) {
-    const expiry = classifyRecipeExpiry(row.original.sourceTerminoVigencia);
-    const diff = diffRenewalItem(row.original, row.edited);
-    const totals = computePrescriptionTotals({
-      ...row.edited,
-      periodicidad,
-    });
-    const expClass =
-      expiry.tone === "expired" ? "is-error" : expiry.tone === "expiring" ? "is-warn" : expiry.tone === "active" ? "is-ok" : "";
-
-    const displayDrugName =
-      clinical.compactDrugName(row.edited.descripcionArticulo) || row.edited.descripcionArticulo;
-
-    return el(
-      "article",
-      {
-        className: `pr-drug-card${row.selected ? " is-selected" : ""}`,
-        dataset: { prDrugKey: row.key },
-      },
-      [
-        el("div", { className: "pr-drug-head" }, [
-          canEmit &&
-            el("input", {
-              className: "ur-check",
-              type: "checkbox",
-              checked: row.selected,
-              disabled: busy,
-              "aria-label": `Renovar ${displayDrugName}`,
-              onChange: () => {
-                row.selected = !row.selected;
-                confirmed = false;
-                render();
-              },
-            }),
-          el("div", { className: "pr-drug-meta" }, [
-            el("div", {
-              className: "pr-drug-name phi",
-              text: displayDrugName,
-              title:
-                row.edited.descripcionArticulo !== displayDrugName
-                  ? row.edited.descripcionArticulo
-                  : undefined,
-            }),
-            el("div", { className: "pr-drug-badges" }, [
-              el("span", { className: "ec-stat-pill", text: row.original.sourceTipoLabel }),
-              el("span", { className: `ec-stat-pill ${expClass}`.trim(), text: expiry.label }),
-              diff.changed &&
-                el("span", {
-                  className: "ec-stat-pill is-warn",
-                  text: `Ajustado: ${diff.changes.join(" · ")}`,
-                }),
-            ]),
-            el("div", {
-              className: "ec-oa-meta",
-              text: `${diff.afterText} · Total: ${totals.totalRecetado}${totals.cantidadPorPrescripcion ? ` (${totals.cantidadPorPrescripcion}/mes)` : ""}`,
-            }),
-          ]),
-        ]),
-        canEmit &&
-          row.selected &&
-          el("div", { className: "pr-edit-grid", dataset: { prEditGrid: row.key } }, [
-            el("label", { className: "pr-field" }, [
-              el("span", { text: "Dosis" }),
-              el("input", {
-                className: "ec-input pr-mini-num",
-                type: "number",
-                step: "0.5",
-                min: "0.25",
-                value: String(row.edited.dosisUnitaria),
-                disabled: busy,
-                dataset: { prField: "dosis" },
-                onChange: (/** @type {{ target?: { value?: string } }} */ e) => {
-                  const n = Number(e?.target?.value || 0);
-                  if (n > 0) {
-                    row.edited.dosisUnitaria = n;
-                    confirmed = false;
-                    render();
-                  }
-                },
-              }),
-            ]),
-            el("label", { className: "pr-field" }, [
-              el("span", { text: "Cada" }),
-              el("div", { className: "pr-inline" }, [
-                el("input", {
-                  className: "ec-input pr-mini-num",
-                  type: "number",
-                  min: "1",
-                  value: String(row.edited.intervalo),
-                  disabled: busy,
-                  dataset: { prField: "intervalo" },
-                  onChange: (/** @type {{ target?: { value?: string } }} */ e) => {
-                    const n = Math.round(Number(e?.target?.value || 0));
-                    if (n >= 1) {
-                      row.edited.intervalo = n;
-                      confirmed = false;
-                      render();
-                    }
-                  },
-                }),
-                el(
-                  "select",
-                  {
-                    className: "ec-input",
-                    disabled: busy,
-                    "aria-label": "Unidad de intervalo",
-                    onChange: (/** @type {{ target?: { value?: string } }} */ e) => {
-                      row.edited.tipoUnidadIntervalo = Number(e?.target?.value) === 4 ? 4 : 3;
-                      confirmed = false;
-                      render();
-                    },
-                  },
-                  [
-                    el("option", { value: "3", selected: row.edited.tipoUnidadIntervalo === 3, text: "h" }),
-                    el("option", { value: "4", selected: row.edited.tipoUnidadIntervalo === 4, text: "d" }),
-                  ]
-                ),
-              ]),
-            ]),
-            el("label", { className: "pr-field" }, [
-              el("span", { text: "Duración" }),
-              el("div", { className: "pr-inline" }, [
-                el("input", {
-                  className: "ec-input pr-mini-num",
-                  type: "number",
-                  min: "1",
-                  value: String(row.edited.duracion),
-                  disabled: busy,
-                  dataset: { prField: "duracion" },
-                  onChange: (/** @type {{ target?: { value?: string } }} */ e) => {
-                    const n = Math.round(Number(e?.target?.value || 0));
-                    if (n >= 1) {
-                      row.edited.duracion = n;
-                      confirmed = false;
-                      render();
-                    }
-                  },
-                }),
-                el(
-                  "select",
-                  {
-                    className: "ec-input",
-                    disabled: busy,
-                    "aria-label": "Unidad de duración",
-                    onChange: (/** @type {{ target?: { value?: string } }} */ e) => {
-                      row.edited.tipoUnidadDuracion = Number(e?.target?.value) || 6;
-                      confirmed = false;
-                      render();
-                    },
-                  },
-                  [
-                    el("option", { value: "6", selected: row.edited.tipoUnidadDuracion === 6, text: "meses" }),
-                    el("option", { value: "4", selected: row.edited.tipoUnidadDuracion === 4, text: "días" }),
-                    el("option", { value: "5", selected: row.edited.tipoUnidadDuracion === 5, text: "sem" }),
-                  ]
-                ),
-              ]),
-            ]),
-            el("label", { className: "pr-field pr-field-wide" }, [
-              el("span", { text: "Observación" }),
-              el("input", {
-                className: "ec-input",
-                type: "text",
-                value: row.edited.observacion,
-                disabled: busy,
-                placeholder: "Indicaciones adicionales…",
-                dataset: { prField: "observacion" },
-                onInput: (/** @type {{ target?: { value?: string } }} */ e) => {
-                  row.edited.observacion = String(e?.target?.value ?? "");
-                },
-              }),
-            ]),
-          ]),
-      ]
-    );
-  }
-
   function render() {
     if (!modalEl || !shell.isOpen()) return;
     const patientText = [
@@ -510,30 +330,13 @@ export function createPrescriptionRenewalModal({
     const periodicidad =
       !esExterna && isChronicRecipeType(selectedTipoReceta, chosenType?.label || "") ? 30 : 1;
 
-    const header = el("div", { className: "order-modal-bar" }, [
-      el("button", {
-        className: "pdf-btn back-nav-btn",
-        type: "button",
-        dataset: { prClose: "1" },
-        "aria-label": "Volver",
-        iconText: ["arrowLeft", "Volver", 12],
-        onClick: close,
-      }),
-      el("div", { className: "order-modal-title-wrap" }, [
-        el("h2", { className: "order-modal-title", text: "Recetas crónicas y renovación" }),
-        patientText && el("span", { className: "order-modal-patient phi", text: patientText }),
-      ]),
-      el("button", {
-        className: "pdf-btn",
-        type: "button",
-        disabled: loading || busy,
-        dataset: { prReload: "1" },
-        title: "Actualizar recetas desde Eloísa",
-        "aria-label": "Actualizar recetas",
-        iconText: ["refresh", loading ? "…" : "Actualizar", 12],
-        onClick: () => void loadContext(),
-      }),
-    ]);
+    const header = buildRenewalModalHeader({
+      patientText,
+      loading,
+      busy,
+      onClose: close,
+      onReload: () => void loadContext(),
+    });
 
     const bodyChildren = [];
     if (errorMsg) bodyChildren.push(el("div", { className: "ec-banner is-error", role: "alert", text: errorMsg }));
@@ -550,186 +353,76 @@ export function createPrescriptionRenewalModal({
     if (loading && !rows.length && !openRecipes.length) {
       bodyChildren.push(el("p", { className: "ur-empty", text: "Cargando vigencia de recetas desde Eloísa…" }));
     } else {
-      // Open-attention recipes (with safe delete)
       if (openRecipes.length > 0) {
         bodyChildren.push(
-          el("section", { className: "order-card ec-card" }, [
-            el("div", { className: "ec-card-head" }, [
-              el("strong", { text: `Recetas en esta atención abierta (${openRecipes.length})` }),
-            ]),
-            el(
-              "div",
-              { className: "ec-oa-list" },
-              openRecipes.map((rec) => {
-                const rid = Number(rec.Id || 0);
-                const prescs = Array.isArray(rec.Prescripciones) ? rec.Prescripciones : [];
-                const names = prescs
-                  .map((p) => {
-                    const raw = String(asRec(p)?.DescripcionArticulo || "").trim();
-                    return raw ? clinical.compactDrugName(raw) || raw : "";
-                  })
-                  .filter(Boolean);
-                return el("div", { className: "ec-oa-row", dataset: { prOpenRecipeId: String(rid) } }, [
-                  el("div", { className: "ec-oa-info" }, [
-                    el("div", { className: "ec-oa-title", text: `Receta #${rid} (${prescs.length} fárm.)` }),
-                    names.length > 0 && el("div", { className: "ec-oa-meta", text: names.join(", ") }),
-                  ]),
-                  canEmit &&
-                    rid > 0 &&
-                    el("button", {
-                      className: "syslab-mini-btn",
-                      type: "button",
-                      disabled: busy,
-                      dataset: { prDeleteRecipe: String(rid) },
-                      text: "Eliminar",
-                      onClick: () => void handleDeleteOpenRecipe(rid),
-                    }),
-                ]);
-              })
-            ),
-          ])
+          buildOpenRecipesSection({
+            openRecipes,
+            canEmit,
+            busy,
+            clinical,
+            onDeleteRecipe: (rid) => void handleDeleteOpenRecipe(rid),
+          })
         );
       }
 
-      // Historical chronic prescriptions + expiry alerts
       bodyChildren.push(
-        el("section", { className: "order-card ec-card" }, [
-          el("div", { className: "ec-card-head" }, [
-            el("strong", { text: `Fármacos previos y vigencia (${visibleRows.length})` }),
-            el("div", { className: "ec-oa-actions" }, [
-              el("button", {
-                className: `ec-chip${onlyChronicFilter ? " is-active" : ""}`,
-                type: "button",
-                dataset: { prFilter: "chronic" },
-                text: onlyChronicFilter ? "Solo crónicos" : "Todos",
-                onClick: () => {
-                  onlyChronicFilter = !onlyChronicFilter;
-                  render();
-                },
-              }),
-              canEmit &&
-                rows.some((r) => r.isChronic) &&
-                el("button", {
-                  className: "ec-chip",
-                  type: "button",
-                  disabled: busy,
-                  dataset: { prAction: "select-chronic" },
-                  text: "Seleccionar crónicos",
-                  onClick: () => {
-                    for (const r of rows) {
-                      if (r.isChronic) r.selected = true;
-                    }
-                    confirmed = false;
-                    render();
-                  },
-                }),
-            ]),
-          ]),
-          visibleRows.length > 0
-            ? el(
-                "div",
-                { className: "pr-drug-list" },
-                visibleRows.map((row) => buildDrugCard(row, periodicidad))
-              )
-            : el("p", {
-                className: "ur-empty",
-                text: onlyChronicFilter
-                  ? "Sin fármacos crónicos previos registrados. Cambia el filtro a «Todos» para revisar morbilidad."
-                  : "Sin recetas previas estructuradas para este paciente.",
-              }),
-        ])
+        buildPreviousDrugsSection({
+          rows,
+          visibleRows,
+          onlyChronicFilter,
+          periodicidad,
+          canEmit,
+          busy,
+          clinical,
+          onToggleFilter: () => {
+            onlyChronicFilter = !onlyChronicFilter;
+            render();
+          },
+          onSelectAllChronic: () => {
+            for (const r of rows) {
+              if (r.isChronic) r.selected = true;
+            }
+            confirmed = false;
+            render();
+          },
+          onToggleSelect: (row) => {
+            row.selected = !row.selected;
+            confirmed = false;
+            render();
+          },
+          onRowFieldChanged: () => {
+            confirmed = false;
+            render();
+          },
+        })
       );
 
-      // Direct emission panel with Antes vs Después diff & double confirmation
       if (canEmit && selectedRows.length > 0) {
         bodyChildren.push(
-          el("section", { className: "order-card ec-card", dataset: { prEmitPanel: "1" } }, [
-            el("div", { className: "ec-card-head" }, [
-              el("strong", { text: `Vista previa Antes → Después (${selectedRows.length})` }),
-            ]),
-            el(
-              "div",
-              { className: "pr-diff-list" },
-              selectedRows.map((r) => {
-                const diff = diffRenewalItem(r.original, r.edited);
-                return el("div", { className: "pr-diff-row" }, [
-                  el("strong", {
-                    className: "phi",
-                    text:
-                      clinical.compactDrugName(r.edited.descripcionArticulo) ||
-                      r.edited.descripcionArticulo,
-                    title: r.edited.descripcionArticulo,
-                  }),
-                  el("span", {
-                    className: "ec-oa-meta",
-                    text: diff.changed
-                      ? `Antes: ${diff.beforeText} → Ahora: ${diff.afterText}`
-                      : `Sin cambios: ${diff.afterText}`,
-                  }),
-                ]);
-              })
-            ),
-            el("div", { className: "ec-interval-row" }, [
-              el(
-                "select",
-                {
-                  className: "ec-input",
-                  disabled: busy,
-                  "aria-label": "Tipo de receta en Eloísa",
-                  dataset: { prSelect: "type" },
-                  onChange: (/** @type {{ target?: { value?: string } }} */ e) => {
-                    selectedTipoReceta = Number(e?.target?.value) || 2;
-                    confirmed = false;
-                    render();
-                  },
-                },
-                recipeTypes.map((t) =>
-                  el("option", {
-                    value: String(t.id),
-                    selected: selectedTipoReceta === t.id,
-                    text: t.label,
-                  })
-                )
-              ),
-              el("label", { className: "ec-check-row" }, [
-                el("input", {
-                  type: "checkbox",
-                  checked: esExterna,
-                  disabled: busy,
-                  dataset: { prInput: "external" },
-                  onChange: (/** @type {{ target?: { checked?: boolean } }} */ e) => {
-                    esExterna = Boolean(e?.target?.checked);
-                    confirmed = false;
-                    render();
-                  },
-                }),
-                el("span", { text: "Receta externa" }),
-              ]),
-            ]),
-            el("label", { className: "ec-check-row" }, [
-              el("input", {
-                type: "checkbox",
-                checked: confirmed,
-                disabled: busy,
-                dataset: { prInput: "confirm-emit" },
-                onChange: (/** @type {{ target?: { checked?: boolean } }} */ e) => {
-                  confirmed = Boolean(e?.target?.checked);
-                  render();
-                },
-              }),
-              el("span", { text: "Confirmo fármacos, dosis y vigencia a emitir en Eloísa." }),
-            ]),
-            el("div", { className: "ec-actions-row" }, [
-              el("button", {
-                className: "pdf-btn primary",
-                type: "button",
-                disabled: busy || !confirmed,
-                dataset: { prAction: "emit" },
-                text: busy ? "Validando y emitiendo…" : "Emitir receta en Eloísa",
-                onClick: () => void handleEmitRecipe(),
-              }),
-            ]),
-          ])
+          buildEmitPreviewSection({
+            selectedRows,
+            recipeTypes,
+            selectedTipoReceta,
+            esExterna,
+            confirmed,
+            busy,
+            clinical,
+            onChangeTipoReceta: (nextId) => {
+              selectedTipoReceta = nextId;
+              confirmed = false;
+              render();
+            },
+            onToggleExternal: (checked) => {
+              esExterna = checked;
+              confirmed = false;
+              render();
+            },
+            onToggleConfirm: (checked) => {
+              confirmed = checked;
+              render();
+            },
+            onEmit: () => void handleEmitRecipe(),
+          })
         );
       }
     }

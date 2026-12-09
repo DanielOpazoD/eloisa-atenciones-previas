@@ -46,22 +46,33 @@ function menuItem(action, icon, main, sub, onSelect) {
 }
 
 /**
- * @param {any} att
+ * @import { Attention, EmittedDocument } from "../lib/clinical/types.js"
+ * @typedef {NonNullable<Attention["archivosAdjuntos"]>[number]} ClinicalAttachment
+ * @typedef {import("./dom.js").DropdownMenuItem} DropdownMenuItem
+ * @typedef {{ wrap: HTMLElement, close: () => void }} OpenMenuEntry
+ * @typedef {{
+ *   printSection?: (att: Attention, kind: string) => void,
+ *   openJoinedDocs?: (att: Attention, docs: EmittedDocument[], label: string) => void,
+ *   previewAttachments?: (att: Attention, attachments: ClinicalAttachment[], start?: ClinicalAttachment) => void,
+ *   joinAttachments?: (att: Attention, attachments: ClinicalAttachment[]) => void,
+ * }} SectionPrintActions
+ * @typedef {{
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   attachments?: ClinicalAttachment[],
+ *   actions?: SectionPrintActions | null,
+ * }} SectionPrintItemsContext
+ */
+
+/**
+ * @param {Attention | null | undefined} att
  * @param {"rx" | "plan" | "exams" | "attachments"} kind
- * @param {{
- *   clinical: any,
- *   attachments?: any[],
- *   actions?: {
- *     printSection?: (att: any, kind: string) => void,
- *     openJoinedDocs?: (att: any, docs: any[], label: string) => void,
- *     previewAttachments?: (att: any, attachments: any[], start?: any) => void,
- *     joinAttachments?: (att: any, attachments: any[]) => void,
- *   } | null,
- * }} ctx
+ * @param {SectionPrintItemsContext} ctx
+ * @returns {DropdownMenuItem[]}
  */
 export function buildSectionPrintItems(att, kind, { clinical, attachments = [], actions = null }) {
   if (!att || !actions) return [];
   const { printSection, openJoinedDocs, previewAttachments, joinAttachments } = actions;
+  /** @type {DropdownMenuItem[]} */
   const items = [];
 
   if (kind === "attachments") {
@@ -105,7 +116,7 @@ export function buildSectionPrintItems(att, kind, { clinical, attachments = [], 
   if (typeof openJoinedDocs === "function" && !att.isScheduledOnly) {
     const emitted = clinical.getEmittedDocuments(att);
     for (const group of groups) {
-      const docs = emitted.filter((/** @type {{ kind?: string }} */ doc) => doc.kind === group.kind);
+      const docs = emitted.filter((doc) => doc.kind === group.kind);
       if (!docs.length) continue;
       items.push(
         menuItem(
@@ -122,10 +133,10 @@ export function buildSectionPrintItems(att, kind, { clinical, attachments = [], 
 }
 
 /**
- * @param {any} att
+ * @param {Attention | null | undefined} att
  * @param {"rx" | "plan" | "exams" | "attachments"} kind
- * @param {Parameters<typeof buildSectionPrintItems>[2] & {
- *   registerOpenMenu?: ((entry: any) => void) | null,
+ * @param {SectionPrintItemsContext & {
+ *   registerOpenMenu?: ((entry: OpenMenuEntry | null) => void) | null,
  * }} ctx
  * @returns {HTMLElement | null}
  */

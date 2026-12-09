@@ -230,8 +230,16 @@ export function iconLabel(name, label, size = 12, trailing = false) {
 }
 
 /**
+ * @typedef {{
+ *   dataset?: { icon?: string, iconSize?: string },
+ *   getAttribute?: (name: string) => string | null,
+ *   replaceChildren: (...nodes: Array<Node | string>) => void,
+ * }} IconSlotElement
+ */
+
+/**
  * Swaps the icon of an existing slot element (keeps `data-icon` in sync for tests & styling).
- * @param {any} slot
+ * @param {IconSlotElement | null | undefined} slot
  * @param {string} name
  * @param {number} [size]
  */
@@ -244,7 +252,7 @@ export function setIconSlot(slot, name, size = 13) {
 /**
  * Fills static `[data-icon]` placeholders declared in sidepanel.html (zero build step, so the
  * static markup cannot call `svgIcon` itself). `data-icon-size` overrides the 13px default.
- * @param {{ querySelectorAll: (sel: string) => Iterable<any> } | null | undefined} root
+ * @param {{ querySelectorAll: (sel: string) => Iterable<IconSlotElement> } | null | undefined} root
  */
 export function hydrateIconSlots(root) {
   if (!root || typeof root.querySelectorAll !== "function") return 0;

@@ -1,6 +1,5 @@
 import {
   DOCUMENT_IMAGE_PLACEMENT,
-  DOCUMENT_PAGE_SIZES,
   GENERATED_DOCUMENTS,
   buildGeneratedDocumentHtml,
   createDefaultDocumentSections,
@@ -16,9 +15,15 @@ import {
 import { cleanText, formatInputDate } from "../lib/clinical/formatters.js";
 import { formatDateCL } from "../lib/clinical/orders-common.js";
 import { el } from "./dom.js";
-import { buildOrderModalTopbar } from "./order-patient-card.js";
 import { emptySigningProfile, readSigningImage, signingAssetSlot } from "./document-signing-assets.js";
 import { createDocumentSheetView } from "./document-sheet-view.js";
+import {
+  buildDocumentGeneratorChrome,
+  buildDocumentSelectionToolbar,
+  buildImageControlFieldset,
+  syncPlacementSlidersForKind,
+  syncSigningImageControls,
+} from "./document-generator-view.js";
 
 /**
  * @typedef {import("../lib/clinical/types.js").Attention} Attention
@@ -82,51 +87,9 @@ import { createDocumentSheetView } from "./document-sheet-view.js";
  * }} DocumentGeneratorRefs
  */
 
-const BRANDS = { hhr: "HHR", neutral: "Neutra" };
-const IMAGE_LABELS = { signature: "Firma", stamp: "Timbre" };
-/** @type {readonly SigningKind[]} */
-const IMAGE_KINDS = ["signature", "stamp"];
 const CONTEXT_WARNING =
   "Cambió el paciente o la atención. Vuelve al contexto original o abre un documento nuevo.";
 const PREFS_SAVE_DEBOUNCE_MS = 320;
-
-/** @param {string} text @param {HTMLElement} input @param {string} [className] */
-function labeled(text, input, className = "order-field") {
-  return el("label", { className }, [el("span", { text }), input]);
-}
-
-/**
- * @param {string} title
- * @param {string} name
- * @param {Array<[string, string]>} options
- * @param {string} selected
- * @param {(value: string) => void} select
- * @param {string} [className]
- */
-function choices(title, name, options, selected, select, className = "document-choices") {
-  return el("fieldset", { className }, [
-    el("legend", { text: title }),
-    el(
-      "div",
-      { className: "document-choice-row" },
-      options.map(([value, text]) =>
-        el("label", {}, [
-          el("input", {
-            name,
-            value,
-            type: "radio",
-            checked: value === selected,
-            autofocus: name === "document-type" && value === selected,
-            onChange: (/** @type {Event} */ event) => {
-              if (/** @type {HTMLInputElement} */ (event.currentTarget).checked) select(value);
-            },
-          }),
-          el("span", { text }),
-        ])
-      )
-    ),
-  ]);
-}
 
 /**
  * Edits a transient clinical document directly on an interactive A4/Carta paper
@@ -303,12 +266,8 @@ export function createDocumentGenerator({
 
   /** @param {SigningKind} kind */
   function syncPlacementSliders(kind) {
-    const refsForKind = refs?.images?.[kind];
-    if (!refsForKind?.sliders || !draft) return;
-    for (const axis of /** @type {readonly ("x" | "y" | "width")[]} */ (["x", "y", "width"])) {
-      const input = refsForKind.sliders[axis];
-      if (input) input.value = String(draft.placement[kind][axis]);
-    }
+    if (!draft) return;
+    syncPlacementSlidersForKind(refs?.images?.[kind], draft.placement[kind]);
   }
 
   function syncCleanPreviewMode() {
@@ -374,37 +333,7 @@ export function createDocumentGenerator({
 
   function updateImages() {
     if (!refs || !sheet || !draft) return;
-    const active = draft;
-    for (const kind of IMAGE_KINDS) {
-      const refsForKind = refs.images[kind];
-      if (!refsForKind) continue;
-      const selected = currentImage(kind);
-      const slot = signingAssetSlot(kind, active.variant);
-      const available = active.profile.assets.filter((asset) =>
-        isDocumentImageAllowed(asset, kind, active.variant)
-      );
-      refsForKind.select.replaceChildren(
-        el("option", { value: "", text: kind === "signature" ? "Sin firma" : "Sin timbre" }),
-        ...available.map((asset) =>
-          el("option", {
-            value: asset.id,
-            text: asset.name + (active.profile.defaults[slot] === asset.id ? " · Por defecto" : ""),
-          })
-        )
-      );
-      refsForKind.select.value = selected?.id || "";
-      refsForKind.image.hidden = !selected;
-      if (selected) refsForKind.image.src = selected.dataUrl;
-      else refsForKind.image.removeAttribute("src");
-      refsForKind.select.disabled = active.imagesBusy || available.length === 0;
-      refsForKind.file.disabled = active.imagesBusy;
-      if (refsForKind.neutral) refsForKind.neutral.disabled = active.imagesBusy;
-      refsForKind.defaultBtn.disabled =
-        active.imagesBusy || !selected || active.profile.defaults[slot] === selected.id;
-      refsForKind.removeBtn.disabled = active.imagesBusy || !selected;
-      refsForKind.position.disabled = !selected;
-      syncPlacementSliders(kind);
-    }
+    syncSigningImageControls({ imageRefs: refs.images, draft, currentImage });
     sheet.renderSigningImages();
   }
 
@@ -438,88 +367,39 @@ export function createDocumentGenerator({
   function imageControls(kind) {
     const active = /** @type {DocumentDraft} */ (draft);
     const activeRefs = /** @type {DocumentGeneratorRefs} */ (refs);
-    const label = IMAGE_LABELS[kind];
-    const select = /** @type {HTMLSelectElement} */ (
-      el("select", {
-        className: "order-select",
-        name: kind + "-image",
-        onChange: (/** @type {Event} */ event) => {
-          if (!draft) return;
-          draft.selected[signingAssetSlot(kind, draft.variant)] = /** @type {HTMLSelectElement} */ (
-            event.currentTarget
-          ).value;
-          updateImages();
-        },
-      })
-    );
-    const neutral =
-      kind === "stamp"
-        ? /** @type {HTMLInputElement} */ (el("input", { type: "checkbox", name: "neutral-stamp" }))
-        : null;
-    const file = /** @type {HTMLInputElement} */ (
-      el("input", {
-        type: "file",
-        accept: "image/png,image/jpeg",
-        name: "upload-" + kind,
-        className: "document-file-input",
-        onChange: (/** @type {Event} */ event) => {
-          const input = /** @type {HTMLInputElement} */ (event.currentTarget);
-          const image = input.files?.[0];
-          const isNeutral = Boolean(neutral?.checked);
-          input.value = "";
-          if (!image) return;
-          void changeImages(async (current) => {
-            const asset = await readSigningImage(image, kind, isNeutral);
-            if (draft !== current || !contextMatches(current)) return null;
-            const profile = await signingStore.add(current.scope, asset);
-            const variant = kind === "stamp" && !asset.neutral ? "hhr" : current.variant;
-            current.selected[signingAssetSlot(kind, variant)] = asset.id;
-            return profile;
-          }, "Imagen guardada en tu perfil local.");
-        },
-      })
-    );
-    const image = /** @type {HTMLImageElement} */ (
-      el("img", {
-        className: "document-signing-thumbnail",
-        alt: label + " seleccionada",
-        hidden: true,
-      })
-    );
-    const defaultBtn = /** @type {HTMLButtonElement} */ (
-      el("button", {
-        type: "button",
-        className: "order-mini-btn",
-        text: "Usar por defecto",
-        onClick: () => {
-          const asset = currentImage(kind);
-          if (!asset) return;
-          void changeImages(
-            (current) => signingStore.setDefault(current.scope, kind, current.variant, asset.id),
-            "Imagen predeterminada actualizada."
-          );
-        },
-      })
-    );
-    const removeBtn = /** @type {HTMLButtonElement} */ (
-      el("button", {
-        type: "button",
-        className: "order-mini-btn",
-        text: "Eliminar",
-        onClick: () => {
-          const asset = currentImage(kind);
-          if (asset) {
-            void changeImages((current) => signingStore.remove(current.scope, asset.id), "Imagen eliminada.");
-          }
-        },
-      })
-    );
-    const resetPosBtn = el("button", {
-      type: "button",
-      className: "order-mini-btn",
-      text: "Centrar",
-      title: "Restablecer posición y tamaño de " + label.toLowerCase(),
-      onClick: () => {
+    const built = buildImageControlFieldset({
+      kind,
+      initialPlacement: active.placement[kind],
+      onSelectChange: (value) => {
+        if (!draft) return;
+        draft.selected[signingAssetSlot(kind, draft.variant)] = value;
+        updateImages();
+      },
+      onUploadFile: (imageFile, isNeutral) => {
+        void changeImages(async (current) => {
+          const asset = await readSigningImage(imageFile, kind, isNeutral);
+          if (draft !== current || !contextMatches(current)) return null;
+          const profile = await signingStore.add(current.scope, asset);
+          const variant = kind === "stamp" && !asset.neutral ? "hhr" : current.variant;
+          current.selected[signingAssetSlot(kind, variant)] = asset.id;
+          return profile;
+        }, "Imagen guardada en tu perfil local.");
+      },
+      onSetDefault: () => {
+        const asset = currentImage(kind);
+        if (!asset) return;
+        void changeImages(
+          (current) => signingStore.setDefault(current.scope, kind, current.variant, asset.id),
+          "Imagen predeterminada actualizada."
+        );
+      },
+      onRemove: () => {
+        const asset = currentImage(kind);
+        if (asset) {
+          void changeImages((current) => signingStore.remove(current.scope, asset.id), "Imagen eliminada.");
+        }
+      },
+      onResetPlacement: () => {
         if (!draft) return;
         draft.placement[kind] = { ...DOCUMENT_IMAGE_PLACEMENT[kind] };
         draft.userTouched.placement = true;
@@ -527,111 +407,29 @@ export function createDocumentGenerator({
         sheet?.renderSigningImages();
         scheduleSavePreferences();
       },
+      onAxisInput: (axis, value) => {
+        if (!draft) return;
+        draft.placement[kind][axis] = value;
+        draft.userTouched.placement = true;
+        sheet?.renderSigningImages();
+        scheduleSavePreferences();
+      },
     });
-
-    /** @type {Partial<Record<"x" | "y" | "width", HTMLInputElement>>} */
-    const sliders = {};
-    /** @type {Array<["x" | "y" | "width", string, number, number]>} */
-    const axisSpecs = [
-      ["x", "Horizontal", 0, 100],
-      ["y", "Vertical", 0, 100],
-      ["width", "Tamaño", 18, 75],
-    ];
-    const position = /** @type {HTMLFieldSetElement} */ (
-      el("fieldset", { className: "document-image-position" }, [
-        el("legend", { text: "Posición y tamaño (se guarda automáticamente)" }),
-        ...axisSpecs.map(([key, text, min, max]) => {
-          const slider = /** @type {HTMLInputElement} */ (
-            el("input", {
-              name: kind + "-" + key,
-              type: "range",
-              min,
-              max,
-              value: active.placement[kind][key],
-              onInput: (/** @type {Event} */ event) => {
-                if (!draft) return;
-                draft.placement[kind][key] = Number(
-                  /** @type {HTMLInputElement} */ (event.currentTarget).value
-                );
-                draft.userTouched.placement = true;
-                sheet?.renderSigningImages();
-                scheduleSavePreferences();
-              },
-            })
-          );
-          sliders[key] = slider;
-          return labeled(text, slider);
-        }),
-        resetPosBtn,
-      ])
-    );
-
-    activeRefs.images[kind] = {
-      select,
-      file,
-      image,
-      neutral,
-      defaultBtn,
-      removeBtn,
-      position,
-      sliders: /** @type {Record<"x" | "y" | "width", HTMLInputElement>} */ (sliders),
-    };
-    return el("fieldset", { className: "document-image-controls" }, [
-      el("legend", { text: label }),
-      labeled("Imagen de " + label.toLowerCase(), select),
-      image,
-      neutral &&
-        el("label", { className: "document-checkbox" }, [neutral, " Timbre apto para versión neutra"]),
-      labeled("Cargar " + label.toLowerCase() + " (PNG o JPG)", file),
-      el("div", { className: "document-image-actions" }, [defaultBtn, removeBtn]),
-      position,
-    ]);
+    activeRefs.images[kind] = built.refs;
+    return built.fieldset;
   }
 
   function build() {
     const active = /** @type {DocumentDraft} */ (draft);
-    const headerPatient = el("span", {
-      className: "order-modal-patient phi",
-      text: displayPatientName(),
-    });
-    const { topbar, previewBtn, printBtn, printBtnLabel } = buildOrderModalTopbar({
-      icon: "fileText",
-      title: "Generar documento",
-      titleId: "documentGeneratorTitle",
-      backAriaLabel: "Volver desde generar documento",
-      headerPatient,
-      previewTitle: "Ver hoja limpia sin controles",
-      printTitle: "Imprimir o guardar como PDF (Cmd/Ctrl+P)",
+    const modalChrome = buildDocumentGeneratorChrome({
+      patientName: displayPatientName(),
       onClose: close,
-      onPreview: toggleCleanPreview,
+      onTogglePreview: toggleCleanPreview,
       onPrint: print,
     });
-    const previewLabel = el("span", { className: "document-preview-label", text: "Vista limpia" });
-    previewBtn.append(previewLabel);
-    previewBtn.setAttribute("aria-pressed", "false");
-    printBtnLabel.textContent = "Imprimir / PDF";
-
-    const contextWarning = el("p", {
-      className: "document-context-warning",
-      role: "alert",
-      hidden: true,
-    });
-    const feedbackEl = el("p", { className: "document-feedback", role: "status" });
-    const signingDetails = /** @type {HTMLDetailsElement} */ (
-      el("details", { className: "order-card document-signing" }, [
-        el("summary", { text: "Firma y timbre" }),
-      ])
-    );
-    refs = {
-      images: {},
-      headerPatient,
-      previewBtn,
-      printBtn,
-      previewLabel,
-      contextWarning,
-      feedback: feedbackEl,
-      signingDetails,
-    };
+    const { topbar } = modalChrome;
+    refs = modalChrome.refs;
+    const { signingDetails } = refs;
 
     const sheetView = createDocumentSheetView({
       getDraft: () => /** @type {DocumentDraft} */ (draft),
@@ -652,50 +450,40 @@ export function createDocumentGenerator({
     });
     sheet = sheetView;
 
-    const selection = el("section", { className: "order-card document-toolbar" }, [
-      choices(
-        "Documento",
-        "document-type",
-        Object.entries(GENERATED_DOCUMENTS).map(([key, template]) => [key, template.title]),
-        active.type,
-        (type) => {
-          if (!draft) return;
-          draft.type = /** @type {DocumentTypeId} */ (type);
-          draft.activeSectionId = currentDoc().sections[0]?.id || "";
-          sheetView.renderHeader();
-          sheetView.renderSections();
-          sheetView.renderFooterDateAndSubtitle();
-          sheetView.renderUndoBar();
-          refreshContext();
-        }
-      ),
-      el("div", { className: "document-toolbar-split" }, [
-        choices("Encabezado", "document-brand", Object.entries(BRANDS), active.variant, (variant) => {
-          if (!draft) return;
-          draft.variant = /** @type {DocumentVariant} */ (variant);
-          draft.userTouched.variant = true;
-          sheetView.renderHeader();
-          updateImages();
-          feedback();
-          refreshContext();
-          scheduleSavePreferences();
-        }),
-        choices(
-          "Tamaño de hoja",
-          "document-page-size",
-          Object.entries(DOCUMENT_PAGE_SIZES).map(([key, spec]) => [key, spec.label]),
-          active.pageSize,
-          (pageSize) => {
-            if (!draft) return;
-            draft.pageSize = /** @type {DocumentPageSize} */ (pageSize);
-            draft.userTouched.pageSize = true;
-            sheetView.renderHeader();
-            scheduleSavePreferences();
-          }
-        ),
-      ]),
-    ]);
-    selection.append(sheetView.elements.prefillBar, sheetView.elements.snippetDrawerHost);
+    const selection = buildDocumentSelectionToolbar({
+      activeType: active.type,
+      activeVariant: active.variant,
+      activePageSize: active.pageSize,
+      prefillBar: sheetView.elements.prefillBar,
+      snippetDrawerHost: sheetView.elements.snippetDrawerHost,
+      onSelectType: (type) => {
+        if (!draft) return;
+        draft.type = type;
+        draft.activeSectionId = currentDoc().sections[0]?.id || "";
+        sheetView.renderHeader();
+        sheetView.renderSections();
+        sheetView.renderFooterDateAndSubtitle();
+        sheetView.renderUndoBar();
+        refreshContext();
+      },
+      onSelectVariant: (variant) => {
+        if (!draft) return;
+        draft.variant = variant;
+        draft.userTouched.variant = true;
+        sheetView.renderHeader();
+        updateImages();
+        feedback();
+        refreshContext();
+        scheduleSavePreferences();
+      },
+      onSelectPageSize: (pageSize) => {
+        if (!draft) return;
+        draft.pageSize = pageSize;
+        draft.userTouched.pageSize = true;
+        sheetView.renderHeader();
+        scheduleSavePreferences();
+      },
+    });
 
     signingDetails.append(
       el("div", { className: "document-signing-fields" }, [

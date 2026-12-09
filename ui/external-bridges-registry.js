@@ -1,0 +1,351 @@
+/**
+ * External diagnostic bridges & lazy modals sub-registry:
+ *  - Eager lightweight config/session stores (`syslabConfigStore`, `exalabConfigStore`, `exalabClient`)
+ *  - Headless `clinicalSources` aggregator and topbar `bridgeStatus` indicator
+ *  - Lazy UI modals (`mmradModal`, `syslabModal`, `exalabModal`, `unifiedResultsModal`)
+ *  - 1-click Rayen Visor Clínico SSMO opener (`openVisorSsmo`)
+ *
+ * Keeping the config stores eager while deferring the 4 heavy modal controllers ensures
+ * health probing, auto-reconnect, and AI/export source aggregation never wake dormant UI.
+ */
+import {
+  loadStoredValue,
+  saveStoredValue,
+  removeStoredValue,
+  loadSessionValue,
+  saveSessionValue,
+  removeSessionValue,
+  hasMmradPermission,
+  requestMmradPermission,
+  searchMmradExams,
+  fetchMmradReport,
+  fetchMmradPdf,
+  hasSyslabPermission,
+  requestSyslabPermission,
+  checkSyslabHealth,
+  searchSyslabExams,
+  fetchSyslabDetails,
+  fetchSyslabPdf,
+  requestExalabPermission,
+  hasExalabPermission,
+  hasExalabCookiePermission,
+  checkExalabBridgeHealth,
+  searchExalabBridgeExams,
+  fetchExalabBridgePdf,
+  syncExalabBridgeSession,
+  subscribeExalabSessionSynced,
+} from "./bridge.js";
+import { createLazyModal } from "./lazy-modal.js";
+import { createMmradModal } from "./mmrad-modal.js";
+import { createSyslabModal } from "./syslab-modal.js";
+import { createSyslabConfigStore } from "./syslab-config-store.js";
+import { createExalabModal } from "./exalab-modal.js";
+import { createExalabClient } from "./exalab-client.js";
+import { createExalabConfigStore } from "./exalab-config-store.js";
+import { createClinicalSources } from "./clinical-sources.js";
+import { createUnifiedResultsModal } from "./unified-results-modal.js";
+import {
+  createBridgeStatusIndicator,
+  createMacMiniBridgeProber,
+  buildConnectionHealthSummary,
+} from "./bridge-status-indicator.js";
+
+/**
+ * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
+ * @typedef {ReturnType<typeof import("./store.js").createStore>} SidePanelStore
+ * @typedef {typeof import("../lib/clinical/index.js")} ClinicalDomainApi
+ * @typedef {ReturnType<typeof import("./pdf-viewer.js").createPdfViewer>} SidePanelPdfViewer
+ * @typedef {ReturnType<typeof import("./pdf-bundle.js").createPdfBundler>} SidePanelPdfBundler
+ */
+
+/**
+ * @param {{
+ *   dom: Record<string, HTMLElement | null>,
+ *   store: SidePanelStore,
+ *   clinical: ClinicalDomainApi,
+ *   LruCache: Window["EloisaReliability"]["LruCache"],
+ *   pdfViewer: SidePanelPdfViewer,
+ *   pdfBundler?: SidePanelPdfBundler | null,
+ *   callEloisaBridge: typeof import("./bridge.js").callEloisaBridge,
+ *   openUrlInNewTab: (url: string) => void,
+ *   copyWithToast: (text: string, msg: string) => Promise<void> | void,
+ *   showToast: (msg: string) => void,
+ *   onSessionLost: (msg?: string) => void,
+ *   onCopyDiagnostics: () => void,
+ *   sendDraftToAnamnesis: (att: Attention, draftText: string, draftSourceLabel?: string) => void,
+ *   closeAllModals: (opts?: { except?: unknown, includePdf?: boolean }) => void,
+ * }} deps
+ */
+export function createExternalBridgesRegistry({
+  dom,
+  store,
+  clinical,
+  LruCache,
+  pdfViewer,
+  pdfBundler = null,
+  callEloisaBridge,
+  openUrlInNewTab,
+  copyWithToast,
+  showToast,
+  onSessionLost,
+  onCopyDiagnostics,
+  sendDraftToAnamnesis,
+  closeAllModals,
+}) {
+  const { state } = store;
+
+  const syslabConfigStore = createSyslabConfigStore({
+    hasPermission: hasSyslabPermission,
+    requestPermission: requestSyslabPermission,
+    loadStoredValue,
+    saveStoredValue,
+    removeStoredValue,
+    loadSessionValue,
+    saveSessionValue,
+    removeSessionValue,
+    showToast,
+  });
+
+  async function getSyslabExportConfig() {
+    if (!syslabConfigStore.getSnapshot().loaded) await syslabConfigStore.load();
+    const cfg = syslabConfigStore.getSnapshot();
+    return { baseUrl: cfg.baseUrl, token: cfg.tokenValue, originPattern: cfg.originPattern };
+  }
+
+  const exalabConfigStore = createExalabConfigStore({
+    hasPermission: hasExalabPermission,
+    requestPermission: requestExalabPermission,
+    loadStoredValue,
+    saveStoredValue,
+    removeStoredValue,
+    loadSessionValue,
+    saveSessionValue,
+    removeSessionValue,
+    showToast,
+  });
+
+  const exalabClient = createExalabClient({
+    configStore: exalabConfigStore,
+    checkBridgeHealth: checkExalabBridgeHealth,
+    searchBridgeExams: searchExalabBridgeExams,
+    fetchBridgePdf: fetchExalabBridgePdf,
+    syncBridgeSession: syncExalabBridgeSession,
+    hasDirectPermission: () => hasExalabPermission(),
+    hasCookiePermission: hasExalabCookiePermission,
+    isAutoSyncEnabled: () => exalabConfigStore.isAutoSyncEnabled(),
+  });
+
+  const clinicalSources = createClinicalSources({
+    LruCache,
+    getSyslabConfig: getSyslabExportConfig,
+    hasSyslabPermission,
+    searchSyslabExams,
+    fetchSyslabDetails,
+    fetchSyslabPdf,
+    hasMmradPermission,
+    searchMmradExams,
+    fetchMmradReport,
+    fetchMmradPdf,
+    hasExalabPermission,
+    exalabClient,
+  });
+
+  /** @type {ReturnType<typeof createBridgeStatusIndicator> | null} */
+  let bridgeStatusRef = null;
+
+  const mmradModal = createLazyModal(() =>
+    createMmradModal({
+      modalEl: dom.mmradModal,
+      LruCache,
+      clinical,
+      hasPermission: hasMmradPermission,
+      requestPermission: requestMmradPermission,
+      searchExams: searchMmradExams,
+      fetchReport: fetchMmradReport,
+      fetchPdf: fetchMmradPdf,
+      openPdfBytes: ({ bytes, title, fileName }) =>
+        pdfViewer.openPdfBlob({ bytes, title, fileName }),
+      openExternalUrl: (url) => openUrlInNewTab(url),
+      onSendToAnamnesisEditor: sendDraftToAnamnesis,
+      onCopy: copyWithToast,
+      showToast,
+    })
+  );
+
+  const syslabModal = createLazyModal(() =>
+    createSyslabModal({
+      modalEl: dom.syslabModal,
+      LruCache,
+      clinical,
+      hasPermission: hasSyslabPermission,
+      requestPermission: requestSyslabPermission,
+      checkHealth: checkSyslabHealth,
+      searchExams: searchSyslabExams,
+      fetchDetails: fetchSyslabDetails,
+      fetchPdf: fetchSyslabPdf,
+      loadStoredValue,
+      saveStoredValue,
+      removeStoredValue,
+      loadSessionValue,
+      saveSessionValue,
+      removeSessionValue,
+      configStore: syslabConfigStore,
+      openPdfBytes: ({ bytes, title, fileName }) =>
+        pdfViewer.openPdfBlob({ bytes, title, fileName }),
+      openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
+      onSendToAnamnesisEditor: sendDraftToAnamnesis,
+      onBridgeEvent: (ev) => bridgeStatusRef?.recordEvent("syslab", ev),
+      onCopy: copyWithToast,
+      showToast,
+    })
+  );
+
+  const exalabModal = createLazyModal(() =>
+    createExalabModal({
+      modalEl: /** @type {HTMLElement} */ (dom.exalabModal),
+      requestPermission: requestExalabPermission,
+      openExternalUrl: openUrlInNewTab,
+      openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
+      openMergedPdf: pdfBundler ? pdfBundler.openMerged : null,
+      client: exalabClient,
+      configStore: exalabConfigStore,
+      clinical,
+      onSendToAnamnesisEditor: sendDraftToAnamnesis,
+      onCopy: copyWithToast,
+      onConfigChanged: () => {
+        clinicalSources.clear();
+        void bridgeStatusRef?.probe({ silent: true });
+      },
+      onBridgeEvent: (ev) => bridgeStatusRef?.recordEvent("exalab", ev),
+      showToast,
+    })
+  );
+
+  const bridgeStatus = createBridgeStatusIndicator({
+    mount: dom.bridgeStatusSlot || null,
+    probeBridges: createMacMiniBridgeProber({
+      getSyslabConfig: getSyslabExportConfig,
+      hasSyslabPermission,
+      checkSyslabHealth,
+      getExalabConfig: () =>
+        exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
+      hasExalabPermission,
+      checkExalabSession: () => exalabClient.checkExalabSession(),
+      exalabErrorCode: exalabClient.exalabErrorCode,
+    }),
+    onOpenSyslab: () => {
+      const att = store.findAttentionById(store.getDisplayedAttentionId()) || null;
+      closeAllModals({ except: syslabModal });
+      void syslabModal.open(att, state.session, { openConfig: true });
+    },
+    onOpenExalab: () => {
+      const att = store.findAttentionById(store.getDisplayedAttentionId()) || null;
+      closeAllModals({ except: exalabModal });
+      exalabModal.open(att, state.session, { autoReconnect: true });
+    },
+    onCopyDiagnostics,
+    showToast,
+  });
+  bridgeStatusRef = bridgeStatus;
+
+  subscribeExalabSessionSynced((ev) => {
+    if (ev?.ok) {
+      bridgeStatus.recordEvent("exalab", {
+        ok: true,
+        configured: true,
+        code: "OK",
+        detail: "Sesión activa",
+      });
+      if (!exalabModal.isOpen()) showToast("Puente Exalab reconectado automáticamente");
+    }
+  });
+
+  /** Opens Rayen's authenticated Visor Clínico SSMO link for a patient in 1 click. @param {Attention | null | undefined} att */
+  async function openVisorSsmo(att) {
+    if (!att) return;
+    if (!state.session?.loggedIn) {
+      showToast("Inicia sesión en Eloísa para abrir el Visor SSMO");
+      return;
+    }
+    const rutRaw = clinical.normalizeVisorRut(att.rutRaw || att.rutFormatted || "");
+    if (!rutRaw) {
+      showToast("Este paciente no tiene un RUN válido para el Visor SSMO");
+      return;
+    }
+    showToast("Consultando Visor Clínico SSMO…");
+    const res = await callEloisaBridge({
+      action: clinical.ACTIONS.FETCH_VISOR_SSMO_URL,
+      rutRaw,
+      idUsuario: Number(att.idUsuario || 0),
+    }).catch(() => null);
+    if (res && clinical.isSessionLost(res)) {
+      onSessionLost(res.error);
+      return;
+    }
+    const safeUrl = res?.ok ? clinical.validateVisorSsmoUrl(res.url) : "";
+    if (!safeUrl) {
+      showToast((res && res.error) || "No se pudo abrir el Visor Clínico SSMO");
+      return;
+    }
+    openUrlInNewTab(safeUrl);
+    showToast("Visor Clínico SSMO abierto en nueva pestaña");
+  }
+
+  const unifiedResultsModal = createLazyModal(() =>
+    createUnifiedResultsModal({
+      modalEl: dom.unifiedResultsModal || null,
+      clinical,
+      clinicalSources,
+      openPdfBytes: ({ bytes, title, fileName }) =>
+        pdfViewer.openPdfBlob({ bytes, title, fileName }),
+      openExternalUrl: (url) => openUrlInNewTab(url),
+      onOpenSourceModal: (source, att, opts = {}) => {
+        if (source === "syslab") {
+          closeAllModals({ except: syslabModal });
+          void syslabModal.open(att, state.session, opts);
+        } else if (source === "exalab") {
+          closeAllModals({ except: exalabModal });
+          exalabModal.open(att, state.session, opts);
+        } else if (source === "mmrad" && att) {
+          closeAllModals({ except: mmradModal });
+          void mmradModal.open(att, state.session);
+        }
+      },
+      onOpenVisorSsmo: (att) => openVisorSsmo(att),
+      onSendToAnamnesisEditor: sendDraftToAnamnesis,
+      onCopy: copyWithToast,
+      showToast,
+    })
+  );
+
+  function clearExternalCaches() {
+    mmradModal.clearCache();
+    syslabModal.clearCache();
+    unifiedResultsModal.clearCache();
+    syslabConfigStore.clearSessionTokenIfVolatile();
+    exalabConfigStore.clearSessionTokenIfVolatile();
+    clinicalSources.clear();
+  }
+
+  const getConnectionHealthSummary = () =>
+    buildConnectionHealthSummary({
+      getSyslabConfig: getSyslabExportConfig,
+      getExalabConfig: () =>
+        exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
+      hasSyslabPermission,
+      hasExalabPermission,
+      hasMmradPermission,
+    });
+
+  return {
+    mmradModal,
+    syslabModal,
+    exalabModal,
+    unifiedResultsModal,
+    clinicalSources,
+    bridgeStatus,
+    openVisorSsmo,
+    clearExternalCaches,
+    getConnectionHealthSummary,
+  };
+}

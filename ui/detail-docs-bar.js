@@ -46,10 +46,19 @@ const stop = (e) => {
 };
 
 /**
+ * @import { Attention, EmittedDocument } from "../lib/clinical/types.js"
+ * @typedef {NonNullable<Attention["archivosAdjuntos"]>[number]} ClinicalAttachment
+ * @typedef {import("./dom.js").DropdownMenuEntry} DropdownMenuEntry
+ * @typedef {{ wrap: HTMLElement, close: () => void }} OpenMenuEntry
+ */
+
+/**
  * A chip that opens a menu: code + label/count + caret, always the same shape.
  * @param {{
  *   cls: string, code: string, label: string, title: string, ariaLabel: string,
- *   menuAriaLabel: string, items: any[], registerOpenMenu: any, extraTriggerClass?: string,
+ *   menuAriaLabel: string, items: ReadonlyArray<DropdownMenuEntry>,
+ *   registerOpenMenu?: ((entry: OpenMenuEntry | null) => void) | null,
+ *   extraTriggerClass?: string,
  * }} opts
  */
 function menuChip({
@@ -137,16 +146,17 @@ function buildDocRow(att, doc, { onOpenDoc, onOpenRxText }) {
 }
 
 /**
- * @param {any} att
+ * @param {Attention} att
  * @param {{
- *   clinical: any,
- *   mergedAttachments?: { encounter?: any[], other?: any[], all?: any[] } | null,
- *   onOpenDoc: (doc: any, mode?: string) => void,
- *   onOpenDocGroup?: ((docs: any[]) => void) | null,
- *   onOpenRxText?: ((att: any, docs?: any[]) => void) | null,
- *   onOpenAttachment?: ((att: any, attachment: any) => void) | null,
- *   registerOpenMenu?: ((next: any) => void) | null,
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   mergedAttachments?: { encounter?: ClinicalAttachment[], other?: ClinicalAttachment[], all?: ClinicalAttachment[] } | null,
+ *   onOpenDoc: (doc: EmittedDocument, mode?: string) => void,
+ *   onOpenDocGroup?: ((docs: EmittedDocument[]) => void) | null,
+ *   onOpenRxText?: ((att: Attention, docs?: EmittedDocument[]) => void) | null,
+ *   onOpenAttachment?: ((att: Attention, attachment: ClinicalAttachment) => void) | null,
+ *   registerOpenMenu?: ((next: OpenMenuEntry | null) => void) | null,
  * }} opts
+ * @returns {HTMLElement | null}
  */
 export function renderEmittedDocumentsSection(
   att,
@@ -204,6 +214,7 @@ export function renderEmittedDocumentsSection(
   /** @param {import("../lib/clinical/types.js").EmittedDocument} doc */
   const openSingle = (doc) => onOpenDoc(doc, "preview");
 
+  /** @type {import("./dom.js").ElChild[]} */
   const statusChips = [];
   for (const def of DOC_KIND_META) {
     const group = byKind.get(def.kind) || [];
