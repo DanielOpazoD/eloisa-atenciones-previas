@@ -54,7 +54,7 @@ export function bindSplitResize({ dom, onDragRatio, onCommit, onWindowResize }) 
  * @param {{
  *   dom: ShortcutsDomMap,
  *   getState: () => { mode?: string, patientHistoryView?: string, readerExpanded?: boolean },
- *   pdfViewer: { isOpen: () => boolean, close: () => void },
+ *   pdfViewer: { isOpen: () => boolean, close: () => void, handleKeydown?: (e: KeyboardEvent) => boolean },
  *   commandPalette?: { isOpen: () => boolean, close: () => void, toggle?: () => void } | null,
  *   orderModals?: Array<CloseableModalLike | null | undefined>,
  *   listView?: { closeMenus?: () => boolean, destroy?: () => void } | null,
@@ -97,6 +97,10 @@ export function bindKeyboardShortcuts({
       (m) => Boolean(m && typeof m.isOpen === "function" && m.isOpen())
     );
     const mod = Boolean(e.metaKey || e.ctrlKey) && !e.altKey;
+
+    if (pdfViewer.isOpen() && typeof pdfViewer.handleKeydown === "function") {
+      if (pdfViewer.handleKeydown(e)) return;
+    }
 
     if (e.altKey && !e.ctrlKey && !e.metaKey && String(e.key || "").toLowerCase() === "p") {
       if (typeof onTogglePrivacyMode === "function") {

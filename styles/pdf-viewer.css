@@ -1,0 +1,205 @@
+/* Next-generation interactive PDF.js viewer stage, floating toolbar, and Ctrl+F search */
+
+.pdf-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--pdf-backdrop);
+  overflow: hidden;
+}
+
+.pdf-canvas-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 10px 64px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.pdf-pages-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.pdf-page-shell {
+  position: relative;
+  background: var(--white);
+  box-shadow: var(--shadow-md);
+  border-radius: 2px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.pdf-page-canvas {
+  display: block;
+}
+
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pdf-text-span {
+  position: absolute;
+  white-space: pre;
+  font-family: Helvetica, Arial, sans-serif;
+  color: transparent;
+  transform-origin: 0% 0%;
+  cursor: text;
+}
+
+.pdf-text-span::selection,
+.pdf-text-span *::selection {
+  background: rgba(13, 148, 136, 0.34);
+  color: transparent;
+}
+
+.pdf-find-hit {
+  background: rgba(250, 204, 21, 0.48);
+  color: transparent;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(202, 138, 4, 0.45);
+}
+
+.pdf-find-hit.is-current {
+  background: rgba(245, 158, 11, 0.65);
+  box-shadow: 0 0 0 2px var(--tone-amber-solid);
+}
+
+/* Minimalist floating toolbar anchored at bottom center */
+.pdf-floating-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 14px);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--slate-800);
+  border: 1px solid var(--slate-200);
+  box-shadow: var(--shadow-md);
+  z-index: 12;
+}
+
+.pdf-float-page {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--slate-700);
+  padding: 0 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-float-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--slate-200);
+  flex-shrink: 0;
+  margin: 0 1px;
+}
+
+.pdf-float-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--slate-700);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.pdf-float-btn:hover {
+  background: var(--slate-100);
+  color: var(--slate-900);
+}
+
+.pdf-float-btn.is-active {
+  background: var(--surface-active);
+  border-color: var(--border-teal-soft);
+  color: var(--teal-800);
+}
+
+.pdf-float-zoom {
+  padding: 0 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-float-deg {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Floating in-PDF Ctrl+F search strip */
+.pdf-find-bar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  left: 8px;
+  max-width: 340px;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: var(--radius-md);
+  background: var(--white);
+  color: var(--slate-800);
+  border: 1px solid var(--slate-200);
+  box-shadow: var(--shadow-md);
+  z-index: 14;
+}
+
+.pdf-find-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300);
+  background: var(--surface-card-soft);
+  color: var(--slate-900);
+  font-size: var(--fs-xs);
+}
+
+.pdf-find-input:focus-visible {
+  outline: 2px solid var(--teal-600);
+  outline-offset: 0;
+  border-color: var(--teal-600);
+}
+
+.pdf-find-count {
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  color: var(--slate-600);
+  white-space: nowrap;
+  padding: 0 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-find-count.is-empty {
+  color: var(--tone-err-fg);
+}

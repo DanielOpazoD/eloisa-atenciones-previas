@@ -6,6 +6,7 @@
 import { el, svgIcon, createFocusRestorer, iconLabel } from "./dom.js";
 import { openUrlInNewTab, getExtensionAssetUrl } from "./bridge.js";
 import { classifyPreviewMedia } from "./binary.js";
+import { createPdfCanvasStage } from "./pdf-canvas-stage.js";
 import Contracts from "../lib/clinical/contracts.js";
 
 const { ACTIONS } = Contracts;
@@ -49,6 +50,7 @@ const { ACTIONS } = Contracts;
  *   pdfLoading: HTMLElement,
  *   pdfError: HTMLElement,
  *   pdfFrame: HTMLIFrameElement,
+ *   pdfStage?: HTMLElement | null,
  *   pdfImageWrap?: HTMLElement | null,
  *   pdfImage?: HTMLImageElement | null,
  *   btnPdfPrint: HTMLButtonElement,
@@ -108,6 +110,8 @@ function triggerBlobDownload(blobUrl, fileName) {
  *   isOpera?: () => boolean,
  *   loadAttachment?: ((doc: unknown, context?: number | import("./patient-extras.js").PatientTarget | null) => Promise<{ ok: boolean, url?: string, blob?: Blob | null, error?: string }>) | null,
  *   detectBinaryKind?: ((bytes: Uint8Array) => string) | null,
+ *   loadPdfJs?: (() => Promise<import("./pdf-canvas-stage.js").PdfJsModuleLike>) | null,
+ *   copyText?: ((text: string) => Promise<unknown> | unknown) | null,
  * }} deps
  */
 export function createPdfViewer({
@@ -124,7 +128,17 @@ export function createPdfViewer({
   isOpera: _isOpera = () => false,
   loadAttachment = null,
   detectBinaryKind = null,
+  loadPdfJs = null,
+  copyText = null,
 }) {
+  const pdfStage = dom.pdfStage
+    ? createPdfCanvasStage({
+        stageEl: dom.pdfStage,
+        showToast,
+        ...(copyText ? { copyText } : {}),
+        ...(loadPdfJs ? { loadPdfJs } : {}),
+      })
+    : null;
   const pdfGate = new RequestGate();
   const focusRestorer = createFocusRestorer();
   const pdfBlobCache = new LruCache(25, {
@@ -153,12 +167,28 @@ export function createPdfViewer({
     dom.btnPdfDownload.replaceChildren(...iconLabel("download", label, 12));
   }
 
-  /** Clears the image stage and any neutral notice left by an attachment preview. */
+  /** Clears the image stage, interactive pdf.js stage, and any neutral notice. */
   function resetAttachmentStage() {
+    pdfStage?.clear();
     dom.pdfError.classList.remove("is-notice");
     if (!dom.pdfImage) return;
     dom.pdfImage.removeAttribute("src");
     dom.pdfImageWrap?.classList.add("hidden");
+  }
+
+  /** Renders a PDF blob in the interactive pdf.js stage, falling back seamlessly to iframe. @param {Blob | null} blob @param {string} fallbackSrc @param {number} token */
+  async function presentPdfSurface(blob, fallbackSrc, token) {
+    if (pdfStage && blob) {
+      dom.pdfFrame.classList.add("hidden");
+      const rendered = await pdfStage.openBlob(blob);
+      if (!pdfGate.isCurrent(token)) {
+        pdfStage.clear();
+        return;
+      }
+      if (rendered) return;
+    }
+    dom.pdfFrame.src = fallbackSrc;
+    dom.pdfFrame.classList.remove("hidden");
   }
 
   /** @param {Blob | null} blob */
@@ -524,8 +554,8 @@ export function createPdfViewer({
       dom.pdfImage.alt = result.fileName || "Adjunto";
       dom.pdfImageWrap?.classList.remove("hidden");
     } else if (media === "pdf") {
-      dom.pdfFrame.src = src;
-      dom.pdfFrame.classList.remove("hidden");
+      await presentPdfSurface(result.blob || null, src, token);
+      if (!pdfGate.isCurrent(token)) return;
     } else {
       dom.pdfError.replaceChildren(
         el("span", { text: "Este tipo de archivo no se puede previsualizar en el panel." }),
@@ -627,8 +657,13 @@ export function createPdfViewer({
       activePdfState.fileName = result.fileName || activePdfState.fileName;
       if (result.title) dom.pdfModalTitle.textContent = result.title;
 
-      dom.pdfFrame.src = blobUrl;
-      dom.pdfFrame.classList.remove("hidden");
+      if (!isHtml) {
+        await presentPdfSurface(blob, blobUrl, token);
+        if (!pdfGate.isCurrent(token)) return;
+      } else {
+        dom.pdfFrame.src = blobUrl;
+        dom.pdfFrame.classList.remove("hidden");
+      }
       dom.btnPdfPrint.disabled = false;
       dom.btnPdfDownload.disabled = false;
       dom.btnPdfNewTab.disabled = false;
@@ -705,7 +740,7 @@ export function createPdfViewer({
    * @param {{ bytes: Uint8Array | ArrayBuffer | Blob, title?: string, fileName?: string }} opts
    */
   function openPdfBlob({ bytes, title, fileName }) {
-    pdfGate.next();
+    const token = pdfGate.next();
     revokeEphemeral();
     const blob =
       bytes instanceof Blob
@@ -732,12 +767,11 @@ export function createPdfViewer({
     dom.pdfLoading.classList.add("hidden");
     dom.pdfError.classList.add("hidden");
     dom.pdfFrame.classList.remove("is-html-report");
-    dom.pdfFrame.src = blobUrl;
-    dom.pdfFrame.classList.remove("hidden");
     dom.btnPdfPrint.disabled = false;
     dom.btnPdfDownload.disabled = false;
     dom.btnPdfNewTab.disabled = false;
     showModalSurface();
+    void presentPdfSurface(blob, blobUrl, token);
   }
 
   /**
@@ -788,6 +822,12 @@ export function createPdfViewer({
     window.addEventListener("pagehide", clearCache);
   }
 
+  /** @param {KeyboardEvent} e */
+  function handleKeydown(e) {
+    if (!isOpen() || !pdfStage) return false;
+    return pdfStage.handleKeydown(e);
+  }
+
   return {
     isOpen,
     openDocs,
@@ -802,5 +842,7 @@ export function createPdfViewer({
     close,
     clearCache,
     bindEvents,
+    handleKeydown,
+    getStage: () => pdfStage,
   };
 }
