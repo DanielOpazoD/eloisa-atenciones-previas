@@ -47,6 +47,10 @@
    *   nodeName: string,
    *   fnpId: number,
    *   doctorName: string,
+   *   doctorRut?: string,
+   *   instrumentId?: number,
+   *   activityIds?: number[],
+   *   codigoDeis?: string,
    *   instruments: string[],
    *   roles: unknown[],
    *   url: string,
@@ -203,14 +207,19 @@
         .filter(Boolean);
 
       const rawInstruments = fnp?.instrumentos || fnp?.Instrumentos;
-      const instruments = Array.isArray(rawInstruments)
-        ? rawInstruments
-            .map((item) => {
-              const obj = asRecord(item);
-              return String(obj?.Nombre || obj?.nombre || "");
-            })
-            .filter(Boolean)
+      const instrumentObjects = Array.isArray(rawInstruments) ? rawInstruments.map(asRecord).filter(Boolean) : [];
+      const instruments = instrumentObjects
+        .map((obj) => String(obj?.Nombre || obj?.nombre || ""))
+        .filter(Boolean);
+      const firstInstId = Number(instrumentObjects[0]?.Id ?? instrumentObjects[0]?.id ?? 0);
+      const instrumentId = Number.isFinite(firstInstId) && firstInstId > 0 ? Math.trunc(firstInstId) : 0;
+      const rawActIds = fnp?.idsActividades || fnp?.IdsActividades;
+      const activityIds = Array.isArray(rawActIds)
+        ? rawActIds.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)
         : [];
+      const rawDocRut = String(fnp?.rut || fnp?.Rut || String(data.userName || "").split("@")[0] || "");
+      const doctorRut = rawDocRut.replace(/[^0-9kK]/g, "").toUpperCase();
+      const codigoDeis = String(nodo?.codigoDeis || nodo?.CodigoDeis || "").trim();
 
       return {
         accessToken,
@@ -219,6 +228,10 @@
         nodeName: String(nodo?.razonSocial || nodo?.RazonSocial || "Hospital Hanga Roa"),
         fnpId,
         doctorName: nameParts.join(" ") || String(data.userName || "Profesional"),
+        doctorRut,
+        instrumentId,
+        activityIds,
+        codigoDeis,
         instruments,
         roles: Array.isArray(roles) ? roles : [],
         url: getHref(),

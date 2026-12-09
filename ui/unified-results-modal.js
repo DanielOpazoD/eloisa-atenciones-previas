@@ -37,6 +37,7 @@ import { orderKey } from "../lib/clinical/syslab-clinical.js";
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
  *   openExternalUrl: (url: string) => void,
  *   onOpenSourceModal: (source: UnifiedSourceKind, att: Attention | null, opts?: { openConfig?: boolean }) => void,
+ *   onOpenVisorSsmo?: ((att: Attention | null) => Promise<void> | void) | null,
  *   onSendToAnamnesisEditor?: ((att: Attention | null, draftText: string, sourceLabel?: string) => void) | null,
  *   onCopy: (text: string, msg: string) => Promise<void> | void,
  *   showToast: (msg: string) => void,
@@ -49,6 +50,7 @@ export function createUnifiedResultsModal({
   openPdfBytes,
   openExternalUrl,
   onOpenSourceModal,
+  onOpenVisorSsmo = null,
   onSendToAnamnesisEditor = null,
   onCopy,
   showToast,
@@ -550,6 +552,15 @@ export function createUnifiedResultsModal({
         buildSourceChip("syslab", "Lab HHR"),
         buildSourceChip("exalab", "Exalab SSMO"),
         buildSourceChip("mmrad", "MMRAD"),
+        onOpenVisorSsmo &&
+          el("button", {
+            className: "ur-source-chip is-visor",
+            type: "button",
+            dataset: { urVisorSsmo: "1" },
+            title: "Abrir Visor Clínico SSMO autenticado directo desde Eloísa",
+            iconText: ["external", "Visor SSMO", 11],
+            onClick: () => void onOpenVisorSsmo(currentAtt),
+          }),
       ]),
       el("div", { className: "ur-toolbar" }, [
         el(

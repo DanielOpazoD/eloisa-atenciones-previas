@@ -108,6 +108,12 @@ export function buildActionsMenuWrap(
       action: "unified-results",
     }),
     makeActionItem({
+      icon: "external",
+      label: "Visor Clínico SSMO",
+      sub: "Abrir ficha de red SSMO en 1 clic desde Eloísa",
+      action: "visor-ssmo",
+    }),
+    makeActionItem({
       icon: "pill",
       label: "Recetas crónicas y renovación",
       sub: "Vigencia · Diff Antes/Después · emitir en Eloísa",

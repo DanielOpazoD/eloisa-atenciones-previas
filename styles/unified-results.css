@@ -36,6 +36,18 @@
   color: var(--tone-amber-fg);
 }
 
+.ur-source-chip.is-visor {
+  border-color: var(--tone-blue-border);
+  background: var(--tone-blue-bg);
+  color: var(--tone-blue-fg);
+}
+
+.ur-source-chip.is-visor:hover {
+  border-color: var(--tone-blue-hover-border);
+  background: var(--tone-blue-hover-bg);
+  color: var(--tone-blue-hover-fg);
+}
+
 .ur-toolbar {
   display: flex;
   flex-direction: column;

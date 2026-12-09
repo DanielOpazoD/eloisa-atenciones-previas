@@ -435,6 +435,37 @@ export function createModalRegistry({
   });
   bridgeStatusRef = bridgeStatus;
 
+  /** Opens Rayen's authenticated Visor Clínico SSMO link for a patient in 1 click. @param {Attention | null | undefined} att */
+  async function openVisorSsmo(att) {
+    if (!att) return;
+    if (!state.session?.loggedIn) {
+      showToast("Inicia sesión en Eloísa para abrir el Visor SSMO");
+      return;
+    }
+    const rutRaw = clinical.normalizeVisorRut(att.rutRaw || att.rutFormatted || "");
+    if (!rutRaw) {
+      showToast("Este paciente no tiene un RUN válido para el Visor SSMO");
+      return;
+    }
+    showToast("Consultando Visor Clínico SSMO…");
+    const res = await callEloisaBridge({
+      action: clinical.ACTIONS.FETCH_VISOR_SSMO_URL,
+      rutRaw,
+      idUsuario: Number(att.idUsuario || 0),
+    }).catch(() => null);
+    if (res && clinical.isSessionLost(res)) {
+      onSessionLost(res.error);
+      return;
+    }
+    const safeUrl = res?.ok ? clinical.validateVisorSsmoUrl(res.url) : "";
+    if (!safeUrl) {
+      showToast((res && res.error) || "No se pudo abrir el Visor Clínico SSMO");
+      return;
+    }
+    openUrlInNewTab(safeUrl);
+    showToast("Visor Clínico SSMO abierto en nueva pestaña");
+  }
+
   const unifiedResultsModal = createUnifiedResultsModal({
     modalEl: dom.unifiedResultsModal || null,
     clinical,
@@ -454,6 +485,7 @@ export function createModalRegistry({
         void mmradModal.open(att, state.session);
       }
     },
+    onOpenVisorSsmo: (att) => openVisorSsmo(att),
     onSendToAnamnesisEditor: sendDraftToAnamnesis,
     onCopy: copyWithToast,
     showToast,
@@ -587,6 +619,10 @@ export function createModalRegistry({
     }
     if (action === "clinical-tasks") {
       openClinicalTasks(att);
+      return;
+    }
+    if (action === "visor-ssmo") {
+      void openVisorSsmo(att);
       return;
     }
     if (action === "exalab" && !state.session?.loggedIn) return;

@@ -595,6 +595,52 @@
           writeInFlight.delete(lockKey);
         }
       },
+
+      [ACTIONS.FETCH_VISOR_SSMO_URL]: async (
+        /** @type {{ nodeId: number, fnpId: number, doctorRut?: string, [k: string]: unknown }} */ session,
+        /** @type {Record<string, unknown>} */ message
+      ) => {
+        const cleanRut = (/** @type {unknown} */ v) =>
+          String(v || "").trim().split("@")[0].replace(/[^0-9kK]/g, "").toUpperCase();
+        const patientRut = cleanRut(message.rutRaw || message.patientRut);
+        const proRut = cleanRut(session.doctorRut);
+        if (!/^\d{6,9}[0-9K]$/.test(patientRut) || !/^\d{6,9}[0-9K]$/.test(proRut)) {
+          return {
+            ok: false,
+            code: ERROR_CODES.INVALID_DOC,
+            error: "Falta el RUN del paciente o del profesional para abrir el Visor SSMO.",
+          };
+        }
+        const res = await rayenFetch(session, "FichaClinica/ConsultaVisorSSMO", {
+          method: "POST",
+          body: {
+            TipoIdentificacionPaciente: 0,
+            NumeroIdentificacionPaciente: patientRut,
+            Numeroidentificacionprofesional: proRut,
+          },
+          timeoutMs: 12000,
+        });
+        if (!res.ok) return res;
+        const data = asRecord(res.data);
+        const rawUrl = String(data?.url_visor || "").trim();
+        let safeUrl = "";
+        try {
+          const u = new URL(rawUrl);
+          if (u.protocol === "https:" && /(?:^|\.)saludoriente\.cl$/i.test(u.hostname)) {
+            safeUrl = u.href;
+          }
+        } catch {
+          safeUrl = "";
+        }
+        if (!safeUrl) {
+          return {
+            ok: false,
+            code: ERROR_CODES.INVALID_DOC,
+            error: "Rayen no devolvió un enlace válido del Visor SSMO.",
+          };
+        }
+        return { ok: true, url: safeUrl };
+      },
     };
   }
 
