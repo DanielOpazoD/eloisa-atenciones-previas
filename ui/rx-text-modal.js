@@ -16,6 +16,7 @@ import { el, svgIcon, createFocusRestorer } from "./dom.js";
  *   clinical: ClinicalDomainApi,
  *   onCopy: (text: string, toastMsg: string) => void | Promise<void>,
  *   onPrintPdf?: (docs: EmittedDocument[]) => void,
+ *   onOpenSchedule?: ((att: Attention) => void) | null,
  *   getLatestAttention?: ((attId: number) => Attention | null | undefined) | null,
  * }} opts
  */
@@ -24,6 +25,7 @@ export function createRxTextModal({
   clinical,
   onCopy,
   onPrintPdf = () => {},
+  onOpenSchedule = null,
   getLatestAttention = null,
 }) {
   const focusRestorer = createFocusRestorer();
@@ -152,6 +154,23 @@ export function createRxTextModal({
           text: [cleanName, compactDate].filter(Boolean).join(" · "),
         }),
       ]),
+      onOpenSchedule &&
+        hasActiveMeds &&
+        el(
+          "button",
+          {
+            className: "rx-text-pdf-btn",
+            type: "button",
+            dataset: { rxAction: "open-schedule" },
+            title: "Crear recetario gráfico de horarios en letra grande (Español / Rapa Nui)",
+            onClick: () => {
+              const targetAtt = att;
+              close();
+              onOpenSchedule(targetAtt);
+            },
+          },
+          [svgIcon("sun", 12), el("span", { text: "Horarios" })]
+        ),
       pdfDocs.length > 0 &&
         el(
           "button",

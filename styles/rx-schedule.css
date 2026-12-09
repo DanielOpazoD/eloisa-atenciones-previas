@@ -1,0 +1,251 @@
+/* Easy-Read Visual Medication Schedule Modal (ui/rx-schedule-modal.js) */
+
+.rxs-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rxs-lang-bar,
+.rxs-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rxs-section-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--slate-700);
+}
+
+.rxs-lang-group {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--slate-100);
+  border: 1px solid var(--slate-200);
+}
+
+.rxs-lang-btn {
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--slate-600);
+  padding: 3px 8px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rxs-lang-btn.is-active {
+  background: var(--white);
+  color: var(--teal-800);
+  box-shadow: var(--shadow-sm);
+}
+
+.rxs-add-btn,
+.rxs-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-700);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rxs-add-btn:hover,
+.rxs-preview-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-teal-soft);
+  color: var(--teal-800);
+}
+
+.rxs-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rxs-row-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--slate-200);
+  background: var(--surface-card-soft);
+}
+
+.rxs-row-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rxs-input,
+.rxs-textarea {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300);
+  background: var(--white);
+  color: var(--slate-900);
+  font-size: var(--fs-xs);
+  padding: 0 7px;
+}
+
+.rxs-input {
+  height: 27px;
+}
+
+.rxs-drug-input {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.rxs-dose-input {
+  width: 78px;
+  flex-shrink: 0;
+}
+
+.rxs-note-input {
+  width: 100%;
+  height: 25px;
+}
+
+.rxs-textarea {
+  width: 100%;
+  padding: 6px 8px;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.rxs-input:focus-visible,
+.rxs-textarea:focus-visible {
+  outline: 2px solid var(--teal-600);
+  outline-offset: 0;
+  border-color: var(--teal-600);
+}
+
+.rxs-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+  color: var(--slate-600);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.rxs-del-btn:hover {
+  background: var(--tone-err-bg);
+  border-color: var(--tone-err-border);
+  color: var(--tone-err-fg);
+}
+
+.rxs-slots-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rxs-slot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+  color: var(--slate-600);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rxs-slot-btn.is-active {
+  background: var(--tone-ok-bg);
+  border-color: var(--tone-ok-hover-border);
+  color: var(--tone-ok-fg);
+}
+
+.rxs-empty {
+  padding: 14px 10px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--slate-300);
+  color: var(--slate-500);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.rxs-phrases-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--slate-200);
+  background: var(--surface-card-soft);
+}
+
+.rxs-phrase-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.rxs-phrase-item input {
+  margin: 2px 0 0;
+  accent-color: var(--teal-600);
+}
+
+.rxs-phrase-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+
+.rxs-phrase-es {
+  color: var(--slate-800);
+  font-weight: 600;
+}
+
+.rxs-phrase-rap {
+  color: var(--teal-700);
+  font-weight: 500;
+}
+
+.rxs-custom-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rxs-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.rxs-print-main {
+  height: 28px;
+  padding: 0 11px;
+}
