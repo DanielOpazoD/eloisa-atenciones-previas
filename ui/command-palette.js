@@ -250,6 +250,14 @@ export function buildSidePanelCommands({
         run: () => actions.clinicalAction(att, "lab"),
       },
       {
+        id: "visor-ssmo",
+        icon: "external",
+        title: "Visor Clínico SSMO (1 clic)",
+        subtitle: "Abrir historial de red SSMO autenticado desde Eloísa",
+        keywords: "visor ssmo saludoriente red hospitalario ficha externa",
+        run: () => actions.clinicalAction(att, "visor-ssmo"),
+      },
+      {
         id: "imaging",
         icon: "scan",
         title: "Orden de imágenes",
