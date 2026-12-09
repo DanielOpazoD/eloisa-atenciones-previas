@@ -97,7 +97,6 @@ const ICON_PATHS = Object.freeze({
   close: ["M18 6L6 18", "M6 6l12 12"],
   search: ["M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z", "M21 21l-4.35-4.35"],
   filter: ["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"],
-  menu: ["M3 6h18", "M3 12h18", "M3 18h18"],
   list: ["M8 6h13", "M8 12h13", "M8 18h13", "M3 6h.01", "M3 12h.01", "M3 18h.01"],
   grip: [
     "M9 5h.01",

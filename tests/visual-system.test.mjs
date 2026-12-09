@@ -173,7 +173,7 @@ test("icon set: every icon name used by the Side Panel exists in ui/icons.js", (
     assert.ok(hasIcon(name), `${where} uses unknown icon "${name}" (add it to ui/icons.js)`);
   }
   const used = new Set(usages.map((u) => u.name));
-  for (const required of ["search", "refresh", "expand", "collapse", "menu", "lock", "unlock", "copy", "filter", "clipboard", "xray", "close"]) {
+  for (const required of ["search", "refresh", "expand", "collapse", "lock", "unlock", "copy", "filter", "clipboard", "xray", "close"]) {
     assert.ok(hasIcon(required), `ui/icons.js must define "${required}"`);
   }
   const unused = ICON_NAMES.filter((name) => !used.has(name));

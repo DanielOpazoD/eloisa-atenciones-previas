@@ -186,8 +186,10 @@ export function buildHighlightedNodes(text, query) {
 
 /**
  * @typedef {Object} DropdownMenuItem
+ * @property {"item"} [kind]
  * @property {string} [className]
  * @property {string} [text]
+ * @property {string} [title]
  * @property {ReadonlyArray<ElChild>} [children]
  * @property {Record<string, string | number | boolean | null | undefined>} [dataset]
  * @property {boolean} [disabled]
@@ -195,10 +197,17 @@ export function buildHighlightedNodes(text, query) {
  * @property {boolean} [checked]
  * @property {() => void} onSelect
  */
+/**
+ * @typedef {{ kind: "section", label: string, tone?: "accent" | "default" }} DropdownMenuSection
+ * @typedef {{ kind: "pills", items: ReadonlyArray<DropdownMenuItem>, className?: string }} DropdownMenuPillsRow
+ * @typedef {DropdownMenuItem | DropdownMenuSection | DropdownMenuPillsRow} DropdownMenuEntry
+ */
 
 /**
- * Reusable accessible dropdown menu builder shared across the green patient banner
- * (Clinical Actions menu, Print options menu, and future toolbar menus).
+ * Reusable accessible dropdown menu builder shared across the patient banner
+ * (Clinical Actions menu, Print options menu, and document menus).
+ * Supports flat items, subtle section headers (`kind: "section"`), compact quick-pill rows
+ * (`kind: "pills"`), full keyboard navigation (Arrow/Home/End/Esc), and viewport clamping.
  *
  * @param {{
  *   wrapClass?: string,
@@ -208,7 +217,7 @@ export function buildHighlightedNodes(text, query) {
  *   triggerAriaLabel?: string,
  *   menuAriaLabel: string,
  *   triggerChildren: ReadonlyArray<ElChild>,
- *   items: ReadonlyArray<DropdownMenuItem>,
+ *   items: ReadonlyArray<DropdownMenuEntry>,
  *   registerOpenMenu?: ((entry: { wrap: HTMLElement, close: () => void } | null) => void) | null,
  * }} opts
  */
@@ -236,29 +245,60 @@ export function createDropdownMenu({
   };
 
   /** @type {HTMLButtonElement[]} */
-  const menuItemNodes = items.map((item) =>
-    el(
-      "button",
-      {
-        className: item.className || "print-menu-item",
-        type: "button",
-        role: item.role || "menuitem",
-        "aria-checked": item.role === "menuitemradio" ? String(Boolean(item.checked)) : undefined,
-        disabled: item.disabled ? true : undefined,
-        text: item.children ? undefined : item.text,
-        dataset: item.dataset,
-        onClick: (/** @type {MouseEvent} */ e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (item.disabled) return;
-          closeThisMenu();
-          if (registerOpenMenu) registerOpenMenu(null);
-          item.onSelect();
+  const menuItemNodes = [];
+  /** @param {DropdownMenuItem} item @param {string} [defaultCls] */
+  const buildButtonNode = (item, defaultCls = "print-menu-item") => {
+    const btn = /** @type {HTMLButtonElement} */ (
+      el(
+        "button",
+        {
+          className: item.className || defaultCls,
+          type: "button",
+          role: item.role || "menuitem",
+          title: item.title || undefined,
+          "aria-checked": item.role === "menuitemradio" ? String(Boolean(item.checked)) : undefined,
+          disabled: item.disabled ? true : undefined,
+          text: item.children ? undefined : item.text,
+          dataset: item.dataset,
+          onClick: (/** @type {MouseEvent} */ e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (item.disabled) return;
+            closeThisMenu();
+            if (registerOpenMenu) registerOpenMenu(null);
+            item.onSelect();
+          },
         },
-      },
-      item.children || []
-    )
-  );
+        item.children || []
+      )
+    );
+    menuItemNodes.push(btn);
+    return btn;
+  };
+
+  /** @type {HTMLElement[]} */
+  const menuChildren = [];
+  for (const entry of items) {
+    if (!entry) continue;
+    if (entry.kind === "section") {
+      menuChildren.push(
+        el("div", {
+          className: `menu-section-head${entry.tone === "accent" ? " is-accent" : ""}`,
+          role: "presentation",
+          text: entry.label,
+        })
+      );
+    } else if (entry.kind === "pills") {
+      const pillButtons = (entry.items || []).map((p) => buildButtonNode(p, "menu-quick-pill"));
+      if (pillButtons.length) {
+        menuChildren.push(
+          el("div", { className: `menu-pills-row ${entry.className || ""}`.trim(), role: "group" }, pillButtons)
+        );
+      }
+    } else {
+      menuChildren.push(buildButtonNode(entry));
+    }
+  }
 
   menuEl = el(
     "div",
@@ -267,22 +307,44 @@ export function createDropdownMenu({
       role: "menu",
       "aria-label": menuAriaLabel,
       onKeydown: (/** @type {KeyboardEvent} */ e) => {
-        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          closeThisMenu();
+          if (registerOpenMenu) registerOpenMenu(null);
+          if (typeof triggerBtn?.focus === "function") triggerBtn.focus();
+          return;
+        }
+        if (
+          e.key !== "ArrowDown" &&
+          e.key !== "ArrowUp" &&
+          e.key !== "ArrowRight" &&
+          e.key !== "ArrowLeft" &&
+          e.key !== "Home" &&
+          e.key !== "End"
+        ) {
+          return;
+        }
         if (!menuItemNodes.length) return;
         e.preventDefault();
         e.stopPropagation();
         const curIdx = menuItemNodes.indexOf(/** @type {HTMLButtonElement} */ (e.target));
-        const delta = e.key === "ArrowDown" ? 1 : -1;
-        const nextIdx =
-          curIdx === -1
-            ? 0
-            : (curIdx + delta + menuItemNodes.length) % menuItemNodes.length;
+        let nextIdx = 0;
+        if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = menuItemNodes.length - 1;
+        else {
+          const delta = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+          nextIdx =
+            curIdx === -1
+              ? 0
+              : (curIdx + delta + menuItemNodes.length) % menuItemNodes.length;
+        }
         if (typeof menuItemNodes[nextIdx]?.focus === "function") {
           menuItemNodes[nextIdx].focus();
         }
       },
     },
-    menuItemNodes
+    menuChildren
   );
 
   triggerBtn = el(
@@ -308,15 +370,22 @@ export function createDropdownMenu({
           ) {
             menuEl.style.left = "";
             menuEl.style.right = "";
+            menuEl.style.maxHeight = "";
             const rect = menuEl.getBoundingClientRect();
             const vw = window.innerWidth || 0;
+            const vh = window.innerHeight || 0;
             if (vw > 0 && rect.right > vw - 8) {
               menuEl.style.left = "auto";
               menuEl.style.right = "0";
-              const flipped = menuEl.getBoundingClientRect();
-              if (flipped.left < 8) {
-                menuEl.style.right = `${Math.round(flipped.left - 8)}px`;
-              }
+            }
+            const aligned = menuEl.getBoundingClientRect();
+            if (vw > 0 && aligned.left < 8) {
+              menuEl.style.left = "auto";
+              menuEl.style.right = `${Math.round(aligned.left - 8)}px`;
+            }
+            if (vh > 0 && aligned.bottom > vh - 10) {
+              const avail = Math.max(180, Math.floor(vh - aligned.top - 10));
+              menuEl.style.maxHeight = `${avail}px`;
             }
           }
           triggerBtn.setAttribute("aria-expanded", "true");
