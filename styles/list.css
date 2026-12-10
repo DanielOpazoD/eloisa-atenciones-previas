@@ -501,6 +501,19 @@
   color: var(--slate-900);
 }
 
+.doc-icon-hosp {
+  background: var(--teal-50);
+  color: var(--teal-800);
+  border-color: var(--teal-200);
+}
+
+.doc-icon-hosp:hover,
+.doc-icon-hosp:is(.has-menu, .doc-group-menu-trigger)[aria-expanded="true"] {
+  background: var(--teal-100);
+  border-color: var(--teal-400);
+  color: var(--teal-900);
+}
+
 /* Primary diagnosis (history / grouped rows only): the part that gives way (ellipsis) */
 .att-dx-slot {
   display: inline-flex;

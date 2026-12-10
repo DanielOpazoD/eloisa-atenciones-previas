@@ -20,7 +20,8 @@ export function clearNetworkTelemetry() {
 }
 
 /**
- * @param {"eloisa"|"ai"|"mmrad"|"syslab"|"exalab"|"firebase"} service
+ * @typedef {"eloisa"|"ai"|"mmrad"|"syslab"|"exalab"|"fichamedico"|"firebase"} RuntimeTelemetryService
+ * @param {RuntimeTelemetryService} service
  * @param {string} op
  * @param {Record<string, unknown>} message
  */
@@ -320,37 +321,53 @@ export async function requestAiHostPermission(originPattern) {
   }
 }
 
-/** @param {Record<string, unknown>} payload */
-export async function callAiCompletion(payload) {
-  return await trackedRuntimeCall("ai", "COMPLETE", {
-    type: RUNTIME_EVENTS.AI_COMPLETE,
-    payload,
-  });
-}
+/** @param {RuntimeTelemetryService} scope @param {string} op @param {string} type @param {Record<string, unknown>} [payload] */
+const callExternalRpc = (scope, op, type, payload = {}) =>
+  trackedRuntimeCall(scope, op, { type, payload });
 
 /** @param {Record<string, unknown>} payload */
-export async function testAiConnection(payload) {
-  return await trackedRuntimeCall("ai", "TEST", {
-    type: RUNTIME_EVENTS.AI_TEST_CONNECTION,
-    payload,
-  });
+export const callAiCompletion = (payload) => callExternalRpc("ai", "COMPLETE", RUNTIME_EVENTS.AI_COMPLETE, payload);
+/** @param {Record<string, unknown>} payload */
+export const testAiConnection = (payload) => callExternalRpc("ai", "TEST", RUNTIME_EVENTS.AI_TEST_CONNECTION, payload);
+
+export const hasMmradPermission = (originPattern = "https://ris.mmrad.cl/*") => hasAiHostPermission(originPattern);
+export const requestMmradPermission = (originPattern = "https://ris.mmrad.cl/*") => requestAiHostPermission(originPattern);
+export const hasExalabPermission = (originPattern = EXALAB_ORIGIN_PATTERN) => hasAiHostPermission(originPattern);
+export const requestExalabPermission = (originPattern = EXALAB_ORIGIN_PATTERN) => requestAiHostPermission(originPattern);
+
+const FICHAMEDICO_ORIGIN_PATTERNS = Object.freeze([
+  "https://fichamedico.rayensalud.cl/*",
+  "https://fichamedicoback.rayensalud.cl/*",
+]);
+
+export async function hasFichaMedicoPermission() {
+  try {
+    if (typeof chrome === "undefined" || !chrome.permissions?.contains) return true;
+    return Boolean(await chrome.permissions.contains({ origins: [...FICHAMEDICO_ORIGIN_PATTERNS] }));
+  } catch {
+    return false;
+  }
 }
 
-export async function hasMmradPermission(originPattern = "https://ris.mmrad.cl/*") {
-  return await hasAiHostPermission(originPattern);
+export async function requestFichaMedicoPermission() {
+  return await requestHostPermissions([...FICHAMEDICO_ORIGIN_PATTERNS]);
 }
 
-export async function requestMmradPermission(originPattern = "https://ris.mmrad.cl/*") {
-  return await requestAiHostPermission(originPattern);
-}
-
-export async function hasExalabPermission(originPattern = EXALAB_ORIGIN_PATTERN) {
-  return await hasAiHostPermission(originPattern);
-}
-
-export async function requestExalabPermission(originPattern = EXALAB_ORIGIN_PATTERN) {
-  return await requestAiHostPermission(originPattern);
-}
+export const probeFichaMedicoSession = () => callExternalRpc("fichamedico", "PROBE", RUNTIME_EVENTS.FICHAMEDICO_PROBE_SESSION);
+/** @param {Record<string, unknown>} payload */
+export const loginFichaMedico = (payload) => callExternalRpc("fichamedico", "LOGIN", RUNTIME_EVENTS.FICHAMEDICO_LOGIN, payload);
+/** @param {Record<string, unknown>} payload */
+export const selectFichaMedicoFacility = (payload) =>
+  callExternalRpc("fichamedico", "FACILITY", RUNTIME_EVENTS.FICHAMEDICO_SELECT_FACILITY, payload);
+/** @param {Record<string, unknown>} payload */
+export const validateFichaMedicoMfa = (payload) =>
+  callExternalRpc("fichamedico", "MFA", RUNTIME_EVENTS.FICHAMEDICO_MFA_VALIDATE, payload);
+/** @param {Record<string, unknown>} payload */
+export const searchFichaMedicoEpisodes = (payload) =>
+  callExternalRpc("fichamedico", "SEARCH", RUNTIME_EVENTS.FICHAMEDICO_SEARCH_EPISODES, payload);
+/** @param {Record<string, unknown>} payload */
+export const fetchFichaMedicoPdf = (payload) =>
+  callExternalRpc("fichamedico", "PDF", RUNTIME_EVENTS.FICHAMEDICO_FETCH_PDF, payload);
 
 export async function hasExalabCookiePermission() {
   try {
@@ -413,96 +430,27 @@ export function subscribeExalabSessionSynced(handler) {
 }
 
 /** @param {Record<string, unknown>} payload */
-export async function checkExalabBridgeHealth(payload) {
-  return await trackedRuntimeCall("exalab", "HEALTH", {
-    type: RUNTIME_EVENTS.EXALAB_HEALTH,
-    payload,
-  });
-}
-
+export const checkExalabBridgeHealth = (payload) => callExternalRpc("exalab", "HEALTH", RUNTIME_EVENTS.EXALAB_HEALTH, payload);
 /** @param {Record<string, unknown>} payload */
-export async function searchExalabBridgeExams(payload) {
-  return await trackedRuntimeCall("exalab", "SEARCH", {
-    type: RUNTIME_EVENTS.EXALAB_SEARCH,
-    payload,
-  });
-}
-
+export const searchExalabBridgeExams = (payload) => callExternalRpc("exalab", "SEARCH", RUNTIME_EVENTS.EXALAB_SEARCH, payload);
 /** @param {Record<string, unknown>} payload */
-export async function fetchExalabBridgePdf(payload) {
-  return await trackedRuntimeCall("exalab", "PDF", {
-    type: RUNTIME_EVENTS.EXALAB_PDF,
-    payload,
-  });
-}
-
+export const fetchExalabBridgePdf = (payload) => callExternalRpc("exalab", "PDF", RUNTIME_EVENTS.EXALAB_PDF, payload);
 /** @param {Record<string, unknown>} payload */
-export async function searchMmradExams(payload) {
-  return await trackedRuntimeCall("mmrad", "SEARCH", {
-    type: RUNTIME_EVENTS.MMRAD_SEARCH,
-    payload,
-  });
-}
-
+export const searchMmradExams = (payload) => callExternalRpc("mmrad", "SEARCH", RUNTIME_EVENTS.MMRAD_SEARCH, payload);
 /** @param {Record<string, unknown>} payload */
-export async function fetchMmradReport(payload) {
-  return await trackedRuntimeCall("mmrad", "REPORT", {
-    type: RUNTIME_EVENTS.MMRAD_REPORT,
-    payload,
-  });
-}
-
+export const fetchMmradReport = (payload) => callExternalRpc("mmrad", "REPORT", RUNTIME_EVENTS.MMRAD_REPORT, payload);
 /** @param {Record<string, unknown>} payload */
-export async function fetchMmradPdf(payload) {
-  return await trackedRuntimeCall("mmrad", "PDF", {
-    type: RUNTIME_EVENTS.MMRAD_PDF,
-    payload,
-  });
-}
-
-export async function hasSyslabPermission(
-  originPattern = DEFAULT_SYSLAB_ORIGIN_PATTERN
-) {
-  return await hasAiHostPermission(originPattern);
-}
-
-export async function requestSyslabPermission(
-  originPattern = DEFAULT_SYSLAB_ORIGIN_PATTERN
-) {
-  return await requestAiHostPermission(originPattern);
-}
-
+export const fetchMmradPdf = (payload) => callExternalRpc("mmrad", "PDF", RUNTIME_EVENTS.MMRAD_PDF, payload);
+export const hasSyslabPermission = (originPattern = DEFAULT_SYSLAB_ORIGIN_PATTERN) => hasAiHostPermission(originPattern);
+export const requestSyslabPermission = (originPattern = DEFAULT_SYSLAB_ORIGIN_PATTERN) => requestAiHostPermission(originPattern);
 /** @param {Record<string, unknown>} payload */
-export async function checkSyslabHealth(payload) {
-  return await trackedRuntimeCall("syslab", "HEALTH", {
-    type: RUNTIME_EVENTS.SYSLAB_HEALTH,
-    payload,
-  });
-}
-
+export const checkSyslabHealth = (payload) => callExternalRpc("syslab", "HEALTH", RUNTIME_EVENTS.SYSLAB_HEALTH, payload);
 /** @param {Record<string, unknown>} payload */
-export async function searchSyslabExams(payload) {
-  return await trackedRuntimeCall("syslab", "SEARCH", {
-    type: RUNTIME_EVENTS.SYSLAB_SEARCH,
-    payload,
-  });
-}
-
+export const searchSyslabExams = (payload) => callExternalRpc("syslab", "SEARCH", RUNTIME_EVENTS.SYSLAB_SEARCH, payload);
 /** @param {Record<string, unknown>} payload */
-export async function fetchSyslabDetails(payload) {
-  return await trackedRuntimeCall("syslab", "DETAILS", {
-    type: RUNTIME_EVENTS.SYSLAB_DETAILS,
-    payload,
-  });
-}
-
+export const fetchSyslabDetails = (payload) => callExternalRpc("syslab", "DETAILS", RUNTIME_EVENTS.SYSLAB_DETAILS, payload);
 /** @param {Record<string, unknown>} payload */
-export async function fetchSyslabPdf(payload) {
-  return await trackedRuntimeCall("syslab", "PDF", {
-    type: RUNTIME_EVENTS.SYSLAB_PDF,
-    payload,
-  });
-}
+export const fetchSyslabPdf = (payload) => callExternalRpc("syslab", "PDF", RUNTIME_EVENTS.SYSLAB_PDF, payload);
 
 /** Must run inside a user gesture. @param {string[]} origins */
 export async function requestHostPermissions(origins) {

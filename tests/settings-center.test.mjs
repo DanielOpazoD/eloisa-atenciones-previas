@@ -65,12 +65,14 @@ test("createSettingsCenterModal renders all 6 tabs and routes appearance, accoun
         syslab: "Mac mini OK",
         exalab: "Mac mini OK",
         mmrad: "Permiso OK",
+        fichamedico: "Cifrado local OK",
       }),
       onProbeBridges: async () => {
         events.push("probe-bridges");
       },
       onOpenSyslabConfig: () => events.push("config-syslab"),
       onOpenExalabConfig: () => events.push("config-exalab"),
+      onOpenFichaMedicoConfig: () => events.push("config-fichamedico"),
       onCopyDiagnostics: () => events.push("copy-diag"),
       getSigningSummary: async () => ({
         signatureCount: 1,

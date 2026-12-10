@@ -44,7 +44,12 @@ const DEFAULT_PERIOD = "1y";
  *     | "filterImagingReportsSince"
  *     | "fetchImagingReportPdf"
  *     | "fetchExalabFolioPdf"
- *   > & { listExalabFolios?: ClinicalSourcesApi["listExalabFolios"] },
+ *   > & {
+ *     listExalabFolios?: ClinicalSourcesApi["listExalabFolios"],
+ *     listHospitalizationEpisodes?: ClinicalSourcesApi["listHospitalizationEpisodes"],
+ *     filterHospitalizationEpisodesSince?: ClinicalSourcesApi["filterHospitalizationEpisodesSince"],
+ *     fetchHospitalizationReportPdf?: ClinicalSourcesApi["fetchHospitalizationReportPdf"],
+ *   },
  *   session?: SanitizedSession | null,
  *   setProgress?: (text: string) => void,
  * }} opts
@@ -166,6 +171,40 @@ export async function collectRecordExport({
     }
   }
 
+  if (has("hospitalizaciones")) {
+    setProgress("Consultando epicrisis de hospitalización en Ficha Médico…");
+    const listed = await Promise.resolve(clinicalSources.listHospitalizationEpisodes?.(att)).catch(() => null);
+    if (!listed || !listed.ok) {
+      notes.push(
+        `Epicrisis de hospitalización no incluidas: ${(listed && listed.reason) || "Ficha Médico no disponible"}.`
+      );
+    } else {
+      const episodes = clinicalSources.filterHospitalizationEpisodesSince
+        ? clinicalSources.filterHospitalizationEpisodesSince(listed.episodes || [], period.sinceTs)
+        : listed.episodes || [];
+      const kept = episodes.slice(0, limits.hospitalizaciones);
+      if (kept.length) included.push("hospitalizaciones");
+      for (const ep of kept) {
+        items.push({
+          label: clinical.describeHospitalizationDocument(ep, "epicrisis"),
+          group: sourceLabel("hospitalizaciones"),
+          detail: clinical.formatHospitalizationPeriod(ep),
+          load: () => {
+            if (!clinicalSources.fetchHospitalizationReportPdf) {
+              return Promise.reject(new Error("Ficha Médico no disponible"));
+            }
+            return clinicalSources.fetchHospitalizationReportPdf(ep, "epicrisis", {
+              patientName: att.patientName || ep.patientName || "",
+            });
+          },
+        });
+      }
+      notes.push(
+        clinical.describeRecordTruncation("Epicrisis de hospitalización", kept.length, episodes.length)
+      );
+    }
+  }
+
   if (has("adjuntos")) {
     setProgress("Consultando archivos adjuntos…");
     const extras = await loadExtras(att).catch(() => null);
@@ -218,6 +257,7 @@ export async function collectRecordExport({
  *     checkLabAccess: () => Promise<SourceAccessStatus>,
  *     checkExalabAccess?: () => Promise<SourceAccessStatus>,
  *     checkImagingAccess: () => Promise<SourceAccessStatus>,
+ *     checkHospitalizationAccess?: () => Promise<SourceAccessStatus>,
  *   },
  *   onSessionLost?: (msg?: string) => void,
  * }} deps
@@ -245,7 +285,7 @@ export function createRecordExportModal({
     clinical.RECORD_EXPORT_SOURCES.map((/** @type {RecordExportSourceDef} */ source) => source.id)
   );
   /** @type {Record<string, SourceAccessStatus | null>} */
-  let availability = { syslab: null, exalab: null, mmrad: null };
+  let availability = { syslab: null, exalab: null, mmrad: null, fichamedico: null };
 
   const isOpen = shell.isOpen;
 
@@ -350,7 +390,7 @@ export function createRecordExportModal({
       ]),
       el("p", {
         className: "record-export-note",
-        text: `Se unen los más recientes de cada tipo (hasta ${limits.documentos} documentos de Eloísa, ${limits.laboratorio} de laboratorio, ${limits.exalab} folios de Exalab, ${limits.imagenes} de imágenes y ${limits.adjuntos} adjuntos). Lo que no se pueda leer queda listado en la portada.`,
+        text: `Se unen los más recientes de cada tipo (hasta ${limits.documentos} documentos de Eloísa, ${limits.laboratorio} de laboratorio, ${limits.exalab} folios de Exalab, ${limits.imagenes} de imágenes, ${limits.hospitalizaciones} epicrisis y ${limits.adjuntos} adjuntos). Lo que no se pueda leer queda listado en la portada.`,
       }),
       el("div", { className: "record-export-actions" }, [
         el("button", {
@@ -390,6 +430,11 @@ export function createRecordExportModal({
       settle("syslab", () => clinicalSources.checkLabAccess(), "SYSLAB no disponible"),
       settle("exalab", () => clinicalSources.checkExalabAccess?.(), "Exalab no disponible"),
       settle("mmrad", () => clinicalSources.checkImagingAccess(), "MMRAD no disponible"),
+      settle(
+        "fichamedico",
+        () => clinicalSources.checkHospitalizationAccess?.(),
+        "Ficha Médico no disponible"
+      ),
     ]);
   }
 
@@ -400,7 +445,7 @@ export function createRecordExportModal({
     openToken += 1;
     currentAtt = att;
     currentSession = session;
-    availability = { syslab: null, exalab: null, mmrad: null };
+    availability = { syslab: null, exalab: null, mmrad: null, fichamedico: null };
     render();
     probeExternalSources(openToken);
   }

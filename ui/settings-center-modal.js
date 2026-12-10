@@ -28,6 +28,7 @@ import { el, svgIcon, createModalShell } from "./dom.js";
  *   syslab: string,
  *   exalab: string,
  *   mmrad: string,
+ *   fichamedico?: string,
  * }} BridgeHealthSnapshot
  * @typedef {{
  *   signatureCount: number,
@@ -75,6 +76,7 @@ const SHORTCUT_ITEMS = Object.freeze([
  *   onProbeBridges: () => Promise<unknown>,
  *   onOpenSyslabConfig: () => void,
  *   onOpenExalabConfig: () => void,
+ *   onOpenFichaMedicoConfig?: () => void,
  *   onCopyDiagnostics: () => void,
  *   onExportDrugArsenal?: () => Promise<unknown> | unknown,
  *   getSigningSummary: () => Promise<SigningSummarySnapshot | null>,
@@ -100,6 +102,7 @@ export function createSettingsCenterModal({
   onProbeBridges,
   onOpenSyslabConfig,
   onOpenExalabConfig,
+  onOpenFichaMedicoConfig,
   onCopyDiagnostics,
   onExportDrugArsenal,
   getSigningSummary,
@@ -404,6 +407,17 @@ export function createSettingsCenterModal({
         label: "Imágenes MMRAD",
         value: bridgesLoading ? "Comprobando…" : bridgeHealth?.mmrad || "Sin comprobar",
         onConfig: null,
+      },
+      {
+        label: "Hospitalización (Ficha Médico)",
+        value: bridgesLoading ? "Comprobando…" : bridgeHealth?.fichamedico || "Sin comprobar",
+        onConfig:
+          typeof onOpenFichaMedicoConfig === "function"
+            ? () => {
+                close();
+                onOpenFichaMedicoConfig();
+              }
+            : null,
       },
     ];
 

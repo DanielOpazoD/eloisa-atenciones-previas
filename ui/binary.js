@@ -17,6 +17,20 @@ export function base64ToUint8Array(base64) {
 }
 
 /**
+ * Encodes a `Uint8Array` into standard base64 in 32 KiB chunks.
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+export function uint8ToBase64(bytes) {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
  * Normalizes an arbitrary clinical title into an ASCII-safe downloadable filename stem.
  * @param {string} raw
  * @param {string} [fallback]

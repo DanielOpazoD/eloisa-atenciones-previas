@@ -96,6 +96,7 @@
    *   exalabBridgeApi?: EloisaExalabBridgeApi | null,
    *   exalabAutoSyncApi?: EloisaExalabAutoSyncApi | null,
    *   firebaseApi?: EloisaFirebaseApi | null,
+   *   fichaMedicoApi?: EloisaFichaMedicoApi | null,
    *   fetchImpl?: typeof fetch | null,
    *   delay?: (ms: number) => Promise<void>,
    *   keepaliveIntervalMs?: number,
@@ -111,6 +112,7 @@
     exalabBridgeApi = null,
     exalabAutoSyncApi = null,
     firebaseApi = null,
+    fichaMedicoApi = null,
     fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
     delay = (ms) => new Promise((r) => setTimeout(r, ms)),
     keepaliveIntervalMs = 20000,
@@ -315,6 +317,7 @@
       handleSyslabRequest,
       handleExalabRequest,
       handleFirebaseRequest,
+      handleFichaMedicoRequest,
       dispatchExternalMessage,
     } = externalHandlersModule.createBgExternalHandlers({
       chromeApi,
@@ -325,6 +328,7 @@
       exalabBridgeApi,
       exalabAutoSyncApi,
       firebaseApi,
+      fichaMedicoApi,
       fetchImpl,
       keepaliveIntervalMs,
       isExtensionPageSender,
@@ -434,6 +438,7 @@
       handleSyslabRequest,
       handleExalabRequest,
       handleFirebaseRequest,
+      handleFichaMedicoRequest,
       openOrFocusEloisaTab,
       onMessage,
     };
@@ -463,6 +468,8 @@
       "lib/exalab-auto-sync.js",
       "lib/firebase-firestore.js",
       "lib/firebase.js",
+      "lib/fichamedico-auth.js",
+      "lib/fichamedico.js",
       "lib/bg-external-handlers.js"
     );
   }
@@ -476,6 +483,7 @@
     exalabBridgeApi: root.EloisaExalabBridge,
     exalabAutoSyncApi: root.EloisaExalabAutoSync,
     firebaseApi: root.EloisaFirebase,
+    fichaMedicoApi: root.EloisaFichaMedico,
   });
   root.EloisaExalabAutoSync?.installExalabAutoSyncWatcher?.({
     chromeApi: chrome,

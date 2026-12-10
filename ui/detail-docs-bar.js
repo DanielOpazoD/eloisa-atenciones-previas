@@ -11,6 +11,11 @@ import {
   buildDocGroupMenuItems,
   buildAttachmentMenuItems,
 } from "./doc-menus.js";
+import {
+  HOSPITALIZATION_REPORT_TYPES,
+  formatHospitalizationDate,
+  formatHospitalizationPeriod,
+} from "../lib/clinical/fichamedico.js";
 
 const CLASS_BY_KIND = Object.fromEntries(DOC_KIND_META.map((meta) => [meta.kind, meta.cls]));
 const SINGLE_LABEL_MAX = 26;
@@ -150,10 +155,13 @@ function buildDocRow(att, doc, { onOpenDoc, onOpenRxText }) {
  * @param {{
  *   clinical: typeof import("../lib/clinical/index.js"),
  *   mergedAttachments?: { encounter?: ClinicalAttachment[], other?: ClinicalAttachment[], all?: ClinicalAttachment[] } | null,
+ *   hospitalizations?: ReadonlyArray<import("../lib/clinical/fichamedico.js").HospitalizationEpisode>,
  *   onOpenDoc: (doc: EmittedDocument, mode?: string) => void,
  *   onOpenDocGroup?: ((docs: EmittedDocument[]) => void) | null,
  *   onOpenRxText?: ((att: Attention, docs?: EmittedDocument[]) => void) | null,
  *   onOpenAttachment?: ((att: Attention, attachment: ClinicalAttachment) => void) | null,
+ *   onOpenHospitalizationReport?: ((att: Attention, ep: import("../lib/clinical/fichamedico.js").HospitalizationEpisode, reportType: import("../lib/clinical/fichamedico.js").HospitalizationReportType) => void) | null,
+ *   onOpenAllHospitalizations?: ((att: Attention) => void) | null,
  *   registerOpenMenu?: ((next: OpenMenuEntry | null) => void) | null,
  * }} opts
  * @returns {HTMLElement | null}
@@ -163,10 +171,13 @@ export function renderEmittedDocumentsSection(
   {
     clinical,
     mergedAttachments = null,
+    hospitalizations = [],
     onOpenDoc,
     onOpenDocGroup,
     onOpenRxText = null,
     onOpenAttachment = null,
+    onOpenHospitalizationReport = null,
+    onOpenAllHospitalizations = null,
     registerOpenMenu = null,
   }
 ) {
@@ -177,13 +188,14 @@ export function renderEmittedDocumentsSection(
     : Array.isArray(att?.archivosAdjuntos)
       ? att.archivosAdjuntos
       : [];
+  const hospList = Array.isArray(hospitalizations) ? hospitalizations : [];
   const encounterAttachPaths = new Set(
     (Array.isArray(mergedAttachments?.encounter) ? mergedAttachments.encounter : attachList).map(
       (/** @type {{ pathAzure?: string }} */ a) => String(a?.pathAzure || "").toLowerCase()
     )
   );
 
-  if (docs.length === 0 && attachList.length === 0) {
+  if (docs.length === 0 && attachList.length === 0 && hospList.length === 0) {
     if (att.detailLoading && !att.docsHydrated) {
       return el("section", { className: "docs-bar is-minimal" }, [
         el("div", { className: "doc-status-strip" }, [
@@ -323,6 +335,73 @@ export function renderEmittedDocumentsSection(
           encounterPaths: encounterAttachPaths,
           onOpenAttachment,
         }),
+        registerOpenMenu,
+      })
+    );
+  }
+
+  if (hospList.length > 0 && typeof onOpenHospitalizationReport === "function") {
+    const first = hospList[0];
+    const singleDate = formatHospitalizationDate(first.endDate || first.startDate);
+    const chipLabel =
+      hospList.length === 1
+        ? first.active
+          ? "En curso"
+          : singleDate
+            ? `Alta ${singleDate}`
+            : "Epicrisis"
+        : `(${hospList.length})`;
+    /** @type {DropdownMenuEntry[]} */
+    const hospItems = [];
+    for (const ep of hospList.slice(0, 4)) {
+      hospItems.push({
+        kind: "section",
+        label: `${ep.active ? "En curso" : "Hospitalización"} · ${formatHospitalizationPeriod(ep)}`,
+      });
+      for (const rt of HOSPITALIZATION_REPORT_TYPES) {
+        hospItems.push({
+          className: "print-menu-item doc-group-menu-item",
+          dataset: { hospDoc: `${ep.encId}:${rt.id}` },
+          children: [
+            svgIcon(rt.id === "epicrisis" ? "printer" : "fileText", 12),
+            el("span", { className: "doc-group-menu-copy" }, [
+              el("span", { className: "doc-group-menu-main", text: `${rt.label} (PDF)` }),
+              el("span", { className: "doc-group-menu-sub", text: rt.description }),
+            ]),
+          ],
+          onSelect: () => onOpenHospitalizationReport(att, ep, rt.id),
+        });
+      }
+    }
+    if (typeof onOpenAllHospitalizations === "function") {
+      hospItems.push({
+        className: "print-menu-item doc-group-menu-item",
+        dataset: { hospDoc: "open-all" },
+        children: [
+          svgIcon("hospital", 12),
+          el("span", { className: "doc-group-menu-copy" }, [
+            el("span", {
+              className: "doc-group-menu-main",
+              text:
+                hospList.length > 4
+                  ? `Ver todas las hospitalizaciones (${hospList.length})…`
+                  : "Abrir panel de hospitalización…",
+            }),
+          ]),
+        ],
+        onSelect: () => onOpenAllHospitalizations(att),
+      });
+    }
+    statusChips.push(
+      menuChip({
+        cls: "doc-icon-hosp",
+        code: "Hosp",
+        label: chipLabel,
+        title: `Informes de hospitalización Ficha Médico (${hospList.length})`,
+        ariaLabel: `Informes de hospitalización (${hospList.length})`,
+        menuAriaLabel: "Informes de hospitalización",
+        extraTriggerClass: "doc-group-menu-trigger doc-hosp-menu-trigger",
+        items: hospItems,
         registerOpenMenu,
       })
     );

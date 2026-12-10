@@ -34,6 +34,14 @@ import {
   fetchExalabBridgePdf,
   syncExalabBridgeSession,
   subscribeExalabSessionSynced,
+  hasFichaMedicoPermission,
+  requestFichaMedicoPermission,
+  probeFichaMedicoSession,
+  loginFichaMedico,
+  selectFichaMedicoFacility,
+  validateFichaMedicoMfa,
+  searchFichaMedicoEpisodes,
+  fetchFichaMedicoPdf,
 } from "./bridge.js";
 import { createLazyModal } from "./lazy-modal.js";
 import { createMmradModal } from "./mmrad-modal.js";
@@ -42,6 +50,9 @@ import { createSyslabConfigStore } from "./syslab-config-store.js";
 import { createExalabModal } from "./exalab-modal.js";
 import { createExalabClient } from "./exalab-client.js";
 import { createExalabConfigStore } from "./exalab-config-store.js";
+import { createFichaMedicoVault } from "./fichamedico-vault.js";
+import { createFichaMedicoClient } from "./fichamedico-client.js";
+import { createFichaMedicoModal } from "./fichamedico-modal.js";
 import { createClinicalSources } from "./clinical-sources.js";
 import { createUnifiedResultsModal } from "./unified-results-modal.js";
 import {
@@ -72,6 +83,7 @@ import {
  *   showToast: (msg: string) => void,
  *   onSessionLost: (msg?: string) => void,
  *   onCopyDiagnostics: () => void,
+ *   onHospitalizationsChanged?: (() => void) | null,
  *   sendDraftToAnamnesis: (att: Attention, draftText: string, draftSourceLabel?: string) => void,
  *   closeAllModals: (opts?: { except?: unknown, includePdf?: boolean }) => void,
  * }} deps
@@ -89,6 +101,7 @@ export function createExternalBridgesRegistry({
   showToast,
   onSessionLost,
   onCopyDiagnostics,
+  onHospitalizationsChanged = null,
   sendDraftToAnamnesis,
   closeAllModals,
 }) {
@@ -135,6 +148,59 @@ export function createExternalBridgesRegistry({
     isAutoSyncEnabled: () => exalabConfigStore.isAutoSyncEnabled(),
   });
 
+  /** Lazy local pdf.js text extraction for official Ficha Médico epicrisis PDFs. @param {Uint8Array} bytes */
+  async function extractLocalPdfText(bytes) {
+    const modUrl = new URL("../vendor/pdfjs/pdf.mjs", import.meta.url).href;
+    const { getDocument, GlobalWorkerOptions } = await import(modUrl);
+    GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.mjs", import.meta.url).href;
+    const task = getDocument({
+      data: bytes.slice(),
+      useWasm: false,
+      useSystemFonts: true,
+      disableFontFace: true,
+      verbosity: 0,
+    });
+    try {
+      const doc = await task.promise;
+      /** @type {string[]} */
+      const lines = [];
+      for (let i = 1; i <= doc.numPages; i += 1) {
+        const page = await doc.getPage(i);
+        const content = /** @type {{ items: Array<{ str?: string, hasEOL?: boolean }> }} */ (
+          await page.getTextContent()
+        );
+        lines.push(content.items.map((item) => `${item.str || ""}${item.hasEOL ? "\n" : " "}`).join(""));
+        page.cleanup();
+      }
+      return lines.join("\n");
+    } finally {
+      await task.destroy().catch(() => {});
+    }
+  }
+
+  const fichaMedicoVault = createFichaMedicoVault({
+    loadStoredValue,
+    saveStoredValue,
+    removeStoredValue,
+    loadSessionValue,
+    saveSessionValue,
+    removeSessionValue,
+  });
+
+  const fichaMedicoClient = createFichaMedicoClient({
+    LruCache,
+    vault: fichaMedicoVault,
+    hasPermission: hasFichaMedicoPermission,
+    requestPermission: requestFichaMedicoPermission,
+    probeSession: probeFichaMedicoSession,
+    login: loginFichaMedico,
+    selectFacility: selectFichaMedicoFacility,
+    validateMfa: validateFichaMedicoMfa,
+    searchEpisodes: searchFichaMedicoEpisodes,
+    fetchPdf: fetchFichaMedicoPdf,
+    extractPdfText: extractLocalPdfText,
+  });
+
   const clinicalSources = createClinicalSources({
     LruCache,
     getSyslabConfig: getSyslabExportConfig,
@@ -148,6 +214,7 @@ export function createExternalBridgesRegistry({
     fetchMmradPdf,
     hasExalabPermission,
     exalabClient,
+    fichaMedicoClient,
   });
 
   /** @type {ReturnType<typeof createBridgeStatusIndicator> | null} */
@@ -220,6 +287,42 @@ export function createExternalBridgesRegistry({
       showToast,
     })
   );
+
+  const fichaMedicoModal = createLazyModal(() =>
+    createFichaMedicoModal({
+      modalEl: dom.fichaMedicoModal || null,
+      client: fichaMedicoClient,
+      clinical,
+      openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
+      openExternalUrl: openUrlInNewTab,
+      onSendToAnamnesisEditor: sendDraftToAnamnesis,
+      onCopy: copyWithToast,
+      onConnected: () => onHospitalizationsChanged?.(),
+      showToast,
+    })
+  );
+
+  /**
+   * 1-click official hospitalization PDF opener used by the inline `Hosp` chip in the Detail View.
+   * @param {Attention} att
+   * @param {import("../lib/clinical/fichamedico.js").HospitalizationEpisode} episode
+   * @param {import("../lib/clinical/fichamedico.js").HospitalizationReportType} [reportType]
+   */
+  async function openHospitalizationReportPdf(att, episode, reportType = "epicrisis") {
+    showToast("Obteniendo informe oficial desde Ficha Médico…");
+    const res = await fichaMedicoClient.downloadReportPdf(episode, reportType, {
+      patientName: att?.patientName || episode.patientName || "",
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      if (res.code === "FICHAMEDICO_AUTH_REQUIRED" || res.code === "FICHAMEDICO_PERMISSION_DENIED") {
+        closeAllModals({ except: fichaMedicoModal });
+        void fichaMedicoModal.open(att, state.session, { openConfig: true });
+      }
+      return;
+    }
+    pdfViewer.openPdfBlob({ bytes: res.bytes, title: res.title, fileName: res.fileName });
+  }
 
   const bridgeStatus = createBridgeStatusIndicator({
     mount: dom.bridgeStatusSlot || null,
@@ -309,6 +412,9 @@ export function createExternalBridgesRegistry({
         } else if (source === "mmrad" && att) {
           closeAllModals({ except: mmradModal });
           void mmradModal.open(att, state.session);
+        } else if (source === "fichamedico") {
+          closeAllModals({ except: fichaMedicoModal });
+          void fichaMedicoModal.open(att, state.session, opts);
         }
       },
       onOpenVisorSsmo: (att) => openVisorSsmo(att),
@@ -321,26 +427,36 @@ export function createExternalBridgesRegistry({
   function clearExternalCaches() {
     mmradModal.clearCache();
     syslabModal.clearCache();
+    fichaMedicoModal.clearCache();
     unifiedResultsModal.clearCache();
     syslabConfigStore.clearSessionTokenIfVolatile();
     exalabConfigStore.clearSessionTokenIfVolatile();
+    fichaMedicoClient.clearCache(true);
     clinicalSources.clear();
   }
 
-  const getConnectionHealthSummary = () =>
-    buildConnectionHealthSummary({
-      getSyslabConfig: getSyslabExportConfig,
-      getExalabConfig: () =>
-        exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
-      hasSyslabPermission,
-      hasExalabPermission,
-      hasMmradPermission,
-    });
+  const getConnectionHealthSummary = async () => {
+    const [base, fmReady] = await Promise.all([
+      buildConnectionHealthSummary({
+        getSyslabConfig: getSyslabExportConfig,
+        getExalabConfig: () =>
+          exalabConfigStore.ensureLoaded().catch(() => exalabConfigStore.getSnapshot()),
+        hasSyslabPermission,
+        hasExalabPermission,
+        hasMmradPermission,
+      }),
+      fichaMedicoClient.checkReadiness().catch(() => ({ status: "Sin configurar" })),
+    ]);
+    return { ...base, fichamedico: fmReady.status };
+  };
 
   return {
     mmradModal,
     syslabModal,
     exalabModal,
+    fichaMedicoModal,
+    fichaMedicoClient,
+    openHospitalizationReportPdf,
     unifiedResultsModal,
     clinicalSources,
     bridgeStatus,
