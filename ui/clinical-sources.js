@@ -91,6 +91,7 @@ export function describeAbnormalFindings(detail) {
  *   fetchMmradPdf: (payload: { pdfUrl: string, fileName: string }) => Promise<{ ok?: boolean, error?: string, base64?: string } | null>,
  *   hasExalabPermission?: (originPattern?: string) => Promise<boolean>,
  *   exalabClient?: ExalabClientLike | null,
+ *   fichaMedicoClient?: ReturnType<typeof import("./fichamedico-client.js").createFichaMedicoClient> | null,
  *   now?: () => Date,
  * }} deps
  */
@@ -107,6 +108,7 @@ export function createClinicalSources({
   fetchMmradPdf,
   hasExalabPermission = async () => false,
   exalabClient = null,
+  fichaMedicoClient = null,
   now = () => new Date(),
 }) {
   const labOrdersCache = new LruCache(10);
@@ -123,6 +125,7 @@ export function createClinicalSources({
     reportTextCache.clear();
     exalabFoliosCache.clear();
     exalabTextCache.clear();
+    fichaMedicoClient?.clearCache(false);
   }
 
   // --- SYSLAB laboratory ---
@@ -552,6 +555,73 @@ export function createClinicalSources({
     return (await fetchExalabFolioReport(att, folio)).bytes;
   }
 
+  // --- Ficha Médico Hospitalizaciones ---
+
+  /** @returns {Promise<{ ok: true } | { ok: false, reason: string }>} */
+  async function checkHospitalizationAccess() {
+    if (!fichaMedicoClient) return unavailable("Informes de hospitalización no configurados");
+    const ready = await fichaMedicoClient.checkReadiness().catch(() => null);
+    if (!ready || !ready.ready) {
+      return unavailable(
+        ready && !ready.hasPermission
+          ? "Ficha Médico sin permiso de acceso en este navegador"
+          : "Ficha Médico sin sesión ni credenciales cifradas"
+      );
+    }
+    return { ok: true };
+  }
+
+  /** @param {Attention | null | undefined} att */
+  async function listHospitalizationEpisodes(att) {
+    if (!fichaMedicoClient) return unavailable("Ficha Médico no disponible");
+    const res = await fichaMedicoClient.listPatientEpisodes(att).catch(() => null);
+    if (!res || !res.ok) {
+      return unavailable((res && res.error) || "No se pudieron consultar hospitalizaciones");
+    }
+    return { ok: /** @type {const} */ (true), episodes: res.episodes };
+  }
+
+  /** @param {Attention | null | undefined} att */
+  function getCachedHospitalizationEpisodes(att) {
+    return fichaMedicoClient ? fichaMedicoClient.getCachedEpisodes(att) : null;
+  }
+
+  /**
+   * @param {readonly import("../lib/clinical/fichamedico.js").HospitalizationEpisode[]} episodes
+   * @param {number} sinceTs
+   */
+  function filterHospitalizationEpisodesSince(episodes, sinceTs) {
+    if (!(sinceTs > 0)) return [...episodes];
+    return episodes.filter((ep) => {
+      const ts = parseLooseDate(ep.endDate || ep.startDate);
+      return Number.isNaN(ts) || ts >= sinceTs;
+    });
+  }
+
+  /**
+   * @param {import("../lib/clinical/fichamedico.js").HospitalizationEpisode} episode
+   * @param {import("../lib/clinical/fichamedico.js").HospitalizationReportType} [reportType]
+   * @param {{ patientName?: string }} [opts]
+   */
+  async function fetchHospitalizationReportPdf(episode, reportType = "epicrisis", opts = {}) {
+    if (!fichaMedicoClient) throw new Error("Ficha Médico no disponible");
+    const res = await fichaMedicoClient.downloadReportPdf(episode, reportType, opts);
+    if (!res.ok) throw new Error(res.error);
+    return res.bytes;
+  }
+
+  /**
+   * @param {import("../lib/clinical/fichamedico.js").HospitalizationEpisode} episode
+   * @param {import("../lib/clinical/fichamedico.js").HospitalizationReportType} [reportType]
+   * @param {{ patientName?: string }} [opts]
+   */
+  async function fetchHospitalizationReportText(episode, reportType = "epicrisis", opts = {}) {
+    if (!fichaMedicoClient) throw new Error("Ficha Médico no disponible");
+    const res = await fichaMedicoClient.extractReportText(episode, reportType, opts);
+    if (!res.ok) throw new Error(res.error);
+    return res;
+  }
+
   return {
     clear,
     checkLabAccess,
@@ -573,5 +643,11 @@ export function createClinicalSources({
     getExalabReports,
     fetchExalabFolioReport,
     fetchExalabFolioPdf,
+    checkHospitalizationAccess,
+    listHospitalizationEpisodes,
+    getCachedHospitalizationEpisodes,
+    filterHospitalizationEpisodesSince,
+    fetchHospitalizationReportPdf,
+    fetchHospitalizationReportText,
   };
 }

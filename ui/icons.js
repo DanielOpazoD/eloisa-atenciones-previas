@@ -47,6 +47,13 @@ const ICON_PATHS = Object.freeze({
     "M12 8v8",
   ],
   xray: [ROUNDED_FRAME, "M12 7v10", "M8.5 9.5h7", "M7.5 12.5h9", "M9 15.5h6"],
+  hospital: [
+    "M3 21h18",
+    "M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16",
+    "M12 7v6",
+    "M9 10h6",
+    "M9 21v-4h6v4",
+  ],
   pill: [
     "M10.5 20.5l10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7z",
     "M8.5 8.5l7 7",

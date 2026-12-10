@@ -132,8 +132,9 @@ export function buildSidePanelCommands({
         group: "Consulta y resultados",
         icon: "list",
         title: "Resultados del paciente (todos)",
-        subtitle: "Bandeja unificada SYSLAB + Exalab SSMO + MMRAD",
-        keywords: "resultados todos unificado bandeja syslab exalab mmrad laboratorio imagenes cronologia",
+        subtitle: "Bandeja unificada SYSLAB + Exalab SSMO + MMRAD + Hospitalizaciones",
+        keywords:
+          "resultados todos unificado bandeja syslab exalab mmrad hospitalizacion epicrisis fichamedico laboratorio imagenes cronologia",
         run: () => actions.clinicalAction(att, "unified-results"),
       },
       {
@@ -162,6 +163,15 @@ export function buildSidePanelCommands({
         subtitle: "Estudios radiológicos · Informes copiables · Universitas",
         keywords: "mmrad radiologia informes tac rx eco dicom universitas imagenes resultados",
         run: () => actions.clinicalAction(att, "mmrad"),
+      },
+      {
+        id: "fichamedico",
+        group: "Consulta y resultados",
+        icon: "hospital",
+        title: "Informes de hospitalización (Ficha Médico)",
+        subtitle: "Epicrisis médica, enfermería, historial completo y cuidados farmacológicos",
+        keywords: "hospitalizacion epicrisis alta enfermeria historial fichamedico rayen informes pdf imprimir",
+        run: () => actions.clinicalAction(att, "fichamedico"),
       },
       {
         id: "visor-ssmo",

@@ -405,6 +405,11 @@ export function createSidePanelCommandPalette({
  *   exalabModal: { isOpen: () => boolean, closeIfAttentionChanged: (att: StoreAttention | null) => boolean },
  *   pdfViewer: { isOpen: () => boolean, close: () => void },
  *   patientExtras: { getKey: (att: StoreAttention) => string, load: (att: StoreAttention) => Promise<unknown> },
+ *   fichaMedicoClient?: {
+ *     checkReadiness: () => Promise<{ ready: boolean }>,
+ *     getCachedEpisodes: (att: StoreAttention) => ReadonlyArray<unknown> | null,
+ *     listPatientEpisodes: (att: StoreAttention) => Promise<{ ok: boolean, episodes?: ReadonlyArray<unknown> }>,
+ *   } | null,
  *   patientSummaryModal: { refreshIfOpen: () => void },
  *   saveSyncedValue: (key: string, val: unknown) => Promise<unknown>,
  *   loadSyncedValue: (key: string) => Promise<unknown>,
@@ -428,6 +433,7 @@ export function createSidePanelReactiveSync({
   exalabModal,
   pdfViewer,
   patientExtras,
+  fichaMedicoClient = null,
   patientSummaryModal,
   saveSyncedValue,
   loadSyncedValue,
@@ -483,7 +489,21 @@ export function createSidePanelReactiveSync({
     if (!store.state.session?.loggedIn) return;
     const displayedId = store.getDisplayedAttentionId();
     const att = displayedId != null ? store.findAttentionById(displayedId) : null;
-    if (att) patientExtras.load(att).catch(() => {});
+    if (!att) return;
+    patientExtras.load(att).catch(() => {});
+    if (fichaMedicoClient && !fichaMedicoClient.getCachedEpisodes(att)) {
+      fichaMedicoClient
+        .checkReadiness()
+        .then((r) => (r?.ready ? fichaMedicoClient.listPatientEpisodes(att) : null))
+        .then((res) => {
+          if (res?.ok && Array.isArray(res.episodes) && res.episodes.length > 0) {
+            if (store.getDisplayedAttentionId() === att.id) {
+              detailView.render({ deferIfMenuOpen: true });
+            }
+          }
+        })
+        .catch(() => {});
+    }
   }, 140);
 
   function onPatientExtrasUpdated() {

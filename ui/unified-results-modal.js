@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * Unified Patient Results Modal ("Resultados del paciente"):
- * merges SYSLAB HHR, Exalab SSMO, and MMRAD imaging into one chronological feed.
+ * merges SYSLAB HHR, Exalab SSMO, MMRAD imaging, and Ficha Médico hospitalizations
+ * into one reverse-chronological feed.
  *
  * Strictly fail-closed & zero-PHI-persisted:
  *  - Reuses headless `clinicalSources` (never prompts permissions silently).
@@ -9,7 +10,7 @@
  *  - Exalab PDF & text extraction always runs local RUT verification before display/copy/anamnesis.
  *  - "A Anamnesis" appears strictly for the clinician's own open encounter.
  */
-import { el, createModalShell } from "./dom.js";
+import { createModalShell } from "./dom.js";
 import {
   normalizeUnifiedResults,
   countUnifiedBySource,
@@ -22,11 +23,17 @@ import {
   buildMMRADImpressionClipboardText,
 } from "../lib/clinical/mmrad.js";
 import { orderKey } from "../lib/clinical/syslab-clinical.js";
+import {
+  buildUnifiedSourceChip,
+  buildUnifiedItemCard,
+  buildUnifiedModalNodes,
+} from "./unified-results-view.js";
 
 /**
  * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
  * @import { UnifiedResultItem, UnifiedSourceKind, UnifiedSourceTab } from "../lib/clinical/unified-results.js"
- * @typedef {{ ok: boolean, loading: boolean, count: number, reason: string }} SourceLoadState
+ * @import { HospitalizationEpisode } from "../lib/clinical/fichamedico.js"
+ * @import { UnifiedSourceLoadState } from "./unified-results-view.js"
  */
 
 /**
@@ -66,11 +73,12 @@ export function createUnifiedResultsModal({
   let activeTab = "all";
   let query = "";
 
-  /** @type {Record<UnifiedSourceKind, SourceLoadState>} */
+  /** @type {Record<UnifiedSourceKind, UnifiedSourceLoadState>} */
   let sourceState = {
     syslab: { ok: false, loading: false, count: 0, reason: "" },
     exalab: { ok: false, loading: false, count: 0, reason: "" },
     mmrad: { ok: false, loading: false, count: 0, reason: "" },
+    fichamedico: { ok: false, loading: false, count: 0, reason: "" },
   };
   /** @type {Array<Record<string, unknown>>} */
   let syslabOrders = [];
@@ -82,6 +90,8 @@ export function createUnifiedResultsModal({
   let exalabFolios = [];
   /** @type {Array<Record<string, unknown>>} */
   let mmradExams = [];
+  /** @type {HospitalizationEpisode[]} */
+  let hospitalizations = [];
 
   /** @type {Set<string>} */
   const selectedIds = new Set();
@@ -107,6 +117,7 @@ export function createUnifiedResultsModal({
     syslabDetailsByKey.clear();
     exalabFolios = [];
     mmradExams = [];
+    hospitalizations = [];
     selectedIds.clear();
     busyItemIds.clear();
     previewTextById.clear();
@@ -119,6 +130,7 @@ export function createUnifiedResultsModal({
       syslabDetailsByKey,
       exalabFolios,
       mmradExams,
+      hospitalizations: /** @type {Array<Record<string, unknown>>} */ (/** @type {unknown} */ (hospitalizations)),
     });
   }
 
@@ -150,7 +162,9 @@ export function createUnifiedResultsModal({
     }
 
     if (item.source === "mmrad") {
-      const raw = /** @type {{ exam?: Record<string, unknown>, primaryReport?: Record<string, unknown> | null }} */ (item.raw);
+      const raw = /** @type {{ exam?: Record<string, unknown>, primaryReport?: Record<string, unknown> | null }} */ (
+        item.raw
+      );
       const rep = raw.primaryReport;
       if (!rep) return { text: `${item.title} (${item.dateDisplay})`, impression: "" };
       const fetched = await clinicalSources.fetchImagingReportText({
@@ -159,7 +173,9 @@ export function createUnifiedResultsModal({
         date: item.dateDisplay,
         pdfUrl: String(rep.pdf_url || ""),
         htmlUrl: String(rep.informe_html_url || ""),
-        preloaded: /** @type {import("./clinical-sources.js").MmradParsedReport | null} */ (rep.preloadedReport || null),
+        preloaded: /** @type {import("./clinical-sources.js").MmradParsedReport | null} */ (
+          rep.preloadedReport || null
+        ),
       });
       const fullText =
         buildMMRADReportClipboardText({
@@ -168,7 +184,9 @@ export function createUnifiedResultsModal({
           findings: fetched.findings,
           impression: fetched.impression,
           rawText: fetched.text,
-        }) || fetched.text || `${item.title} (${item.dateDisplay})`;
+        }) ||
+        fetched.text ||
+        `${item.title} (${item.dateDisplay})`;
       const impText =
         buildMMRADImpressionClipboardText({
           examName: String(rep.label || item.title),
@@ -178,6 +196,20 @@ export function createUnifiedResultsModal({
       previewTextById.set(item.id, fullText);
       if (impText) impressionTextById.set(item.id, impText);
       return { text: fullText, impression: impText };
+    }
+
+    if (item.source === "fichamedico") {
+      const ep = /** @type {HospitalizationEpisode} */ (/** @type {unknown} */ (item.raw));
+      if (typeof clinicalSources.fetchHospitalizationReportText === "function") {
+        const res = await clinicalSources.fetchHospitalizationReportText(ep, "epicrisis", {
+          patientName: currentAtt?.patientName || ep.patientName || "",
+        });
+        const text =
+          clinical.buildHospitalizationClipboardText(ep, res.text || "", "epicrisis") ||
+          `${item.title} (${item.dateDisplay})`;
+        previewTextById.set(item.id, text);
+        return { text, impression: "" };
+      }
     }
 
     return { text: `${item.sourceLabel} (${item.dateDisplay}): ${item.title}`, impression: "" };
@@ -225,6 +257,16 @@ export function createUnifiedResultsModal({
           bytes,
           title: `MMRAD · ${item.title}`,
           fileName: `MMRAD_${item.dateDisplay}.pdf`,
+        });
+      } else if (item.source === "fichamedico" && typeof clinicalSources.fetchHospitalizationReportPdf === "function") {
+        const ep = /** @type {HospitalizationEpisode} */ (/** @type {unknown} */ (item.raw));
+        const bytes = await clinicalSources.fetchHospitalizationReportPdf(ep, "epicrisis", {
+          patientName: currentAtt?.patientName || ep.patientName || "",
+        });
+        openPdfBytes({
+          bytes,
+          title: `Epicrisis · ${item.dateDisplay}`,
+          fileName: clinical.buildHospitalizationFileName(ep, "epicrisis", currentAtt?.patientName || ""),
         });
       }
     } catch (error) {
@@ -280,7 +322,10 @@ export function createUnifiedResultsModal({
     if (mode === "anamnesis") {
       onSendToAnamnesisEditor?.(currentAtt, combined, "Resultados unificados");
     } else {
-      await onCopy(combined, `${items.length} resultado${items.length === 1 ? "" : "s"} copiado${items.length === 1 ? "" : "s"}`);
+      await onCopy(
+        combined,
+        `${items.length} resultado${items.length === 1 ? "" : "s"} copiado${items.length === 1 ? "" : "s"}`
+      );
     }
     render();
   }
@@ -299,6 +344,7 @@ export function createUnifiedResultsModal({
       syslab: { ok: false, loading: true, count: 0, reason: "Consultando…" },
       exalab: { ok: false, loading: true, count: 0, reason: "Consultando…" },
       mmrad: { ok: false, loading: true, count: 0, reason: "Consultando…" },
+      fichamedico: { ok: false, loading: true, count: 0, reason: "Consultando…" },
     };
     render();
 
@@ -310,7 +356,6 @@ export function createUnifiedResultsModal({
         syslabConfig = res.config;
         sourceState.syslab = { ok: true, loading: false, count: res.orders.length, reason: "" };
         render();
-        // Hydrate top 3 orders quietly so abnormal pills appear immediately
         const topOrders = res.orders.slice(0, 3);
         if (topOrders.length) {
           await Promise.all(
@@ -368,130 +413,38 @@ export function createUnifiedResultsModal({
       render();
     };
 
-    await Promise.all([loadSyslab(), loadExalab(), loadMmrad()]);
+    const loadHospitalizations = async () => {
+      if (typeof clinicalSources.listHospitalizationEpisodes !== "function") {
+        sourceState.fichamedico = { ok: false, loading: false, count: 0, reason: "Sin configurar" };
+        render();
+        return;
+      }
+      const res = await clinicalSources
+        .listHospitalizationEpisodes(att)
+        .catch(() => ({ ok: false, reason: "Error Ficha Médico" }));
+      if (seq !== loadSeq) return;
+      if (res.ok && "episodes" in res) {
+        hospitalizations = res.episodes;
+        sourceState.fichamedico = { ok: true, loading: false, count: res.episodes.length, reason: "" };
+      } else {
+        sourceState.fichamedico = {
+          ok: false,
+          loading: false,
+          count: 0,
+          reason: ("reason" in res && res.reason) || "No conectado",
+        };
+      }
+      render();
+    };
+
+    await Promise.all([loadSyslab(), loadExalab(), loadMmrad(), loadHospitalizations()]);
   }
 
-  /** @param {UnifiedSourceKind} key @param {string} label */
-  function buildSourceChip(key, label) {
-    const st = sourceState[key];
-    const toneClass = st.loading ? "" : st.ok ? "is-ok" : "is-warn";
-    const text = st.loading
-      ? `${label} · …`
-      : st.ok
-        ? `${label} (${st.count})`
-        : `${label} · Conectar`;
-    return el("button", {
-      className: `ur-source-chip ${toneClass}`.trim(),
-      type: "button",
-      dataset: { urSourceJump: key },
-      title: st.ok ? `Abrir ${label}` : `${st.reason || "Sin conexión"} — clic para configurar o conectar`,
-      text,
-      onClick: () => {
-        const att = currentAtt;
-        close();
-        onOpenSourceModal(key, att, { openConfig: !st.ok });
-      },
-    });
-  }
-
-  /** @param {UnifiedResultItem} item @param {boolean} allowAnamnesis */
-  function buildItemCard(item, allowAnamnesis) {
-    const isSelected = selectedIds.has(item.id);
-    const isBusy = busyItemIds.has(item.id);
-    const preview = previewTextById.get(item.id) || "";
-    const rawMmrad = item.source === "mmrad"
-      ? /** @type {{ exam?: Record<string, unknown>, primaryReport?: Record<string, unknown> | null }} */ (item.raw)
-      : null;
-    const dicomUrl = String(rawMmrad?.exam?.dicom_url || "").trim();
-
-    return el(
-      "article",
-      {
-        className: `ur-card${isSelected ? " is-selected" : ""}`,
-        dataset: { urItem: item.id, urSource: item.source },
-      },
-      [
-        el("div", { className: "ur-card-head" }, [
-          el("input", {
-            className: "ur-check",
-            type: "checkbox",
-            checked: isSelected,
-            "aria-label": `Seleccionar ${item.title}`,
-            onChange: () => {
-              if (selectedIds.has(item.id)) selectedIds.delete(item.id);
-              else selectedIds.add(item.id);
-              render();
-            },
-          }),
-          el("div", { className: "ur-card-meta" }, [
-            el("span", { className: `ur-source-pill is-${item.source}`, text: item.sourceLabel }),
-            el("span", { className: "ur-date", text: item.dateDisplay }),
-            item.modality && el("span", { className: "ur-date", text: item.modality }),
-          ]),
-        ]),
-        el("div", { className: "ur-title phi", text: item.title }),
-        item.subtitle && el("div", { className: "ur-subtitle", text: item.subtitle }),
-        item.abnormalFindings.length > 0 &&
-          el(
-            "div",
-            { className: "ur-abnormals" },
-            item.abnormalFindings.slice(0, 6).map((abn) =>
-              el("span", { className: "ur-abnormal-chip", text: abn })
-            )
-          ),
-        preview && el("p", { className: "ur-preview phi", text: preview }),
-        el("div", { className: "ur-card-actions" }, [
-          item.hasPdf &&
-            el("button", {
-              className: "syslab-mini-btn",
-              type: "button",
-              disabled: isBusy,
-              dataset: { urAction: "pdf" },
-              text: isBusy ? "…" : "Ver PDF",
-              onClick: () => void handleOpenPdf(item),
-            }),
-          (item.hasReportHtml || item.source === "exalab") &&
-            !preview &&
-            el("button", {
-              className: "syslab-mini-btn",
-              type: "button",
-              disabled: isBusy,
-              dataset: { urAction: "preview" },
-              text: item.source === "mmrad" ? "Ver informe" : "Leer texto",
-              onClick: () => void handleTextAction(item, "preview"),
-            }),
-          el("button", {
-            className: "syslab-mini-btn",
-            type: "button",
-            disabled: isBusy,
-            dataset: { urAction: "copy" },
-            text: "Copiar",
-            onClick: () => void handleTextAction(item, "copy"),
-          }),
-          allowAnamnesis &&
-            el("button", {
-              className: "syslab-mini-btn is-accent",
-              type: "button",
-              disabled: isBusy,
-              dataset: { urAction: "anamnesis" },
-              text: item.source === "mmrad" && item.hasReportHtml ? "Conclusión → Anamnesis" : "A Anamnesis",
-              onClick: () =>
-                void handleTextAction(
-                  item,
-                  item.source === "mmrad" && item.hasReportHtml ? "impression" : "anamnesis"
-                ),
-            }),
-          dicomUrl &&
-            el("button", {
-              className: "syslab-mini-btn",
-              type: "button",
-              dataset: { urAction: "dicom" },
-              text: "Imágenes",
-              onClick: () => openExternalUrl(dicomUrl),
-            }),
-        ]),
-      ]
-    );
+  /** @param {UnifiedSourceKind} key @param {boolean} openConfig */
+  function jumpToSource(key, openConfig) {
+    const att = currentAtt;
+    close();
+    onOpenSourceModal(key, att, { openConfig });
   }
 
   function render() {
@@ -506,7 +459,11 @@ export function createUnifiedResultsModal({
     const counts = countUnifiedBySource(merged);
     const filtered = filterUnifiedResults(merged, { tab: activeTab, query });
     const allowAnamnesis = canSendToAnamnesis();
-    const anyLoading = sourceState.syslab.loading || sourceState.exalab.loading || sourceState.mmrad.loading;
+    const anyLoading =
+      sourceState.syslab.loading ||
+      sourceState.exalab.loading ||
+      sourceState.mmrad.loading ||
+      sourceState.fichamedico.loading;
     const patientText = [
       currentAtt?.patientName,
       currentAtt?.rutFormatted || (currentAtt?.rutRaw ? clinical.formatRut(currentAtt.rutRaw) : ""),
@@ -514,134 +471,89 @@ export function createUnifiedResultsModal({
       .filter(Boolean)
       .join(" · ");
 
-    const header = el("div", { className: "order-modal-bar" }, [
-      el("button", {
-        className: "pdf-btn back-nav-btn",
-        type: "button",
-        dataset: { urClose: "1" },
-        "aria-label": "Volver",
-        iconText: ["arrowLeft", "Volver", 12],
-        onClick: close,
-      }),
-      el("div", { className: "order-modal-title-wrap" }, [
-        el("h2", { className: "order-modal-title", text: "Resultados del paciente" }),
-        patientText && el("span", { className: "order-modal-patient phi", text: patientText }),
-      ]),
-      el("button", {
-        className: "pdf-btn",
-        type: "button",
-        disabled: anyLoading,
-        dataset: { urRefresh: "1" },
-        title: "Actualizar SYSLAB, Exalab y MMRAD",
-        "aria-label": "Actualizar resultados",
-        iconText: ["refresh", anyLoading ? "…" : "Actualizar", 12],
-        onClick: () => void loadAllSources({ forceRefresh: true }),
-      }),
-    ]);
-
     /** @type {Array<{ id: UnifiedSourceTab, label: string, count: number }>} */
     const tabs = [
       { id: "all", label: "Todos", count: counts.all },
       { id: "syslab", label: "Lab HHR", count: counts.syslab },
       { id: "exalab", label: "Exalab", count: counts.exalab },
       { id: "mmrad", label: "Imágenes", count: counts.mmrad },
+      { id: "fichamedico", label: "Hosp", count: counts.fichamedico },
     ];
 
-    const body = el("div", { className: "order-modal-body" }, [
-      el("div", { className: "ur-sources-bar" }, [
-        buildSourceChip("syslab", "Lab HHR"),
-        buildSourceChip("exalab", "Exalab SSMO"),
-        buildSourceChip("mmrad", "MMRAD"),
-        onOpenVisorSsmo &&
-          el("button", {
-            className: "ur-source-chip is-visor",
-            type: "button",
-            dataset: { urVisorSsmo: "1" },
-            title: "Abrir Visor Clínico SSMO autenticado directo desde Eloísa",
-            iconText: ["external", "Visor SSMO", 11],
-            onClick: () => void onOpenVisorSsmo(currentAtt),
-          }),
-      ]),
-      el("div", { className: "ur-toolbar" }, [
-        el(
-          "div",
-          { className: "ur-tabs", role: "tablist" },
-          tabs.map((t) =>
-            el("button", {
-              className: `ur-tab${activeTab === t.id ? " is-active" : ""}`,
-              type: "button",
-              role: "tab",
-              "aria-selected": String(activeTab === t.id),
-              dataset: { urTab: t.id },
-              text: `${t.label} (${t.count})`,
-              onClick: () => {
-                activeTab = t.id;
-                render();
-              },
-            })
-          )
-        ),
-        el("input", {
-          className: "ur-search",
-          type: "search",
-          value: query,
-          placeholder: "Buscar examen, analito o modalidad…",
-          "aria-label": "Buscar resultados del paciente",
-          dataset: { urSearch: "1" },
-          onInput: (/** @type {{ target?: { value?: string } }} */ e) => {
-            query = String(e?.target?.value ?? "");
-            render();
-          },
-        }),
-      ]),
-      selectedIds.size > 0 &&
-        el("div", { className: "ur-selection-bar", dataset: { urSelectionBar: "1" } }, [
-          el("span", {
-            text: `${selectedIds.size} seleccionado${selectedIds.size === 1 ? "" : "s"}`,
-          }),
-          el("div", { className: "ur-selection-actions" }, [
-            el("button", {
-              className: "syslab-mini-btn",
-              type: "button",
-              dataset: { urBatchAction: "copy" },
-              text: "Copiar resumen",
-              onClick: () => void handleSelectedAction("copy"),
-            }),
-            allowAnamnesis &&
-              el("button", {
-                className: "syslab-mini-btn is-accent",
-                type: "button",
-                dataset: { urBatchAction: "anamnesis" },
-                text: "A Anamnesis",
-                onClick: () => void handleSelectedAction("anamnesis"),
-              }),
-            el("button", {
-              className: "syslab-mini-btn",
-              type: "button",
-              dataset: { urBatchAction: "clear" },
-              text: "Limpiar",
-              onClick: () => {
-                selectedIds.clear();
-                render();
-              },
-            }),
-          ]),
-        ]),
-      filtered.length > 0
-        ? el(
-            "div",
-            { className: "ur-feed" },
-            filtered.map((item) => buildItemCard(item, allowAnamnesis))
-          )
-        : el("p", {
-            className: "ur-empty",
-            text: anyLoading
-              ? "Consultando resultados en SYSLAB, Exalab y MMRAD…"
-              : query
-                ? "Sin resultados para el filtro ingresado."
-                : "Sin resultados disponibles. Conecta una fuente arriba para consultar.",
-          }),
-    ]);
+    const sourceChips = [
+      buildUnifiedSourceChip({
+        key: "syslab",
+        label: "Lab HHR",
+        state: sourceState.syslab,
+        onOpen: () => jumpToSource("syslab", !sourceState.syslab.ok),
+      }),
+      buildUnifiedSourceChip({
+        key: "exalab",
+        label: "Exalab SSMO",
+        state: sourceState.exalab,
+        onOpen: () => jumpToSource("exalab", !sourceState.exalab.ok),
+      }),
+      buildUnifiedSourceChip({
+        key: "mmrad",
+        label: "MMRAD",
+        state: sourceState.mmrad,
+        onOpen: () => jumpToSource("mmrad", !sourceState.mmrad.ok),
+      }),
+      buildUnifiedSourceChip({
+        key: "fichamedico",
+        label: "Hosp",
+        state: sourceState.fichamedico,
+        onOpen: () => jumpToSource("fichamedico", !sourceState.fichamedico.ok),
+      }),
+    ];
+
+    const cards = filtered.map((item) =>
+      buildUnifiedItemCard({
+        item,
+        isSelected: selectedIds.has(item.id),
+        isBusy: busyItemIds.has(item.id),
+        preview: previewTextById.get(item.id) || "",
+        allowAnamnesis,
+        onToggleSelect: () => {
+          if (selectedIds.has(item.id)) selectedIds.delete(item.id);
+          else selectedIds.add(item.id);
+          render();
+        },
+        onOpenPdf: () => void handleOpenPdf(item),
+        onTextAction: (action) => void handleTextAction(item, action),
+        onOpenExternalUrl: openExternalUrl,
+        onOpenHospModal: item.source === "fichamedico" ? () => jumpToSource("fichamedico", false) : null,
+      })
+    );
+
+    const { header, body } = buildUnifiedModalNodes({
+      patientText,
+      anyLoading,
+      tabs,
+      activeTab,
+      query,
+      selectedCount: selectedIds.size,
+      allowAnamnesis,
+      sourceChips,
+      hasVisorSsmo: Boolean(onOpenVisorSsmo),
+      cards,
+      onClose: close,
+      onRefresh: () => void loadAllSources({ forceRefresh: true }),
+      onOpenVisorSsmo: () => void onOpenVisorSsmo?.(currentAtt),
+      onSelectTab: (tab) => {
+        activeTab = tab;
+        render();
+      },
+      onQueryChange: (nextQuery) => {
+        query = nextQuery;
+        render();
+      },
+      onBatchAction: (mode) => void handleSelectedAction(mode),
+      onClearSelection: () => {
+        selectedIds.clear();
+        render();
+      },
+    });
 
     modalEl.replaceChildren(header, body);
     if (prevScroll > 0 && typeof body.scrollTop === "number") body.scrollTop = prevScroll;

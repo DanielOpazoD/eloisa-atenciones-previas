@@ -61,23 +61,43 @@ test("unified-results domain normalizes, sorts newest-first, filters accent-inse
         pdf_url: "https://mmrad.example.test/pdf/55",
       },
     ],
+    hospitalizations: [
+      {
+        encId: "88001",
+        startDate: "2026-12-01",
+        endDate: "2026-12-04",
+        startPeriod: "2026-12-01T10:00:00Z",
+        endPeriod: "2026-12-04T12:00:00Z",
+        active: false,
+        facilityId: "123",
+        patientName: "Paciente Prueba",
+      },
+    ],
   });
 
   assert.deepEqual(
     items.map((i) => i.source),
-    ["exalab", "mmrad", "syslab"],
-    "items are sorted newest-first across all 3 sources"
+    ["exalab", "fichamedico", "mmrad", "syslab"],
+    "items are sorted newest-first across all 4 sources"
   );
-  assert.deepEqual(countUnifiedBySource(items), { all: 3, syslab: 1, exalab: 1, mmrad: 1 });
-  assert.equal(items[2].abnormalFindings.length, 1);
-  assert.match(items[2].abnormalFindings[0], /Creatinina.*1\.65.*alto/i);
+  assert.deepEqual(countUnifiedBySource(items), {
+    all: 4,
+    syslab: 1,
+    exalab: 1,
+    mmrad: 1,
+    fichamedico: 1,
+  });
+  assert.equal(items[3].abnormalFindings.length, 1);
+  assert.match(items[3].abnormalFindings[0], /Creatinina.*1\.65.*alto/i);
 
   assert.equal(filterUnifiedResults(items, { tab: "mmrad" }).length, 1);
+  assert.equal(filterUnifiedResults(items, { tab: "fichamedico" }).length, 1);
+  assert.equal(filterUnifiedResults(items, { query: "epicrisis" }).length, 1);
   assert.equal(filterUnifiedResults(items, { query: "torax" }).length, 1);
   assert.equal(filterUnifiedResults(items, { query: "creatinina" }).length, 1);
 
   const combined = buildCombinedUnifiedText(
-    [items[0], items[2]],
+    [items[0], items[3]],
     new Map([[items[0].id, "Exalab SSMO (05-12-2026): HbA1c 7.1%"]])
   );
   assert.match(combined, /Exalab SSMO \(05-12-2026\): HbA1c 7\.1%/);

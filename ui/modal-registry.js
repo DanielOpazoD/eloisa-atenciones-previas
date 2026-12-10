@@ -76,6 +76,7 @@ import { themeToast, densityToast } from "./topbar-menu.js";
  *   onAccountApplied?: (itemIds: string[]) => void,
  *   onPreconsultNavigate?: (att: Attention) => void,
  *   onCopyDiagnostics?: () => void,
+ *   onHospitalizationsChanged?: (() => void) | null,
  *   onAttentionMutated?: (payload: { att: Attention | null, closed?: boolean }) => void,
  * }} deps
  */
@@ -99,6 +100,7 @@ export function createModalRegistry({
   onAccountApplied = () => {},
   onPreconsultNavigate = () => {},
   onCopyDiagnostics = () => {},
+  onHospitalizationsChanged = null,
   onAttentionMutated = () => {},
 }) {
   const { state } = store;
@@ -184,6 +186,9 @@ export function createModalRegistry({
     mmradModal,
     syslabModal,
     exalabModal,
+    fichaMedicoModal,
+    fichaMedicoClient,
+    openHospitalizationReportPdf,
     unifiedResultsModal,
     clinicalSources,
     bridgeStatus,
@@ -203,6 +208,7 @@ export function createModalRegistry({
     showToast,
     onSessionLost,
     onCopyDiagnostics,
+    onHospitalizationsChanged,
     sendDraftToAnamnesis,
     closeAllModals: (opts) => closeAllModals(opts),
   });
@@ -464,6 +470,12 @@ export function createModalRegistry({
         closeAllModals({ except: exalabModal });
         exalabModal.open(att, state.session, { openConfig: true });
       },
+      onOpenFichaMedicoConfig: () => {
+        const id = store.getDisplayedAttentionId();
+        const att = id != null ? store.findAttentionById(id) : null;
+        closeAllModals({ except: fichaMedicoModal });
+        void fichaMedicoModal.open(att, state.session, { openConfig: true });
+      },
       onCopyDiagnostics,
       onExportDrugArsenal: exportDrugArsenalExcel,
       getSigningSummary: async () => {
@@ -505,6 +517,7 @@ export function createModalRegistry({
     mmradModal,
     syslabModal,
     exalabModal,
+    fichaMedicoModal,
     unifiedResultsModal,
     encounterControlModal,
     prescriptionRenewalModal,
@@ -540,6 +553,7 @@ export function createModalRegistry({
     mmrad: mmradModal,
     syslab: syslabModal,
     exalab: exalabModal,
+    fichamedico: fichaMedicoModal,
     "unified-results": unifiedResultsModal,
     ai: aiAssistantModal,
     "edit-anamnesis": anamnesisEditorModal,
@@ -613,6 +627,7 @@ export function createModalRegistry({
       mmradModal,
       syslabModal,
       exalabModal,
+      fichaMedicoModal,
       unifiedResultsModal,
       encounterControlModal,
       prescriptionRenewalModal,
@@ -638,6 +653,8 @@ export function createModalRegistry({
     },
     sendDraftToAnamnesis,
     clinicalSources,
+    fichaMedicoClient,
+    openHospitalizationReportPdf,
     clinicalModals,
     closeAllModals,
     hasBlockingModalOpen,

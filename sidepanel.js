@@ -163,6 +163,7 @@ const dom = {
   mmradModal: $("mmradModal"),
   syslabModal: $("syslabModal"),
   exalabModal: $("exalabModal"),
+  fichaMedicoModal: $("fichaMedicoModal"),
   unifiedResultsModal: $("unifiedResultsModal"),
   encounterControlModal: $("encounterControlModal"),
   prescriptionRenewalModal: $("prescriptionRenewalModal"),
@@ -272,6 +273,9 @@ const modalRegistry = createModalRegistry({
   },
   onPreconsultNavigate: nav.handleSelectAttention,
   onCopyDiagnostics: () => void showPanelHealthStatus(),
+  onHospitalizationsChanged: () => {
+    detailView.render({ deferIfMenuOpen: true });
+  },
   onAttentionMutated: () => {
     void (state.mode === "patientHistory" ? dataLoader.loadPatientHistory() : dataLoader.loadMyAttentions());
   },
@@ -335,9 +339,10 @@ const printController = createPrintController({
 
 const exportActions = createExportActions({ pdfViewer, pdfBundler, printController, clinical: C });
 
-/** Print menu routing: "record-pdf" opens the full-record export dialog. @param {Attention} att @param {string} mode */
+/** Print menu routing: "record-pdf" opens full-record export; "hosp-reports" opens Ficha Médico. @param {Attention} att @param {string} mode */
 function handlePrintOption(att, mode) {
   if (mode === "record-pdf") return handleClinicalAction(att, "record-export");
+  if (mode === "hosp-reports") return handleClinicalAction(att, "fichamedico");
   return printController.handlePrintOption(att, mode);
 }
 
@@ -359,6 +364,9 @@ const detailView = createDetailView({
     onOpenRxText: nav.handleOpenRxText,
     onOpenAttachment: (att, doc) => patientExtras.openAttachment(doc, att),
     getPatientExtras: (att) => patientExtras.getCached(att),
+    getHospitalizationEpisodes: (att) => modalRegistry.fichaMedicoClient.getCachedEpisodes(att) || [],
+    onOpenHospitalizationReport: (att, ep, reportType) =>
+      void modalRegistry.openHospitalizationReportPdf(att, ep, reportType),
     onSelectFromTimeline: (att) => {
       store.selectFromTimeline(att.id);
       dataLoader.ensureAttentionDetail(att);
@@ -520,6 +528,7 @@ const reactiveSync = createSidePanelReactiveSync({
   exalabModal,
   pdfViewer,
   patientExtras,
+  fichaMedicoClient: modalRegistry.fichaMedicoClient,
   patientSummaryModal,
   saveSyncedValue,
   loadSyncedValue,

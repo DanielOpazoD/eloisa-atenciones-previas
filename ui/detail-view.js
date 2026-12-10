@@ -42,6 +42,8 @@ import {
  *   onOpenRxText?: ((att: Attention, docs?: EmittedDocument[]) => void) | null,
  *   onOpenAttachment?: ((att: Attention, doc: NonNullable<Attention["archivosAdjuntos"]>[number]) => void) | null,
  *   getPatientExtras?: ((att: Attention) => { attachments?: unknown[] } | null) | null,
+ *   getHospitalizationEpisodes?: ((att: Attention) => ReadonlyArray<import("../lib/clinical/fichamedico.js").HospitalizationEpisode>) | null,
+ *   onOpenHospitalizationReport?: ((att: Attention, ep: import("../lib/clinical/fichamedico.js").HospitalizationEpisode, reportType: import("../lib/clinical/fichamedico.js").HospitalizationReportType) => void) | null,
  *   onToggleTimelineOnlyMedical?: (() => void) | null,
  *   exportActions?: import("./detail-clinical-sections.js").SectionPrintContext["actions"] | null,
  * }} DetailViewCallbacks
@@ -358,10 +360,18 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
       renderEmittedDocumentsSection(att, {
         clinical,
         mergedAttachments,
+        hospitalizations:
+          typeof callbacks.getHospitalizationEpisodes === "function"
+            ? callbacks.getHospitalizationEpisodes(att)
+            : [],
         onOpenDoc: callbacks.onOpenDoc,
         onOpenDocGroup: callbacks.onOpenDocGroup,
         onOpenRxText: callbacks.onOpenRxText,
         onOpenAttachment: callbacks.onOpenAttachment,
+        onOpenHospitalizationReport: callbacks.onOpenHospitalizationReport || null,
+        onOpenAllHospitalizations: callbacks.onClinicalAction
+          ? (targetAtt) => callbacks.onClinicalAction?.(targetAtt, "fichamedico")
+          : null,
         registerOpenMenu,
       }),
       renderDiagnosesSection(att, query, copyCtx),

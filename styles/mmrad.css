@@ -339,3 +339,261 @@
   font-size: 11.5px;
   color: var(--slate-500);
 }
+
+/* --- Ficha Médico Hospitalization Reports modal --- */
+.fm-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fm-status-pill {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+  white-space: nowrap;
+}
+
+.fm-auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  background: var(--surface-card, var(--white));
+}
+
+.fm-auth-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fm-auth-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--slate-800);
+}
+
+.fm-badge-ok {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--teal-50);
+  color: var(--teal-800);
+  border: 1px solid var(--teal-200);
+}
+
+.fm-auth-copy {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--slate-600);
+}
+
+.fm-saved-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--teal-50);
+  border: 1px solid var(--teal-200);
+  color: var(--teal-800);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.fm-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fm-field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--slate-700);
+}
+
+.fm-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--slate-300);
+  border-radius: var(--radius-sm);
+  background: var(--surface-input, var(--white));
+  color: var(--slate-900);
+  font-size: 12px;
+}
+
+.fm-input:focus {
+  outline: none;
+  border-color: var(--teal-600);
+}
+
+.fm-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.fm-auth-card .pdf-btn:not(.primary),
+.fm-episode-card .pdf-btn:not(.primary) {
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  color: var(--slate-700);
+}
+
+.fm-auth-card .pdf-btn:not(.primary):hover:not(:disabled),
+.fm-episode-card .pdf-btn:not(.primary):hover:not(:disabled) {
+  background: var(--slate-100);
+  border-color: var(--slate-300);
+  color: var(--slate-900);
+}
+
+.fm-header-bar .pdf-modal-title-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fm-header-bar .mmrad-header-patient {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.fm-header-bar .pdf-modal-actions {
+  flex-shrink: 0;
+}
+
+.fm-notice {
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  line-height: 1.4;
+  border: 1px solid var(--slate-200);
+  background: var(--slate-50);
+  color: var(--slate-700);
+}
+
+.fm-notice.is-ok {
+  background: var(--teal-50);
+  border-color: var(--teal-200);
+  color: var(--teal-800);
+}
+
+.fm-notice.is-error {
+  background: var(--tone-err-bg);
+  border-color: var(--tone-err-border);
+  color: var(--tone-err-fg);
+}
+
+.fm-episodes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fm-episode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  background: var(--surface-card, var(--white));
+}
+
+.fm-episode-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fm-episode-period {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--slate-800);
+}
+
+.fm-episode-id {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--slate-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.fm-report-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fm-report-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fm-episode-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--slate-200);
+}
+
+.fm-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: var(--slate-600);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fm-link-btn:hover:not(:disabled) {
+  color: var(--teal-700);
+}
+
+.fm-link-btn.is-accent {
+  color: var(--teal-700);
+}
+
+.fm-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--slate-600);
+}

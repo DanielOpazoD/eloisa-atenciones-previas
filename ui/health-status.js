@@ -5,7 +5,7 @@
  * (never patient identifiers, URLs, or free-text error payloads).
  */
 
-const ALLOWED_SERVICES = new Set(["eloisa", "syslab", "mmrad", "exalab", "ai", "firebase"]);
+const ALLOWED_SERVICES = new Set(["eloisa", "syslab", "mmrad", "exalab", "fichamedico", "ai", "firebase"]);
 const MAX_SAMPLES = 60;
 const MAX_ERRORS = 10;
 
@@ -152,6 +152,7 @@ function formatRangeLabel(datePresetDays) {
  *     syslab?: string,
  *     exalab?: string,
  *     mmrad?: string,
+ *     fichamedico?: string,
  *     ai?: string,
  *   } | null,
  *   telemetry?: {
@@ -208,6 +209,7 @@ export function buildExtensionHealthReport(info = {}) {
     if (info.connections.syslab) connParts.push(`SYSLAB=${String(info.connections.syslab).slice(0, 48)}`);
     if (info.connections.exalab) connParts.push(`Exalab=${String(info.connections.exalab).slice(0, 48)}`);
     if (info.connections.mmrad) connParts.push(`MMRAD=${String(info.connections.mmrad).slice(0, 48)}`);
+    if (info.connections.fichamedico) connParts.push(`FichaMedico=${String(info.connections.fichamedico).slice(0, 48)}`);
     if (info.connections.ai) connParts.push(`IA=${String(info.connections.ai).slice(0, 48)}`);
     if (connParts.length) {
       lines.push(`Integraciones: ${connParts.join(" · ")}`);

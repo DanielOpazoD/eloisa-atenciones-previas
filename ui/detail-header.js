@@ -149,8 +149,14 @@ export function buildActionsMenuWrap(
     makeActionItem({
       icon: "list",
       label: "Resultados unificados",
-      sub: "SYSLAB · Exalab · MMRAD en cronología",
+      sub: "SYSLAB · Exalab · MMRAD · Hosp.",
       action: "unified-results",
+    }),
+    makeActionItem({
+      icon: "hospital",
+      label: "Informes de hospitalización",
+      sub: "Epicrisis · Enfermería · Historial · Fármacos",
+      action: "fichamedico",
     }),
     {
       kind: "pills",
@@ -342,7 +348,8 @@ export function renderPatientBanner(
         onSelect: () => onPrintOption(att, "medical"),
       },
       { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") },
-      { text: "Ficha completa en un PDF…", onSelect: () => onPrintOption(att, "record-pdf") }
+      { text: "Ficha completa en un PDF…", onSelect: () => onPrintOption(att, "record-pdf") },
+      { text: "Informes de hospitalización (PDF)…", onSelect: () => onPrintOption(att, "hosp-reports") }
     );
   }
 

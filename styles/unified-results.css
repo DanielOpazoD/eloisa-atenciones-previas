@@ -178,6 +178,11 @@
   color: var(--tone-purple-fg);
 }
 
+.ur-source-pill.is-fichamedico {
+  background: var(--tone-amber-bg);
+  color: var(--tone-amber-fg);
+}
+
 .ur-date {
   font-size: var(--fs-xs);
   font-weight: 650;
