@@ -189,7 +189,9 @@ export function createAccountFeatures({
         ),
       onNavigate: (att) => onPreconsultNavigate(att),
       onOpenAccount,
-      onOpenAiAssistant,
+      onOpenAiAssistant: (att) => {
+        if (att) onOpenAiAssistant(att);
+      },
       showToast,
     })
   );

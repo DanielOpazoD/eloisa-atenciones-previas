@@ -11,6 +11,7 @@
  *    cleared independently of encrypted local credentials on Eloísa logout.
  */
 import { uint8ToBase64, base64ToUint8Array } from "./binary.js";
+import { recordDiagnosticEvent } from "./health-status.js";
 
 const KEY_STORE_NAME = "keys";
 const KEY_RECORD_ID = "device-aes-gcm-v1";
@@ -249,6 +250,7 @@ export function createDeviceCredentialVault(
 
     const key = await keys.getOrCreateKey();
     if (!key) {
+      recordDiagnosticEvent("vault", "KEY_INIT_FAILED");
       return {
         ok: false,
         storageMode: "local",
@@ -268,6 +270,7 @@ export function createDeviceCredentialVault(
       await removeSessionValue(config.sessionCredKey).catch(() => {});
       return { ok: true, storageMode: "local" };
     } catch {
+      recordDiagnosticEvent("vault", "ENCRYPT_FAILED");
       return {
         ok: false,
         storageMode: "local",
@@ -296,6 +299,7 @@ export function createDeviceCredentialVault(
       const plain = asObjectRecord(JSON.parse(await decryptPayload(env.iv, env.ct, key)));
       return plain ? config.parseCredentials(plain, "local") : null;
     } catch {
+      recordDiagnosticEvent("vault", "DECRYPT_FAILED");
       return null;
     }
   }

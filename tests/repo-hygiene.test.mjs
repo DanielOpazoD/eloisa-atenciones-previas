@@ -286,7 +286,7 @@ test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no no
   }
 });
 
-test("global explicit-any invariant: zero explicit `any` across ALL production JS modules", () => {
+test("global explicit-any invariant: zero explicit `any` across ALL production JS modules and types/*.d.ts", () => {
   const explicitAnyRe =
     /@(?:param|type|returns?|typedef|template|callback|property|prop)\s*\{[^}]*\bany\b[^}]*\}/g;
 
@@ -296,6 +296,21 @@ test("global explicit-any invariant: zero explicit `any` across ALL production J
       count,
       0,
       `${rel} has ${count} explicit \`any\` JSDoc annotations (production JS must stay at 0). Use \`unknown\` + narrowing or typedefs in lib/clinical/types.js.`
+    );
+  }
+
+  const dtsFiles = fs
+    .readdirSync(path.join(ROOT, "types"))
+    .filter((f) => f.endsWith(".d.ts"))
+    .sort()
+    .map((f) => `types/${f}`);
+  for (const rel of dtsFiles) {
+    const code = stripJsComments(readRel(rel));
+    const count = (code.match(/\bany\b/g) || []).length;
+    assert.equal(
+      count,
+      0,
+      `${rel} has ${count} \`any\` type annotations (types/*.d.ts must stay at 0).`
     );
   }
 });

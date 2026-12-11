@@ -278,7 +278,8 @@
           idCita: message.idCita,
         });
         if (!live.ok || !live.record) return live;
-        const attId = Number(live.record.id || 0);
+        const rec = asRecord(live.record) || {};
+        const attId = Number(rec.id || 0);
         const recRes = await rayenFetch(
           session,
           `FichaClinica/RecuperarAtencion/${encodeURIComponent(attId)}`,
@@ -510,7 +511,7 @@
               Estado: 1,
               IdEstadoCita: 0,
               EsBorrado: false,
-              TimeStamp: String(rawAtt.TimeStamp || rec.timeStamp || ""),
+              TimeStamp: String((asRecord(rawAtt)?.TimeStamp) || rec.timeStamp || ""),
             },
           ];
           const saveRes = await rayenFetch(
@@ -531,8 +532,8 @@
             return saveRes;
           }
 
-          const updatedRaw = firstRecord(saveRes.data) || rawAtt;
-          const freshTs = String(updatedRaw.TimeStamp || rawAtt.TimeStamp || rec.timeStamp || "").trim();
+          const updatedRaw = firstRecord(saveRes.data) || asRecord(rawAtt) || {};
+          const freshTs = String(updatedRaw.TimeStamp || (asRecord(rawAtt)?.TimeStamp) || rec.timeStamp || "").trim();
           if (!freshTs) {
             return {
               ok: true,

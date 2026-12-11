@@ -98,7 +98,10 @@ export function createPdfBundler({ pdfViewer, loadPdfLib, clinical, concurrency 
             if (collected?.cover) finalCover = collected.cover;
           }
         } catch (err) {
-          return { ok: false, error: String(err?.message || "No se pudieron reunir los documentos.") };
+          return {
+            ok: false,
+            error: err instanceof Error && err.message ? err.message : "No se pudieron reunir los documentos.",
+          };
         }
         if (!isCurrent()) return null;
         if (!Array.isArray(list) || !list.length) return { ok: false, error: emptyMessage };
@@ -115,7 +118,11 @@ export function createPdfBundler({ pdfViewer, loadPdfLib, clinical, concurrency 
             const bytes = await item.load();
             return { ...meta, bytes };
           } catch (err) {
-            return { ...meta, bytes: null, error: String(err?.message || "No se pudo obtener el documento") };
+            return {
+              ...meta,
+              bytes: null,
+              error: err instanceof Error && err.message ? err.message : "No se pudo obtener el documento",
+            };
           } finally {
             done += 1;
             setProgress(`Obteniendo documentos (${done} de ${fetchable})…`);
@@ -140,7 +147,10 @@ export function createPdfBundler({ pdfViewer, loadPdfLib, clinical, concurrency 
               : "",
           };
         } catch (err) {
-          return { ok: false, error: String(err?.message || "No se pudo unir los documentos.") };
+          return {
+            ok: false,
+            error: err instanceof Error && err.message ? err.message : "No se pudo unir los documentos.",
+          };
         }
       },
     });

@@ -94,7 +94,7 @@ import {
  *   onSessionLost: (msg?: string) => void,
  *   onCopyDiagnostics: () => void,
  *   onHospitalizationsChanged?: (() => void) | null,
- *   sendDraftToAnamnesis: (att: Attention, draftText: string, draftSourceLabel?: string) => void,
+ *   sendDraftToAnamnesis: (att: Attention | null | undefined, draftText: string, draftSourceLabel?: string) => void,
  *   closeAllModals: (opts?: { except?: unknown, includePdf?: boolean }) => void,
  * }} deps
  */
@@ -450,12 +450,15 @@ export function createExternalBridgesRegistry({
       idUsuario: Number(att.idUsuario || 0),
     }).catch(() => null);
     if (res && clinical.isSessionLost(res)) {
-      onSessionLost(res.error);
+      onSessionLost(typeof res.error === "string" ? res.error : undefined);
       return;
     }
     const safeUrl = res?.ok ? clinical.validateVisorSsmoUrl(res.url) : "";
     if (!safeUrl) {
-      showToast((res && res.error) || "No se pudo abrir el Visor Clínico SSMO");
+      showToast(
+        (res && typeof res.error === "string" && res.error) ||
+          "No se pudo abrir el Visor Clínico SSMO"
+      );
       return;
     }
     openUrlInNewTab(safeUrl);

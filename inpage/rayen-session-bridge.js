@@ -273,7 +273,11 @@
    * }} opts
    */
   function installBridgeLifecycle({ bridge, domHelper = null, chromeApi, doc, win }) {
-    chromeApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    chromeApi.runtime.onMessage.addListener((rawMessage, _sender, sendResponse) => {
+      const message =
+        rawMessage && typeof rawMessage === "object"
+          ? /** @type {Record<string, unknown>} */ (rawMessage)
+          : null;
       if (!message || !message.action) return false;
       bridge
         .handleAction(message)
@@ -282,7 +286,7 @@
           sendResponse({
             ok: false,
             code: bridge.ERROR_CODES.CONTENT_ERROR,
-            error: String(err && err.message ? err.message : err),
+            error: err instanceof Error ? err.message : String(err),
           })
         );
       return true;

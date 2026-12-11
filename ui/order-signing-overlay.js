@@ -9,8 +9,8 @@ import { el } from "./dom.js";
 /**
  * Resolves a clinician isolation scope (`nodeId:fnpId`) from either an injected resolver
  * or the active Eloísa session object. Returns `""` when no authenticated clinician is present.
- * @param {((session?: Record<string, unknown> | null) => string) | null | undefined} getClinicianScope
- * @param {Record<string, unknown> | null} [session]
+ * @param {((session?: import("../lib/clinical/types.js").SanitizedSession | null) => string) | null | undefined} getClinicianScope
+ * @param {import("../lib/clinical/types.js").SanitizedSession | null} [session]
  * @returns {string}
  */
 export function resolveOrderClinicianScope(getClinicianScope, session = null) {

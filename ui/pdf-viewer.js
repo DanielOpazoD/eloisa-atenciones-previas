@@ -459,7 +459,7 @@ export function createPdfViewer({
       dom.pdfLoading.classList.add("hidden");
       dom.pdfError.replaceChildren(
         el("span", {
-          text: `Error al generar impresión: ${err && err.message ? err.message : err}`,
+          text: `Error al generar impresión: ${err instanceof Error ? err.message : String(err)}`,
         })
       );
       dom.pdfError.classList.remove("hidden");

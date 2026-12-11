@@ -429,12 +429,7 @@ export function createLabOrderModal({
     renderSelectedChips();
     applySearchFilter();
     updateSummaryAndCounts();
-    void refs?.signingPanel?.load(
-      resolveOrderClinicianScope(
-        getClinicianScope,
-        /** @type {Record<string, unknown> | null} */ (/** @type {unknown} */ (session))
-      )
-    );
+    void refs?.signingPanel?.load(resolveOrderClinicianScope(getClinicianScope, session));
 
     // Auto-populate Previsión (FONASA A/B/C/D and PRAIS) from Rayen usuarioAps;
     // N° Ficha is intentionally left empty per clinical requirement.

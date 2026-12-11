@@ -54,7 +54,7 @@ export { SYSLAB_CONFIG_META_KEY, SYSLAB_TOKEN_KEY };
  *   removeSessionValue?: (key: string) => Promise<unknown>,
  *   configStore?: ReturnType<typeof createSyslabConfigStore> | null,
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
- *   openMergedPdf?: ((opts: Record<string, unknown>) => unknown) | null,
+ *   openMergedPdf?: ((opts: Parameters<ReturnType<typeof import("./pdf-bundle.js").createPdfBundler>["openMerged"]>[0]) => unknown) | null,
  *   onSendToAnamnesisEditor?: ((att: Attention | null, draftText: string, sourceLabel?: string) => void) | null,
  *   onBridgeEvent?: ((event: { ok: boolean, configured?: boolean, code?: string, detail?: string }) => void) | null,
  *   onCopy: (text: string, msg: string) => Promise<void> | void,

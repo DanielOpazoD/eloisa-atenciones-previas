@@ -258,7 +258,7 @@ export function createAccountSync({
       try {
         await reconcileItem(item, remoteIndex, report);
       } catch (err) {
-        report.errors.push(`${item.label}: ${err && err.message ? err.message : "error"}`);
+        report.errors.push(`${item.label}: ${err instanceof Error && err.message ? err.message : "error"}`);
       }
     }
     await persistState();

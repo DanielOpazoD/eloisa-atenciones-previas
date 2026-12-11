@@ -327,7 +327,7 @@ export function createDocumentGenerator({
         feedback("No se pudo abrir la impresión. Intenta nuevamente.", true);
       }
     } catch (error) {
-      feedback(error.message, true);
+      feedback(error instanceof Error ? error.message : String(error), true);
     }
   }
 
@@ -353,7 +353,12 @@ export function createDocumentGenerator({
       current.profile = profile;
       feedback(message);
     } catch (error) {
-      if (draft === current) feedback(error.message || "No se pudo actualizar la imagen.", true);
+      if (draft === current) {
+        feedback(
+          error instanceof Error && error.message ? error.message : "No se pudo actualizar la imagen.",
+          true
+        );
+      }
     } finally {
       if (draft === current) {
         current.imagesBusy = false;

@@ -122,10 +122,14 @@
     win = typeof window !== "undefined" ? window : null,
     storage = typeof window !== "undefined" ? window.localStorage : null,
     chromeApi = null,
-    quickNavModule = root.EloisaEncounterQuickNav ||
-      (typeof require === "function" ? require("./encounter-quick-nav.js") : null),
-    hudModule = root.EloisaEncounterHud ||
-      (typeof require === "function" ? require("./encounter-hud.js") : null),
+    quickNavModule = /** @type {QuickNavModule} */ (
+      root.EloisaEncounterQuickNav ||
+        (typeof require === "function" ? require("./encounter-quick-nav.js") : null)
+    ),
+    hudModule = /** @type {EncounterHudModule} */ (
+      root.EloisaEncounterHud ||
+        (typeof require === "function" ? require("./encounter-hud.js") : null)
+    ),
     timing = {},
   }) {
     const cfg = { ...DEFAULT_TIMING, ...timing };
@@ -229,7 +233,7 @@
         showToast(`✓ ${res.activeCount || ""} fármacos activos insertados`.trim());
         return true;
       } catch (err) {
-        showToast(`Error al cargar fármacos: ${err && err.message ? err.message : err}`);
+        showToast(`Error al cargar fármacos: ${err instanceof Error ? err.message : String(err)}`);
         return false;
       } finally {
         if (btnEl) {

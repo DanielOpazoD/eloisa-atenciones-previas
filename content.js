@@ -133,14 +133,22 @@
     contracts,
     domHelper = root.EloisaInPageDom ||
       (typeof require === "function" ? require("./inpage/dom.js") : null),
-    domReaderModule = root.EloisaRayenDomReader ||
-      (typeof require === "function" ? require("./inpage/rayen-dom-reader.js") : null),
-    readClientModule = root.EloisaRayenReadClient ||
-      (typeof require === "function" ? require("./inpage/rayen-read-client.js") : null),
-    actionHandlersModule = root.EloisaRayenActionHandlers ||
-      (typeof require === "function" ? require("./inpage/rayen-action-handlers.js") : null),
-    sessionBridgeModule = root.EloisaRayenSessionBridge ||
-      (typeof require === "function" ? require("./inpage/rayen-session-bridge.js") : null),
+    domReaderModule = /** @type {NonNullable<Parameters<typeof createContentBridge>[0]["domReaderModule"]>} */ (
+      root.EloisaRayenDomReader ||
+        (typeof require === "function" ? require("./inpage/rayen-dom-reader.js") : null)
+    ),
+    readClientModule = /** @type {NonNullable<Parameters<typeof createContentBridge>[0]["readClientModule"]>} */ (
+      root.EloisaRayenReadClient ||
+        (typeof require === "function" ? require("./inpage/rayen-read-client.js") : null)
+    ),
+    actionHandlersModule = /** @type {NonNullable<Parameters<typeof createContentBridge>[0]["actionHandlersModule"]>} */ (
+      root.EloisaRayenActionHandlers ||
+        (typeof require === "function" ? require("./inpage/rayen-action-handlers.js") : null)
+    ),
+    sessionBridgeModule = /** @type {NonNullable<Parameters<typeof createContentBridge>[0]["sessionBridgeModule"]>} */ (
+      root.EloisaRayenSessionBridge ||
+        (typeof require === "function" ? require("./inpage/rayen-session-bridge.js") : null)
+    ),
     fetchImpl = globalThis.fetch?.bind(globalThis),
     storage = typeof window !== "undefined" ? window.localStorage : null,
     sessionStore = typeof window !== "undefined" ? window.sessionStorage : null,
@@ -282,7 +290,7 @@
 
         return await read(response);
       } catch (err) {
-        if (err && err.name === "AbortError") {
+        if (err instanceof Error && err.name === "AbortError") {
           if (!timedOut || externalAborted) return abortedResult();
           return { ok: false, code: ERROR_CODES.TIMEOUT, error: text.timeout };
         }
@@ -290,7 +298,7 @@
         return {
           ok: false,
           code: ERROR_CODES.NETWORK_ERROR,
-          error: `${text.network}: ${err && err.message ? err.message : String(err)}`,
+          error: `${text.network}: ${err instanceof Error ? err.message : String(err)}`,
         };
       } finally {
         clearTimeout(timer);
@@ -434,10 +442,6 @@
   const bridge = createContentBridge({
     contracts: root.EloisaContracts,
     domHelper: root.EloisaInPageDom,
-    domReaderModule: root.EloisaRayenDomReader,
-    readClientModule: root.EloisaRayenReadClient,
-    actionHandlersModule: root.EloisaRayenActionHandlers,
-    sessionBridgeModule: root.EloisaRayenSessionBridge,
   });
   root.__ELOISA_CONTENT_BRIDGE__ = bridge;
 

@@ -118,7 +118,7 @@
         let openDiagnoses = [];
         const canEmit = Boolean(live.ok && live.record);
         if (canEmit && live.record) {
-          const attId = Number(live.record.id || 0);
+          const attId = Number((asRecord(live.record)?.id) || 0);
           const recRes = await rayenFetch(session, `FichaClinica/RecuperarAtencion/${encodeURIComponent(attId)}`, {
             method: "GET",
             timeoutMs: 15000,

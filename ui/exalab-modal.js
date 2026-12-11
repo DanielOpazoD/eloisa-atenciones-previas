@@ -34,8 +34,9 @@ import {
 } from "./bridge.js";
 
 /**
+ * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
  * @import { ExalabExam } from "./exalab-client.js"
- * @typedef {{ id?: unknown, rutRaw?: string, rutFormatted?: string, patientName?: string } | null | undefined} ExalabAttentionLike
+ * @typedef {Attention | null | undefined} ExalabAttentionLike
  * @typedef {{ id: unknown, rut: string, lifetime: AbortController }} ExalabSelection
  */
 
@@ -45,7 +46,7 @@ import {
  *   requestPermission: (originPattern?: string) => Promise<boolean>,
  *   openExternalUrl: (url: string) => void,
  *   openPdfBytes: (report: { bytes: Uint8Array, title: string, fileName: string }) => void,
- *   openMergedPdf?: ((opts: Record<string, unknown>) => unknown) | null,
+ *   openMergedPdf?: ((opts: Parameters<ReturnType<typeof import("./pdf-bundle.js").createPdfBundler>["openMerged"]>[0]) => unknown) | null,
  *   client?: {
  *     checkExalabSession?: () => Promise<void>,
  *     searchExalab?: (opts: { rut: string, from: string, to: string, signal: AbortSignal }) => Promise<ExalabExam[]>,
@@ -59,8 +60,8 @@ import {
  *   configStore?: ReturnType<typeof import("./exalab-config-store.js").createExalabConfigStore> | null,
  *   requestCookiePermission?: (() => Promise<boolean>) | null,
  *   subscribeSessionSynced?: ((cb: (ev: { ok?: boolean, code?: string, localSessionReady?: boolean, auto?: boolean }) => void) => (() => void)) | null,
- *   clinical?: { canEditAttentionAnamnesis?: (att: unknown, session: unknown) => boolean } | null,
- *   onSendToAnamnesisEditor?: ((att: ExalabAttentionLike, draftText: string, sourceLabel?: string) => void) | null,
+ *   clinical?: { canEditAttentionAnamnesis?: (att: import("../lib/clinical/types.js").Attention | null | undefined, session: import("../lib/clinical/types.js").SanitizedSession | null | undefined) => boolean } | null,
+ *   onSendToAnamnesisEditor?: ((att: import("../lib/clinical/types.js").Attention | null | undefined, draftText: string, sourceLabel?: string) => void) | null,
  *   onCopy?: ((text: string, msg: string) => Promise<void> | void) | null,
  *   onConfigChanged?: (() => void) | null,
  *   onBridgeEvent?: ((event: { ok: boolean, configured?: boolean, code?: string, detail?: string }) => void) | null,
@@ -90,7 +91,7 @@ export function createExalabModal({
   const { form, fromInput, toInput, status, results } = dom;
   /** @type {ExalabSelection | null} */ let selection = null;
   /** @type {ExalabAttentionLike} */ let currentAtt = null;
-  /** @type {unknown} */ let currentSession = null;
+  /** @type {SanitizedSession | null} */ let currentSession = null;
   /** @type {Map<string, string>} */ const verifiedExcerptCache = new Map();
   let busy = false;
   let configExpanded = false;
@@ -222,7 +223,7 @@ export function createExalabModal({
     onBridgeEvent?.({ ok: false, configured: true, code: code || "EXALAB_ERROR", detail });
   }
 
-  /** @param {ExalabAttentionLike} [att] @param {unknown} [session] @param {{ openConfig?: boolean, autoReconnect?: boolean }} [opts] */
+  /** @param {ExalabAttentionLike} [att] @param {SanitizedSession | null} [session] @param {{ openConfig?: boolean, autoReconnect?: boolean }} [opts] */
   function open(att = null, session = null, { openConfig = false, autoReconnect = false } = {}) {
     close();
     focus.capture();

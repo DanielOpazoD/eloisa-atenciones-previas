@@ -168,7 +168,7 @@
       try {
         return await chromeApi.tabs.sendMessage(tabId, payload);
       } catch (err) {
-        const msg = String(err && err.message ? err.message : err);
+        const msg = err instanceof Error ? err.message : String(err);
         if (
           msg.includes("Receiving end does not exist") ||
           msg.includes("Could not establish connection")
@@ -187,7 +187,7 @@
           try {
             return await chromeApi.tabs.sendMessage(tabId, payload);
           } catch (retryErr) {
-            const retryMsg = String(retryErr && retryErr.message ? retryErr.message : retryErr);
+            const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
             if (
               retryMsg.includes("Receiving end does not exist") ||
               retryMsg.includes("Could not establish connection")
@@ -222,9 +222,13 @@
         if (!tab.id) continue;
         try {
           const response = await sendToTabWithAutoInject(tab.id, payload);
+          const sessionRec =
+            response?.session && typeof response.session === "object"
+              ? /** @type {{ loggedIn?: boolean }} */ (response.session)
+              : null;
           if (response && response.ok) {
             // For GET_SESSION, keep checking remaining tabs if this tab is not logged in
-            if (isGetSession && !response.session?.loggedIn) {
+            if (isGetSession && !sessionRec?.loggedIn) {
               lastResponse = { ...response, tabId: tab.id, tabUrl: tab.url };
               continue;
             }
@@ -243,7 +247,7 @@
           lastResponse = {
             ok: false,
             code: ERROR_CODES.TAB_COMMUNICATION_ERROR,
-            error: String(err && err.message ? err.message : err),
+            error: err instanceof Error ? err.message : String(err),
             tabId: tab.id,
           };
         }
@@ -356,7 +360,7 @@
             sendResponse({
               ok: false,
               code: ERROR_CODES.BACKGROUND_ERROR,
-              error: String(err && err.message ? err.message : err),
+              error: err instanceof Error ? err.message : String(err),
             })
           );
         return true;
@@ -369,7 +373,7 @@
           .catch((err) =>
             sendResponse({
               ok: false,
-              error: String(err && err.message ? err.message : err),
+              error: err instanceof Error ? err.message : String(err),
             })
           );
         return true;
@@ -511,7 +515,13 @@
   });
 
   controller.configureSidePanelBehavior();
-  chrome.runtime.onMessage.addListener(controller.onMessage);
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) =>
+    controller.onMessage(
+      message && typeof message === "object" ? /** @type {Record<string, unknown>} */ (message) : null,
+      sender,
+      sendResponse
+    )
+  );
 
   // When an Eloísa tab finishes loading or navigates to /main, ensure the full in-page suite is injected
   if (chrome.tabs?.onUpdated?.addListener) {

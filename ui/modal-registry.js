@@ -174,8 +174,9 @@ export function createModalRegistry({
     })
   );
 
-  /** @param {Attention} att @param {string} draftText @param {string} [draftSourceLabel] */
+  /** @param {Attention | null | undefined} att @param {string} draftText @param {string} [draftSourceLabel] */
   const sendDraftToAnamnesis = (att, draftText, draftSourceLabel) => {
+    if (!att) return;
     closeAllModals({ except: anamnesisEditorModal });
     anamnesisEditorModal.open(att, state.session, { draftText, draftSourceLabel });
   };

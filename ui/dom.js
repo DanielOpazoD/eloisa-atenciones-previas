@@ -507,15 +507,58 @@ export function createFocusRestorer() {
   return { capture, restore, clear };
 }
 
+const FOCUSABLE_MODAL_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /**
- * Shared modal visibility + focus-restoration shell (`isOpen`, `show`, `hide`).
- * Keeps focus capture/restore and DOM cleanup consistent across Side Panel modals.
+ * Returns visible, tab-reachable elements inside a modal container.
+ * Safe in both browser DOM and lightweight synthetic fake-DOM tests.
+ * @param {HTMLElement} root
+ * @returns {HTMLElement[]}
+ */
+function getModalFocusables(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return [];
+  const list = Array.from(root.querySelectorAll(FOCUSABLE_MODAL_SELECTOR));
+  return /** @type {HTMLElement[]} */ (
+    list.filter((node) => {
+      const elNode = /** @type {HTMLElement} */ (node);
+      if (elNode.hidden || elNode.classList?.contains("hidden")) return false;
+      if (typeof elNode.closest === "function" && elNode.closest(".hidden, [hidden]")) return false;
+      return typeof elNode.focus === "function";
+    })
+  );
+}
+
+/**
+ * Shared modal visibility, WAI-ARIA Tab focus trap, and focus-restoration shell (`isOpen`, `show`, `hide`).
+ * Keeps keyboard containment, focus capture/restore, and DOM cleanup consistent across Side Panel modals.
  * @param {HTMLElement | null | undefined} modalEl
  * @param {{ clearOnClose?: boolean }} [opts]
  */
 export function createModalShell(modalEl, { clearOnClose = true } = {}) {
   const focus = createFocusRestorer();
   let open = false;
+  let trapBound = false;
+
+  /** @param {Event} rawEvent */
+  function handleTrapKeydown(rawEvent) {
+    const e = /** @type {KeyboardEvent} */ (rawEvent);
+    if (!open || !modalEl || e.key !== "Tab") return;
+    const focusables = getModalFocusables(modalEl);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (e.shiftKey) {
+      if (active === first || !active || (typeof modalEl.contains === "function" && !modalEl.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !active || (typeof modalEl.contains === "function" && !modalEl.contains(active))) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 
   return {
     isOpen: () => open && Boolean(modalEl && !modalEl.classList.contains("hidden")),
@@ -523,11 +566,19 @@ export function createModalShell(modalEl, { clearOnClose = true } = {}) {
       if (!open) focus.capture();
       open = true;
       modalEl?.classList.remove("hidden");
+      if (modalEl && !trapBound && typeof modalEl.addEventListener === "function") {
+        modalEl.addEventListener("keydown", handleTrapKeydown);
+        trapBound = true;
+      }
     },
     hide() {
       const wasOpen = open;
       open = false;
       if (modalEl) {
+        if (trapBound && typeof modalEl.removeEventListener === "function") {
+          modalEl.removeEventListener("keydown", handleTrapKeydown);
+          trapBound = false;
+        }
         modalEl.classList.add("hidden");
         if (clearOnClose && typeof modalEl.replaceChildren === "function") {
           modalEl.replaceChildren();

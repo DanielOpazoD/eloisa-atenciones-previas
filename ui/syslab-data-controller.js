@@ -64,7 +64,7 @@ function readErrorDetail(err) {
  *   fetchDetails: SyslabBridgeCall,
  *   fetchPdf: SyslabBridgeCall,
  *   openPdfBytes: (opts: { bytes: Uint8Array, title: string, fileName: string }) => void,
- *   openMergedPdf?: ((opts: Record<string, unknown>) => unknown) | null,
+ *   openMergedPdf?: ((opts: Parameters<ReturnType<typeof import("./pdf-bundle.js").createPdfBundler>["openMerged"]>[0]) => unknown) | null,
  * }} deps
  */
 export function createSyslabDataController({

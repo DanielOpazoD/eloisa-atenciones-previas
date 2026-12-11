@@ -360,7 +360,7 @@ export function createAccount({
       }
       return { ok: false, error: "No se pudo preparar la cuenta. Intenta de nuevo." };
     } catch (err) {
-      return { ok: false, error: err && err.message ? err.message : "No se pudo desbloquear." };
+      return { ok: false, error: err instanceof Error && err.message ? err.message : "No se pudo desbloquear." };
     }
   }
 

@@ -7,6 +7,7 @@
 /**
  * @import { Attention } from "../lib/clinical/types.js"
  * @import { BundleItem } from "./pdf-bundle.js"
+ * @import { ViewerDoc } from "./pdf-viewer.js"
  * @typedef {keyof typeof import("./print-document.js").PRINT_SECTION_LABELS} PrintSectionKind
  * @typedef {{ id?: number, patientName?: string } | null | undefined} AttentionLike
  * @typedef {{
@@ -16,11 +17,7 @@
  *   fechaShort?: string,
  *   studyType?: { isSpecific?: boolean, shortLabel?: string, label?: string } | null,
  * }} AttachmentLike
- * @typedef {{
- *   label?: string,
- *   code?: string,
- *   sublabel?: string,
- * }} ExportDocLike
+ * @typedef {ViewerDoc & { code?: string, sublabel?: string }} ExportDocLike
  */
 
 /**
@@ -51,7 +48,7 @@ export function toAttachmentViewerDocs(att, attachments) {
 
 /**
  * @param {{
- *   pdfViewer: { openDocs: (docs: unknown[], index?: number) => unknown, fetchDocBytes: (doc: unknown) => Promise<Uint8Array> },
+ *   pdfViewer: Pick<ReturnType<typeof import("./pdf-viewer.js").createPdfViewer>, "openDocs" | "fetchDocBytes">,
  *   pdfBundler: { openMerged: (opts: { title: string, fileName: string, loadingMessage?: string, items: BundleItem[] }) => unknown },
  *   printController: { printSection: (att: Attention, kind: PrintSectionKind) => boolean },
  *   clinical: { sanitizeFilePart: (raw?: string, fallback?: string) => string },
