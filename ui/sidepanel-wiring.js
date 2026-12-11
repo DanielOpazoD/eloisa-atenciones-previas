@@ -491,38 +491,37 @@ export function createSidePanelReactiveSync({
       .catch(() => {});
   }
 
+  /**
+   * Silently preloads external portal episodes when ready so inline Hosp/DAU chips appear automatically.
+   * @param {{ checkReadiness: () => Promise<{ ready: boolean }>, getCachedEpisodes: (att: StoreAttention) => ReadonlyArray<unknown> | null, listPatientEpisodes: (att: StoreAttention) => Promise<{ ok: boolean, episodes?: ReadonlyArray<unknown> }> } | null | undefined} client
+   * @param {StoreAttention} att
+   */
+  function preloadPortalEpisodes(client, att) {
+    if (!client || client.getCachedEpisodes(att)) return;
+    client
+      .checkReadiness()
+      .then((r) => (r?.ready ? client.listPatientEpisodes(att) : null))
+      .then((res) => {
+        if (
+          res?.ok &&
+          Array.isArray(res.episodes) &&
+          res.episodes.length > 0 &&
+          store.getDisplayedAttentionId() === att.id
+        ) {
+          detailView.render({ deferIfMenuOpen: true });
+        }
+      })
+      .catch(() => {});
+  }
+
   const scheduleDisplayedPatientExtras = debounce(() => {
     if (!store.state.session?.loggedIn) return;
     const displayedId = store.getDisplayedAttentionId();
     const att = displayedId != null ? store.findAttentionById(displayedId) : null;
     if (!att) return;
     patientExtras.load(att).catch(() => {});
-    if (fichaMedicoClient && !fichaMedicoClient.getCachedEpisodes(att)) {
-      fichaMedicoClient
-        .checkReadiness()
-        .then((r) => (r?.ready ? fichaMedicoClient.listPatientEpisodes(att) : null))
-        .then((res) => {
-          if (res?.ok && Array.isArray(res.episodes) && res.episodes.length > 0) {
-            if (store.getDisplayedAttentionId() === att.id) {
-              detailView.render({ deferIfMenuOpen: true });
-            }
-          }
-        })
-        .catch(() => {});
-    }
-    if (urgenciaClient && !urgenciaClient.getCachedEpisodes(att)) {
-      urgenciaClient
-        .checkReadiness()
-        .then((r) => (r?.ready ? urgenciaClient.listPatientEpisodes(att) : null))
-        .then((res) => {
-          if (res?.ok && Array.isArray(res.episodes) && res.episodes.length > 0) {
-            if (store.getDisplayedAttentionId() === att.id) {
-              detailView.render({ deferIfMenuOpen: true });
-            }
-          }
-        })
-        .catch(() => {});
-    }
+    preloadPortalEpisodes(fichaMedicoClient, att);
+    preloadPortalEpisodes(urgenciaClient, att);
   }, 140);
 
   function onPatientExtrasUpdated() {

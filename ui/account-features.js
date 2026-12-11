@@ -33,6 +33,8 @@ import { createLazyModal } from "./lazy-modal.js";
 import { createAiConfigStore } from "./ai-config-store.js";
 import { createPreconsultDrafts } from "./preconsult-drafts.js";
 import { createPreconsultGenerator } from "./preconsult-generator.js";
+import { createSettingsCenterModal } from "./settings-center-modal.js";
+import { themeToast, densityToast } from "./topbar-menu.js";
 import { createPreconsultModal } from "./preconsult-modal.js";
 import { createClinicalTasksStore } from "./clinical-tasks-store.js";
 import { createClinicalTasksIndicator, createClinicalTasksModal } from "./clinical-tasks-modal.js";
@@ -307,4 +309,116 @@ export function createAccountFeatures({
     followAccount,
     tick,
   };
+}
+
+/**
+ * Wires the lazy Unified Settings Center modal to live store, account, bridges, and signing state.
+ * @param {{
+ *   modalEl: HTMLElement | null,
+ *   store: ReturnType<typeof import("./store.js").createStore>,
+ *   account: ReturnType<typeof createAccount>,
+ *   clinicalTasksStore: ReturnType<typeof import("./clinical-tasks-store.js").createClinicalTasksStore>,
+ *   signingStore: ReturnType<typeof import("./document-signing-assets.js").createDocumentSigningStore>,
+ *   computeClinicianScope: (session: import("../lib/clinical/types.js").SanitizedSession | null | undefined) => string,
+ *   getBridgeHealth: () => ReturnType<typeof import("./external-bridges-registry.js").createExternalBridgesRegistry>["getConnectionHealthSummary"] extends (...args: never[]) => infer R ? R : Promise<unknown>,
+ *   onProbeBridges: () => Promise<unknown>,
+ *   onOpenAccount: () => void,
+ *   onOpenClinicalTasks: () => void,
+ *   onOpenAiAssistant: () => void,
+ *   onOpenSyslabConfig: () => void,
+ *   onOpenExalabConfig: () => void,
+ *   onOpenFichaMedicoConfig: () => void,
+ *   onOpenUrgenciaConfig: () => void,
+ *   onCopyDiagnostics?: () => void,
+ *   onExportDrugArsenal: () => Promise<unknown>,
+ *   onOpenDocumentSigning: () => void,
+ *   showToast: (msg: string) => void,
+ * }} deps
+ */
+export function createSettingsCenterLazyModal({
+  modalEl,
+  store,
+  account,
+  clinicalTasksStore,
+  signingStore,
+  computeClinicianScope,
+  getBridgeHealth,
+  onProbeBridges,
+  onOpenAccount,
+  onOpenClinicalTasks,
+  onOpenAiAssistant,
+  onOpenSyslabConfig,
+  onOpenExalabConfig,
+  onOpenFichaMedicoConfig,
+  onOpenUrgenciaConfig,
+  onCopyDiagnostics = () => {},
+  onExportDrugArsenal,
+  onOpenDocumentSigning,
+  showToast,
+}) {
+  const { state } = store;
+  return createLazyModal(() =>
+    createSettingsCenterModal({
+      modalEl,
+      getAppearance: () => ({
+        theme: state.theme || "light",
+        density: state.density || "compact",
+        readerExpanded: Boolean(state.readerExpanded),
+        canExpand: !(state.mode === "patientHistory" && state.patientHistoryView === "timeline"),
+        privacyMode: Boolean(state.privacyMode),
+      }),
+      onSetTheme: (theme) => {
+        store.setTheme(theme);
+        showToast(themeToast(state.theme));
+      },
+      onSetDensity: (density) => {
+        store.setDensity(density);
+        showToast(densityToast(state.density));
+      },
+      onToggleExpand: () => store.toggleReaderExpanded(),
+      onTogglePrivacy: () => {
+        store.togglePrivacyMode();
+        showToast(
+          state.privacyMode
+            ? "Modo privacidad activado (pasa el cursor para revelar)"
+            : "Modo privacidad desactivado"
+        );
+      },
+      getAccountStatus: () => account.getStatus(),
+      getTasksSummary: () => clinicalTasksStore.getSummary(),
+      onOpenAccount,
+      onSyncAccount: async () => {
+        await account.syncNow();
+        if (clinicalTasksStore.isLoaded()) await clinicalTasksStore.sync().catch(() => {});
+      },
+      onSetSyncDrafts: (enabled) => account.setSyncDrafts(enabled),
+      onOpenClinicalTasks,
+      onOpenAiAssistant,
+      getBridgeHealth: /** @type {Parameters<typeof createSettingsCenterModal>[0]["getBridgeHealth"]} */ (
+        getBridgeHealth
+      ),
+      onProbeBridges,
+      onOpenSyslabConfig,
+      onOpenExalabConfig,
+      onOpenFichaMedicoConfig,
+      onOpenUrgenciaConfig,
+      onCopyDiagnostics,
+      onExportDrugArsenal,
+      getSigningSummary: async () => {
+        const scope = computeClinicianScope(state.session);
+        const profile = scope ? await signingStore.load(scope).catch(() => null) : null;
+        if (!profile) return null;
+        const assets = Array.isArray(profile.assets) ? profile.assets : [];
+        return {
+          signatureCount: assets.filter((a) => a.kind === "signature").length,
+          stampCount: assets.filter((a) => a.kind === "stamp").length,
+          subtitle: String(profile.professionalSubtitle || ""),
+          variant: String(profile.preferredVariant || "hhr"),
+          pageSize: String(profile.preferredPageSize || "a4"),
+        };
+      },
+      onOpenDocumentSigning,
+      showToast,
+    })
+  );
 }

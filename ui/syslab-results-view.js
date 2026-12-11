@@ -5,10 +5,17 @@
  * comparison table); all network state, caching, and focus lifecycle live in
  * `ui/syslab-modal.js`.
  */
-import { el, svgIcon } from "./dom.js";
+import { el } from "./dom.js";
 import { buildSyslabPdfMenu } from "./syslab-pdf-menu.js";
 import { buildLabTrendsPanel } from "./lab-trends-view.js";
-import { buildSyslabConfigDrawer, buildSyslabComparisonPanel } from "./syslab-panels-view.js";
+import {
+  buildSyslabHeader,
+  buildSyslabFilterPills,
+  buildSyslabConfigDrawer,
+  buildSyslabComparisonPanel,
+} from "./syslab-panels-view.js";
+
+export { buildSyslabHeader };
 import {
   SYSLAB_DETAILS_MAX_BATCH,
   orderKey,
@@ -106,82 +113,6 @@ function originBadgeTone(shortOrigin) {
   if (shortOrigin === "Hosp") return "badge-blue";
   if (shortOrigin === "Poli") return "badge-teal";
   return "badge-slate";
-}
-
-/**
- * @param {SyslabFilterMode} currentMode
- * @param {{ totalCount: number, essentialCount: number, abnormalCount: number }} counts
- * @param {(mode: SyslabFilterMode) => void} onChange
- */
-function buildSyslabFilterPills(
-  currentMode,
-  { totalCount, essentialCount, abnormalCount },
-  onChange
-) {
-  /** @param {SyslabFilterMode} mode @param {string} label */
-  const makePill = (mode, label) =>
-    el("button", {
-      className: `syslab-seg-btn${currentMode === mode ? " is-active" : ""}`,
-      type: "button",
-      dataset: { syslabFilterMode: mode },
-      text: label,
-      onClick: () => onChange(mode),
-    });
-
-  return el("div", { className: "syslab-seg-group", role: "group", "aria-label": "Filtrar resultados" }, [
-    makePill("essential", `Esenciales (${essentialCount})`),
-    makePill("abnormal", `Alterados (${abnormalCount})`),
-    makePill("all", `Todos (${totalCount})`),
-  ]);
-}
-
-/** @param {SyslabViewState} view @param {SyslabViewActions} actions */
-export function buildSyslabHeader(view, actions) {
-  const subParts = [
-    view.currentPatientName ? view.clinical.formatShortPatientName(view.currentPatientName) : "",
-    view.currentRutDisplay || view.currentRutBody,
-  ].filter(Boolean);
-
-  return el("div", { className: "order-modal-bar" }, [
-    el("button", {
-      className: "pdf-btn back-nav-btn",
-      type: "button",
-      dataset: { syslabAction: "close" },
-      title: "Volver a la vista anterior (Esc)",
-      iconText: ["arrowLeft", "Volver"],
-      onClick: actions.onClose,
-    }),
-    el("div", { className: "order-modal-title-wrap" }, [
-      el("span", { className: "order-modal-icon" }, [svgIcon("flask", 13)]),
-      el("span", { className: "order-modal-title", text: "Laboratorio SYSLAB" }),
-      subParts.length > 0 &&
-        el("span", {
-          className: "order-count-pill phi",
-          title: subParts.join(" · "),
-          text: subParts.join(" · "),
-        }),
-    ]),
-    el("div", { className: "mmrad-bar-actions" }, [
-      el("button", {
-        className: "pdf-btn",
-        type: "button",
-        disabled: view.loading,
-        dataset: { syslabAction: "refresh" },
-        title: "Actualizar órdenes y renovar enlaces temporales (vigencia 30 min)",
-        "aria-label": "Actualizar órdenes SYSLAB",
-        icon: "refresh",
-        onClick: actions.onRefresh,
-      }),
-      el("button", {
-        className: `pdf-btn${view.configExpanded ? " primary" : ""}`,
-        type: "button",
-        dataset: { syslabAction: "toggle-config" },
-        title: "Configurar puente Mac Mini y token SYSLAB",
-        iconText: ["settings", "Config"],
-        onClick: actions.onToggleConfig,
-      }),
-    ]),
-  ]);
 }
 
 /**
@@ -660,7 +591,7 @@ export function buildSyslabBody(view, actions) {
   const trendsNode = buildLabTrendsPanel(view, actions);
   if (trendsNode) nodes.push(trendsNode);
 
-  const compareNode = buildSyslabComparisonPanel(view, actions, buildSyslabFilterPills);
+  const compareNode = buildSyslabComparisonPanel(view, actions);
   if (compareNode) nodes.push(compareNode);
 
   if (view.orders.length > 4) {

@@ -299,3 +299,74 @@ test("global explicit-any invariant: zero explicit `any` across ALL production J
     );
   }
 });
+
+test("acyclic ESM architecture invariant: zero circular static imports across sidepanel.js, ui/, and lib/clinical/", () => {
+  const esmFiles = ["sidepanel.js", ...listJs("ui"), ...listJs("lib/clinical")];
+  const importRe = /(?:^|\n)\s*(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["'](\.[^"']+)["']/g;
+  /** @type {Map<string, string[]>} */
+  const graph = new Map();
+
+  for (const rel of esmFiles) {
+    const code = stripJsComments(readRel(rel));
+    const deps = [];
+    for (const match of code.matchAll(importRe)) {
+      const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), match[1]));
+      deps.push(resolved);
+    }
+    graph.set(rel, deps);
+  }
+
+  /** @type {Set<string>} */
+  const visited = new Set();
+  /** @type {Set<string>} */
+  const inStack = new Set();
+  /** @type {string[]} */
+  const stack = [];
+  /** @type {string[]} */
+  const cycles = [];
+
+  /** @param {string} node */
+  function dfs(node) {
+    visited.add(node);
+    inStack.add(node);
+    stack.push(node);
+    for (const next of graph.get(node) || []) {
+      if (!graph.has(next)) continue;
+      if (inStack.has(next)) {
+        cycles.push([...stack.slice(stack.indexOf(next)), next].join(" -> "));
+      } else if (!visited.has(next)) {
+        dfs(next);
+      }
+    }
+    stack.pop();
+    inStack.delete(node);
+  }
+
+  for (const rel of esmFiles) {
+    if (!visited.has(rel)) dfs(rel);
+  }
+
+  assert.deepEqual(
+    cycles,
+    [],
+    `Circular ESM imports detected (keep the dependency graph a strict DAG): ${cycles.join("; ")}`
+  );
+});
+
+test("service worker classic importScripts loads shared transport primitives before domain engines", () => {
+  const bg = readRel("background.js");
+  const portalIdx = bg.indexOf('"lib/rayen-portal-http.js"');
+  const fmAuthIdx = bg.indexOf('"lib/fichamedico-auth.js"');
+  const fmIdx = bg.indexOf('"lib/fichamedico.js"');
+  const urgAuthIdx = bg.indexOf('"lib/urgencia-auth.js"');
+  const urgIdx = bg.indexOf('"lib/urgencia.js"');
+  assert.ok(portalIdx > 0, "background.js must importScripts lib/rayen-portal-http.js");
+  assert.ok(
+    fmAuthIdx > portalIdx && fmIdx > fmAuthIdx,
+    "background.js must load rayen-portal-http.js -> fichamedico-auth.js -> fichamedico.js"
+  );
+  assert.ok(
+    urgAuthIdx > portalIdx && urgIdx > urgAuthIdx,
+    "background.js must load rayen-portal-http.js -> urgencia-auth.js -> urgencia.js"
+  );
+});

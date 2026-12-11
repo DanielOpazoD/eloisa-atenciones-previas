@@ -71,7 +71,7 @@ import { applyTextLayerHighlights, createPdfStageToolbar } from "./pdf-stage-too
 let cachedPdfJsPromise = null;
 
 /** Lazy-loads the bundled local `vendor/pdfjs/pdf.mjs` module once. */
-export async function loadBundledPdfJs() {
+async function loadBundledPdfJs() {
   if (!cachedPdfJsPromise) {
     cachedPdfJsPromise = (async () => {
       const modUrl = new URL("../vendor/pdfjs/pdf.mjs", import.meta.url).href;

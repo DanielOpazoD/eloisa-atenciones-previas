@@ -47,7 +47,7 @@ import { el, svgIcon } from "./dom.js";
  * @param {boolean} prefersDark
  * @returns {"light" | "dark"}
  */
-export function resolveEffectiveTheme(theme, prefersDark) {
+function resolveEffectiveTheme(theme, prefersDark) {
   if (theme === "dark") return "dark";
   if (theme === "auto") return prefersDark ? "dark" : "light";
   return "light";

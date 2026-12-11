@@ -473,6 +473,7 @@
       "lib/exalab-auto-sync.js",
       "lib/firebase-firestore.js",
       "lib/firebase.js",
+      "lib/rayen-portal-http.js",
       "lib/fichamedico-auth.js",
       "lib/fichamedico.js",
       "lib/urgencia-auth.js",

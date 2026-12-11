@@ -62,7 +62,7 @@ export const EMPTY_LIST_FILTERS_PATCH = Object.freeze({
 });
 
 /** @returns {Pick<StoreState, "patientAttentions" | "patientRawCount" | "patientHitCap" | "patientPartial">} */
-export function buildEmptyPatientHistoryPatch() {
+function buildEmptyPatientHistoryPatch() {
   return {
     patientAttentions: [],
     patientRawCount: 0,
@@ -72,7 +72,7 @@ export function buildEmptyPatientHistoryPatch() {
 }
 
 /** @returns {Pick<StoreState, "upcomingAttentions" | "upcomingThroughTs" | "upcomingLoading" | "upcomingPrompt">} */
-export function buildEmptyUpcomingPatch() {
+function buildEmptyUpcomingPatch() {
   return {
     upcomingAttentions: [],
     upcomingThroughTs: 0,

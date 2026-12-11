@@ -11,6 +11,7 @@
  *  - Fail-closed formulary verification runs live against the hospital's `ArticuloValidado` catalog.
  */
 import { el, createModalShell } from "./dom.js";
+import { asRecordOrNull as asRec } from "../lib/clinical/coercion.js";
 import {
   DEFAULT_RECIPE_TYPES,
   isChronicRecipeType,
@@ -29,20 +30,13 @@ import {
  * @import { RecipeTypeOption, EditableRenewalRow } from "./prescription-renewal-view.js"
  */
 
-/** @param {unknown} v @returns {Record<string, unknown> | null} */
-function asRec(v) {
-  return v && typeof v === "object" && !Array.isArray(v)
-    ? /** @type {Record<string, unknown>} */ (v)
-    : null;
-}
-
 /**
  * Deduplicates recent prescription lines by article ID (newest recipe wins).
  * @param {Array<Record<string, unknown>>} previousRecipes
  * @param {Map<number, string>} typeLabelById
  * @returns {EditableRenewalRow[]}
  */
-export function buildRenewalRowsFromRecipes(previousRecipes, typeLabelById) {
+function buildRenewalRowsFromRecipes(previousRecipes, typeLabelById) {
   /** @type {EditableRenewalRow[]} */
   const rows = [];
   const seenKeys = new Set();
