@@ -10,22 +10,22 @@ declare const chrome: {
     getURL?(path: string): string;
     getManifest?(): { version?: string };
     getPlatformInfo?(): Promise<{ os?: string; arch?: string }>;
-    sendMessage(message: any): Promise<any>;
+    sendMessage<T = Record<string, unknown>>(message: unknown): Promise<T>;
     onMessage: {
       addListener(
         callback: (
-          message: any,
-          sender: { tab?: { id?: number; url?: string } },
-          sendResponse: (response?: any) => void
+          message: unknown,
+          sender: { id?: string; url?: string; tab?: { id?: number; url?: string } },
+          sendResponse: (response?: unknown) => void
         ) => boolean | void
       ): void;
-      removeListener(callback: (...args: any[]) => any): void;
+      removeListener(callback: (...args: never[]) => unknown): void;
     };
     onInstalled: { addListener(callback: () => void): void };
     onStartup: { addListener(callback: () => void): void };
   };
   tabs: {
-    query(queryInfo: { url?: string }): Promise<Array<{
+    query(queryInfo: { url?: string; active?: boolean; lastFocusedWindow?: boolean }): Promise<Array<{
       id?: number;
       windowId?: number;
       active?: boolean;
@@ -34,8 +34,8 @@ declare const chrome: {
       url?: string;
       lastAccessed?: number;
     }>>;
-    sendMessage(tabId: number, message: any): Promise<any>;
-    update(tabId: number, props: { active?: boolean }): Promise<any>;
+    sendMessage<T = Record<string, unknown>>(tabId: number, message: unknown): Promise<T>;
+    update(tabId: number, props: { active?: boolean }): Promise<unknown>;
     create(props: { url: string; active?: boolean }): Promise<{ id?: number }>;
     onUpdated?: {
       addListener(
@@ -49,37 +49,37 @@ declare const chrome: {
   };
   windows: {
     getLastFocused(): Promise<{ id?: number } | null>;
-    update(windowId: number, props: { focused?: boolean }): Promise<any>;
+    update(windowId: number, props: { focused?: boolean }): Promise<unknown>;
   };
   scripting: {
-    insertCSS(opts: { target: { tabId: number }; files: string[] }): Promise<any>;
-    executeScript(opts: { target: { tabId: number }; files: string[] }): Promise<any>;
+    insertCSS(opts: { target: { tabId: number }; files: string[] }): Promise<unknown>;
+    executeScript(opts: { target: { tabId: number }; files: string[] }): Promise<unknown>;
   };
   storage: {
     local: {
-      get(key: string): Promise<Record<string, any>>;
-      set(items: Record<string, any>): Promise<void>;
+      get(key: string): Promise<Record<string, unknown>>;
+      set(items: Record<string, unknown>): Promise<void>;
       remove?(key: string): Promise<void>;
     };
     sync?: {
-      get(key: string): Promise<Record<string, any>>;
-      set(items: Record<string, any>): Promise<void>;
+      get(key: string): Promise<Record<string, unknown>>;
+      set(items: Record<string, unknown>): Promise<void>;
       remove?(key: string): Promise<void>;
     };
     session?: {
-      get(key: string): Promise<Record<string, any>>;
-      set(items: Record<string, any>): Promise<void>;
+      get(key: string): Promise<Record<string, unknown>>;
+      set(items: Record<string, unknown>): Promise<void>;
       remove(key: string): Promise<void>;
       clear(): Promise<void>;
     };
     onChanged?: {
       addListener(
         callback: (
-          changes: Record<string, { oldValue?: any; newValue?: any }>,
+          changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
           areaName: string
         ) => void
       ): void;
-      removeListener?(callback: (...args: any[]) => any): void;
+      removeListener?(callback: (...args: never[]) => unknown): void;
     };
   };
   permissions?: {
@@ -107,16 +107,43 @@ declare const chrome: {
 
 declare function importScripts(...urls: string[]): void;
 
-declare const module: { exports: any };
-declare function require(id: string): any;
+declare const module: { exports: unknown };
+declare function require<T = unknown>(id: string): T;
 declare const process: { versions?: { node?: string } };
 declare const Buffer: {
-  (...args: any[]): any;
+  (...args: never[]): unknown;
   from(data: Uint8Array | string, encoding?: string): { toString(enc?: string): string };
 };
 
 declare module "node:module" {
-  export function createRequire(url: string): (id: string) => any;
+  export function createRequire(url: string): <T = unknown>(id: string) => T;
+}
+
+interface EditableOpenAttentionRecord {
+  id: number;
+  idCita: number;
+  idUsuarioAps: number;
+  idFuncionarioPrestador: number;
+  idFuncionarioRegistrador: number;
+  idInstrumento: number;
+  idNodo: number;
+  idInstitucionPrevisional: number;
+  idSector: number;
+  estado: number;
+  fechaYHoraInicio: string;
+  fechaYHoraTermino: string;
+  edadUsuarioAps: string;
+  edadGestacional: number;
+  evaluacionMedicoLegal: number;
+  lactanciaMaterna: boolean;
+  etapa: number;
+  esEspontanea: boolean;
+  esOdontologica: boolean;
+  timeStamp: string;
+  anamnesisId: number;
+  motivoConsulta: string;
+  historiaEnfermedad: string;
+  [key: string]: unknown;
 }
 
 interface EloisaContractsApi {
@@ -279,23 +306,27 @@ interface EloisaContractsApi {
   readonly SYNC_PREFS_MAX_BYTES: number;
   readonly DIAGNOSIS_STATUS_LABELS: Readonly<Record<number, string>>;
   /** True when a bridge answer means the Eloísa session is gone (no tab, logged out or expired). */
-  isSessionLost(res: any): boolean;
-  canSyncPreferenceSafely(key: string, value: any): { ok: boolean; reason?: string; bytes?: number };
-  buildGestorDocumentoUrl(opts?: { tokenData?: any; rutaArchivo?: string; idPaciente?: number }): string;
+  isSessionLost(res: unknown): boolean;
+  canSyncPreferenceSafely(key: string, value: unknown): { ok: boolean; reason?: string; bytes?: number };
+  buildGestorDocumentoUrl(opts?: { tokenData?: unknown; rutaArchivo?: string; idPaciente?: number }): string;
   getRayenTimeUnit(
     unitId: number,
     fallbackId?: number
   ): { readonly id: number; readonly name: string; readonly pluralName: string; readonly prefix: string };
-  formatPrescriptionPosologySummary(drug: any): string;
+  formatPrescriptionPosologySummary(drug: unknown): string;
   buildDrugSearchQueries(descripcionArticulo: string): string[];
-  matchArticleOption(options: any[], targetDrug: any): any;
-  normalizePreviousRecipesCatalog(opts?: { rawRecetas?: any[]; rawAttentions?: any[]; farmacosEnUso?: any[] }): { recipes: any[]; allDrugs: any[] };
+  matchArticleOption(options: unknown[], targetDrug: unknown): Record<string, unknown> | null;
+  normalizePreviousRecipesCatalog(opts?: {
+    rawRecetas?: unknown[];
+    rawAttentions?: unknown[];
+    farmacosEnUso?: unknown[];
+  }): { recipes: Record<string, unknown>[]; allDrugs: Record<string, unknown>[] };
   stripDxStatusTags(text: string): string;
-  normalizePreviousDiagnosesCatalog(opts?: { rawAttentions?: any[] }): any[];
-  buildDiagnosisSearchQueries(dx: any): string[];
-  matchDiagnosisOption(options: any[], targetDx: any): any;
-  formatActiveMedsBriefList(allDrugs: any[]): string;
-  classifyAppointmentStatus(opts?: Record<string, any>): { key: string; label: string; id: number; tone: string };
+  normalizePreviousDiagnosesCatalog(opts?: { rawAttentions?: unknown[] }): Record<string, unknown>[];
+  buildDiagnosisSearchQueries(dx: unknown): string[];
+  matchDiagnosisOption(options: unknown[], targetDx: unknown): Record<string, unknown> | null;
+  formatActiveMedsBriefList(allDrugs: unknown[]): string;
+  classifyAppointmentStatus(opts?: Record<string, unknown>): { key: string; label: string; id: number; tone: string };
   buildScheduledAppointmentsWindow(fromStr: string, toStr: string, maxFullRangeDays?: number): { fromDate: string; toDateExclusive: string } | null;
   pad2(n: number): string;
   formatRayenDateParam(date: Date, endOfDay?: boolean): string;
@@ -303,13 +334,23 @@ interface EloisaContractsApi {
   parseRayenDay(str: string): Date | null;
   splitRayenDateRange(fromStr: string, toStr: string, maxDays?: number): Array<{ fromDate: string; toDate: string }>;
   buildDayWindowAroundRayenDate(fechaRaw: string, padDays?: number): { fromDate: string; toDate: string } | null;
-  extractUserIdFromRecord(obj: any): number;
+  extractUserIdFromRecord(obj: unknown): number;
   computeIsOpenAttention(opts?: { estadoAtencion?: number; idEstadoPacienteCita?: number }): boolean;
-  buildHistorialPayload(opts?: Record<string, any>): Record<string, any>;
-  serializeReportParams(params: Record<string, any>): string;
-  buildReportParams(doc: any, ctx?: { nodeId?: number; fnpId?: number; idUsuario?: number }): Record<string, any> | null;
-  extractEditableOpenAttention(rawResponse: any, session?: any): any;
-  buildSaveAnamnesisPayload(record: any, edits?: Record<string, any>, nowDate?: Date): RayenAnamnesisPutBody | null;
+  buildHistorialPayload(opts?: Record<string, unknown>): Record<string, unknown>;
+  serializeReportParams(params: Record<string, unknown>): string;
+  buildReportParams(doc: unknown, ctx?: { nodeId?: number; fnpId?: number; idUsuario?: number }): Record<string, unknown> | null;
+  extractEditableOpenAttention(
+    rawResponse: unknown,
+    session?: unknown
+  ): {
+    ok: boolean;
+    record?: EditableOpenAttentionRecord;
+    rawAttention?: Record<string, unknown>;
+    code?: string;
+    error?: string;
+    [key: string]: unknown;
+  };
+  buildSaveAnamnesisPayload(record: unknown, edits?: Record<string, unknown>, nowDate?: Date): RayenAnamnesisPutBody | null;
 }
 
 interface EloisaAiProviderMeta {
@@ -330,25 +371,72 @@ interface EloisaAiProvidersApi {
   getAiProvider(providerId: string): EloisaAiProviderMeta | null;
   resolveStoredModelId(providerId: string, savedModel?: string, isCustom?: boolean): string;
   isAnthropicSamplingUnsupported(model: string): boolean;
-  sanitizeErrorMessage(msg: any, apiKey?: string): string;
+  sanitizeErrorMessage(msg: unknown, apiKey?: string): string;
   assertNoObviousPhi(text: string): { safe: boolean; violations: string[]; reason?: string };
-  buildProviderRequest(opts: Record<string, any>): {
+  buildProviderRequest(opts: Record<string, unknown>): {
     provider: string;
     model: string;
     url: string;
     headers: Record<string, string | undefined>;
-    body: Record<string, any>;
+    body: Record<string, unknown>;
   };
   parseProviderResponse(opts: {
     provider: string;
     model: string;
     status: number;
-    json?: any;
+    json?: unknown;
     rawText?: string;
     apiKey?: string;
-  }): any;
-  executeAiCompletion(opts: Record<string, any>): Promise<any>;
-  testAiProviderConnection(opts: Record<string, any>): Promise<any>;
+  }): Record<string, unknown>;
+  executeAiCompletion(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  testAiProviderConnection(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+}
+
+interface EloisaMmradExamLike {
+  nombre_examen: string;
+  fecha_examen: string;
+  fecha_asignacion: string;
+  mod: string;
+  estado: string;
+  pdf_url: string | null;
+  dicom_url: string | null;
+  informe_html_url: string | null;
+  informes: Array<{ label: string; idprestacion: string; pdf_url: string | null; informe_html_url: string | null }>;
+  portal_web_receipt_url: string | null;
+  report: EloisaMmradReportLike | null;
+  registered_patient_id?: string;
+  registered_patient_name?: string;
+}
+
+interface EloisaMmradReportLike {
+  title: string | null;
+  technique: string | null;
+  antecedentesClinicos: string | null;
+  findings: string | null;
+  impression: string | null;
+  rawText: string;
+}
+
+interface EloisaMmradParserApi {
+  readonly MMRAD_BASE_URL: string;
+  readonly MMRAD_ORIGIN_PATTERN: string;
+  readonly MMRAD_HOME_URL: string;
+  readonly MMRAD_DASHBOARD_URL: string;
+  readonly MAX_PDF_BYTES: number;
+  uint8ToBase64(bytes: Uint8Array): string;
+  hasPdfMagicHeader(bytes: Uint8Array): boolean;
+  isReportedCtModality(mod: unknown, examName?: string): boolean;
+  extractEmbeddedPdfFromMmradHtml(html: string): { tooLarge: boolean; bytes: Uint8Array | null; base64: string } | null;
+  normalizeMmradUrl(rawUrl: unknown): string | null;
+  isLoggedInRisPage(html: string): boolean;
+  extractSearchActionUrl(html: string): string | null;
+  cleanRutForMmrad(rut: unknown): string;
+  otherRutVerifierVariants(rut: unknown): string[];
+  isSameRutWithOtherVerifier(rutA: unknown, rutB: unknown): boolean;
+  samePersonName(a: unknown, b: unknown): boolean;
+  parseExamRowsFromHTML(html: string): Array<{ patientId: string; patientName: string; exam: EloisaMmradExamLike }>;
+  examKey(exam: unknown): string;
+  parseMMRADReportSections(html: string): EloisaMmradReportLike | null;
 }
 
 interface EloisaMmradApi {
@@ -356,21 +444,21 @@ interface EloisaMmradApi {
   readonly MMRAD_ORIGIN_PATTERN: string;
   readonly MMRAD_HOME_URL: string;
   readonly MMRAD_DASHBOARD_URL: string;
-  isReportedCtModality(mod: string | null | undefined, examName?: string): boolean;
+  isReportedCtModality(mod: unknown, examName?: string): boolean;
   extractEmbeddedPdfFromMmradHtml(html: string): { tooLarge: boolean; bytes: Uint8Array | null; base64: string } | null;
-  normalizeMmradUrl(rawUrl: string | null | undefined): string | null;
+  normalizeMmradUrl(rawUrl: unknown): string | null;
   isLoggedInRisPage(html: string): boolean;
   extractSearchActionUrl(html: string): string | null;
-  cleanRutForMmrad(rut: string): string;
-  otherRutVerifierVariants(rut: string): string[];
-  isSameRutWithOtherVerifier(rutA: string, rutB: string): boolean;
-  samePersonName(a: string, b: string): boolean;
-  parseExamRowsFromHTML(html: string): Array<{ patientId: string; patientName: string; exam: any }>;
-  examKey(exam: any): string;
-  parseMMRADReportSections(html: string): any;
-  searchMmradExams(opts: Record<string, any>): Promise<any>;
-  fetchMmradReport(opts: Record<string, any>): Promise<any>;
-  fetchMmradPdf(opts: Record<string, any>): Promise<any>;
+  cleanRutForMmrad(rut: unknown): string;
+  otherRutVerifierVariants(rut: unknown): string[];
+  isSameRutWithOtherVerifier(rutA: unknown, rutB: unknown): boolean;
+  samePersonName(a: unknown, b: unknown): boolean;
+  parseExamRowsFromHTML(html: string): Array<{ patientId: string; patientName: string; exam: EloisaMmradExamLike }>;
+  examKey(exam: unknown): string;
+  parseMMRADReportSections(html: string): EloisaMmradReportLike | null;
+  searchMmradExams(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  fetchMmradReport(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  fetchMmradPdf(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
 interface EloisaMacBridgeHttpApi {
@@ -423,14 +511,14 @@ interface EloisaSyslabApi {
   normalizeSyslabBaseUrl(rawUrl: string | null | undefined): string | null;
   getSyslabOriginPattern(baseUrl?: string | null): string | null;
   validateSyslabToken(rawToken: string | null | undefined): { ok: boolean; token: string; error?: string };
-  sanitizeSyslabError(message: any, token?: string): string;
+  sanitizeSyslabError(message: unknown, token?: string): string;
   extractRutBodyForSyslab(fullRut: string | null | undefined): string;
   normalizeSyslabRutBody(rut: string | null | undefined): string;
-  orderKey(order: any): string;
-  checkSyslabHealth(opts: Record<string, any>): Promise<any>;
-  searchSyslabExams(opts: Record<string, any>): Promise<any>;
-  fetchSyslabDetails(opts: Record<string, any>): Promise<any>;
-  fetchSyslabPdf(opts: Record<string, any>): Promise<any>;
+  orderKey(order: unknown): string;
+  checkSyslabHealth(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  searchSyslabExams(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  fetchSyslabDetails(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  fetchSyslabPdf(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
 interface EloisaRayenPortalHttpApi {
@@ -565,32 +653,157 @@ interface EloisaFirebaseApi {
   readonly FIREBASE_ORIGIN_PATTERNS: readonly string[];
   readonly FIREBASE_COLLECTIONS: readonly string[];
   readonly FIREBASE_MAX_PAYLOAD_CHARS: number;
-  normalizeFirebaseConfig(raw: any): {
+  normalizeFirebaseConfig(raw: unknown): {
     ok: boolean;
     config?: { apiKey: string; projectId: string; databaseId: string };
     error?: string;
   };
-  sanitizeFirebaseError(message: any, secrets?: any[] | string): string;
-  buildDocumentUrl(config: any, uid: string, collection: string, docId?: string): { ok: boolean; url: string; error: string };
-  signInWithPassword(opts: Record<string, any>): Promise<any>;
+  sanitizeFirebaseError(message: unknown, secrets?: unknown[] | string): string;
+  buildDocumentUrl(config: unknown, uid: string, collection: string, docId?: string): { ok: boolean; url: string; error: string };
+  signInWithPassword(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
   googleRedirectUri(projectId: string): string;
-  isGoogleRedirect(url: any, redirectUri: string): boolean;
-  createGoogleAuthUri(opts: Record<string, any>): Promise<any>;
-  waitForGoogleRedirect(opts: Record<string, any>): Promise<any>;
-  signInWithGoogleRedirect(opts: Record<string, any>): Promise<any>;
-  signInWithGoogle(opts: Record<string, any>): Promise<any>;
-  refreshIdToken(opts: Record<string, any>): Promise<any>;
-  listDocuments(opts: Record<string, any>): Promise<any>;
-  getDocument(opts: Record<string, any>): Promise<any>;
-  putDocument(opts: Record<string, any>): Promise<any>;
-  deleteDocument(opts: Record<string, any>): Promise<any>;
-  executeFirebaseOperation(opts: { fetchImpl: any; tabsApi?: any; payload: any }): Promise<any>;
+  isGoogleRedirect(url: unknown, redirectUri: string): boolean;
+  createGoogleAuthUri(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  waitForGoogleRedirect(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  signInWithGoogleRedirect(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  signInWithGoogle(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  refreshIdToken(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  listDocuments(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  getDocument(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  putDocument(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  deleteDocument(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  executeFirebaseOperation(opts?: {
+    fetchImpl?: typeof fetch | null;
+    tabsApi?: {
+      create?: (opts: { url: string; active?: boolean }) => Promise<{ id?: number; url?: string } | null | undefined>;
+      remove?: (tabId: number) => Promise<unknown> | void;
+      update?: (tabId: number, props: { active?: boolean }) => Promise<unknown> | void;
+      query?: (queryInfo: { active?: boolean; lastFocusedWindow?: boolean }) => Promise<Array<{ id?: number; url?: string }> | null | undefined>;
+      onUpdated?: {
+        addListener?: (cb: (tabId: number, changeInfo: { url?: string } | undefined, tab: { id?: number; url?: string } | undefined) => void) => void;
+        removeListener?: (cb: (tabId: number, changeInfo: { url?: string } | undefined, tab: { id?: number; url?: string } | undefined) => void) => void;
+      };
+      onRemoved?: {
+        addListener?: (cb: (tabId: number) => void) => void;
+        removeListener?: (cb: (tabId: number) => void) => void;
+      };
+    } | null;
+    payload?: unknown;
+  }): Promise<Record<string, unknown>>;
+}
+
+interface EloisaLruCacheInstance<V = unknown> {
+  has(key: unknown): boolean;
+  get(key: unknown): V | undefined;
+  set(key: unknown, value: V): void;
+  delete(key: unknown): boolean;
+  clear(): void;
+  readonly size: number;
+}
+
+interface EloisaBgExternalHandlersModule {
+  createBgExternalHandlers(deps: Record<string, unknown>): {
+    handleAiRequest(payload: unknown, opts?: { isTest?: boolean }): Promise<Record<string, unknown>>;
+    handleMmradRequest(type: string, payload: unknown): Promise<Record<string, unknown>>;
+    handleSyslabRequest(type: string, payload: unknown): Promise<Record<string, unknown>>;
+    handleExalabRequest(type: string, payload: unknown): Promise<Record<string, unknown>>;
+    handleFirebaseRequest(payload: unknown): Promise<Record<string, unknown>>;
+    handleFichaMedicoRequest(type: string, payload: unknown): Promise<Record<string, unknown>>;
+    handleUrgenciaRequest(type: string, payload: unknown): Promise<Record<string, unknown>>;
+    dispatchExternalMessage(
+      msgType: string,
+      message: Record<string, unknown>,
+      msgPayload: Record<string, unknown> | null,
+      sender: { id?: string; url?: string; tab?: { id?: number; url?: string } } | null | undefined,
+      sendResponse: (res?: unknown) => void
+    ): boolean | null;
+  };
+}
+
+interface EloisaInPageDomControlsApi {
+  dispatchSafeEvent(
+    target: (EventTarget & { dispatch?: (type: string, init?: Record<string, unknown>) => void }) | null | undefined,
+    type: string,
+    CtorName?: string,
+    init?: Record<string, unknown>,
+    win?: Window | Record<string, unknown> | null
+  ): void;
+  setReactValue(el: Element | null | undefined, val: unknown, win?: Window | null): void;
+  insertTextIntoReactTextarea(
+    textarea: HTMLTextAreaElement | null | undefined,
+    snippet: string,
+    opts?: { win?: Window | null; separator?: string }
+  ): string;
+  readLocalPrefs<T = unknown>(
+    storage: Pick<Storage, "getItem" | "setItem"> | null | undefined,
+    key: string,
+    fallback?: T
+  ): T | undefined;
+  writeLocalPrefs(
+    storage: Pick<Storage, "getItem" | "setItem"> | null | undefined,
+    key: string,
+    value: unknown
+  ): boolean;
+  writeSyncedPrefs(
+    storage: Pick<Storage, "getItem" | "setItem"> | null | undefined,
+    key: string,
+    value: unknown,
+    opts?: Record<string, unknown>
+  ): { localSaved: boolean; synced: boolean; reason?: string };
+  hydrateSyncedPrefs(
+    storage: Pick<Storage, "getItem" | "setItem"> | null | undefined,
+    key: string,
+    onChange: (val: unknown) => void,
+    opts?: Record<string, unknown>
+  ): () => void;
+  copyTextSafe(text: unknown, win?: Window | null, doc?: Document | null): Promise<boolean>;
+}
+
+interface EloisaInPageDomApi extends EloisaInPageDomControlsApi {
+  normalizeText(value: unknown): string;
+  makeEl(doc: Document, tag: string, attrs?: Record<string, unknown>, children?: unknown): HTMLElement;
+  sleep(ms: number): Promise<void>;
+  waitFor<T>(predicate: () => T, timeoutMs: number, pollMs?: number): Promise<T | null>;
+  isVisibleElement(el: Element | null | undefined): boolean;
+  findOpenAttentionDrawers(doc?: Document | null): Element[];
+  findOpenDrawerByHeader(doc: Document | null | undefined, headerRe: RegExp | string): HTMLElement | null;
+  findModalByText(doc: Document | null | undefined, pattern: RegExp | string, ignoreIds?: string[]): HTMLElement | null;
+  clickButtonByLabel(root: ParentNode | null | undefined, labels: RegExp | string | string[]): boolean;
+  registerDomSync(
+    doc: Document,
+    win: Window | null,
+    callback: () => void,
+    opts?: { debounceMs?: number }
+  ): () => void;
+  getActiveDomObserverCount(): number;
+  isExtensionContextInvalidated(err?: unknown): boolean;
+  registerContextTeardown(cb: () => void): void;
+  teardownInvalidatedContext(doc?: Document | null): void;
+  findPacientesCitadosTable(doc?: Document | null): {
+    table: HTMLElement;
+    colMap: { hora: number; estado: number; nombre: number; razon?: number; tipoAtencion?: number };
+  } | null;
+  findSelectedPatientBanner(doc?: Document | null): { element: HTMLElement; rutRaw: string; ageText: string } | null;
+  showToast(doc: Document | null | undefined, message: unknown, durationMs?: number): void;
+  clearToast(doc?: Document | null): void;
+  purgeStaleInPageNodes(doc?: Document | null): number;
+}
+
+interface EloisaContentBridgeApi {
+  handleAction(message: Record<string, unknown>): Promise<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+interface EloisaSessionBridgeModule {
+  createRayenSessionManager(opts: Record<string, unknown>): Record<string, unknown>;
+  installBridgeLifecycle?(opts: Record<string, unknown>): void;
+  [key: string]: unknown;
 }
 
 interface Window {
   EloisaContracts: EloisaContractsApi;
   EloisaAiProviders: EloisaAiProvidersApi;
-  EloisaMmradParser?: any;
+  EloisaMmradParser?: EloisaMmradParserApi;
   EloisaMmrad: EloisaMmradApi;
   EloisaMacBridgeHttp: EloisaMacBridgeHttpApi;
   EloisaSyslab: EloisaSyslabApi;
@@ -603,9 +816,12 @@ interface Window {
   EloisaFichaMedico?: EloisaFichaMedicoApi;
   EloisaUrgenciaAuth?: EloisaUrgenciaAuthApi;
   EloisaUrgencia?: EloisaUrgenciaApi;
-  EloisaBgExternalHandlers?: any;
+  EloisaBgExternalHandlers?: EloisaBgExternalHandlersModule;
   EloisaReliability: {
-    LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
+    LruCache: new <V = unknown>(
+      maxEntries?: number,
+      options?: { onEvict?: (val: V, key: unknown) => void }
+    ) => EloisaLruCacheInstance<V>;
     RequestGate: new () => {
       next(): number;
       isCurrent(token: number): boolean;
@@ -614,7 +830,7 @@ interface Window {
   };
   __ELOISA_ATENCIONES_PREVIAS_BRIDGE__?: boolean;
   __ELOISA_INPAGE_DOM_BOOTED__?: boolean;
-  __ELOISA_CONTENT_BRIDGE__?: any;
+  __ELOISA_CONTENT_BRIDGE__?: EloisaContentBridgeApi;
   __ELOISA_AGENDA_UX_INIT__?: boolean;
   __ELOISA_AGENDA_UX__?: unknown;
   __ELOISA_CLINICAL_ACCELERATORS_INIT__?: boolean;
@@ -625,34 +841,34 @@ interface Window {
   __ELOISA_UX_CONTROLLER__?: unknown;
   __ELOISA_RECIPE_COPIER_INITIALIZED__?: boolean;
   __ELOISA_RECIPE_COPIER__?: unknown;
-  PDFLib?: any;
-  EloisaDom?: any;
-  EloisaInPageDomControls?: any;
-  EloisaInPageDom?: any;
-  EloisaEncounterQuickNav?: any;
-  EloisaEncounterHud?: any;
-  EloisaRecipeFormDriver?: any;
-  EloisaRecipeCopierView?: any;
-  EloisaDiagnosisCopierView?: any;
-  EloisaRayenContractPayloads?: any;
-  EloisaRayenDiagnosisCatalog?: any;
-  EloisaRayenCatalogs?: any;
-  EloisaRayenDomReader?: any;
-  EloisaRayenPatientCatalogs?: any;
-  EloisaRayenWriteHandlers?: any;
+  PDFLib?: Record<string, unknown>;
+  EloisaDom?: Record<string, unknown>;
+  EloisaInPageDomControls?: EloisaInPageDomControlsApi;
+  EloisaInPageDom?: EloisaInPageDomApi;
+  EloisaEncounterQuickNav?: unknown;
+  EloisaEncounterHud?: unknown;
+  EloisaRecipeFormDriver?: unknown;
+  EloisaRecipeCopierView?: unknown;
+  EloisaDiagnosisCopierView?: unknown;
+  EloisaRayenContractPayloads?: Record<string, unknown>;
+  EloisaRayenDiagnosisCatalog?: Record<string, unknown>;
+  EloisaRayenCatalogs?: Record<string, unknown>;
+  EloisaRayenDomReader?: unknown;
+  EloisaRayenPatientCatalogs?: Record<string, unknown>;
+  EloisaRayenWriteHandlers?: Record<string, unknown>;
   EloisaRayenRecipeWriteHandlers?: unknown;
   EloisaRayenOapHandlers?: unknown;
   EloisaRayenActivityHandlers?: unknown;
   EloisaRayenClinicalOrdersHandlers?: unknown;
   EloisaRayenLookupHandlers?: unknown;
-  EloisaRayenActionHandlers?: any;
-  EloisaRayenReadClient?: any;
-  EloisaRayenSessionBridge?: any;
+  EloisaRayenActionHandlers?: unknown;
+  EloisaRayenReadClient?: unknown;
+  EloisaRayenSessionBridge?: EloisaSessionBridgeModule;
 }
 
 declare var EloisaContracts: EloisaContractsApi;
 declare var EloisaAiProviders: EloisaAiProvidersApi;
-declare var EloisaMmradParser: any;
+declare var EloisaMmradParser: EloisaMmradParserApi;
 declare var EloisaMmrad: EloisaMmradApi;
 declare var EloisaMacBridgeHttp: EloisaMacBridgeHttpApi;
 declare var EloisaSyslab: EloisaSyslabApi;
@@ -665,33 +881,33 @@ declare var EloisaFichaMedicoAuth: EloisaFichaMedicoAuthApi;
 declare var EloisaFichaMedico: EloisaFichaMedicoApi;
 declare var EloisaUrgenciaAuth: EloisaUrgenciaAuthApi;
 declare var EloisaUrgencia: EloisaUrgenciaApi;
-declare var EloisaBgExternalHandlers: any;
+declare var EloisaBgExternalHandlers: EloisaBgExternalHandlersModule;
 declare var EloisaReliability: Window["EloisaReliability"];
-declare var EloisaDom: any;
-declare var EloisaInPageDomControls: any;
-declare var EloisaInPageDom: any;
-declare var EloisaEncounterQuickNav: any;
-declare var EloisaEncounterHud: any;
-declare var EloisaRecipeFormDriver: any;
-declare var EloisaRecipeCopierView: any;
-declare var EloisaDiagnosisCopierView: any;
-declare var EloisaRayenContractPayloads: any;
-declare var EloisaRayenDiagnosisCatalog: any;
-declare var EloisaRayenCatalogs: any;
-declare var EloisaRayenDomReader: any;
-declare var EloisaRayenPatientCatalogs: any;
-declare var EloisaRayenWriteHandlers: any;
+declare var EloisaDom: Record<string, unknown>;
+declare var EloisaInPageDomControls: EloisaInPageDomControlsApi;
+declare var EloisaInPageDom: EloisaInPageDomApi;
+declare var EloisaEncounterQuickNav: unknown;
+declare var EloisaEncounterHud: unknown;
+declare var EloisaRecipeFormDriver: unknown;
+declare var EloisaRecipeCopierView: unknown;
+declare var EloisaDiagnosisCopierView: unknown;
+declare var EloisaRayenContractPayloads: Record<string, unknown>;
+declare var EloisaRayenDiagnosisCatalog: Record<string, unknown>;
+declare var EloisaRayenCatalogs: Record<string, unknown>;
+declare var EloisaRayenDomReader: unknown;
+declare var EloisaRayenPatientCatalogs: Record<string, unknown>;
+declare var EloisaRayenWriteHandlers: Record<string, unknown>;
 declare var EloisaRayenRecipeWriteHandlers: unknown;
 declare var EloisaRayenOapHandlers: unknown;
 declare var EloisaRayenActivityHandlers: unknown;
 declare var EloisaRayenClinicalOrdersHandlers: unknown;
 declare var EloisaRayenLookupHandlers: unknown;
-declare var EloisaRayenActionHandlers: any;
-declare var EloisaRayenReadClient: any;
-declare var EloisaRayenSessionBridge: any;
+declare var EloisaRayenActionHandlers: unknown;
+declare var EloisaRayenReadClient: unknown;
+declare var EloisaRayenSessionBridge: EloisaSessionBridgeModule;
 declare var __ELOISA_ATENCIONES_PREVIAS_BRIDGE__: boolean | undefined;
 declare var __ELOISA_INPAGE_DOM_BOOTED__: boolean | undefined;
-declare var __ELOISA_CONTENT_BRIDGE__: any;
+declare var __ELOISA_CONTENT_BRIDGE__: EloisaContentBridgeApi | undefined;
 declare var __ELOISA_AGENDA_UX_INIT__: boolean | undefined;
 declare var __ELOISA_AGENDA_UX__: unknown;
 declare var __ELOISA_CLINICAL_ACCELERATORS_INIT__: boolean | undefined;

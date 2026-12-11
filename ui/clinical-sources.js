@@ -33,8 +33,8 @@ import {
  * @typedef {{
  *   exalabRut: (value: string | null | undefined) => string,
  *   getRequiredOriginPattern?: () => Promise<string>,
- *   searchExalab: (opts: { rut: string, from: string, to: string, signal?: AbortSignal }) => Promise<ExalabFolio[]>,
- *   fetchExalabReport: (opts: { exam: ExalabFolio, rut: string, signal?: AbortSignal }) => Promise<{ bytes: Uint8Array, text: string }>,
+ *   searchExalab: (opts: { rut: string, from: string, to: string, signal: AbortSignal }) => Promise<ExalabFolio[]>,
+ *   fetchExalabReport: (opts: { exam: ExalabFolio, rut: string, signal: AbortSignal }) => Promise<{ bytes: Uint8Array, text: string }>,
  *   exalabErrorMessage: (error: unknown) => string,
  *   checkExalabSession?: () => Promise<unknown>,
  * }} ExalabClientLike

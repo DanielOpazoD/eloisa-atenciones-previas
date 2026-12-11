@@ -116,12 +116,13 @@ export function createRayenDirectModals({
     try {
       const res = await callEloisaBridge({ action: clinical.ACTIONS.FETCH_DRUG_ARSENAL });
       if (!res?.ok) {
+        const errText = typeof res?.error === "string" ? res.error : "";
         if (clinical.isSessionLost(res)) {
-          onSessionLost(res?.error);
+          onSessionLost(errText || undefined);
         } else {
-          showToast(res?.error || "No se pudo consultar el arsenal en Eloísa.");
+          showToast(errText || "No se pudo consultar el arsenal en Eloísa.");
         }
-        return { ok: false, error: res?.error || "Error al consultar arsenal." };
+        return { ok: false, error: errText || "Error al consultar arsenal." };
       }
       const items = clinical.normalizeDrugArsenalList(res.items);
       if (!items.length) {

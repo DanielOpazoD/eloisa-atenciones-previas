@@ -6,8 +6,10 @@
  */
 
 const ALLOWED_SERVICES = new Set(["eloisa", "syslab", "mmrad", "exalab", "fichamedico", "urgencia", "ai", "firebase"]);
+const ALLOWED_DIAG_SCOPES = new Set(["vault", "sync", "account", "prefs", "preload", "bridge", "storage", "pdf", "other"]);
 const MAX_SAMPLES = 60;
 const MAX_ERRORS = 10;
+const MAX_DIAG_EVENTS = 25;
 
 /** @param {unknown} raw @param {string} fallback */
 function sanitizeToken(raw, fallback) {
@@ -127,6 +129,50 @@ export function createNetTelemetry({
   return { record, getSnapshot, clear };
 }
 
+/**
+ * RAM-only zero-PHI diagnostic event ring buffer (allowlisted scope + sanitized token code only).
+ * Captures recoverable background failures (sync, IndexedDB, preloads) without ever storing text or PHI.
+ * @param {{ maxEvents?: number, now?: () => number }} [opts]
+ */
+export function createDiagnosticLog({ maxEvents = MAX_DIAG_EVENTS, now = () => Date.now() } = {}) {
+  /** @type {Array<{ ts: number, scope: string, code: string }>} */
+  const events = [];
+
+  /** @param {string} scope @param {string} code */
+  function record(scope, code) {
+    const cleanScope = String(scope || "").trim().toLowerCase();
+    const safeScope = ALLOWED_DIAG_SCOPES.has(cleanScope) ? cleanScope : "other";
+    const safeCode = sanitizeToken(code, "WARN");
+    events.push({ ts: now(), scope: safeScope, code: safeCode });
+    if (events.length > maxEvents) events.shift();
+  }
+
+  function getSnapshot() {
+    return events.map((ev) => ({ ...ev }));
+  }
+
+  function clear() {
+    events.length = 0;
+  }
+
+  return { record, getSnapshot, clear };
+}
+
+const panelDiagnosticLog = createDiagnosticLog();
+
+/** @param {string} scope @param {string} code */
+export function recordDiagnosticEvent(scope, code) {
+  panelDiagnosticLog.record(scope, code);
+}
+
+export function getDiagnosticEventsSnapshot() {
+  return panelDiagnosticLog.getSnapshot();
+}
+
+export function clearDiagnosticEvents() {
+  panelDiagnosticLog.clear();
+}
+
 /** @param {unknown} datePresetDays */
 function formatRangeLabel(datePresetDays) {
   const d = Number(datePresetDays);
@@ -164,6 +210,7 @@ function formatRangeLabel(datePresetDays) {
  *     services?: Record<string, { calls: number, errors: number }>,
  *     recentErrors?: Array<{ ts: number, service: string, op: string, code: string, status: number, durationMs: number }>,
  *   } | null,
+ *   diagnostics?: Array<{ ts: number, scope: string, code: string }> | null,
  * }} [info]
  */
 export function buildExtensionHealthReport(info = {}) {
@@ -237,6 +284,14 @@ export function buildExtensionHealthReport(info = {}) {
           `  - ${formatClockTime(e.ts)} ${e.service}/${e.op} ${e.code}${httpPart} (${e.durationMs} ms)`
         );
       }
+    }
+  }
+
+  const diagList = Array.isArray(info.diagnostics) ? info.diagnostics.slice(-MAX_DIAG_EVENTS) : [];
+  if (diagList.length) {
+    lines.push("Eventos internos recientes (sin PHI):");
+    for (const ev of diagList) {
+      lines.push(`  - ${formatClockTime(ev.ts)} ${ev.scope}/${ev.code}`);
     }
   }
 

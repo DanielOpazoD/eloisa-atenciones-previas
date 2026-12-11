@@ -140,7 +140,7 @@ export function createAnamnesisEditorModal({
     } catch (err) {
       if (!openFlag || seq !== loadSeq) return;
       liveRecord = null;
-      errorMsg = `Error al consultar Eloísa: ${err && err.message ? err.message : err}`;
+      errorMsg = `Error al consultar Eloísa: ${err instanceof Error ? err.message : String(err)}`;
     } finally {
       if (openFlag && seq === loadSeq) {
         loading = false;
@@ -212,7 +212,7 @@ export function createAnamnesisEditorModal({
       showToast("Anamnesis guardada en Eloísa");
     } catch (err) {
       if (!openFlag) return;
-      errorMsg = `Error inesperado al guardar: ${err && err.message ? err.message : err}`;
+      errorMsg = `Error inesperado al guardar: ${err instanceof Error ? err.message : String(err)}`;
     } finally {
       if (openFlag) {
         saving = false;

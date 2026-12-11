@@ -65,11 +65,11 @@ node -e '
   }
 '
 
-echo "[4/5] Running static typecheck (JSDoc + checkJs + 100% strictNullChecks + 100% noImplicitAny, zero build step)..."
+echo "[4/5] Running static typecheck (JSDoc + checkJs + 100% strict mode, zero build step)..."
 if command -v tsc >/dev/null 2>&1; then
   TSC_CMD=(tsc)
 else
-  TSC_CMD=(npx --yes -p typescript tsc)
+  TSC_CMD=(npx --yes -p typescript@5.9.3 tsc)
 fi
 "${TSC_CMD[@]}" -p jsconfig.json --noEmit
 

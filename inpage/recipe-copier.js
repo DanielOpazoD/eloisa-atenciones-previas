@@ -137,10 +137,14 @@
     bridge,
     domHelper = root.EloisaInPageDom ||
       (typeof require === "function" ? require("./dom.js") : null),
-    formDriverModule = root.EloisaRecipeFormDriver ||
-      (typeof require === "function" ? require("./recipe-form-driver.js") : null),
-    viewModule = root.EloisaRecipeCopierView ||
-      (typeof require === "function" ? require("./recipe-copier-view.js") : null),
+    formDriverModule = /** @type {RecipeFormDriverModule} */ (
+      root.EloisaRecipeFormDriver ||
+        (typeof require === "function" ? require("./recipe-form-driver.js") : null)
+    ),
+    viewModule = /** @type {RecipeCopierViewModule} */ (
+      root.EloisaRecipeCopierView ||
+        (typeof require === "function" ? require("./recipe-copier-view.js") : null)
+    ),
     doc = typeof document !== "undefined" ? document : null,
     win = typeof window !== "undefined" ? window : null,
     timing = {},
@@ -297,7 +301,7 @@
         selectAllActiveInCurrentSource();
       } catch (err) {
         if (!isModalOpen) return;
-        errorMsg = `Error al cargar recetas previas: ${err && err.message ? err.message : err}`;
+        errorMsg = `Error al cargar recetas previas: ${err instanceof Error ? err.message : String(err)}`;
       } finally {
         if (isModalOpen) {
           loading = false;

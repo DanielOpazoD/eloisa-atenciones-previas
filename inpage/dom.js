@@ -537,5 +537,5 @@
       purgeStaleInPageNodes(document);
     }
   }
-  root.EloisaInPageDom = api;
+  root.EloisaInPageDom = /** @type {EloisaInPageDomApi} */ (/** @type {unknown} */ (api));
 })(typeof globalThis !== "undefined" ? globalThis : window);

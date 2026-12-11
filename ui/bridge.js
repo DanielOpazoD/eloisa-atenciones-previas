@@ -19,27 +19,31 @@ export function clearNetworkTelemetry() {
   netTelemetry.clear();
 }
 
+/** @typedef {"eloisa"|"ai"|"mmrad"|"syslab"|"exalab"|"fichamedico"|"urgencia"|"firebase"} RuntimeTelemetryService */
+
 /**
- * @typedef {"eloisa"|"ai"|"mmrad"|"syslab"|"exalab"|"fichamedico"|"urgencia"|"firebase"} RuntimeTelemetryService
+ * @template [T=Record<string, unknown>]
  * @param {RuntimeTelemetryService} service
  * @param {string} op
  * @param {Record<string, unknown>} message
+ * @returns {Promise<T>}
  */
 async function trackedRuntimeCall(service, op, message) {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   try {
     const res = await chrome.runtime.sendMessage(message);
     const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
-    const isOk = Boolean(res && res.ok !== false);
+    const rec = res && typeof res === "object" ? /** @type {Record<string, unknown>} */ (res) : null;
+    const isOk = Boolean(rec && rec.ok !== false);
     netTelemetry.record({
       service,
       op,
       ok: isOk,
       durationMs: elapsed,
-      status: Number(res?.status || 0),
-      code: res?.code || (isOk ? "OK" : "API_ERROR"),
+      status: Number(rec?.status || 0),
+      code: typeof rec?.code === "string" && rec.code ? rec.code : isOk ? "OK" : "API_ERROR",
     });
-    return res;
+    return /** @type {T} */ (/** @type {unknown} */ (res));
   } catch (err) {
     const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
     netTelemetry.record({
@@ -60,7 +64,11 @@ function resolveChromeApi(override) {
   return typeof chrome !== "undefined" ? chrome : null;
 }
 
-/** @param {{ action?: string, [key: string]: unknown } | null | undefined} payload */
+/**
+ * @template [T=Record<string, unknown>]
+ * @param {{ action?: string, [key: string]: unknown } | null | undefined} payload
+ * @returns {Promise<T>}
+ */
 export async function callEloisaBridge(payload) {
   return await trackedRuntimeCall("eloisa", payload?.action || "BRIDGE", {
     type: RUNTIME_EVENTS.BRIDGE_CALL,
@@ -322,12 +330,28 @@ export async function requestAiHostPermission(originPattern) {
 }
 
 /** @param {RuntimeTelemetryService} scope @param {string} op @param {string} type @param {Record<string, unknown>} [payload] */
+/**
+ * @template [T=Record<string, unknown>]
+ * @param {RuntimeTelemetryService} scope
+ * @param {string} op
+ * @param {string} type
+ * @param {Record<string, unknown>} [payload]
+ * @returns {Promise<T>}
+ */
 const callExternalRpc = (scope, op, type, payload = {}) =>
   trackedRuntimeCall(scope, op, { type, payload });
 
-/** @param {Record<string, unknown>} payload */
+/**
+ * @template [T=Record<string, unknown>]
+ * @param {Record<string, unknown>} payload
+ * @returns {Promise<T>}
+ */
 export const callAiCompletion = (payload) => callExternalRpc("ai", "COMPLETE", RUNTIME_EVENTS.AI_COMPLETE, payload);
-/** @param {Record<string, unknown>} payload */
+/**
+ * @template [T=Record<string, unknown>]
+ * @param {Record<string, unknown>} payload
+ * @returns {Promise<T>}
+ */
 export const testAiConnection = (payload) => callExternalRpc("ai", "TEST", RUNTIME_EVENTS.AI_TEST_CONNECTION, payload);
 
 export const hasMmradPermission = (originPattern = "https://ris.mmrad.cl/*") => hasAiHostPermission(originPattern);
@@ -353,37 +377,38 @@ export async function requestFichaMedicoPermission() {
   return await requestHostPermissions([...FICHAMEDICO_ORIGIN_PATTERNS]);
 }
 
+/** @template [T=Record<string, unknown>] @returns {Promise<T>} */
 export const probeFichaMedicoSession = () => callExternalRpc("fichamedico", "PROBE", RUNTIME_EVENTS.FICHAMEDICO_PROBE_SESSION);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const loginFichaMedico = (payload) => callExternalRpc("fichamedico", "LOGIN", RUNTIME_EVENTS.FICHAMEDICO_LOGIN, payload);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const selectFichaMedicoFacility = (payload) =>
   callExternalRpc("fichamedico", "FACILITY", RUNTIME_EVENTS.FICHAMEDICO_SELECT_FACILITY, payload);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const validateFichaMedicoMfa = (payload) =>
   callExternalRpc("fichamedico", "MFA", RUNTIME_EVENTS.FICHAMEDICO_MFA_VALIDATE, payload);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const searchFichaMedicoEpisodes = (payload) =>
   callExternalRpc("fichamedico", "SEARCH", RUNTIME_EVENTS.FICHAMEDICO_SEARCH_EPISODES, payload);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const fetchFichaMedicoPdf = (payload) =>
   callExternalRpc("fichamedico", "PDF", RUNTIME_EVENTS.FICHAMEDICO_FETCH_PDF, payload);
 
 const URGENCIA_ORIGIN_PATTERN = "https://api.saludenred.cl/*";
 export const hasUrgenciaPermission = () => hasAiHostPermission(URGENCIA_ORIGIN_PATTERN);
 export const requestUrgenciaPermission = () => requestAiHostPermission(URGENCIA_ORIGIN_PATTERN);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const loginUrgencia = (payload) => callExternalRpc("urgencia", "LOGIN", RUNTIME_EVENTS.URGENCIA_LOGIN, payload);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const validateUrgenciaOtp = (payload) =>
   callExternalRpc("urgencia", "OTP", RUNTIME_EVENTS.URGENCIA_OTP_VALIDATE, payload);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const selectUrgenciaProfile = (payload) =>
   callExternalRpc("urgencia", "PROFILE", RUNTIME_EVENTS.URGENCIA_SELECT_PROFILE, payload);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const searchUrgenciaEpisodes = (payload) =>
   callExternalRpc("urgencia", "SEARCH", RUNTIME_EVENTS.URGENCIA_SEARCH_EPISODES, payload);
-/** @param {Record<string, unknown>} payload */
+/** @template [T=Record<string, unknown>] @param {Record<string, unknown>} payload @returns {Promise<T>} */
 export const fetchUrgenciaDauPdf = (payload) =>
   callExternalRpc("urgencia", "PDF", RUNTIME_EVENTS.URGENCIA_FETCH_DAU_PDF, payload);
 
@@ -432,8 +457,12 @@ export function subscribeExalabSessionSynced(handler) {
   if (typeof chrome === "undefined" || !chrome.runtime?.onMessage?.addListener || typeof handler !== "function") {
     return () => {};
   }
-  /** @param {Record<string, unknown> | null | undefined} message */
-  const listener = (message) => {
+  /** @param {unknown} rawMessage */
+  const listener = (rawMessage) => {
+    const message =
+      rawMessage && typeof rawMessage === "object"
+        ? /** @type {Record<string, unknown>} */ (rawMessage)
+        : null;
     if (message?.type !== RUNTIME_EVENTS.EXALAB_SESSION_SYNCED) return;
     handler({
       ok: Boolean(message.ok),
@@ -482,7 +511,9 @@ export async function requestHostPermissions(origins) {
 
 /**
  * Optional extension account: one operation against the Firebase REST gateway.
+ * @template [T=Record<string, unknown>]
  * @param {{ op?: string, [key: string]: unknown } | null | undefined} payload
+ * @returns {Promise<T>}
  */
 export async function callFirebase(payload) {
   return await trackedRuntimeCall("firebase", payload?.op || "CALL", {
@@ -493,8 +524,12 @@ export async function callFirebase(payload) {
 
 /** @param {(session: unknown, tabId: number | null) => void} handler */
 export function subscribeSessionBroadcast(handler) {
-  /** @param {{ type?: string, session?: unknown, tabId?: number | null } | null | undefined} message */
-  const listener = (message) => {
+  /** @param {unknown} rawMessage */
+  const listener = (rawMessage) => {
+    const message =
+      rawMessage && typeof rawMessage === "object"
+        ? /** @type {{ type?: string, session?: unknown, tabId?: number | null }} */ (rawMessage)
+        : null;
     if (!message || message.type !== RUNTIME_EVENTS.SESSION_BROADCAST) return;
     handler(message.session || null, message.tabId ?? null);
   };
@@ -504,8 +539,12 @@ export function subscribeSessionBroadcast(handler) {
 
 /** @param {(tabId: number | null) => void} handler */
 export function subscribeActivePatientBroadcast(handler) {
-  /** @param {{ type?: string, tabId?: number | null } | null | undefined} message */
-  const listener = (message) => {
+  /** @param {unknown} rawMessage */
+  const listener = (rawMessage) => {
+    const message =
+      rawMessage && typeof rawMessage === "object"
+        ? /** @type {{ type?: string, tabId?: number | null }} */ (rawMessage)
+        : null;
     if (!message || message.type !== RUNTIME_EVENTS.ACTIVE_PATIENT_BROADCAST) return;
     handler(message.tabId ?? null);
   };

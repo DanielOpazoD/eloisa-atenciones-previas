@@ -229,7 +229,7 @@ export function createMmradModal({
       if (token !== requestSeq) return;
       loading = false;
       altDvLoading = false;
-      errorMsg = `Error al consultar MMRAD: ${err && err.message ? err.message : err}`;
+      errorMsg = `Error al consultar MMRAD: ${err instanceof Error ? err.message : String(err)}`;
       render();
     }
   }
@@ -281,7 +281,7 @@ export function createMmradModal({
     } catch (err) {
       if (token !== requestSeq) return;
       loadingReportKeys.delete(k);
-      reportErrors.set(k, `Error al leer informe: ${err && err.message ? err.message : err}`);
+      reportErrors.set(k, `Error al leer informe: ${err instanceof Error ? err.message : String(err)}`);
       render();
     }
   }
@@ -321,7 +321,7 @@ export function createMmradModal({
       if (token !== requestSeq) return;
       loadingPdfKeys.delete(k);
       render();
-      showToast(`Error al descargar PDF MMRAD: ${err && err.message ? err.message : err}`);
+      showToast(`Error al descargar PDF MMRAD: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

@@ -269,7 +269,7 @@
         }
       } catch (err) {
         if (!dxModalOpen) return;
-        dxError = `Error al cargar diagnósticos: ${err && err.message ? err.message : err}`;
+        dxError = `Error al cargar diagnósticos: ${err instanceof Error ? err.message : String(err)}`;
       } finally {
         if (dxModalOpen) {
           dxLoading = false;

@@ -33,7 +33,7 @@ const DEFAULT_PERIOD = "1y";
  *   period: { label: string, sinceTs: number },
  *   clinical: ClinicalDomainApi,
  *   loadHistory: () => Promise<{ ok?: boolean, error?: string, attentions?: Attention[] } | null>,
- *   fetchDocBytes: (doc: Record<string, unknown>) => Promise<Uint8Array>,
+ *   fetchDocBytes: (doc: import("./pdf-viewer.js").ViewerDoc) => Promise<Uint8Array>,
  *   loadExtras: (att: Attention) => Promise<{ attachments?: Array<{ fechaTs?: number, fechaShort?: string, [key: string]: unknown }> } | null>,
  *   clinicalSources: Pick<
  *     ClinicalSourcesApi,
@@ -75,7 +75,7 @@ export async function collectRecordExport({
   /** @param {string} id */
   const sourceLabel = (id) =>
     clinical.RECORD_EXPORT_SOURCES.find((/** @type {RecordExportSourceDef} */ s) => s.id === id)?.label || id;
-  /** @type {Array<Record<string, unknown>>} */
+  /** @type {import("./pdf-bundle.js").BundleItem[]} */
   const items = [];
   /** @type {string[]} */
   const notes = [];
@@ -288,8 +288,8 @@ export async function collectRecordExport({
  *   clinical: ClinicalDomainApi,
  *   store: ReturnType<typeof import("./store.js").createStore>,
  *   callBridge: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>,
- *   pdfViewer: { fetchDocBytes: (doc: Record<string, unknown>) => Promise<Uint8Array> },
- *   pdfBundler: { openMerged: (opts: Record<string, unknown>) => unknown } | null,
+ *   pdfViewer: { fetchDocBytes: (doc: import("./pdf-viewer.js").ViewerDoc) => Promise<Uint8Array> },
+ *   pdfBundler: { openMerged: (opts: Parameters<ReturnType<typeof import("./pdf-bundle.js").createPdfBundler>["openMerged"]>[0]) => unknown } | null,
  *   patientExtras: { load: (att: Attention) => Promise<{ attachments?: Array<{ fechaTs?: number, fechaShort?: string, [key: string]: unknown }> } | null> },
  *   clinicalSources: Parameters<typeof collectRecordExport>[0]["clinicalSources"] & {
  *     checkLabAccess: () => Promise<SourceAccessStatus>,

@@ -13,7 +13,7 @@
 import { debounce, copyTextToClipboard } from "./dom.js";
 import { createLazyModal } from "./lazy-modal.js";
 import { createCommandPalette, buildSidePanelCommands } from "./command-palette.js";
-import { buildExtensionHealthReport } from "./health-status.js";
+import { buildExtensionHealthReport, getDiagnosticEventsSnapshot, recordDiagnosticEvent } from "./health-status.js";
 import { createFollowPatientController } from "./follow-patient.js";
 import { themeToast, densityToast } from "./topbar-menu.js";
 
@@ -260,6 +260,7 @@ export function createSidePanelHealthReporter({
       privacyMode: st.privacyMode,
       connections,
       telemetry: getNetworkTelemetrySnapshot(),
+      diagnostics: getDiagnosticEventsSnapshot(),
     });
     await copyWithToast(report.text, report.toast);
   };
@@ -486,9 +487,9 @@ export function createSidePanelReactiveSync({
     drafts
       .sweep({ attentions: st.myAttentions })
       .then((removed) => {
-        if (removed) drafts.sync().catch(() => {});
+        if (removed) drafts.sync().catch(() => recordDiagnosticEvent("sync", "PRECONSULT_SYNC_FAILED"));
       })
-      .catch(() => {});
+      .catch(() => recordDiagnosticEvent("sync", "PRECONSULT_SWEEP_FAILED"));
   }
 
   /**
@@ -511,7 +512,9 @@ export function createSidePanelReactiveSync({
           detailView.render({ deferIfMenuOpen: true });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        recordDiagnosticEvent("preload", "PORTAL_PRELOAD_FAILED");
+      });
   }
 
   const scheduleDisplayedPatientExtras = debounce(() => {
@@ -575,7 +578,9 @@ export function createSidePanelReactiveSync({
       if (slices.has("list")) syncPreconsultLifecycle();
       if (slices.has("list") || slices.has("detail")) patientSummaryModal.refreshIfOpen();
       if (slices.has("prefs")) {
-        saveSyncedValue(prefsKey, store.serializePreferences()).catch(() => {});
+        saveSyncedValue(prefsKey, store.serializePreferences()).catch(() => {
+          recordDiagnosticEvent("prefs", "SYNC_PREFS_SAVE_FAILED");
+        });
       }
     });
   }
@@ -649,13 +654,13 @@ export function createSidePanelBoot({
     modalRegistry.account
       .init()
       .then(() => preconsult.followAccount())
-      .catch(() => {});
+      .catch(() => recordDiagnosticEvent("account", "ACCOUNT_INIT_FAILED"));
     stopAccountTimer();
     accountTickTimer = setInterval(() => {
       modalRegistry.account
         .tick()
         .then(() => preconsult.tick())
-        .catch(() => {});
+        .catch(() => recordDiagnosticEvent("account", "ACCOUNT_TICK_FAILED"));
     }, accountTickMs);
     bindEvents();
     updateHeaderUI();

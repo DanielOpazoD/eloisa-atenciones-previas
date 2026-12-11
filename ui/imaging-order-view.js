@@ -267,7 +267,7 @@ export function buildImagingOrderModalDom({
     onPrint: onPrintSingle,
   });
 
-  const tabButtons = clinical.IMAGING_DOC_ORDER.map((/** @type {ImagingDocId} */ docId) => {
+  const tabButtons = /** @type {readonly ImagingDocId[]} */ (clinical.IMAGING_DOC_ORDER).map((docId) => {
     const doc = clinical.IMAGING_DOCUMENTS[docId];
     const badge = el("span", { className: "imaging-tab-badge hidden", text: "0" });
     const btn = /** @type {HTMLButtonElement} */ (

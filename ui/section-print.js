@@ -51,7 +51,7 @@ function menuItem(action, icon, main, sub, onSelect) {
  * @typedef {import("./dom.js").DropdownMenuItem} DropdownMenuItem
  * @typedef {{ wrap: HTMLElement, close: () => void }} OpenMenuEntry
  * @typedef {{
- *   printSection?: (att: Attention, kind: string) => void,
+ *   printSection?: (att: Attention, kind: keyof typeof import("./print-document.js").PRINT_SECTION_LABELS) => unknown,
  *   openJoinedDocs?: (att: Attention, docs: EmittedDocument[], label: string) => void,
  *   previewAttachments?: (att: Attention, attachments: ClinicalAttachment[], start?: ClinicalAttachment) => void,
  *   joinAttachments?: (att: Attention, attachments: ClinicalAttachment[]) => void,

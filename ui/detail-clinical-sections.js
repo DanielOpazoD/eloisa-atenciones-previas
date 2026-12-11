@@ -20,7 +20,7 @@ import {
  * @typedef {{
  *   clinical: typeof import("../lib/clinical/index.js"),
  *   actions: {
- *     printSection?: (att: Attention, kind: string) => void,
+ *     printSection?: (att: Attention, kind: keyof typeof import("./print-document.js").PRINT_SECTION_LABELS) => unknown,
  *     openJoinedDocs?: (att: Attention, docs: import("../lib/clinical/types.js").EmittedDocument[], label: string) => void,
  *     previewAttachments?: (att: Attention, all: ClinicalAttachmentItem[], doc?: ClinicalAttachmentItem) => void,
  *     joinAttachments?: (att: Attention, all: ClinicalAttachmentItem[]) => void,

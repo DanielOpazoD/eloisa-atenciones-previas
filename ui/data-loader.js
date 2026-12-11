@@ -394,7 +394,7 @@ export function createDataLoader({
       } catch (err) {
         store.setDetailLoadingState(att.id, {
           loading: false,
-          error: String(err && err.message ? err.message : err),
+          error: err instanceof Error ? err.message : String(err),
         });
         if (store.getDisplayedAttentionId() === att.id) {
           onRenderDetail({ deferIfMenuOpen: true });
@@ -522,7 +522,7 @@ export function createDataLoader({
       activeMyRange = rangeMeta;
     } catch (err) {
       if (!myGate.isCurrent(reqToken)) return;
-      store.setMyError(`Error inesperado: ${err && err.message ? err.message : err}`);
+      store.setMyError(`Error inesperado: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       if (myGate.isCurrent(reqToken)) {
         setRefreshing(false);
@@ -576,7 +576,7 @@ export function createDataLoader({
       if (current) ensureAttentionDetail(current);
     } catch (err) {
       if (!patientGate.isCurrent(reqToken)) return;
-      store.setPatientError(String(err && err.message ? err.message : err));
+      store.setPatientError(err instanceof Error ? err.message : String(err));
     } finally {
       if (patientGate.isCurrent(reqToken)) {
         store.finishLoadPatientHistory();
@@ -643,7 +643,7 @@ export function createDataLoader({
       await loadPatientHistory();
       return { ok: true, patient: patientCtx };
     } catch (err) {
-      const errMsg = `No se pudo buscar el RUN: ${err && err.message ? err.message : err}`;
+      const errMsg = `No se pudo buscar el RUN: ${err instanceof Error ? err.message : String(err)}`;
       onRutLookupState({ loading: false, error: errMsg });
       showToast(errMsg);
       return { ok: false, error: errMsg };
