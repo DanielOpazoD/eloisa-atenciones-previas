@@ -409,89 +409,79 @@ export function createUnifiedResultsModal({
       }
     };
 
-    const loadExalab = async () => {
-      const res = await clinicalSources.listExalabFolios(att).catch(() => ({ ok: false, reason: "Error Exalab" }));
-      if (seq !== loadSeq) return;
-      if (res.ok && "folios" in res) {
-        exalabFolios = res.folios;
-        sourceState.exalab = { ok: true, loading: false, count: res.folios.length, reason: "" };
-      } else {
-        sourceState.exalab = {
-          ok: false,
-          loading: false,
-          count: 0,
-          reason: ("reason" in res && res.reason) || "No conectado",
-        };
-      }
-      render();
-    };
-
-    const loadMmrad = async () => {
-      const res = await clinicalSources.listAllImagingExams(att).catch(() => ({ ok: false, reason: "Error MMRAD" }));
-      if (seq !== loadSeq) return;
-      if (res.ok && "exams" in res) {
-        mmradExams = res.exams;
-        sourceState.mmrad = { ok: true, loading: false, count: res.exams.length, reason: "" };
-      } else {
-        sourceState.mmrad = {
-          ok: false,
-          loading: false,
-          count: 0,
-          reason: ("reason" in res && res.reason) || "No conectado",
-        };
-      }
-      render();
-    };
-
-    const loadHospitalizations = async () => {
-      if (typeof clinicalSources.listHospitalizationEpisodes !== "function") {
-        sourceState.fichamedico = { ok: false, loading: false, count: 0, reason: "Sin configurar" };
+    /**
+     * Uniform async loader for single-list clinical sources (Exalab, MMRAD, Hosp, DAU).
+     * @template TRes
+     * @param {UnifiedSourceKind} key
+     * @param {(() => Promise<TRes>) | null} run
+     * @param {(res: TRes) => number | null} applyItems
+     * @param {string} errorLabel
+     */
+    const loadSourceList = async (key, run, applyItems, errorLabel) => {
+      if (!run) {
+        sourceState[key] = { ok: false, loading: false, count: 0, reason: "Sin configurar" };
         render();
         return;
       }
-      const res = await clinicalSources
-        .listHospitalizationEpisodes(att)
-        .catch(() => ({ ok: false, reason: "Error Ficha Médico" }));
+      const res = await run().catch(() => /** @type {TRes} */ (/** @type {unknown} */ ({ ok: false, reason: errorLabel })));
       if (seq !== loadSeq) return;
-      if (res.ok && "episodes" in res) {
-        hospitalizations = res.episodes;
-        sourceState.fichamedico = { ok: true, loading: false, count: res.episodes.length, reason: "" };
+      const count = applyItems(res);
+      if (count !== null) {
+        sourceState[key] = { ok: true, loading: false, count, reason: "" };
       } else {
-        sourceState.fichamedico = {
-          ok: false,
-          loading: false,
-          count: 0,
-          reason: ("reason" in res && res.reason) || "No conectado",
-        };
+        const rec = /** @type {{ reason?: string }} */ (/** @type {unknown} */ (res));
+        sourceState[key] = { ok: false, loading: false, count: 0, reason: rec?.reason || "No conectado" };
       }
       render();
     };
 
-    const loadUrgencias = async () => {
-      if (typeof clinicalSources.listUrgenciaEpisodes !== "function") {
-        sourceState.urgencia = { ok: false, loading: false, count: 0, reason: "Sin configurar" };
-        render();
-        return;
-      }
-      const res = await clinicalSources
-        .listUrgenciaEpisodes(att)
-        .catch(() => ({ ok: false, reason: "Error Urgencias" }));
-      if (seq !== loadSeq) return;
-      if (res.ok && "episodes" in res) {
-        urgencias = res.episodes;
-        sourceState.urgencia = { ok: true, loading: false, count: res.episodes.length, reason: "" };
-      } else {
-        sourceState.urgencia = {
-          ok: false,
-          loading: false,
-          count: 0,
-          reason: ("reason" in res && res.reason) || "No conectado",
-        };
-      }
-      render();
-    };
-
-    await Promise.all([loadSyslab(), loadExalab(), loadMmrad(), loadHospitalizations(), loadUrgencias()]);
+    await Promise.all([
+      loadSyslab(),
+      loadSourceList(
+        "exalab",
+        () => clinicalSources.listExalabFolios(att),
+        (res) => {
+          if (!res.ok || !("folios" in res)) return null;
+          exalabFolios = res.folios;
+          return res.folios.length;
+        },
+        "Error Exalab"
+      ),
+      loadSourceList(
+        "mmrad",
+        () => clinicalSources.listAllImagingExams(att),
+        (res) => {
+          if (!res.ok || !("exams" in res)) return null;
+          mmradExams = res.exams;
+          return res.exams.length;
+        },
+        "Error MMRAD"
+      ),
+      loadSourceList(
+        "fichamedico",
+        typeof clinicalSources.listHospitalizationEpisodes === "function"
+          ? () => clinicalSources.listHospitalizationEpisodes(att)
+          : null,
+        (res) => {
+          if (!res.ok || !("episodes" in res)) return null;
+          hospitalizations = res.episodes;
+          return res.episodes.length;
+        },
+        "Error Ficha Médico"
+      ),
+      loadSourceList(
+        "urgencia",
+        typeof clinicalSources.listUrgenciaEpisodes === "function"
+          ? () => clinicalSources.listUrgenciaEpisodes(att)
+          : null,
+        (res) => {
+          if (!res.ok || !("episodes" in res)) return null;
+          urgencias = res.episodes;
+          return res.episodes.length;
+        },
+        "Error Urgencias"
+      ),
+    ]);
   }
 
   /** @param {UnifiedSourceKind} key @param {boolean} openConfig */
@@ -513,12 +503,7 @@ export function createUnifiedResultsModal({
     const counts = countUnifiedBySource(merged);
     const filtered = filterUnifiedResults(merged, { tab: activeTab, query });
     const allowAnamnesis = canSendToAnamnesis();
-    const anyLoading =
-      sourceState.syslab.loading ||
-      sourceState.exalab.loading ||
-      sourceState.mmrad.loading ||
-      sourceState.fichamedico.loading ||
-      sourceState.urgencia.loading;
+    const anyLoading = Object.values(sourceState).some((s) => s.loading);
     const patientText = [
       currentAtt?.patientName,
       currentAtt?.rutFormatted || (currentAtt?.rutRaw ? clinical.formatRut(currentAtt.rutRaw) : ""),
@@ -536,38 +521,22 @@ export function createUnifiedResultsModal({
       { id: "urgencia", label: "DAU", count: counts.urgencia },
     ];
 
-    const sourceChips = [
-      buildUnifiedSourceChip({
-        key: "syslab",
-        label: "Lab HHR",
-        state: sourceState.syslab,
-        onOpen: () => jumpToSource("syslab", !sourceState.syslab.ok),
-      }),
-      buildUnifiedSourceChip({
-        key: "exalab",
-        label: "Exalab SSMO",
-        state: sourceState.exalab,
-        onOpen: () => jumpToSource("exalab", !sourceState.exalab.ok),
-      }),
-      buildUnifiedSourceChip({
-        key: "mmrad",
-        label: "MMRAD",
-        state: sourceState.mmrad,
-        onOpen: () => jumpToSource("mmrad", !sourceState.mmrad.ok),
-      }),
-      buildUnifiedSourceChip({
-        key: "fichamedico",
-        label: "Hosp",
-        state: sourceState.fichamedico,
-        onOpen: () => jumpToSource("fichamedico", !sourceState.fichamedico.ok),
-      }),
-      buildUnifiedSourceChip({
-        key: "urgencia",
-        label: "DAU",
-        state: sourceState.urgencia,
-        onOpen: () => jumpToSource("urgencia", !sourceState.urgencia.ok),
-      }),
+    /** @type {Array<[UnifiedSourceKind, string]>} */
+    const sourceChipDefs = [
+      ["syslab", "Lab HHR"],
+      ["exalab", "Exalab SSMO"],
+      ["mmrad", "MMRAD"],
+      ["fichamedico", "Hosp"],
+      ["urgencia", "DAU"],
     ];
+    const sourceChips = sourceChipDefs.map(([key, label]) =>
+      buildUnifiedSourceChip({
+        key,
+        label,
+        state: sourceState[key],
+        onOpen: () => jumpToSource(key, !sourceState[key].ok),
+      })
+    );
 
     const cards = filtered.map((item) =>
       buildUnifiedItemCard({

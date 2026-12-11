@@ -9,6 +9,7 @@
  * Strictly XSS-safe (`el` + `textContent` only; zero `innerHTML`, zero explicit `any`).
  */
 import { el } from "./dom.js";
+import { asRecordOrNull as asRec } from "../lib/clinical/coercion.js";
 import {
   classifyRecipeExpiry,
   computePrescriptionTotals,
@@ -26,13 +27,6 @@ import {
  *   selected: boolean,
  * }} EditableRenewalRow
  */
-
-/** @param {unknown} v @returns {Record<string, unknown> | null} */
-function asRec(v) {
-  return v && typeof v === "object" && !Array.isArray(v)
-    ? /** @type {Record<string, unknown>} */ (v)
-    : null;
-}
 
 /**
  * Renders the top navigation bar of the prescription renewal modal.
@@ -131,7 +125,7 @@ export function buildOpenRecipesSection({ openRecipes, canEmit, busy, clinical, 
  *   onRowFieldChanged: (rerender?: boolean) => void,
  * }} opts
  */
-export function buildRenewalDrugCard(
+function buildRenewalDrugCard(
   row,
   { periodicidad, canEmit, busy, clinical, onToggleSelect, onRowFieldChanged }
 ) {

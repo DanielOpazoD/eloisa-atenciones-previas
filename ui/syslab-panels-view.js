@@ -5,7 +5,7 @@
  *
  * Strictly XSS-safe (`textContent` / DOM nodes only), zero extension APIs, zero explicit `any`.
  */
-import { el } from "./dom.js";
+import { el, svgIcon } from "./dom.js";
 import {
   resolveMacBridgeTokenBadge,
   buildMacBridgeFields,
@@ -66,6 +66,96 @@ import {
  * ) => HTMLElement} BuildFilterPillsFn
  */
 
+/**
+ * @param {string} currentMode
+ * @param {{ totalCount: number, essentialCount: number, abnormalCount: number }} counts
+ * @param {(mode: "essential" | "abnormal" | "all") => void} onChange
+ */
+export function buildSyslabFilterPills(
+  currentMode,
+  { totalCount, essentialCount, abnormalCount },
+  onChange
+) {
+  /** @param {"essential" | "abnormal" | "all"} mode @param {string} label */
+  const makePill = (mode, label) =>
+    el("button", {
+      className: `syslab-seg-btn${currentMode === mode ? " is-active" : ""}`,
+      type: "button",
+      dataset: { syslabFilterMode: mode },
+      text: label,
+      onClick: () => onChange(mode),
+    });
+
+  return el(
+    "div",
+    { className: "syslab-seg-group", role: "group", "aria-label": "Filtrar resultados" },
+    [
+      makePill("essential", `Esenciales (${essentialCount})`),
+      makePill("abnormal", `Alterados (${abnormalCount})`),
+      makePill("all", `Todos (${totalCount})`),
+    ]
+  );
+}
+
+/**
+ * @param {{
+ *   clinical: typeof import("../lib/clinical/index.js"),
+ *   currentPatientName: string,
+ *   currentRutDisplay: string,
+ *   currentRutBody: string,
+ *   loading: boolean,
+ *   configExpanded: boolean,
+ * }} view
+ * @param {{ onClose: () => void, onRefresh: () => void, onToggleConfig: () => void }} actions
+ */
+export function buildSyslabHeader(view, actions) {
+  const subParts = [
+    view.currentPatientName ? view.clinical.formatShortPatientName(view.currentPatientName) : "",
+    view.currentRutDisplay || view.currentRutBody,
+  ].filter(Boolean);
+
+  return el("div", { className: "order-modal-bar" }, [
+    el("button", {
+      className: "pdf-btn back-nav-btn",
+      type: "button",
+      dataset: { syslabAction: "close" },
+      title: "Volver a la vista anterior (Esc)",
+      iconText: ["arrowLeft", "Volver"],
+      onClick: actions.onClose,
+    }),
+    el("div", { className: "order-modal-title-wrap" }, [
+      el("span", { className: "order-modal-icon" }, [svgIcon("flask", 13)]),
+      el("span", { className: "order-modal-title", text: "Laboratorio SYSLAB" }),
+      subParts.length > 0 &&
+        el("span", {
+          className: "order-count-pill phi",
+          title: subParts.join(" · "),
+          text: subParts.join(" · "),
+        }),
+    ]),
+    el("div", { className: "mmrad-bar-actions" }, [
+      el("button", {
+        className: "pdf-btn",
+        type: "button",
+        disabled: view.loading,
+        dataset: { syslabAction: "refresh" },
+        title: "Actualizar órdenes y renovar enlaces temporales (vigencia 30 min)",
+        "aria-label": "Actualizar órdenes SYSLAB",
+        icon: "refresh",
+        onClick: actions.onRefresh,
+      }),
+      el("button", {
+        className: `pdf-btn${view.configExpanded ? " primary" : ""}`,
+        type: "button",
+        dataset: { syslabAction: "toggle-config" },
+        title: "Configurar puente Mac Mini y token SYSLAB",
+        iconText: ["settings", "Config"],
+        onClick: actions.onToggleConfig,
+      }),
+    ]),
+  ]);
+}
+
 /** @param {SyslabConfigView} view @param {SyslabConfigActions} actions */
 export function buildSyslabConfigDrawer(view, actions) {
   if (!view.configExpanded) return null;
@@ -111,9 +201,9 @@ export function buildSyslabConfigDrawer(view, actions) {
 /**
  * @param {SyslabComparisonView} view
  * @param {SyslabComparisonActions} actions
- * @param {BuildFilterPillsFn} buildFilterPills
+ * @param {BuildFilterPillsFn} [buildFilterPills]
  */
-export function buildSyslabComparisonPanel(view, actions, buildFilterPills) {
+export function buildSyslabComparisonPanel(view, actions, buildFilterPills = buildSyslabFilterPills) {
   if (!view.comparisonOpen) return null;
 
   if (view.comparisonLoading) {

@@ -433,6 +433,29 @@ interface EloisaSyslabApi {
   fetchSyslabPdf(opts: Record<string, any>): Promise<any>;
 }
 
+interface EloisaRayenPortalHttpApi {
+  readonly DEFAULT_PORTAL_TIMEOUT_MS: number;
+  asRecord(value: unknown): Record<string, unknown>;
+  isNumericId(value: unknown): boolean;
+  positiveId(value: unknown): boolean;
+  sameId(left: unknown, right: unknown): boolean;
+  normalizeRun(raw: unknown): string;
+  isValidChileanRun(raw: unknown): boolean;
+  hasPdfMagicHeader(bytes: Uint8Array): boolean;
+  uint8ToBase64(bytes: Uint8Array): string;
+  scrubPortalError(
+    rawMsg: unknown,
+    fallback: string,
+    secrets?: readonly (string | null | undefined)[]
+  ): string;
+  timedAbortFetch(
+    fetchImpl: typeof fetch,
+    safeUrl: string,
+    init?: RequestInit,
+    timeoutMs?: number
+  ): Promise<Response>;
+}
+
 interface EloisaFichaMedicoAuthApi {
   readonly FICHAMEDICO_WEB_ORIGIN: string;
   readonly FICHAMEDICO_API_ORIGIN: string;
@@ -443,6 +466,8 @@ interface EloisaFichaMedicoAuthApi {
   normalizeRun(raw: unknown): string;
   isValidChileanRun(raw: unknown): boolean;
   isNumericId(value: unknown): boolean;
+  hasPdfMagicHeader(bytes: Uint8Array): boolean;
+  uint8ToBase64(bytes: Uint8Array): string;
   normalizeDateOnly(value: unknown): string;
   scrubFichaMedicoError(rawMsg: unknown, secrets?: readonly (string | null | undefined)[]): string;
   timedFetch(
@@ -488,6 +513,8 @@ interface EloisaUrgenciaAuthApi {
   sameId(left: unknown, right: unknown): boolean;
   normalizeRun(raw: unknown): string;
   isValidChileanRun(raw: unknown): boolean;
+  hasPdfMagicHeader(bytes: Uint8Array): boolean;
+  uint8ToBase64(bytes: Uint8Array): string;
   normalizeDateOnly(raw: unknown): string;
   scrubUrgenciaError(rawMsg: unknown, secrets?: readonly (string | null | undefined)[]): string;
   timedApiFetch(
@@ -571,6 +598,7 @@ interface Window {
   EloisaExalabAutoSync?: EloisaExalabAutoSyncApi;
   EloisaFirebaseFirestore?: EloisaFirebaseFirestoreApi;
   EloisaFirebase: EloisaFirebaseApi;
+  EloisaRayenPortalHttp?: EloisaRayenPortalHttpApi;
   EloisaFichaMedicoAuth?: EloisaFichaMedicoAuthApi;
   EloisaFichaMedico?: EloisaFichaMedicoApi;
   EloisaUrgenciaAuth?: EloisaUrgenciaAuthApi;
@@ -632,6 +660,7 @@ declare var EloisaExalabBridge: EloisaExalabBridgeApi;
 declare var EloisaExalabAutoSync: EloisaExalabAutoSyncApi;
 declare var EloisaFirebaseFirestore: EloisaFirebaseFirestoreApi;
 declare var EloisaFirebase: EloisaFirebaseApi;
+declare var EloisaRayenPortalHttp: EloisaRayenPortalHttpApi;
 declare var EloisaFichaMedicoAuth: EloisaFichaMedicoAuthApi;
 declare var EloisaFichaMedico: EloisaFichaMedicoApi;
 declare var EloisaUrgenciaAuth: EloisaUrgenciaAuthApi;

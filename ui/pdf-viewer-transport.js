@@ -32,7 +32,7 @@ export function revokeBlobUrlSafe(url) {
 }
 
 /** @param {string} base64 @param {string} [mimeType] */
-export function base64ToBlob(base64, mimeType = "application/pdf") {
+function base64ToBlob(base64, mimeType = "application/pdf") {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {

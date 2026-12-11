@@ -234,7 +234,7 @@ export function printNode(doc, tag, className, text, children) {
 }
 
 /** @param {Document} doc @param {string} label @param {PrintChild[]} contentNodes */
-export function buildSectionBlock(doc, label, contentNodes) {
+function buildSectionBlock(doc, label, contentNodes) {
   const block = printNode(doc, "div", "sec", null, [
     printNode(doc, "div", "sec-label", label),
     ...contentNodes,

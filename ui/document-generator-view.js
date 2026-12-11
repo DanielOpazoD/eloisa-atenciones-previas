@@ -23,10 +23,10 @@ import { signingAssetSlot } from "./document-signing-assets.js";
  * @typedef {import("./document-signing-assets.js").SigningPlacement} SigningPlacement
  */
 
-export const BRANDS = { hhr: "HHR", neutral: "Neutra" };
-export const IMAGE_LABELS = { signature: "Firma", stamp: "Timbre" };
+const BRANDS = { hhr: "HHR", neutral: "Neutra" };
+const IMAGE_LABELS = { signature: "Firma", stamp: "Timbre" };
 /** @type {readonly SigningKind[]} */
-export const IMAGE_KINDS = ["signature", "stamp"];
+const IMAGE_KINDS = ["signature", "stamp"];
 
 /** @param {string} text @param {HTMLElement} input @param {string} [className] */
 export function labeled(text, input, className = "order-field") {

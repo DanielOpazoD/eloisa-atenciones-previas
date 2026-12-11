@@ -25,7 +25,7 @@ import {
 /** @import { ClinicalTask, ClinicalTasksSummary } from "../lib/clinical/clinical-tasks.js" */
 
 export const CLINICAL_TASKS_KEY = "eloisa_ap_clinical_tasks_v1";
-export const CLINICAL_TASK_DOC_PREFIX = "t";
+const CLINICAL_TASK_DOC_PREFIX = "t";
 const INDEX_VERSION = 1;
 
 /**
