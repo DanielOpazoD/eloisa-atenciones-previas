@@ -75,7 +75,13 @@ fi
 
 echo "[5/5] Running unit tests..."
 if [ "$WITH_COVERAGE" -eq 1 ]; then
-  node --test --experimental-test-coverage --test-coverage-exclude='vendor/**' --test-coverage-exclude='tests/**' tests/*.test.mjs
+  node --test --experimental-test-coverage \
+    --test-coverage-lines=88 \
+    --test-coverage-branches=68 \
+    --test-coverage-functions=75 \
+    --test-coverage-exclude='vendor/**' \
+    --test-coverage-exclude='tests/**' \
+    tests/*.test.mjs
 else
   node --test tests/*.test.mjs
 fi

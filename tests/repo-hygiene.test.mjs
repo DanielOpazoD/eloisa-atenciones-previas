@@ -212,6 +212,22 @@ test("module line-budget invariant: every production JS module is <= 700 lines (
   }
 });
 
+test("stylesheet line-budget invariant: Side Panel CSS <= 850 lines and inpage CSS <= 1000 lines", () => {
+  for (const name of fs.readdirSync(path.join(ROOT, "styles")).filter((f) => f.endsWith(".css")).sort()) {
+    const rel = `styles/${name}`;
+    const lines = readRel(rel).split("\n").length;
+    assert.ok(
+      lines <= 850,
+      `${rel} has ${lines} lines (budget <= 850). Split unrelated modal/feature styles into a dedicated stylesheet.`
+    );
+  }
+  for (const name of fs.readdirSync(path.join(ROOT, "inpage")).filter((f) => f.endsWith(".css")).sort()) {
+    const rel = `inpage/${name}`;
+    const lines = readRel(rel).split("\n").length;
+    assert.ok(lines <= 1000, `${rel} has ${lines} lines (budget <= 1000).`);
+  }
+});
+
 test("static anti-PHI guard: no tracked HAR/clinical capture artifacts and no non-synthetic valid Chilean RUTs", () => {
   const trackedFiles = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" })
     .split("\n")

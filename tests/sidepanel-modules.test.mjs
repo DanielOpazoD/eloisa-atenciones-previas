@@ -540,8 +540,13 @@ test("CSS dark theme uses a single canonical token block (zero duplicated auto-d
 
   // Zero hardcoded hex colors across ALL tokenized Side Panel stylesheets (auto-discovered so
   // new CSS files cannot silently bypass the guard; tokens.css defines tokens and
-  // document-generator.css / orders.css style white printable paper surfaces).
-  const paperOrTokenSheets = new Set(["tokens.css", "document-generator.css", "orders.css"]);
+  // document-generator.css / orders-forms.css / orders-signing.css style white printable paper surfaces).
+  const paperOrTokenSheets = new Set([
+    "tokens.css",
+    "document-generator.css",
+    "orders-forms.css",
+    "orders-signing.css",
+  ]);
   const strictZeroHexSheets = fs
     .readdirSync(new URL("../styles/", import.meta.url))
     .filter((name) => name.endsWith(".css") && !paperOrTokenSheets.has(name))
