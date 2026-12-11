@@ -183,6 +183,11 @@
   color: var(--tone-amber-fg);
 }
 
+.ur-source-pill.is-urgencia {
+  background: var(--tone-rose-bg);
+  color: var(--tone-rose-fg);
+}
+
 .ur-date {
   font-size: var(--fs-xs);
   font-weight: 650;

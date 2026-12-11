@@ -67,7 +67,11 @@ export function buildUnifiedItemCard({
       ? /** @type {{ exam?: Record<string, unknown>, primaryReport?: Record<string, unknown> | null }} */ (item.raw)
       : null;
   const dicomUrl = String(rawMmrad?.exam?.dicom_url || "").trim();
-  const canReadText = item.hasReportHtml || item.source === "exalab" || item.source === "fichamedico";
+  const canReadText =
+    item.hasReportHtml ||
+    item.source === "exalab" ||
+    item.source === "fichamedico" ||
+    (item.source === "urgencia" && item.hasPdf);
 
   return el(
     "article",
@@ -108,7 +112,13 @@ export function buildUnifiedItemCard({
             type: "button",
             disabled: isBusy,
             dataset: { urAction: "pdf" },
-            text: isBusy ? "…" : item.source === "fichamedico" ? "Epicrisis PDF" : "Ver PDF",
+            text: isBusy
+              ? "…"
+              : item.source === "fichamedico"
+                ? "Epicrisis PDF"
+                : item.source === "urgencia"
+                  ? "DAU PDF"
+                  : "Ver PDF",
             onClick: onOpenPdf,
           }),
         canReadText &&
@@ -219,7 +229,7 @@ export function buildUnifiedModalNodes({
       type: "button",
       disabled: anyLoading,
       dataset: { urRefresh: "1" },
-      title: "Actualizar SYSLAB, Exalab, MMRAD y Hospitalizaciones",
+      title: "Actualizar SYSLAB, Exalab, MMRAD, Hospitalizaciones y Urgencias DAU",
       "aria-label": "Actualizar resultados",
       iconText: ["refresh", anyLoading ? "…" : "Actualizar", 12],
       onClick: onRefresh,
@@ -259,7 +269,7 @@ export function buildUnifiedModalNodes({
         className: "ur-search",
         type: "search",
         value: query,
-        placeholder: "Buscar examen, epicrisis o modalidad…",
+        placeholder: "Buscar examen, epicrisis, DAU o modalidad…",
         "aria-label": "Buscar resultados del paciente",
         dataset: { urSearch: "1" },
         onInput: (/** @type {{ target?: { value?: string } }} */ e) => {
@@ -302,7 +312,7 @@ export function buildUnifiedModalNodes({
       : el("p", {
           className: "ur-empty",
           text: anyLoading
-            ? "Consultando SYSLAB, Exalab, MMRAD y Ficha Médico…"
+            ? "Consultando SYSLAB, Exalab, MMRAD, Ficha Médico y Urgencias…"
             : query
               ? "Sin resultados para el filtro ingresado."
               : "Sin resultados disponibles. Conecta una fuente arriba para consultar.",

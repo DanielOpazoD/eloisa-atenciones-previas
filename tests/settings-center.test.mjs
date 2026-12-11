@@ -66,6 +66,7 @@ test("createSettingsCenterModal renders all 6 tabs and routes appearance, accoun
         exalab: "Mac mini OK",
         mmrad: "Permiso OK",
         fichamedico: "Cifrado local OK",
+        urgencia: "OK (Cifrado local)",
       }),
       onProbeBridges: async () => {
         events.push("probe-bridges");
@@ -73,6 +74,7 @@ test("createSettingsCenterModal renders all 6 tabs and routes appearance, accoun
       onOpenSyslabConfig: () => events.push("config-syslab"),
       onOpenExalabConfig: () => events.push("config-exalab"),
       onOpenFichaMedicoConfig: () => events.push("config-fichamedico"),
+      onOpenUrgenciaConfig: () => events.push("config-urgencia"),
       onCopyDiagnostics: () => events.push("copy-diag"),
       getSigningSummary: async () => ({
         signatureCount: 1,

@@ -164,6 +164,7 @@ const dom = {
   syslabModal: $("syslabModal"),
   exalabModal: $("exalabModal"),
   fichaMedicoModal: $("fichaMedicoModal"),
+  urgenciaModal: $("urgenciaModal"),
   unifiedResultsModal: $("unifiedResultsModal"),
   encounterControlModal: $("encounterControlModal"),
   prescriptionRenewalModal: $("prescriptionRenewalModal"),
@@ -343,6 +344,7 @@ const exportActions = createExportActions({ pdfViewer, pdfBundler, printControll
 function handlePrintOption(att, mode) {
   if (mode === "record-pdf") return handleClinicalAction(att, "record-export");
   if (mode === "hosp-reports") return handleClinicalAction(att, "fichamedico");
+  if (mode === "dau-reports") return handleClinicalAction(att, "urgencia");
   return printController.handlePrintOption(att, mode);
 }
 
@@ -367,6 +369,8 @@ const detailView = createDetailView({
     getHospitalizationEpisodes: (att) => modalRegistry.fichaMedicoClient.getCachedEpisodes(att) || [],
     onOpenHospitalizationReport: (att, ep, reportType) =>
       void modalRegistry.openHospitalizationReportPdf(att, ep, reportType),
+    getUrgenciaEpisodes: (att) => modalRegistry.urgenciaClient.getCachedEpisodes(att) || [],
+    onOpenUrgenciaDau: (att, ep) => void modalRegistry.openUrgenciaDauPdf(att, ep),
     onSelectFromTimeline: (att) => {
       store.selectFromTimeline(att.id);
       dataLoader.ensureAttentionDetail(att);
@@ -529,6 +533,7 @@ const reactiveSync = createSidePanelReactiveSync({
   pdfViewer,
   patientExtras,
   fichaMedicoClient: modalRegistry.fichaMedicoClient,
+  urgenciaClient: modalRegistry.urgenciaClient,
   patientSummaryModal,
   saveSyncedValue,
   loadSyncedValue,

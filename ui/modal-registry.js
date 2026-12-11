@@ -189,6 +189,9 @@ export function createModalRegistry({
     fichaMedicoModal,
     fichaMedicoClient,
     openHospitalizationReportPdf,
+    urgenciaModal,
+    urgenciaClient,
+    openUrgenciaDauPdf,
     unifiedResultsModal,
     clinicalSources,
     bridgeStatus,
@@ -476,6 +479,12 @@ export function createModalRegistry({
         closeAllModals({ except: fichaMedicoModal });
         void fichaMedicoModal.open(att, state.session, { openConfig: true });
       },
+      onOpenUrgenciaConfig: () => {
+        const id = store.getDisplayedAttentionId();
+        const att = id != null ? store.findAttentionById(id) : null;
+        closeAllModals({ except: urgenciaModal });
+        void urgenciaModal.open(att, state.session, { openConfig: true });
+      },
       onCopyDiagnostics,
       onExportDrugArsenal: exportDrugArsenalExcel,
       getSigningSummary: async () => {
@@ -518,6 +527,7 @@ export function createModalRegistry({
     syslabModal,
     exalabModal,
     fichaMedicoModal,
+    urgenciaModal,
     unifiedResultsModal,
     encounterControlModal,
     prescriptionRenewalModal,
@@ -554,6 +564,7 @@ export function createModalRegistry({
     syslab: syslabModal,
     exalab: exalabModal,
     fichamedico: fichaMedicoModal,
+    urgencia: urgenciaModal,
     "unified-results": unifiedResultsModal,
     ai: aiAssistantModal,
     "edit-anamnesis": anamnesisEditorModal,
@@ -628,6 +639,7 @@ export function createModalRegistry({
       syslabModal,
       exalabModal,
       fichaMedicoModal,
+      urgenciaModal,
       unifiedResultsModal,
       encounterControlModal,
       prescriptionRenewalModal,
@@ -655,6 +667,8 @@ export function createModalRegistry({
     clinicalSources,
     fichaMedicoClient,
     openHospitalizationReportPdf,
+    urgenciaClient,
+    openUrgenciaDauPdf,
     clinicalModals,
     closeAllModals,
     hasBlockingModalOpen,

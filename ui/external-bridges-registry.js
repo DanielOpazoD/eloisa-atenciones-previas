@@ -42,6 +42,13 @@ import {
   validateFichaMedicoMfa,
   searchFichaMedicoEpisodes,
   fetchFichaMedicoPdf,
+  hasUrgenciaPermission,
+  requestUrgenciaPermission,
+  loginUrgencia,
+  validateUrgenciaOtp,
+  selectUrgenciaProfile,
+  searchUrgenciaEpisodes,
+  fetchUrgenciaDauPdf,
 } from "./bridge.js";
 import { createLazyModal } from "./lazy-modal.js";
 import { createMmradModal } from "./mmrad-modal.js";
@@ -53,6 +60,9 @@ import { createExalabConfigStore } from "./exalab-config-store.js";
 import { createFichaMedicoVault } from "./fichamedico-vault.js";
 import { createFichaMedicoClient } from "./fichamedico-client.js";
 import { createFichaMedicoModal } from "./fichamedico-modal.js";
+import { createUrgenciaVault } from "./urgencia-vault.js";
+import { createUrgenciaClient } from "./urgencia-client.js";
+import { createUrgenciaModal } from "./urgencia-modal.js";
 import { createClinicalSources } from "./clinical-sources.js";
 import { createUnifiedResultsModal } from "./unified-results-modal.js";
 import {
@@ -201,6 +211,28 @@ export function createExternalBridgesRegistry({
     extractPdfText: extractLocalPdfText,
   });
 
+  const urgenciaVault = createUrgenciaVault({
+    loadStoredValue,
+    saveStoredValue,
+    removeStoredValue,
+    loadSessionValue,
+    saveSessionValue,
+    removeSessionValue,
+  });
+
+  const urgenciaClient = createUrgenciaClient({
+    LruCache,
+    vault: urgenciaVault,
+    hasPermission: hasUrgenciaPermission,
+    requestPermission: requestUrgenciaPermission,
+    login: loginUrgencia,
+    validateOtp: validateUrgenciaOtp,
+    selectProfile: selectUrgenciaProfile,
+    searchEpisodes: searchUrgenciaEpisodes,
+    fetchPdf: fetchUrgenciaDauPdf,
+    extractPdfText: extractLocalPdfText,
+  });
+
   const clinicalSources = createClinicalSources({
     LruCache,
     getSyslabConfig: getSyslabExportConfig,
@@ -215,6 +247,7 @@ export function createExternalBridgesRegistry({
     hasExalabPermission,
     exalabClient,
     fichaMedicoClient,
+    urgenciaClient,
   });
 
   /** @type {ReturnType<typeof createBridgeStatusIndicator> | null} */
@@ -301,6 +334,41 @@ export function createExternalBridgesRegistry({
       showToast,
     })
   );
+
+  const urgenciaModal = createLazyModal(() =>
+    createUrgenciaModal({
+      modalEl: dom.urgenciaModal || null,
+      client: urgenciaClient,
+      clinical,
+      openPdfBytes: (report) => pdfViewer.openPdfBlob(report),
+      openExternalUrl: openUrlInNewTab,
+      onSendToAnamnesisEditor: sendDraftToAnamnesis,
+      onCopy: copyWithToast,
+      onConnected: () => onHospitalizationsChanged?.(),
+      showToast,
+    })
+  );
+
+  /**
+   * 1-click official DAU PDF opener used by the inline `DAU` chip in the Detail View.
+   * @param {Attention} att
+   * @param {import("../lib/clinical/urgencia.js").UrgenciaDauEpisode} episode
+   */
+  async function openUrgenciaDauPdf(att, episode) {
+    showToast("Obteniendo DAU oficial desde Urgencias…");
+    const res = await urgenciaClient.downloadDauPdf(episode, {
+      patientName: att?.patientName || episode.patientName || "",
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      if (res.code === "URGENCIA_AUTH_REQUIRED" || res.code === "URGENCIA_PERMISSION_DENIED") {
+        closeAllModals({ except: urgenciaModal });
+        void urgenciaModal.open(att, state.session, { openConfig: true });
+      }
+      return;
+    }
+    pdfViewer.openPdfBlob({ bytes: res.bytes, title: res.title, fileName: res.fileName });
+  }
 
   /**
    * 1-click official hospitalization PDF opener used by the inline `Hosp` chip in the Detail View.
@@ -415,6 +483,9 @@ export function createExternalBridgesRegistry({
         } else if (source === "fichamedico") {
           closeAllModals({ except: fichaMedicoModal });
           void fichaMedicoModal.open(att, state.session, opts);
+        } else if (source === "urgencia") {
+          closeAllModals({ except: urgenciaModal });
+          void urgenciaModal.open(att, state.session, opts);
         }
       },
       onOpenVisorSsmo: (att) => openVisorSsmo(att),
@@ -428,15 +499,17 @@ export function createExternalBridgesRegistry({
     mmradModal.clearCache();
     syslabModal.clearCache();
     fichaMedicoModal.clearCache();
+    urgenciaModal.clearCache();
     unifiedResultsModal.clearCache();
     syslabConfigStore.clearSessionTokenIfVolatile();
     exalabConfigStore.clearSessionTokenIfVolatile();
     fichaMedicoClient.clearCache(true);
+    urgenciaClient.clearCache(true);
     clinicalSources.clear();
   }
 
   const getConnectionHealthSummary = async () => {
-    const [base, fmReady] = await Promise.all([
+    const [base, fmReady, urgReady] = await Promise.all([
       buildConnectionHealthSummary({
         getSyslabConfig: getSyslabExportConfig,
         getExalabConfig: () =>
@@ -446,8 +519,9 @@ export function createExternalBridgesRegistry({
         hasMmradPermission,
       }),
       fichaMedicoClient.checkReadiness().catch(() => ({ status: "Sin configurar" })),
+      urgenciaClient.checkReadiness().catch(() => ({ status: "Sin configurar" })),
     ]);
-    return { ...base, fichamedico: fmReady.status };
+    return { ...base, fichamedico: fmReady.status, urgencia: urgReady.status };
   };
 
   return {
@@ -457,6 +531,9 @@ export function createExternalBridgesRegistry({
     fichaMedicoModal,
     fichaMedicoClient,
     openHospitalizationReportPdf,
+    urgenciaModal,
+    urgenciaClient,
+    openUrgenciaDauPdf,
     unifiedResultsModal,
     clinicalSources,
     bridgeStatus,

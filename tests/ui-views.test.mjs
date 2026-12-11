@@ -208,6 +208,7 @@ test("detail-view copies pure RUTCONDV on RUT click, opens 4-option print menu, 
         "Imprimir toda la ficha clínica",
         "Ficha completa en un PDF…",
         "Informes de hospitalización (PDF)…",
+        "Informes de urgencia DAU (PDF)…",
       ]
     );
     items[1].click();

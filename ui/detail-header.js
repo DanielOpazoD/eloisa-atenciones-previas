@@ -149,7 +149,7 @@ export function buildActionsMenuWrap(
     makeActionItem({
       icon: "list",
       label: "Resultados unificados",
-      sub: "SYSLAB · Exalab · MMRAD · Hosp.",
+      sub: "SYSLAB · Exalab · MMRAD · Hosp. · DAU",
       action: "unified-results",
     }),
     makeActionItem({
@@ -157,6 +157,12 @@ export function buildActionsMenuWrap(
       label: "Informes de hospitalización",
       sub: "Epicrisis · Enfermería · Historial · Fármacos",
       action: "fichamedico",
+    }),
+    makeActionItem({
+      icon: "pulse",
+      label: "Urgencias · Informes DAU",
+      sub: "Atenciones de urgencia · PDF DAU oficial",
+      action: "urgencia",
     }),
     {
       kind: "pills",
@@ -349,7 +355,8 @@ export function renderPatientBanner(
       },
       { text: "Imprimir toda la ficha clínica", onSelect: () => onPrintOption(att, "full") },
       { text: "Ficha completa en un PDF…", onSelect: () => onPrintOption(att, "record-pdf") },
-      { text: "Informes de hospitalización (PDF)…", onSelect: () => onPrintOption(att, "hosp-reports") }
+      { text: "Informes de hospitalización (PDF)…", onSelect: () => onPrintOption(att, "hosp-reports") },
+      { text: "Informes de urgencia DAU (PDF)…", onSelect: () => onPrintOption(att, "dau-reports") }
     );
   }
 
