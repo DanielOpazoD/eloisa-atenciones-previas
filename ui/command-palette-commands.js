@@ -132,9 +132,9 @@ export function buildSidePanelCommands({
         group: "Consulta y resultados",
         icon: "list",
         title: "Resultados del paciente (todos)",
-        subtitle: "Bandeja unificada SYSLAB + Exalab SSMO + MMRAD + Hospitalizaciones",
+        subtitle: "Bandeja unificada SYSLAB + Exalab SSMO + MMRAD + Hospitalizaciones + DAU",
         keywords:
-          "resultados todos unificado bandeja syslab exalab mmrad hospitalizacion epicrisis fichamedico laboratorio imagenes cronologia",
+          "resultados todos unificado bandeja syslab exalab mmrad hospitalizacion epicrisis fichamedico urgencia dau laboratorio imagenes cronologia",
         run: () => actions.clinicalAction(att, "unified-results"),
       },
       {
@@ -172,6 +172,15 @@ export function buildSidePanelCommands({
         subtitle: "Epicrisis médica, enfermería, historial completo y cuidados farmacológicos",
         keywords: "hospitalizacion epicrisis alta enfermeria historial fichamedico rayen informes pdf imprimir",
         run: () => actions.clinicalAction(att, "fichamedico"),
+      },
+      {
+        id: "urgencia",
+        group: "Consulta y resultados",
+        icon: "pulse",
+        title: "Informes de urgencia DAU (SaludEnRed)",
+        subtitle: "Atenciones de urgencia · PDF DAU oficial · texto copiable",
+        keywords: "urgencia urgencias dau saludenred emergencia informes pdf imprimir",
+        run: () => actions.clinicalAction(att, "urgencia"),
       },
       {
         id: "visor-ssmo",

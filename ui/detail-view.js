@@ -44,6 +44,8 @@ import {
  *   getPatientExtras?: ((att: Attention) => { attachments?: unknown[] } | null) | null,
  *   getHospitalizationEpisodes?: ((att: Attention) => ReadonlyArray<import("../lib/clinical/fichamedico.js").HospitalizationEpisode>) | null,
  *   onOpenHospitalizationReport?: ((att: Attention, ep: import("../lib/clinical/fichamedico.js").HospitalizationEpisode, reportType: import("../lib/clinical/fichamedico.js").HospitalizationReportType) => void) | null,
+ *   getUrgenciaEpisodes?: ((att: Attention) => ReadonlyArray<import("../lib/clinical/urgencia.js").UrgenciaDauEpisode>) | null,
+ *   onOpenUrgenciaDau?: ((att: Attention, ep: import("../lib/clinical/urgencia.js").UrgenciaDauEpisode) => void) | null,
  *   onToggleTimelineOnlyMedical?: (() => void) | null,
  *   exportActions?: import("./detail-clinical-sections.js").SectionPrintContext["actions"] | null,
  * }} DetailViewCallbacks
@@ -364,6 +366,10 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
           typeof callbacks.getHospitalizationEpisodes === "function"
             ? callbacks.getHospitalizationEpisodes(att)
             : [],
+        urgencias:
+          typeof callbacks.getUrgenciaEpisodes === "function"
+            ? callbacks.getUrgenciaEpisodes(att)
+            : [],
         onOpenDoc: callbacks.onOpenDoc,
         onOpenDocGroup: callbacks.onOpenDocGroup,
         onOpenRxText: callbacks.onOpenRxText,
@@ -371,6 +377,10 @@ export function createDetailView({ dom, store, clinical, callbacks }) {
         onOpenHospitalizationReport: callbacks.onOpenHospitalizationReport || null,
         onOpenAllHospitalizations: callbacks.onClinicalAction
           ? (targetAtt) => callbacks.onClinicalAction?.(targetAtt, "fichamedico")
+          : null,
+        onOpenUrgenciaDau: callbacks.onOpenUrgenciaDau || null,
+        onOpenAllUrgencias: callbacks.onClinicalAction
+          ? (targetAtt) => callbacks.onClinicalAction?.(targetAtt, "urgencia")
           : null,
         registerOpenMenu,
       }),

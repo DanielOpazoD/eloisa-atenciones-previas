@@ -212,6 +212,17 @@ interface EloisaContractsApi {
     FICHAMEDICO_PASSWORD_CHANGE_REQUIRED: "FICHAMEDICO_PASSWORD_CHANGE_REQUIRED";
     FICHAMEDICO_REPORT_NOT_AVAILABLE: "FICHAMEDICO_REPORT_NOT_AVAILABLE";
     FICHAMEDICO_ERROR: "FICHAMEDICO_ERROR";
+    URGENCIA_PERMISSION_DENIED: "URGENCIA_PERMISSION_DENIED";
+    URGENCIA_AUTH_REQUIRED: "URGENCIA_AUTH_REQUIRED";
+    URGENCIA_INVALID_CONFIG: "URGENCIA_INVALID_CONFIG";
+    URGENCIA_INVALID_RUT: "URGENCIA_INVALID_RUT";
+    URGENCIA_INVALID_REQUEST: "URGENCIA_INVALID_REQUEST";
+    URGENCIA_MFA_INVALID: "URGENCIA_MFA_INVALID";
+    URGENCIA_MFA_SETUP_REQUIRED: "URGENCIA_MFA_SETUP_REQUIRED";
+    URGENCIA_FACILITY_MISMATCH: "URGENCIA_FACILITY_MISMATCH";
+    URGENCIA_IDENTITY_MISMATCH: "URGENCIA_IDENTITY_MISMATCH";
+    URGENCIA_REPORT_NOT_AVAILABLE: "URGENCIA_REPORT_NOT_AVAILABLE";
+    URGENCIA_ERROR: "URGENCIA_ERROR";
   }>;
   readonly RUNTIME_EVENTS: Readonly<{
     BRIDGE_CALL: "ELOISA_BRIDGE_CALL";
@@ -241,6 +252,11 @@ interface EloisaContractsApi {
     FICHAMEDICO_MFA_VALIDATE: "ELOISA_FICHAMEDICO_MFA_VALIDATE";
     FICHAMEDICO_SEARCH_EPISODES: "ELOISA_FICHAMEDICO_SEARCH_EPISODES";
     FICHAMEDICO_FETCH_PDF: "ELOISA_FICHAMEDICO_FETCH_PDF";
+    URGENCIA_LOGIN: "ELOISA_URGENCIA_LOGIN";
+    URGENCIA_OTP_VALIDATE: "ELOISA_URGENCIA_OTP_VALIDATE";
+    URGENCIA_SELECT_PROFILE: "ELOISA_URGENCIA_SELECT_PROFILE";
+    URGENCIA_SEARCH_EPISODES: "ELOISA_URGENCIA_SEARCH_EPISODES";
+    URGENCIA_FETCH_DAU_PDF: "ELOISA_URGENCIA_FETCH_DAU_PDF";
   }>;
   readonly VAULT_DB_NAME: string;
   readonly APPOINTMENT_STATUSES: ReadonlyArray<{
@@ -460,6 +476,49 @@ interface EloisaFichaMedicoApi {
   fetchHospitalizationReportPdf(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
+interface EloisaUrgenciaAuthApi {
+  readonly URGENCIA_API_ORIGIN: string;
+  readonly URGENCIA_WEB_ORIGIN: string;
+  readonly URGENCIA_ORIGINS: readonly string[];
+  readonly URGENCIA_HOME_URL: string;
+  readonly DEFAULT_URGENCIA_DOMAIN: string;
+  readonly DEFAULT_TIMEOUT_MS: number;
+  asRecord(value: unknown): Record<string, unknown>;
+  positiveId(value: unknown): boolean;
+  sameId(left: unknown, right: unknown): boolean;
+  normalizeRun(raw: unknown): string;
+  isValidChileanRun(raw: unknown): boolean;
+  normalizeDateOnly(raw: unknown): string;
+  scrubUrgenciaError(rawMsg: unknown, secrets?: readonly (string | null | undefined)[]): string;
+  timedApiFetch(
+    fetchImpl: typeof fetch,
+    pathOrUrl: string,
+    opts?: { method?: string; token?: string; body?: unknown; pdf?: boolean; timeoutMs?: number }
+  ): Promise<Response>;
+  loginWithCredentials(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  validateOtpAndComplete(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  selectProfileAndGetTicket(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+}
+
+interface EloisaUrgenciaApi {
+  readonly URGENCIA_API_ORIGIN: string;
+  readonly URGENCIA_WEB_ORIGIN: string;
+  readonly URGENCIA_ORIGINS: readonly string[];
+  readonly URGENCIA_HOME_URL: string;
+  readonly DEFAULT_URGENCIA_DOMAIN: string;
+  readonly MAX_PDF_BYTES: number;
+  positiveId(value: unknown): boolean;
+  sameId(left: unknown, right: unknown): boolean;
+  normalizeRun(raw: unknown): string;
+  isValidChileanRun(raw: unknown): boolean;
+  scrubUrgenciaError(rawMsg: unknown, secrets?: readonly (string | null | undefined)[]): string;
+  loginWithCredentials(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  validateOtpAndComplete(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  selectProfileAndGetTicket(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  searchPatientDauEpisodes(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+  fetchDauPdf(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+}
+
 interface EloisaFirebaseFirestoreApi {
   readonly FIRESTORE_ORIGIN: string;
   readonly FIREBASE_COLLECTIONS: readonly string[];
@@ -514,6 +573,8 @@ interface Window {
   EloisaFirebase: EloisaFirebaseApi;
   EloisaFichaMedicoAuth?: EloisaFichaMedicoAuthApi;
   EloisaFichaMedico?: EloisaFichaMedicoApi;
+  EloisaUrgenciaAuth?: EloisaUrgenciaAuthApi;
+  EloisaUrgencia?: EloisaUrgenciaApi;
   EloisaBgExternalHandlers?: any;
   EloisaReliability: {
     LruCache: new (maxEntries?: number, options?: { onEvict?: (val: any, key: any) => void }) => any;
@@ -573,6 +634,8 @@ declare var EloisaFirebaseFirestore: EloisaFirebaseFirestoreApi;
 declare var EloisaFirebase: EloisaFirebaseApi;
 declare var EloisaFichaMedicoAuth: EloisaFichaMedicoAuthApi;
 declare var EloisaFichaMedico: EloisaFichaMedicoApi;
+declare var EloisaUrgenciaAuth: EloisaUrgenciaAuthApi;
+declare var EloisaUrgencia: EloisaUrgenciaApi;
 declare var EloisaBgExternalHandlers: any;
 declare var EloisaReliability: Window["EloisaReliability"];
 declare var EloisaDom: any;

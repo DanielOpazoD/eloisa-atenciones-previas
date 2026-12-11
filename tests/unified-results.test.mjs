@@ -73,31 +73,50 @@ test("unified-results domain normalizes, sorts newest-first, filters accent-inse
         patientName: "Paciente Prueba",
       },
     ],
+    urgencias: [
+      {
+        admissionId: "65001",
+        attentionId: "76001",
+        patientId: "12001",
+        facilityId: "5576",
+        admissionDate: "2026-12-02T14:20:00",
+        dischargeDate: "2026-12-02T16:10:00",
+        dateOnly: "2026-12-02",
+        reason: "Dolor abdominal agudo",
+        esiLevel: 3,
+        active: false,
+        sameFacility: true,
+        patientName: "Paciente Prueba",
+      },
+    ],
   });
 
   assert.deepEqual(
     items.map((i) => i.source),
-    ["exalab", "fichamedico", "mmrad", "syslab"],
-    "items are sorted newest-first across all 4 sources"
+    ["exalab", "fichamedico", "mmrad", "urgencia", "syslab"],
+    "items are sorted newest-first across all 5 sources"
   );
   assert.deepEqual(countUnifiedBySource(items), {
-    all: 4,
+    all: 5,
     syslab: 1,
     exalab: 1,
     mmrad: 1,
     fichamedico: 1,
+    urgencia: 1,
   });
-  assert.equal(items[3].abnormalFindings.length, 1);
-  assert.match(items[3].abnormalFindings[0], /Creatinina.*1\.65.*alto/i);
+  assert.equal(items[4].abnormalFindings.length, 1);
+  assert.match(items[4].abnormalFindings[0], /Creatinina.*1\.65.*alto/i);
 
   assert.equal(filterUnifiedResults(items, { tab: "mmrad" }).length, 1);
   assert.equal(filterUnifiedResults(items, { tab: "fichamedico" }).length, 1);
+  assert.equal(filterUnifiedResults(items, { tab: "urgencia" }).length, 1);
+  assert.equal(filterUnifiedResults(items, { query: "dau" }).length, 1);
   assert.equal(filterUnifiedResults(items, { query: "epicrisis" }).length, 1);
   assert.equal(filterUnifiedResults(items, { query: "torax" }).length, 1);
   assert.equal(filterUnifiedResults(items, { query: "creatinina" }).length, 1);
 
   const combined = buildCombinedUnifiedText(
-    [items[0], items[3]],
+    [items[0], items[4]],
     new Map([[items[0].id, "Exalab SSMO (05-12-2026): HbA1c 7.1%"]])
   );
   assert.match(combined, /Exalab SSMO \(05-12-2026\): HbA1c 7\.1%/);

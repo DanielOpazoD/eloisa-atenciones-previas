@@ -16,6 +16,11 @@ import {
   formatHospitalizationDate,
   formatHospitalizationPeriod,
 } from "../lib/clinical/fichamedico.js";
+import {
+  formatDauDate,
+  formatDauDateTime,
+  formatDauEsiLabel,
+} from "../lib/clinical/urgencia.js";
 
 const CLASS_BY_KIND = Object.fromEntries(DOC_KIND_META.map((meta) => [meta.kind, meta.cls]));
 const SINGLE_LABEL_MAX = 26;
@@ -156,12 +161,15 @@ function buildDocRow(att, doc, { onOpenDoc, onOpenRxText }) {
  *   clinical: typeof import("../lib/clinical/index.js"),
  *   mergedAttachments?: { encounter?: ClinicalAttachment[], other?: ClinicalAttachment[], all?: ClinicalAttachment[] } | null,
  *   hospitalizations?: ReadonlyArray<import("../lib/clinical/fichamedico.js").HospitalizationEpisode>,
+ *   urgencias?: ReadonlyArray<import("../lib/clinical/urgencia.js").UrgenciaDauEpisode>,
  *   onOpenDoc: (doc: EmittedDocument, mode?: string) => void,
  *   onOpenDocGroup?: ((docs: EmittedDocument[]) => void) | null,
  *   onOpenRxText?: ((att: Attention, docs?: EmittedDocument[]) => void) | null,
  *   onOpenAttachment?: ((att: Attention, attachment: ClinicalAttachment) => void) | null,
  *   onOpenHospitalizationReport?: ((att: Attention, ep: import("../lib/clinical/fichamedico.js").HospitalizationEpisode, reportType: import("../lib/clinical/fichamedico.js").HospitalizationReportType) => void) | null,
  *   onOpenAllHospitalizations?: ((att: Attention) => void) | null,
+ *   onOpenUrgenciaDau?: ((att: Attention, ep: import("../lib/clinical/urgencia.js").UrgenciaDauEpisode) => void) | null,
+ *   onOpenAllUrgencias?: ((att: Attention) => void) | null,
  *   registerOpenMenu?: ((next: OpenMenuEntry | null) => void) | null,
  * }} opts
  * @returns {HTMLElement | null}
@@ -172,12 +180,15 @@ export function renderEmittedDocumentsSection(
     clinical,
     mergedAttachments = null,
     hospitalizations = [],
+    urgencias = [],
     onOpenDoc,
     onOpenDocGroup,
     onOpenRxText = null,
     onOpenAttachment = null,
     onOpenHospitalizationReport = null,
     onOpenAllHospitalizations = null,
+    onOpenUrgenciaDau = null,
+    onOpenAllUrgencias = null,
     registerOpenMenu = null,
   }
 ) {
@@ -189,13 +200,14 @@ export function renderEmittedDocumentsSection(
       ? att.archivosAdjuntos
       : [];
   const hospList = Array.isArray(hospitalizations) ? hospitalizations : [];
+  const urgList = Array.isArray(urgencias) ? urgencias : [];
   const encounterAttachPaths = new Set(
     (Array.isArray(mergedAttachments?.encounter) ? mergedAttachments.encounter : attachList).map(
       (/** @type {{ pathAzure?: string }} */ a) => String(a?.pathAzure || "").toLowerCase()
     )
   );
 
-  if (docs.length === 0 && attachList.length === 0 && hospList.length === 0) {
+  if (docs.length === 0 && attachList.length === 0 && hospList.length === 0 && urgList.length === 0) {
     if (att.detailLoading && !att.docsHydrated) {
       return el("section", { className: "docs-bar is-minimal" }, [
         el("div", { className: "doc-status-strip" }, [
@@ -402,6 +414,67 @@ export function renderEmittedDocumentsSection(
         menuAriaLabel: "Informes de hospitalización",
         extraTriggerClass: "doc-group-menu-trigger doc-hosp-menu-trigger",
         items: hospItems,
+        registerOpenMenu,
+      })
+    );
+  }
+
+  if (urgList.length > 0 && typeof onOpenUrgenciaDau === "function") {
+    const first = urgList[0];
+    const singleDate = formatDauDate(first.dateOnly || first.admissionDate);
+    const chipLabel =
+      urgList.length === 1 ? (first.active ? "En atención" : singleDate || "DAU") : `(${urgList.length})`;
+    /** @type {DropdownMenuEntry[]} */
+    const dauItems = [
+      { kind: "section", label: "Atenciones de Urgencia (DAU oficial PDF)" },
+    ];
+    for (const ep of urgList.slice(0, 6)) {
+      const dt = formatDauDateTime(ep.admissionDate || ep.dateOnly);
+      const esi = formatDauEsiLabel(ep.esiLevel);
+      const subParts = [esi, ep.reason, !ep.sameFacility ? "Otro establecimiento" : ""].filter(Boolean);
+      dauItems.push({
+        className: "print-menu-item doc-group-menu-item",
+        dataset: { dauDoc: ep.attentionId },
+        children: [
+          svgIcon("printer", 12),
+          el("span", { className: "doc-group-menu-copy" }, [
+            el("span", { className: "doc-group-menu-main", text: `DAU · ${dt || `#${ep.attentionId}`}` }),
+            subParts.length > 0 &&
+              el("span", { className: "doc-group-menu-sub", text: subParts.join(" · ") }),
+          ]),
+        ],
+        onSelect: () => onOpenUrgenciaDau(att, ep),
+      });
+    }
+    if (typeof onOpenAllUrgencias === "function") {
+      dauItems.push({
+        className: "print-menu-item doc-group-menu-item",
+        dataset: { dauDoc: "open-all" },
+        children: [
+          svgIcon("pulse", 12),
+          el("span", { className: "doc-group-menu-copy" }, [
+            el("span", {
+              className: "doc-group-menu-main",
+              text:
+                urgList.length > 6
+                  ? `Ver todas las urgencias DAU (${urgList.length})…`
+                  : "Abrir panel de Urgencias (DAU)…",
+            }),
+          ]),
+        ],
+        onSelect: () => onOpenAllUrgencias(att),
+      });
+    }
+    statusChips.push(
+      menuChip({
+        cls: "doc-icon-dau",
+        code: "DAU",
+        label: chipLabel,
+        title: `Informes de urgencia DAU (${urgList.length})`,
+        ariaLabel: `Informes de urgencia DAU (${urgList.length})`,
+        menuAriaLabel: "Informes de urgencia DAU",
+        extraTriggerClass: "doc-group-menu-trigger doc-dau-menu-trigger",
+        items: dauItems,
         registerOpenMenu,
       })
     );

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Atenciones Previas",
   "short_name": "Atenciones Previas",
-  "version": "6.27.0",
+  "version": "6.28.0",
   "description": "Panel lateral para revisar rápidamente las atenciones previas y el contenido clínico de los pacientes que has atendido en Eloísa.",
   "permissions": [
     "sidePanel",
@@ -24,6 +24,7 @@
     "https://exalab.saludoriente.cl/*",
     "https://fichamedico.rayensalud.cl/*",
     "https://fichamedicoback.rayensalud.cl/*",
+    "https://api.saludenred.cl/*",
     "https://*.ngrok-free.dev/*",
     "https://identitytoolkit.googleapis.com/*",
     "https://securetoken.googleapis.com/*",

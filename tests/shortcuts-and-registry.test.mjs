@@ -439,6 +439,7 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
       syslabModal: createFakeElement("div"),
       exalabModal: buildExalabModalShell(),
       fichaMedicoModal: createFakeElement("div"),
+      urgenciaModal: createFakeElement("div"),
       recordExportModal: createFakeElement("div"),
       accountModal: createFakeElement("div"),
       preconsultModal: createFakeElement("div"),
@@ -486,11 +487,11 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
       }),
     });
 
-    assert.equal(registry.clinicalModals.length, 22);
+    assert.equal(registry.clinicalModals.length, 23);
     assert.equal(
       registry.clinicalModals.every((m) => m.isInstantiated() === false),
       true,
-      "all 22 clinical modals stay dormant at boot until first open"
+      "all 23 clinical modals stay dormant at boot until first open"
     );
     assert.equal(registry.hasBlockingModalOpen(), false);
     registry.closeAllModals();
@@ -538,7 +539,7 @@ test("ui/modal-registry wires all 10 modals, enforces mutual exclusion, blocks e
     assert.equal(
       registry.clinicalModals.filter((m) => m.isInstantiated()).length,
       3,
-      "only the 3 opened modals were instantiated; the other 19 stay dormant"
+      "only the 3 opened modals were instantiated; the other 20 stay dormant"
     );
     assert.equal(typeof registry.clinicalSources.getLabResults, "function");
 

@@ -29,6 +29,7 @@ import { el, svgIcon, createModalShell } from "./dom.js";
  *   exalab: string,
  *   mmrad: string,
  *   fichamedico?: string,
+ *   urgencia?: string,
  * }} BridgeHealthSnapshot
  * @typedef {{
  *   signatureCount: number,
@@ -77,6 +78,7 @@ const SHORTCUT_ITEMS = Object.freeze([
  *   onOpenSyslabConfig: () => void,
  *   onOpenExalabConfig: () => void,
  *   onOpenFichaMedicoConfig?: () => void,
+ *   onOpenUrgenciaConfig?: () => void,
  *   onCopyDiagnostics: () => void,
  *   onExportDrugArsenal?: () => Promise<unknown> | unknown,
  *   getSigningSummary: () => Promise<SigningSummarySnapshot | null>,
@@ -103,6 +105,7 @@ export function createSettingsCenterModal({
   onOpenSyslabConfig,
   onOpenExalabConfig,
   onOpenFichaMedicoConfig,
+  onOpenUrgenciaConfig,
   onCopyDiagnostics,
   onExportDrugArsenal,
   getSigningSummary,
@@ -416,6 +419,17 @@ export function createSettingsCenterModal({
             ? () => {
                 close();
                 onOpenFichaMedicoConfig();
+              }
+            : null,
+      },
+      {
+        label: "Urgencias DAU (SaludEnRed)",
+        value: bridgesLoading ? "Comprobando…" : bridgeHealth?.urgencia || "Sin comprobar",
+        onConfig:
+          typeof onOpenUrgenciaConfig === "function"
+            ? () => {
+                close();
+                onOpenUrgenciaConfig();
               }
             : null,
       },

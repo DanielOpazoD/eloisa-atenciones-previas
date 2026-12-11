@@ -20,7 +20,7 @@ export function clearNetworkTelemetry() {
 }
 
 /**
- * @typedef {"eloisa"|"ai"|"mmrad"|"syslab"|"exalab"|"fichamedico"|"firebase"} RuntimeTelemetryService
+ * @typedef {"eloisa"|"ai"|"mmrad"|"syslab"|"exalab"|"fichamedico"|"urgencia"|"firebase"} RuntimeTelemetryService
  * @param {RuntimeTelemetryService} service
  * @param {string} op
  * @param {Record<string, unknown>} message
@@ -368,6 +368,24 @@ export const searchFichaMedicoEpisodes = (payload) =>
 /** @param {Record<string, unknown>} payload */
 export const fetchFichaMedicoPdf = (payload) =>
   callExternalRpc("fichamedico", "PDF", RUNTIME_EVENTS.FICHAMEDICO_FETCH_PDF, payload);
+
+const URGENCIA_ORIGIN_PATTERN = "https://api.saludenred.cl/*";
+export const hasUrgenciaPermission = () => hasAiHostPermission(URGENCIA_ORIGIN_PATTERN);
+export const requestUrgenciaPermission = () => requestAiHostPermission(URGENCIA_ORIGIN_PATTERN);
+/** @param {Record<string, unknown>} payload */
+export const loginUrgencia = (payload) => callExternalRpc("urgencia", "LOGIN", RUNTIME_EVENTS.URGENCIA_LOGIN, payload);
+/** @param {Record<string, unknown>} payload */
+export const validateUrgenciaOtp = (payload) =>
+  callExternalRpc("urgencia", "OTP", RUNTIME_EVENTS.URGENCIA_OTP_VALIDATE, payload);
+/** @param {Record<string, unknown>} payload */
+export const selectUrgenciaProfile = (payload) =>
+  callExternalRpc("urgencia", "PROFILE", RUNTIME_EVENTS.URGENCIA_SELECT_PROFILE, payload);
+/** @param {Record<string, unknown>} payload */
+export const searchUrgenciaEpisodes = (payload) =>
+  callExternalRpc("urgencia", "SEARCH", RUNTIME_EVENTS.URGENCIA_SEARCH_EPISODES, payload);
+/** @param {Record<string, unknown>} payload */
+export const fetchUrgenciaDauPdf = (payload) =>
+  callExternalRpc("urgencia", "PDF", RUNTIME_EVENTS.URGENCIA_FETCH_DAU_PDF, payload);
 
 export async function hasExalabCookiePermission() {
   try {

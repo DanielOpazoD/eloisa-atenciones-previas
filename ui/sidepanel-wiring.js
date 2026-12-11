@@ -410,6 +410,11 @@ export function createSidePanelCommandPalette({
  *     getCachedEpisodes: (att: StoreAttention) => ReadonlyArray<unknown> | null,
  *     listPatientEpisodes: (att: StoreAttention) => Promise<{ ok: boolean, episodes?: ReadonlyArray<unknown> }>,
  *   } | null,
+ *   urgenciaClient?: {
+ *     checkReadiness: () => Promise<{ ready: boolean }>,
+ *     getCachedEpisodes: (att: StoreAttention) => ReadonlyArray<unknown> | null,
+ *     listPatientEpisodes: (att: StoreAttention) => Promise<{ ok: boolean, episodes?: ReadonlyArray<unknown> }>,
+ *   } | null,
  *   patientSummaryModal: { refreshIfOpen: () => void },
  *   saveSyncedValue: (key: string, val: unknown) => Promise<unknown>,
  *   loadSyncedValue: (key: string) => Promise<unknown>,
@@ -434,6 +439,7 @@ export function createSidePanelReactiveSync({
   pdfViewer,
   patientExtras,
   fichaMedicoClient = null,
+  urgenciaClient = null,
   patientSummaryModal,
   saveSyncedValue,
   loadSyncedValue,
@@ -495,6 +501,19 @@ export function createSidePanelReactiveSync({
       fichaMedicoClient
         .checkReadiness()
         .then((r) => (r?.ready ? fichaMedicoClient.listPatientEpisodes(att) : null))
+        .then((res) => {
+          if (res?.ok && Array.isArray(res.episodes) && res.episodes.length > 0) {
+            if (store.getDisplayedAttentionId() === att.id) {
+              detailView.render({ deferIfMenuOpen: true });
+            }
+          }
+        })
+        .catch(() => {});
+    }
+    if (urgenciaClient && !urgenciaClient.getCachedEpisodes(att)) {
+      urgenciaClient
+        .checkReadiness()
+        .then((r) => (r?.ready ? urgenciaClient.listPatientEpisodes(att) : null))
         .then((res) => {
           if (res?.ok && Array.isArray(res.episodes) && res.episodes.length > 0) {
             if (store.getDisplayedAttentionId() === att.id) {

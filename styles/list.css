@@ -514,6 +514,19 @@
   color: var(--teal-900);
 }
 
+.doc-icon-dau {
+  background: var(--tone-amber-bg);
+  color: var(--tone-amber-fg);
+  border-color: var(--tone-amber-border);
+}
+
+.doc-icon-dau:hover,
+.doc-icon-dau:is(.has-menu, .doc-group-menu-trigger)[aria-expanded="true"] {
+  background: var(--tone-amber-bg);
+  border-color: var(--tone-amber-hover-border);
+  color: var(--tone-amber-fg);
+}
+
 /* Primary diagnosis (history / grouped rows only): the part that gives way (ellipsis) */
 .att-dx-slot {
   display: inline-flex;

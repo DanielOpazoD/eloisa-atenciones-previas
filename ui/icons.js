@@ -184,6 +184,7 @@ const ICON_PATHS = Object.freeze({
   ],
   moon: ["M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"],
   contrast: [CIRCLE_24, "M12 2v20"],
+  pulse: ["M3 12h4l3-7 4 14 3-7h4"],
 });
 
 export const ICON_NAMES = Object.freeze(Object.keys(ICON_PATHS));

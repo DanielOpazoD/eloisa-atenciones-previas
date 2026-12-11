@@ -49,6 +49,9 @@ const DEFAULT_PERIOD = "1y";
  *     listHospitalizationEpisodes?: ClinicalSourcesApi["listHospitalizationEpisodes"],
  *     filterHospitalizationEpisodesSince?: ClinicalSourcesApi["filterHospitalizationEpisodesSince"],
  *     fetchHospitalizationReportPdf?: ClinicalSourcesApi["fetchHospitalizationReportPdf"],
+ *     listUrgenciaEpisodes?: ClinicalSourcesApi["listUrgenciaEpisodes"],
+ *     filterUrgenciaEpisodesSince?: ClinicalSourcesApi["filterUrgenciaEpisodesSince"],
+ *     fetchUrgenciaDauPdf?: ClinicalSourcesApi["fetchUrgenciaDauPdf"],
  *   },
  *   session?: SanitizedSession | null,
  *   setProgress?: (text: string) => void,
@@ -205,6 +208,41 @@ export async function collectRecordExport({
     }
   }
 
+  if (has("urgencias")) {
+    setProgress("Consultando atenciones DAU en Urgencias SaludEnRed…");
+    const listed = await Promise.resolve(clinicalSources.listUrgenciaEpisodes?.(att)).catch(() => null);
+    if (!listed || !listed.ok) {
+      notes.push(
+        `Atenciones de urgencia (DAU) no incluidas: ${(listed && listed.reason) || "Urgencias no disponible"}.`
+      );
+    } else {
+      const sameFac = (listed.episodes || []).filter((ep) => ep.sameFacility !== false);
+      const episodes = clinicalSources.filterUrgenciaEpisodesSince
+        ? clinicalSources.filterUrgenciaEpisodesSince(sameFac, period.sinceTs)
+        : sameFac;
+      const kept = episodes.slice(0, limits.urgencias);
+      if (kept.length) included.push("urgencias");
+      for (const ep of kept) {
+        items.push({
+          label: clinical.describeDauDocument(ep),
+          group: sourceLabel("urgencias"),
+          detail: clinical.formatDauEpisodeSummary(ep),
+          load: () => {
+            if (!clinicalSources.fetchUrgenciaDauPdf) {
+              return Promise.reject(new Error("Urgencias DAU no disponible"));
+            }
+            return clinicalSources.fetchUrgenciaDauPdf(ep, {
+              patientName: att.patientName || ep.patientName || "",
+            });
+          },
+        });
+      }
+      notes.push(
+        clinical.describeRecordTruncation("Atenciones de urgencia (DAU)", kept.length, episodes.length)
+      );
+    }
+  }
+
   if (has("adjuntos")) {
     setProgress("Consultando archivos adjuntos…");
     const extras = await loadExtras(att).catch(() => null);
@@ -258,6 +296,7 @@ export async function collectRecordExport({
  *     checkExalabAccess?: () => Promise<SourceAccessStatus>,
  *     checkImagingAccess: () => Promise<SourceAccessStatus>,
  *     checkHospitalizationAccess?: () => Promise<SourceAccessStatus>,
+ *     checkUrgenciaAccess?: () => Promise<SourceAccessStatus>,
  *   },
  *   onSessionLost?: (msg?: string) => void,
  * }} deps
@@ -285,7 +324,7 @@ export function createRecordExportModal({
     clinical.RECORD_EXPORT_SOURCES.map((/** @type {RecordExportSourceDef} */ source) => source.id)
   );
   /** @type {Record<string, SourceAccessStatus | null>} */
-  let availability = { syslab: null, exalab: null, mmrad: null, fichamedico: null };
+  let availability = { syslab: null, exalab: null, mmrad: null, fichamedico: null, urgencia: null };
 
   const isOpen = shell.isOpen;
 
@@ -390,7 +429,7 @@ export function createRecordExportModal({
       ]),
       el("p", {
         className: "record-export-note",
-        text: `Se unen los más recientes de cada tipo (hasta ${limits.documentos} documentos de Eloísa, ${limits.laboratorio} de laboratorio, ${limits.exalab} folios de Exalab, ${limits.imagenes} de imágenes, ${limits.hospitalizaciones} epicrisis y ${limits.adjuntos} adjuntos). Lo que no se pueda leer queda listado en la portada.`,
+        text: `Se unen los más recientes de cada tipo (hasta ${limits.documentos} documentos de Eloísa, ${limits.laboratorio} de laboratorio, ${limits.exalab} folios de Exalab, ${limits.imagenes} de imágenes, ${limits.hospitalizaciones} epicrisis, ${limits.urgencias} DAU y ${limits.adjuntos} adjuntos). Lo que no se pueda leer queda listado en la portada.`,
       }),
       el("div", { className: "record-export-actions" }, [
         el("button", {
@@ -435,6 +474,11 @@ export function createRecordExportModal({
         () => clinicalSources.checkHospitalizationAccess?.(),
         "Ficha Médico no disponible"
       ),
+      settle(
+        "urgencia",
+        () => clinicalSources.checkUrgenciaAccess?.(),
+        "Urgencias DAU no disponible"
+      ),
     ]);
   }
 
@@ -445,7 +489,7 @@ export function createRecordExportModal({
     openToken += 1;
     currentAtt = att;
     currentSession = session;
-    availability = { syslab: null, exalab: null, mmrad: null, fichamedico: null };
+    availability = { syslab: null, exalab: null, mmrad: null, fichamedico: null, urgencia: null };
     render();
     probeExternalSources(openToken);
   }

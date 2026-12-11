@@ -33,6 +33,7 @@ import {
  * @import { Attention, SanitizedSession } from "../lib/clinical/types.js"
  * @import { UnifiedResultItem, UnifiedSourceKind, UnifiedSourceTab } from "../lib/clinical/unified-results.js"
  * @import { HospitalizationEpisode } from "../lib/clinical/fichamedico.js"
+ * @import { UrgenciaDauEpisode } from "../lib/clinical/urgencia.js"
  * @import { UnifiedSourceLoadState } from "./unified-results-view.js"
  */
 
@@ -79,6 +80,7 @@ export function createUnifiedResultsModal({
     exalab: { ok: false, loading: false, count: 0, reason: "" },
     mmrad: { ok: false, loading: false, count: 0, reason: "" },
     fichamedico: { ok: false, loading: false, count: 0, reason: "" },
+    urgencia: { ok: false, loading: false, count: 0, reason: "" },
   };
   /** @type {Array<Record<string, unknown>>} */
   let syslabOrders = [];
@@ -92,6 +94,8 @@ export function createUnifiedResultsModal({
   let mmradExams = [];
   /** @type {HospitalizationEpisode[]} */
   let hospitalizations = [];
+  /** @type {UrgenciaDauEpisode[]} */
+  let urgencias = [];
 
   /** @type {Set<string>} */
   const selectedIds = new Set();
@@ -118,6 +122,7 @@ export function createUnifiedResultsModal({
     exalabFolios = [];
     mmradExams = [];
     hospitalizations = [];
+    urgencias = [];
     selectedIds.clear();
     busyItemIds.clear();
     previewTextById.clear();
@@ -131,6 +136,7 @@ export function createUnifiedResultsModal({
       exalabFolios,
       mmradExams,
       hospitalizations: /** @type {Array<Record<string, unknown>>} */ (/** @type {unknown} */ (hospitalizations)),
+      urgencias: /** @type {Array<Record<string, unknown>>} */ (/** @type {unknown} */ (urgencias)),
     });
   }
 
@@ -212,6 +218,19 @@ export function createUnifiedResultsModal({
       }
     }
 
+    if (item.source === "urgencia") {
+      const ep = /** @type {UrgenciaDauEpisode} */ (/** @type {unknown} */ (item.raw));
+      if (typeof clinicalSources.fetchUrgenciaDauText === "function" && ep.sameFacility !== false) {
+        const res = await clinicalSources.fetchUrgenciaDauText(ep, {
+          patientName: currentAtt?.patientName || ep.patientName || "",
+        });
+        const text =
+          clinical.buildDauClipboardText(ep, res.text || "") || `${item.title} (${item.dateDisplay})`;
+        previewTextById.set(item.id, text);
+        return { text, impression: "" };
+      }
+    }
+
     return { text: `${item.sourceLabel} (${item.dateDisplay}): ${item.title}`, impression: "" };
   }
 
@@ -267,6 +286,16 @@ export function createUnifiedResultsModal({
           bytes,
           title: `Epicrisis · ${item.dateDisplay}`,
           fileName: clinical.buildHospitalizationFileName(ep, "epicrisis", currentAtt?.patientName || ""),
+        });
+      } else if (item.source === "urgencia" && typeof clinicalSources.fetchUrgenciaDauPdf === "function") {
+        const ep = /** @type {UrgenciaDauEpisode} */ (/** @type {unknown} */ (item.raw));
+        const bytes = await clinicalSources.fetchUrgenciaDauPdf(ep, {
+          patientName: currentAtt?.patientName || ep.patientName || "",
+        });
+        openPdfBytes({
+          bytes,
+          title: `DAU · ${item.dateDisplay}`,
+          fileName: clinical.buildDauFileName(ep, currentAtt?.patientName || ""),
         });
       }
     } catch (error) {
@@ -345,6 +374,7 @@ export function createUnifiedResultsModal({
       exalab: { ok: false, loading: true, count: 0, reason: "Consultando…" },
       mmrad: { ok: false, loading: true, count: 0, reason: "Consultando…" },
       fichamedico: { ok: false, loading: true, count: 0, reason: "Consultando…" },
+      urgencia: { ok: false, loading: true, count: 0, reason: "Consultando…" },
     };
     render();
 
@@ -437,7 +467,31 @@ export function createUnifiedResultsModal({
       render();
     };
 
-    await Promise.all([loadSyslab(), loadExalab(), loadMmrad(), loadHospitalizations()]);
+    const loadUrgencias = async () => {
+      if (typeof clinicalSources.listUrgenciaEpisodes !== "function") {
+        sourceState.urgencia = { ok: false, loading: false, count: 0, reason: "Sin configurar" };
+        render();
+        return;
+      }
+      const res = await clinicalSources
+        .listUrgenciaEpisodes(att)
+        .catch(() => ({ ok: false, reason: "Error Urgencias" }));
+      if (seq !== loadSeq) return;
+      if (res.ok && "episodes" in res) {
+        urgencias = res.episodes;
+        sourceState.urgencia = { ok: true, loading: false, count: res.episodes.length, reason: "" };
+      } else {
+        sourceState.urgencia = {
+          ok: false,
+          loading: false,
+          count: 0,
+          reason: ("reason" in res && res.reason) || "No conectado",
+        };
+      }
+      render();
+    };
+
+    await Promise.all([loadSyslab(), loadExalab(), loadMmrad(), loadHospitalizations(), loadUrgencias()]);
   }
 
   /** @param {UnifiedSourceKind} key @param {boolean} openConfig */
@@ -463,7 +517,8 @@ export function createUnifiedResultsModal({
       sourceState.syslab.loading ||
       sourceState.exalab.loading ||
       sourceState.mmrad.loading ||
-      sourceState.fichamedico.loading;
+      sourceState.fichamedico.loading ||
+      sourceState.urgencia.loading;
     const patientText = [
       currentAtt?.patientName,
       currentAtt?.rutFormatted || (currentAtt?.rutRaw ? clinical.formatRut(currentAtt.rutRaw) : ""),
@@ -478,6 +533,7 @@ export function createUnifiedResultsModal({
       { id: "exalab", label: "Exalab", count: counts.exalab },
       { id: "mmrad", label: "Imágenes", count: counts.mmrad },
       { id: "fichamedico", label: "Hosp", count: counts.fichamedico },
+      { id: "urgencia", label: "DAU", count: counts.urgencia },
     ];
 
     const sourceChips = [
@@ -504,6 +560,12 @@ export function createUnifiedResultsModal({
         label: "Hosp",
         state: sourceState.fichamedico,
         onOpen: () => jumpToSource("fichamedico", !sourceState.fichamedico.ok),
+      }),
+      buildUnifiedSourceChip({
+        key: "urgencia",
+        label: "DAU",
+        state: sourceState.urgencia,
+        onOpen: () => jumpToSource("urgencia", !sourceState.urgencia.ok),
       }),
     ];
 
