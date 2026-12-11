@@ -16,3 +16,5 @@ jobs:
           node-version: "22"
       - name: Run canonical validation suite (scripts/check.sh)
         run: bash ./scripts/check.sh
+      - name: Run headless Chromium Side Panel smoke test (400px light/dark)
+        run: node scripts/smoke-headless.mjs
