@@ -401,3 +401,11 @@ test("service worker classic importScripts loads shared transport primitives bef
     "background.js must load rayen-portal-http.js -> urgencia-auth.js -> urgencia.js"
   );
 });
+
+test("manifest.json declares explicit hardened MV3 content_security_policy", () => {
+  const manifest = JSON.parse(readRel("manifest.json"));
+  const csp = String(manifest.content_security_policy?.extension_pages || "");
+  assert.match(csp, /script-src\s+'self'/);
+  assert.match(csp, /object-src\s+'none'/);
+  assert.doesNotMatch(csp, /unsafe-eval|unsafe-inline/i);
+});

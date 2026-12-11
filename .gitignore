@@ -15,6 +15,7 @@ Thumbs.db
 .env.*
 
 # Build / packaging artifacts
+dist/
 *.zip
 *.crx
 *.pem
