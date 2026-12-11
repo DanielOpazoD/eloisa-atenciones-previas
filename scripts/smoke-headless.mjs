@@ -318,15 +318,21 @@ async function main() {
   } finally {
     if (cdp) cdp.close();
     if (proc) {
+      const exited = new Promise((r) => proc.once("exit", () => r(undefined)));
       try {
         proc.kill("SIGKILL");
       } catch {
         /* ignore */
       }
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 1000))]);
     }
     server.closeAllConnections?.();
     server.close();
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      /* best-effort temp dir cleanup */
+    }
   }
 }
 
